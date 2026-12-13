@@ -15,71 +15,37 @@
  */
 import { join } from 'node:path'
 
-import { EnvironmentLockUnavailableError, runWithMutationLock } from '../../../utils/env-lock.ts'
-import type { MutationLockPort } from '../../../utils/env-lock.ts'
 import { PersistentTaskQueue } from '../state/task-queue.ts'
-import type { RecoveryLockGuard } from '../state/task-queue.ts'
+import { createStateWriteLockGuard } from '../state/state-lock.ts'
+import type { MutationLockSource } from '../state/state-lock.ts'
+
+export type { MutationLockSource }
 
 const queues = new Map<string, PersistentTaskQueue>()
 
 /** 首开回收在环境锁里登记的操作名（锁占用提示与诊断都按它显示）。 */
 export const SYNC_V2_QUEUE_RECOVER_OP = 'sync-v2-queue-recover'
-
-/**
- * 锁端口来源。
- *
- * - 值形态：测试或已持端口的调用点直接用；
- * - 函数形态（生产）：`() => host.mutationLock`，**必须**是 getter，理由见文件头。
- */
-export type MutationLockSource = MutationLockPort | (() => MutationLockPort | undefined)
+/** 队列写操作在环境锁里登记的操作名（BUG-20）。 */
+export const SYNC_V2_QUEUE_WRITE_OP = 'sync-v2-queue-write'
 
 export interface SyncV2QueueOptions {
-  /** 首开回收用的跨进程锁端口；缺省（或 getter 返回 undefined）= 无锁环境，队列不回收。 */
+  /** 首开回收与写操作用的跨进程锁端口；缺省 = 无锁环境。 */
   readonly mutationLock?: MutationLockSource
 }
 
 export function getSyncV2Queue(syncDir: string, options: SyncV2QueueOptions = {}): PersistentTaskQueue {
-  const guard = recoveryGuardOf(options.mutationLock)
+  const recoveryGuard = createStateWriteLockGuard(options.mutationLock, SYNC_V2_QUEUE_RECOVER_OP)
+  const writeGuard = createStateWriteLockGuard(options.mutationLock, SYNC_V2_QUEUE_WRITE_OP)
   const existing = queues.get(syncDir)
   if (existing !== undefined) {
     // 后置补锁：boot 期以无端口形态建过实例，`runtime` 带端口再来一次时补上守卫
-    // （同一实例才谈得上「一条任务只被跑一次」，不另开第二代队列）。
-    if (guard !== undefined) existing.attachRecoveryLock(guard)
+    if (recoveryGuard !== undefined) existing.attachRecoveryLock(recoveryGuard)
+    if (writeGuard !== undefined) existing.attachWriteLock(writeGuard)
     return existing
   }
   const queue = new PersistentTaskQueue({ dir: join(syncDir, 'v2') })
-  if (guard !== undefined) queue.attachRecoveryLock(guard)
+  if (recoveryGuard !== undefined) queue.attachRecoveryLock(recoveryGuard)
+  if (writeGuard !== undefined) queue.attachWriteLock(writeGuard)
   queues.set(syncDir, queue)
   return queue
-}
-
-/**
- * 把锁端口包成队列认的守卫。
- *
- * 两个要点都不许省：
- * 1. **本进程已持锁 → 直接执行**：`sync-v2-run` 的 handler 全程持同一把全局锁，队列正在它内部
- *    首开；此时再 acquire 会被自己挡住（`LOCKED`），僵尸于是永远回收不了。`isHolding` 为真
- *    证明我们本来就在那个临界区内，写账本仍在锁内（INV-11 成立），不是「绕过锁」。
- * 2. **端口缺失 → 抛 `EnvironmentLockUnavailableError`**，让队列走「本次不回收、下次再试」，
- *    而不是裸写一次账本。
- */
-function recoveryGuardOf(source: MutationLockSource | undefined): RecoveryLockGuard | undefined {
-  if (source === undefined) return undefined
-  return async <T>(run: () => Promise<T>): Promise<T> => {
-    const port = typeof source === 'function' ? source() : source
-    if (port === undefined) {
-      throw new EnvironmentLockUnavailableError(
-        SYNC_V2_QUEUE_RECOVER_OP,
-        'unavailable',
-        'mutation lock port not ready',
-      )
-    }
-    if (holdsLock(port)) return await run()
-    return await runWithMutationLock(port, { op: SYNC_V2_QUEUE_RECOVER_OP }, async () => await run())
-  }
-}
-
-/** `EnvironmentLockManager` 的 `isHolding` 是既有诊断面；实现里没有它时一律按「未持有」处理。 */
-function holdsLock(port: MutationLockPort): boolean {
-  return (port as { readonly isHolding?: unknown }).isHolding === true
 }

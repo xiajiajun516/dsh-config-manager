@@ -20,6 +20,7 @@ import { atomicWriteFile } from '../../../utils/atomic-write.ts';
 import { isENOENT } from '../../../utils/guards.ts';
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
+import type { StateWriteLockGuard } from './state-lock.ts';
 
 export const LEDGER_DIR_NAME = 'ledger' as const;
 export const LEDGER_BLOBS_DIR_NAME = 'blobs' as const;
@@ -45,6 +46,8 @@ export class SyncV2LedgerError extends Error {
 export interface SyncV2LedgerOptions {
   /** 同步根目录；账本落在 `<syncDir>/v2/ledger/`。 */
   readonly syncDir: string;
+  /** BUG-20：跨进程状态写锁守卫（复用 `src/utils/env-lock.ts`）。 */
+  readonly writeLock?: StateWriteLockGuard;
 }
 
 export interface SyncV2Ledger {
@@ -131,20 +134,24 @@ export function createSyncV2Ledger(options: SyncV2LedgerOptions): SyncV2Ledger {
   const blobPathOf = (hash: ContentHash): string => join(blobsDir, hexOfHash(hash));
   const jsonlPathOf = (txId: string): string => join(rootDir, `${assertTxId(txId)}.jsonl`);
   const donePathOf = (txId: string): string => join(rootDir, `${assertTxId(txId)}.done`);
+  const withWriteLock = async <T>(fn: () => Promise<T>): Promise<T> =>
+    options.writeLock === undefined ? await fn() : await options.writeLock(fn);
 
   return {
     async putBlob(bytes: Uint8Array): Promise<ContentHash> {
-      const hash = hashBytes(bytes);
-      const target = blobPathOf(hash);
-      await mkdir(blobsDir, { recursive: true });
-      try {
-        await stat(target);
+      return await withWriteLock(async () => {
+        const hash = hashBytes(bytes);
+        const target = blobPathOf(hash);
+        await mkdir(blobsDir, { recursive: true });
+        try {
+          await stat(target);
+          return hash;
+        } catch (err) {
+          if (!isENOENT(err)) throw err;
+        }
+        await atomicWriteFile(target, bytes);
         return hash;
-      } catch (err) {
-        if (!isENOENT(err)) throw err;
-      }
-      await atomicWriteFile(target, bytes);
-      return hash;
+      });
     },
 
     async readBlob(hash: ContentHash): Promise<Uint8Array | null> {
@@ -165,19 +172,23 @@ export function createSyncV2Ledger(options: SyncV2LedgerOptions): SyncV2Ledger {
     },
 
     async appendRecord(txId: string, record: ChangeRecord): Promise<void> {
-      const target = jsonlPathOf(txId);
-      const validated = parseChangeRecord(record, `${txId}:append`);
-      if (validated.txId !== txId) {
-        throw new SyncV2LedgerError('invalid-tx-id', `record txId ${validated.txId} does not match ${txId}`);
-      }
-      await mkdir(rootDir, { recursive: true });
-      await appendFile(target, `${JSON.stringify(validated)}\n`, 'utf8');
+      await withWriteLock(async () => {
+        const target = jsonlPathOf(txId);
+        const validated = parseChangeRecord(record, `${txId}:append`);
+        if (validated.txId !== txId) {
+          throw new SyncV2LedgerError('invalid-tx-id', `record txId ${validated.txId} does not match ${txId}`);
+        }
+        await mkdir(rootDir, { recursive: true });
+        await appendFile(target, `${JSON.stringify(validated)}\n`, 'utf8');
+      });
     },
 
     async commitTx(txId: string): Promise<void> {
-      const target = donePathOf(txId);
-      await mkdir(rootDir, { recursive: true });
-      await atomicWriteFile(target, '');
+      await withWriteLock(async () => {
+        const target = donePathOf(txId);
+        await mkdir(rootDir, { recursive: true });
+        await atomicWriteFile(target, '');
+      });
     },
 
     async readRecords(txId: string): Promise<readonly ChangeRecord[] | null> {

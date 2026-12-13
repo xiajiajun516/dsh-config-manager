@@ -237,6 +237,8 @@ export interface TaskQueueOptions {
   readonly backoff?: Partial<TaskBackoffPolicy>;
   /** 首开回收守卫（见 `RecoveryLockGuard`）；缺省按「调用方已持锁」直接回收 */
   readonly withRecoveryLock?: RecoveryLockGuard;
+  /** BUG-20：写操作跨进程环境锁守卫；缺省按「调用方已持锁」直接写盘 */
+  readonly withWriteLock?: RecoveryLockGuard;
 }
 
 type JournalOp =
@@ -306,6 +308,8 @@ export class PersistentTaskQueue implements TaskQueue {
   private chain: Promise<unknown> = Promise.resolve();
   /** 首开回收守卫（可后置注入，见 `attachRecoveryLock`）；undefined = 无锁环境。 */
   private withRecoveryLock: RecoveryLockGuard | undefined;
+  /** BUG-20：队列写操作跨进程锁守卫（可后置注入，见 `attachWriteLock`）。 */
+  private withWriteLock: RecoveryLockGuard | undefined;
   /** 首开回收是否已了结（成功或确认无残留）；false 时每次 `claim()` 都会重试。 */
   private recoverySettled = false;
   /** 最近一次回收被推迟的原因（`null` = 没推迟）；诊断面，测试也按它断言。 */
@@ -321,6 +325,7 @@ export class PersistentTaskQueue implements TaskQueue {
     this.random = opts.random ?? Math.random;
     this.policy = { ...DEFAULT_POLICY, ...(opts.backoff ?? {}) };
     this.withRecoveryLock = opts.withRecoveryLock;
+    this.withWriteLock = opts.withWriteLock;
   }
 
   /**
@@ -335,31 +340,36 @@ export class PersistentTaskQueue implements TaskQueue {
     this.withRecoveryLock = guard;
   }
 
+  /** 注入/更新队列写操作跨进程锁守卫（BUG-20）。 */
+  attachWriteLock(guard: RecoveryLockGuard): void {
+    this.withWriteLock = guard;
+  }
+
   /** 诊断：上一次首开回收被推迟的原因（`null` = 未推迟过）。 */
   get lastRecoveryDeferral(): string | null {
     return this.recoveryDeferred;
   }
 
   async enqueue(task: Omit<SyncTask, 'id' | 'attempts' | 'state' | 'createdAt' | 'updatedAt'>): Promise<SyncTask> {
-    return this.serial(() => this.enqueueLocked(task));
+    return this.serialWrite(() => this.enqueueLocked(task));
   }
 
   async claim(): Promise<SyncTask | null> {
-    return this.serial(() => this.claimLocked());
+    return this.serialWrite(() => this.claimLocked());
   }
 
   async complete(id: string, result?: unknown): Promise<void> {
     // `result` 不入队列记录：任务结果由编排层落自己的账本（§6.4 明确队列只存 ≤1 KB 元数据）
     void result;
-    await this.serial(() => this.completeLocked(id));
+    await this.serialWrite(() => this.completeLocked(id));
   }
 
   async fail(id: string, error: SyncTask['error']): Promise<void> {
-    await this.serial(() => this.failLocked(id, error));
+    await this.serialWrite(() => this.failLocked(id, error));
   }
 
   async cancel(id: string): Promise<void> {
-    await this.serial(() => this.cancelLocked(id));
+    await this.serialWrite(() => this.cancelLocked(id));
   }
 
   /**
@@ -375,7 +385,7 @@ export class PersistentTaskQueue implements TaskQueue {
     id: string,
     patch: { readonly progress?: SyncTask['progress']; readonly log?: readonly string[] },
   ): Promise<void> {
-    await this.serial(() => this.reportProgressLocked(id, patch));
+    await this.serialWrite(() => this.reportProgressLocked(id, patch));
   }
 
   /**
@@ -387,7 +397,7 @@ export class PersistentTaskQueue implements TaskQueue {
    * 故显式报 `task-state`，绝不静默成功。
    */
   async setPaused(id: string, paused: boolean): Promise<void> {
-    await this.serial(() => this.setPausedLocked(id, paused));
+    await this.serialWrite(() => this.setPausedLocked(id, paused));
   }
 
   async list(filter?: { state?: SyncTask['state'] }): Promise<SyncTask[]> {
@@ -400,7 +410,7 @@ export class PersistentTaskQueue implements TaskQueue {
   }
 
   async recover(): Promise<void> {
-    await this.serial(() => this.recoverLocked());
+    await this.serialWrite(() => this.recoverLocked());
   }
 
   /** `list()` 的带锚点版本（`SyncTask` 冻结字段里没有 `failedAt`，编排层需要它做续跑判定）。 */
@@ -421,6 +431,11 @@ export class PersistentTaskQueue implements TaskQueue {
       () => undefined,
     );
     return run;
+  }
+
+  private serialWrite<T>(op: () => Promise<T>): Promise<T> {
+    const wrapped = this.withWriteLock === undefined ? op : () => this.withWriteLock!(op);
+    return this.serial(wrapped);
   }
 
   // ── 入队 / 去重合并 ────────────────────────────────────────

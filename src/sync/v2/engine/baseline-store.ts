@@ -26,6 +26,7 @@ import { atomicWriteFile } from '../../../utils/atomic-write.ts'
 import { isENOENT } from '../../../utils/guards.ts'
 import type { ManifestV2 } from '../contracts.ts'
 import { validateManifestV2 } from '../model/manifest.ts'
+import type { StateWriteLockGuard } from '../state/state-lock.ts'
 
 /** 文件里的 schema 标记：形状变了就换版本号，读侧按「不认识就是坏」处理。 */
 export const BASELINE_SCHEMA = 'dcm-sync-baseline-v1' as const
@@ -69,6 +70,8 @@ export interface BaselineStoreOptions {
   readonly syncDir: string
   /** 写入时间戳来源（测试注入固定时钟；缺省 `Date.now`）。 */
   readonly now?: () => number
+  /** BUG-20：跨进程状态写锁守卫（复用 `src/utils/env-lock.ts`）。 */
+  readonly writeLock?: StateWriteLockGuard
 }
 
 /**
@@ -147,11 +150,18 @@ export function createBaselineStore(options: BaselineStoreOptions): BaselineStor
         savedAt: now(),
         manifest,
       }
-      try {
-        await mkdir(dir, { recursive: true })
-        await atomicWriteFile(path, `${JSON.stringify(payload, null, 2)}\n`)
-      } catch (error) {
-        throw new BaselineStoreError('baseline-unwritable', `cannot write ${path}`, { cause: error })
+      const doWrite = async (): Promise<void> => {
+        try {
+          await mkdir(dir, { recursive: true })
+          await atomicWriteFile(path, `${JSON.stringify(payload, null, 2)}\n`)
+        } catch (error) {
+          throw new BaselineStoreError('baseline-unwritable', `cannot write ${path}`, { cause: error })
+        }
+      }
+      if (options.writeLock !== undefined) {
+        await options.writeLock(doWrite)
+      } else {
+        await doWrite()
       }
     },
   }

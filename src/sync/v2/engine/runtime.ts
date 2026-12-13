@@ -39,6 +39,7 @@ import type { DetailedListing } from '../providers/listing.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2BaseBlobStore } from '../state/base-blob-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
+import { createStateWriteLockGuard } from '../state/state-lock.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { writeGuarded } from '../providers/write-guard.ts'
 import type { ExpectedCurrent } from '../providers/write-guard.ts'
@@ -280,9 +281,16 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       ? observerFor(spec, provider, options.objectsPrefix, openSealed)
       : options.observerFactory(spec, options.objectsPrefix ?? '')
   const groupId = options.groupId ?? DEFAULT_BASELINE_GROUP
+  // BUG-20：四域状态写路径统一走 src/utils/env-lock.ts（仅在宿主已挂载 mutationLock 时接入，
+  // 避免未构造宿主锁的纯内存单测误触发 EnvironmentLockUnavailableError）。
+  const lockSource = options.host.mutationLock === undefined ? undefined : () => options.host.mutationLock
+  const baselineWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-baseline-write')
+  const ledgerWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-ledger-write')
+  const conflictWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-conflict-write')
   const store: BaselineStore = createBaselineStore({
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(baselineWriteLock === undefined ? {} : { writeLock: baselineWriteLock }),
   })
   const local =
     options.local ??
@@ -302,7 +310,10 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
   })
-  const ledger = createSyncV2Ledger({ syncDir: options.syncDir })
+  const ledger = createSyncV2Ledger({
+    syncDir: options.syncDir,
+    ...(ledgerWriteLock === undefined ? {} : { writeLock: ledgerWriteLock }),
+  })
   const baseBlobs = createSyncV2BaseBlobStore({
     syncDir: options.syncDir,
     ...(encryption === undefined ? {} : { encryption }),
@@ -311,6 +322,7 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   const conflictStore = createSyncV2ConflictStore({
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(conflictWriteLock === undefined ? {} : { writeLock: conflictWriteLock }),
   })
 /** 执行前捕获的远端墓碑事实：`buildRequest` 里绑一次，整个任务期间由执行器按需读取。 */
 let activeRemoteTombstones: RemoteTombstoneFacts | undefined
@@ -343,8 +355,8 @@ const groups = makeSyncV2Groups({
     // 用 getter 而不是值：组/执行器在装配期就建好，而事实是**每轮**才有的。
     remoteTombstones: () => activeRemoteTombstones,
   })
-  // BUG-09：队列首开要回收崩溃残留；端口用 getter —— host.mutationLock 比 v2 引擎更晚赋值
-  const queue = getSyncV2Queue(options.syncDir, { mutationLock: () => options.host.mutationLock })
+  // BUG-09 + BUG-20：队列首开回收 + 写操作统一走 env-lock
+  const queue = getSyncV2Queue(options.syncDir, lockSource === undefined ? {} : { mutationLock: lockSource })
   const engine = createSyncV2Engine({ queue, groups })
   const nowIso = (): string => new Date((options.now ?? Date.now)()).toISOString()
 

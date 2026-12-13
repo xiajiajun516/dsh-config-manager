@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { atomicWriteFile } from '../../../utils/atomic-write.ts';
 import { isENOENT } from '../../../utils/guards.ts';
 import type { ContentHash, MergeConflictReason, ObjectPath } from '../contracts.ts';
+import type { StateWriteLockGuard } from './state-lock.ts';
 
 export const CONFLICTS_FILE_NAME = 'conflicts.json' as const;
 export const CONFLICTS_SCHEMA = 'dcm-sync-v2-conflicts-v1' as const;
@@ -52,6 +53,8 @@ export class SyncV2ConflictStoreError extends Error {
 export interface SyncV2ConflictStoreOptions {
   readonly syncDir: string;
   readonly now?: () => number;
+  /** BUG-20：跨进程状态写锁守卫（复用 `src/utils/env-lock.ts`）。 */
+  readonly writeLock?: StateWriteLockGuard;
 }
 
 export interface SyncV2ConflictStore {
@@ -137,10 +140,11 @@ function parseConflictsFile(raw: string, where: string): Record<ObjectPath, Stor
 export function createSyncV2ConflictStore(options: SyncV2ConflictStoreOptions): SyncV2ConflictStore {
   const filePath = join(options.syncDir, 'v2', CONFLICTS_FILE_NAME);
   const now = options.now ?? Date.now;
-  // P2-03：进程内串行写链，避免并发 record/resolve 的 read-modify-write 丢失更新。
+  // P2-03 + BUG-20：进程内串行写链 + 跨进程环境锁，避免并发 record/resolve 丢失更新。
   let writeChain: Promise<void> = Promise.resolve();
   const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
-    const next = writeChain.then(fn, fn);
+    const guarded = options.writeLock === undefined ? fn : () => options.writeLock!(fn);
+    const next = writeChain.then(guarded, guarded);
     writeChain = next.then(() => undefined, () => undefined);
     return next;
   };
