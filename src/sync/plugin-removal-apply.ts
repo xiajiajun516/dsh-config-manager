@@ -47,11 +47,25 @@ export interface PluginRemovalReportItem {
   message?: string;
 }
 
+/**
+ * 预览侧的「保留项」一行（issue #176）。
+ *
+ * 为什么要带版本：用户问的是「为什么没删这个插件」，答案里最有信息量的一半是「你本机把它
+ * 从 0.5.1 升到了 0.5.3，所以我没替你删」。版本只在**两侧都读得到**时才带（缺一侧就不带，
+ * 渲染侧据此不画箭头，绝不编一个数字）。
+ */
+export interface PluginRemovalSkippedItem {
+  name: string;
+  reason: string;
+  ancestorVersion?: string;
+  localVersion?: string;
+}
+
 /** 预览侧的删除视图（确认页据此单列「将删除：X@1.2.3」，用户可整轮取消）。 */
 export interface PluginRemovalPreviewView {
   pluginRemovals: { name: string; version: string }[];
   pluginRemovalConflicts: { name: string; ancestorVersion: string; localVersion: string }[];
-  pluginRemovalSkipped: { name: string; reason: string }[];
+  pluginRemovalSkipped: PluginRemovalSkippedItem[];
 }
 
 /** 判据输入侧的「已装插件」最小形状（PluginInfo 与 PluginEntry 都能直接传）。 */
@@ -193,6 +207,12 @@ export function pluginRemovalPreviewOf(args: {
     pluginRemovalConflicts: args.plan.conflicts.map((c) => ({
       name: c.name, ancestorVersion: c.ancestorVersion, localVersion: c.localVersion,
     })),
-    pluginRemovalSkipped: args.plan.kept.map((k) => ({ name: k.name, reason: k.reason })),
+    pluginRemovalSkipped: args.plan.kept.map((k) => ({
+      name: k.name,
+      reason: k.reason,
+      // issue #176：版本方向随预览带出（缺一侧就不带，渲染侧不画箭头、不编数字）
+      ...(k.ancestorVersion === undefined ? {} : { ancestorVersion: k.ancestorVersion }),
+      ...(k.localVersion === undefined ? {} : { localVersion: k.localVersion }),
+    })),
   };
 }

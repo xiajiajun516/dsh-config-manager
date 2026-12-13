@@ -10,7 +10,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > the build fails fast if the section is missing, so you cannot forget to update it.
 >
 > **条目落位（按改动性质分组）**：新条目一律先写进 `## [Unreleased]`，并放进对应分组 ——
-> `### 🆕 新增 · Added` / `### 🔧 变更 · Changed` / `### 🐛 修复 · Fixed`（`🗑️ 移除 · Removed` / `🔐 安全 · Security` 同理）；
+> `- **插件数与备份里的条数差 1，现在有句话解释**：分区构成里插件那一行注明「插件数不含备份插件自身（dsh-config-manager）」，市场「已安装 (N)」与备份 N−1 条的口径差异当场可见，不必再自己对着三种数字排查。（issue [#177](https://github.com/xiajiajun516/dsh-config-manager/issues/177)）
+  **The one-plugin gap between the Market count and a backup now explains itself**: the plugin row of the section composition notes that the count excludes the backup plugin itself (dsh-config-manager), so the Market's "installed (N)" against a backup's N−1 is visible at a glance instead of three numbers compared by hand.
+### 🆕 新增 · Added` / `- **「为什么没删这个插件」在结果里逐条说清**：恢复/同步的应用结果新增「保留的插件（N）」一节，按原因逐条列出（本机改过版本、备份插件自身、外壳层条目、开关没开、本机没装），版本改过的还能看到 `0.5.1 → 0.5.3` 的方向；远端仍装着的折成一句汇总；整节可一次复制核对。（issue [#176](https://github.com/xiajiajun516/dsh-config-manager/issues/176)）
+  **"Why wasn't this plugin removed" is now answered line by line**: a restore/sync result gains a "Plugins kept (N)" section listing each one with its reason (changed locally, the backup plugin itself, shell-layer entry, switch off, not installed here), with the `0.5.1 → 0.5.3` direction when the version really moved; plugins still installed remotely fold into one summary line, and the whole section copies in one go.
+### 🔧 变更 · Changed` / `### 🐛 修复 · Fixed`（`🗑️ 移除 · Removed` / `🔐 安全 · Security` 同理）；
 > 没有内容的分组**不写标题**。已发布的历史版本段保留当时写法，不回改。
 >
 > **一句话一条**：一条 = **一个用户能看懂的更新或修复**（中文一行 + 英文缩进续行），只写「现在能做什么 / 不再怎样」；
@@ -217,6 +221,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Archived and pinned sessions now survive a cross-machine sync**: with the workspaces section selected for remote sync, sessions archived or pinned on the other machine arrive as well, so the archive list and pin order match after landing instead of "78 archived here, still 0 there".
 
 
+- **基线太旧时，「跟随远端删除插件」不再一声不响**：有分区连续两轮没落地，同步面板就直接说「基线过期：本轮不会执行跟随远端删除」，并列出是哪几个分区、各几轮，不再让人以为删除指令已经生效。（issue [#178](https://github.com/xiajiajun516/dsh-config-manager/issues/178)）
+  **A stale baseline no longer makes follow-remote deletion fail silently**: once sections have gone two consecutive rounds without landing, the sync panel states that the baseline is stale and that follow-remote deletion will not run this round, naming which sections and for how many rounds.
 ### 🔐 安全 · Security
 
 - **明文备份与同步快照都不再带可用令牌**：技能等目录里的文本文件在进包或上行之前先把密钥值换成占位符，`.md` / `.txt` 这类改不了的文件只要命中就整份不进包，OAuth 凭据文件与 `credentials*.json` 默认不进包；无论走哪条同步入口（推送、合并落地、本地改动比对），实际传上去的字节与报告一致。（issue [#164](https://github.com/xiajiajun516/dsh-config-manager/issues/164) / [#165](https://github.com/xiajiajun516/dsh-config-manager/issues/165)）
