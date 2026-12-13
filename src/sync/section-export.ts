@@ -21,6 +21,7 @@ import type { ConfigAdapter, ExportOptions, ExportSection, HostContext, SecretSc
 import type { MsgFunc } from '../core/messages.ts';
 import { redactFileSectionSecrets } from '../core/exporter.ts';
 import { sanitizeSectionData } from '../core/section-sanitize.ts';
+import { declareBundledSessionsInWorkspaces } from '../core/session-select.ts';
 import { isFileSection } from '../schema/config.ts';
 import type {
   FileSectionSecretManifestEntry,
@@ -321,14 +322,25 @@ export class SectionExporter {
    * 附件白名单与 sessions 字节都会和基线不同源，于是永远「有改动」。这里把当时那份选项一起带上，
    * 白名单来源（`localSessions`）与 sessions 自身的导出因此吃到同一组参数。
    */
-  forBaseline(adapter: ConfigAdapter, sessions?: SessionsExportOption): Promise<ExportSection> {
-    return this.forTarget(
+  async forBaseline(
+    adapter: ConfigAdapter,
+    sessions?: SessionsExportOption,
+    withSessions = false,
+  ): Promise<ExportSection> {
+    const section = await this.forTarget(
       adapter,
       { includeSecrets: false, ...SectionExporter.sectionOptions(adapter.id, sessions, this.env.pluginDataInclude, this.env.pluginAssetsInclude) },
       undefined,
       false,
       sessions,
     );
+    if (adapter.id !== 'workspaces' || !withSessions) return section;
+    const sessionsSource = await this.localSessions(false, sessions);
+    if (sessionsSource === null) return section;
+    return {
+      ...section,
+      data: withDeclaredSessions(section.data as SectionData, sessionsSource.data as SectionData),
+    };
   }
 
   /**
@@ -401,6 +413,9 @@ export class SectionExporter {
       }
       sections[adapter.id] = packaged.data;
     }
+    if (sections.workspaces !== undefined && sections.sessions !== undefined) {
+      sections.workspaces = withDeclaredSessions(sections.workspaces, sections.sessions);
+    }
     return { sections, warnings, failed, fileSectionRedactions };
   }
 
@@ -449,6 +464,9 @@ export class SectionExporter {
       const droppedCount = section.droppedUnits?.length ?? 0;
       if (droppedCount > 0) dropped[adapter.id] = droppedCount;
     }
+    if (sections.workspaces !== undefined && sections.sessions !== undefined) {
+      sections.workspaces = withDeclaredSessions(sections.workspaces, sections.sessions);
+    }
     return { sections, dropped };
   }
 
@@ -488,6 +506,9 @@ export class SectionExporter {
         return null;
       }
     }
+    if (out.workspaces !== undefined && out.sessions !== undefined) {
+      out.workspaces = withDeclaredSessions(out.workspaces, out.sessions);
+    }
     return out;
   }
 
@@ -512,6 +533,33 @@ export class SectionExporter {
       return section;
     });
   }
+}
+
+/**
+ * 同步侧让 workspaces 与本轮带走的 sessions 自洽（与 Exporter 的 issue #45 ③ 同口径）：
+ * 浅拷贝 workspaces 记录数组与每条记录的 sessionIds 后补声明，避免污染单轮缓存里的对象。
+ * 四个同步出口（pushSections / localSections / appliedSections / forBaseline）共用本函数，
+ * 保证「推送载荷」「合并本地侧」「落地基线」「hasLocalChanges」字节 100% 同源。
+ */
+function withDeclaredSessions(workspacesData: SectionData, sessionsData: SectionData | undefined): SectionData {
+  if (sessionsData === undefined || workspacesData === null || typeof workspacesData !== 'object') {
+    return workspacesData;
+  }
+  const raw = workspacesData as { workspaces?: unknown };
+  if (!Array.isArray(raw.workspaces)) return workspacesData;
+  const cloned = {
+    ...workspacesData,
+    workspaces: raw.workspaces.map((entry) => {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+      const rec = entry as Record<string, unknown>;
+      return {
+        ...rec,
+        ...(Array.isArray(rec.sessionIds) ? { sessionIds: [...rec.sessionIds] } : {}),
+      };
+    }),
+  } as SectionData;
+  declareBundledSessionsInWorkspaces(sessionsData, cloned);
+  return cloned;
 }
 
 /**

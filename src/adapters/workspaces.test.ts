@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkspacesAdapter, isCreatableWorkspacePath, isSystemReservedPath, SYSTEM_RESERVED_RULE } from './workspaces.ts';
+import { SessionsAdapter } from './sessions.ts';
 import { makeContext, makeImportContext } from './test-helpers.ts';
 import { applyPrefixMappings } from '../utils/paths.ts';
 import { projectKeyOf } from '../core/session-select.ts';
@@ -683,5 +684,133 @@ test('isSystemReservedPath：按段匹配（WindowsApps ≠ Windows、/etcetera 
   assert.equal(isSystemReservedPath('ops', 'linux'), null);
   assert.equal(isSystemReservedPath('C:ops', 'win32'), null);
 });
+
+/* ---------------- 跨路径映射后会话归属对齐（SessionsAdapter.finalizeApply → WorkspacesAdapter.finalizeImport） ---------------- */
+
+test('跨路径映射：SessionsAdapter.finalizeApply 归位后，WorkspacesAdapter.finalizeImport 能按目标 projectKey 登记包内会话', async () => {
+  const srcPath = 'D:\\work\\proj';
+  const dstPath = '/home/bob/proj';
+  const srcKey = projectKeyOf(srcPath);
+  const dstKey = projectKeyOf(dstPath);
+  assert.notEqual(srcKey, dstKey);
+
+  const dst = makeContext('linux', '/home/bob');
+  const relocated: Array<{ from: string; to: string }> = [];
+  const attached: Array<[string, string]> = [];
+  dst.sessions = {
+    readLogCwd: () => srcPath,
+    rewriteLogDir: async () => ({ ok: true, rewritten: ['session.v3.jsonl.zstd'] }),
+    relocateDir: async (dirRel: string, targetKey: string) => {
+      relocated.push({ from: dirRel, to: targetKey });
+      return { moved: true, from: dirRel, to: `${targetKey}/${IN_BUNDLE_DIR}` };
+    },
+  };
+  dst.workspace.attachSession = async (workspaceId: string, sessionId: string) => {
+    attached.push([workspaceId, sessionId]);
+  };
+
+  const sessionRel = `${srcKey}/${IN_BUNDLE_DIR}/session.v3.jsonl.zstd`;
+  const rec: WorkspaceRecord = { id: 'ws-mapped', path: dstPath, title: 'Proj', sessionIds: [] };
+  const sections = new Map<string, unknown>([
+    ['workspaces', { version: 1, workspaces: [rec] }],
+    ['sessions', { version: 1, files: [sessionFile(srcKey, IN_BUNDLE_DIR)] }],
+  ]);
+  const ctx = makeImportContext(dst, sections);
+  ctx.pathMappings = [{ oldPrefix: srcPath, newPrefix: dstPath, appliesTo: ['workspaces'] }];
+
+  const wsAdapter = new WorkspacesAdapter();
+  const sessAdapter = new SessionsAdapter();
+  await wsAdapter.applyItem(createItemFor('ws-mapped'), ctx);
+  await sessAdapter.applyItem({
+    id: `sessions:${sessionRel}`, kind: 'Create', adapter: 'sessions',
+    description: 'x', severity: 'info', target: { adapter: 'sessions', ref: sessionRel },
+  }, ctx);
+  await sessAdapter.finalizeApply(ctx);
+  const results = await wsAdapter.finalizeImport(ctx);
+
+  assert.deepEqual(relocated, [{ from: `${srcKey}/${IN_BUNDLE_DIR}`, to: dstKey }]);
+  assert.deepEqual(attached, [['ws-mapped', IN_BUNDLE_DIR]], '即使源工作区 sessionIds 为空，跨路径映射后也必须能登记进目标工作区');
+  assert.equal(results[0]?.ok, true);
+  assert.match(results[0]?.message ?? '', /已把 1 个会话登记进该工作区/);
+});
+
+test('跨路径映射：包内会话登记失败时仍按 inBundle 报错，不误归类成包外会话', async () => {
+  const srcPath = 'D:\\work\\proj';
+  const dstPath = '/home/bob/proj';
+  const srcKey = projectKeyOf(srcPath);
+
+  const dst = makeContext('linux', '/home/bob');
+  dst.sessions = {
+    readLogCwd: () => srcPath,
+    rewriteLogDir: async () => ({ ok: true, rewritten: ['session.v3.jsonl.zstd'] }),
+    relocateDir: async (dirRel: string, targetKey: string) => ({ moved: true, from: dirRel, to: `${targetKey}/${IN_BUNDLE_DIR}` }),
+  };
+  dst.workspace.attachSession = async () => {
+    throw new Error('session persistence holds no such session');
+  };
+
+  const sessionRel = `${srcKey}/${IN_BUNDLE_DIR}/session.v3.jsonl.zstd`;
+  const rec: WorkspaceRecord = { id: 'ws-mapped', path: dstPath, title: 'Proj', sessionIds: [IN_BUNDLE_ID] };
+  const sections = new Map<string, unknown>([
+    ['workspaces', { version: 1, workspaces: [rec] }],
+    ['sessions', { version: 1, files: [sessionFile(srcKey, IN_BUNDLE_DIR)] }],
+  ]);
+  const ctx = makeImportContext(dst, sections);
+  ctx.pathMappings = [{ oldPrefix: srcPath, newPrefix: dstPath, appliesTo: ['workspaces'] }];
+
+  const wsAdapter = new WorkspacesAdapter();
+  const sessAdapter = new SessionsAdapter();
+  await wsAdapter.applyItem(createItemFor('ws-mapped'), ctx);
+  await sessAdapter.applyItem({
+    id: `sessions:${sessionRel}`, kind: 'Create', adapter: 'sessions',
+    description: 'x', severity: 'info', target: { adapter: 'sessions', ref: sessionRel },
+  }, ctx);
+  await sessAdapter.finalizeApply(ctx);
+  const results = await wsAdapter.finalizeImport(ctx);
+
+  assert.equal(results[0]?.ok, false, '包内会话登记失败不得吞成成功');
+  assert.equal(results[0]?.warning, true);
+  assert.match(results[0]?.message ?? '', /1 个本次导入的会话未能登记/);
+  assert.doesNotMatch(results[0]?.message ?? '', /不在此备份包内/);
+});
+
+test('跨路径映射：relocateDir 失败回滚时，不把未归位会话误归到目标工作区', async () => {
+  const srcPath = 'D:\\work\\proj';
+  const dstPath = '/home/bob/proj';
+  const srcKey = projectKeyOf(srcPath);
+
+  const dst = makeContext('linux', '/home/bob');
+  const attached: string[] = [];
+  dst.sessions = {
+    readLogCwd: () => srcPath,
+    rewriteLogDir: async () => ({ ok: true, rewritten: ['session.v3.jsonl.zstd'] }),
+    relocateDir: async () => ({ moved: false, reason: 'locked' }),
+  };
+  dst.workspace.attachSession = async (_wsId: string, sessionId: string) => {
+    attached.push(sessionId);
+  };
+
+  const sessionRel = `${srcKey}/${IN_BUNDLE_DIR}/session.v3.jsonl.zstd`;
+  const rec: WorkspaceRecord = { id: 'ws-mapped', path: dstPath, title: 'Proj', sessionIds: [] };
+  const sections = new Map<string, unknown>([
+    ['workspaces', { version: 1, workspaces: [rec] }],
+    ['sessions', { version: 1, files: [sessionFile(srcKey, IN_BUNDLE_DIR)] }],
+  ]);
+  const ctx = makeImportContext(dst, sections);
+  ctx.pathMappings = [{ oldPrefix: srcPath, newPrefix: dstPath, appliesTo: ['workspaces'] }];
+
+  const wsAdapter = new WorkspacesAdapter();
+  const sessAdapter = new SessionsAdapter();
+  await wsAdapter.applyItem(createItemFor('ws-mapped'), ctx);
+  await sessAdapter.applyItem({
+    id: `sessions:${sessionRel}`, kind: 'Create', adapter: 'sessions',
+    description: 'x', severity: 'info', target: { adapter: 'sessions', ref: sessionRel },
+  }, ctx);
+  await sessAdapter.finalizeApply(ctx);
+  await wsAdapter.finalizeImport(ctx);
+
+  assert.deepEqual(attached, [], '归位失败并回滚后，不应把会话误当作已归位到目标 projectKey');
+});
+
 
 

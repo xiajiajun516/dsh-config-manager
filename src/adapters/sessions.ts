@@ -66,6 +66,30 @@ const writtenSessionFiles = new WeakMap<ImportContext, number>();
  * 与 `writtenSessionFiles` 同样以 ImportContext 为键：宿主每个进程只建一次 adapters。 */
 const writtenSessionUnits = new WeakMap<ImportContext, Set<string>>();
 
+/**
+ * 本次导入中实际改写首帧/归位目录后的会话单元最终 projectKey（`<源 projectKey>/<会话目录>` → `<目标 projectKey>`）。
+ *
+ * 为什么需要它：PathMapper 只改写 workspaces[].path，不改写 sessions.files[].relativePath；
+ * 跨路径映射或位置护栏归位后，`WorkspacesAdapter.finalizeImport` 若仍拿目标机 `projectKeyOf(rec.path)`
+ * 去查未改写的 `bundledSessionDirs(sessions)` 必然查空，导致未在源机 sessionIds 里的会话漏登记、
+ * 且包内会话登记失败被误归类成包外会话。按 ImportContext 隔离，与 writtenSessionUnits 同生命周期。
+ */
+const relocatedSessionProjectKeys = new WeakMap<ImportContext, Map<string, string>>();
+
+function recordRelocatedProjectKey(ctx: ImportContext, unit: string, projectKey: string): void {
+  let map = relocatedSessionProjectKeys.get(ctx);
+  if (map === undefined) {
+    map = new Map<string, string>();
+    relocatedSessionProjectKeys.set(ctx, map);
+  }
+  map.set(unit, projectKey);
+}
+
+/** 读取本次导入中已改写/归位会话单元的最终 projectKey 映射（供 workspaces.finalizeImport 对齐归属）。 */
+export function resolvedSessionProjectKeys(ctx: ImportContext): ReadonlyMap<string, string> | undefined {
+  return relocatedSessionProjectKeys.get(ctx);
+}
+
 /** 比对预算：条数 + 总字节（体检是分析阶段的附加只读动作，不许把导入前分析拖成分钟级）。 */
 const COMPARE_MAX_UNITS = 200;
 const COMPARE_MAX_BYTES = 64 * 1024 * 1024;
@@ -1503,6 +1527,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
             });
             continue;
           }
+          recordRelocatedProjectKey(ctx, unit, expectedMapped);
         }
         // 注册表内存里可能仍是旧 cwd（改写后 attachSession 会拿旧值校验）→ 尽力刷新，但失败
         // **必须说出来**：索引没刷新时列表里仍是旧路径，用户会以为会话没搬/丢了。这是一条
@@ -1524,6 +1549,7 @@ export class SessionsAdapter extends FileCollectionAdapter {
       if (current === expected) continue;
       const moved = await store.relocateDir(dirRel, expected);
       if (moved.moved) {
+        recordRelocatedProjectKey(ctx, unit, expected);
         results.push({ ok: true, message: ctx.msg('import.sessionRelocated', { unit, from: current, to: expected }) });
       } else if (moved.reason === 'unavailable' && !(await this.unitOnTargetDisk(ctx, unit))) {
         // ui-F1：目录在目标机上根本不存在 ⇒ 本次没有它的数据（用户取消勾选 / 未写盘）。

@@ -1500,12 +1500,14 @@ export class SyncEngine {
   async hasLocalChanges(): Promise<boolean> {
     const state = await loadSyncState(this.stateDir, this.fsx, this.msg);
     const exporter = this.sectionExport(); // 同一实例：sessions 既当分区又当白名单来源，否则会导两遍（AUD-E1）
+    const adapters = this.candidateAdapters();
+    const withSessions = adapters.some((a) => a.id === 'sessions');
     return hasLocalSectionChanges({
       state,
-      adapters: this.candidateAdapters(),
+      adapters,
       ctx: this.ctx,
       scanner: this.scanner,
-      exportSection: (a) => exporter.forBaseline(a, this.baselineSessions),
+      exportSection: (a) => exporter.forBaseline(a, this.baselineSessions, withSessions),
     });
   }
 

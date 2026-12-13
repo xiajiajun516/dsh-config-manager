@@ -20,6 +20,7 @@ import { validateJsonSection } from './json-section.ts';
 import { projectKeyOf } from '../core/session-meta.ts';
 // issue #45 ③：本次导入**真正带数据**的会话（按 cwd 目录键归属到工作区）
 import { bundledSessionDirs, sessionIdKey } from '../core/session-select.ts';
+import { resolvedSessionProjectKeys } from './sessions.ts';
 
 /**
  * 可安全创建的绝对目录路径（issue #45 已知缺口①）。
@@ -376,7 +377,7 @@ export class WorkspacesAdapter implements ConfigAdapter<WorkspacesSection> {
     // 旧构建导出的包更是**根本不含**用户勾选那几次对话的 id —— 只按记录的 sessionIds 登记，那几次对话在
     // 目标机上就永远显示不出来（真机复现：3 次对话导入后全部不可见）。所以这里额外按「包内实际带了数据的
     // 会话」登记一遍，属于对旧包/第三方导出器的向后兼容兜底。
-    const bundled = bundledSessionDirs(ctx.sections.get('sessions'));
+    const bundled = resolveBundledSessionDirs(ctx.sections.get('sessions'), resolvedSessionProjectKeys(ctx));
     const results: ApplyResult[] = [];
     for (const rec of data.workspaces) {
       const note = await registerImportedSessions(ctx, rec, bundled.get(projectKeyOf(rec.path)));
@@ -448,6 +449,36 @@ export class WorkspacesAdapter implements ConfigAdapter<WorkspacesSection> {
       }
     });
   }
+}
+
+/**
+ * 结合本次导入会话收尾（SessionsAdapter.finalizeApply）实际改写/归位后的 projectKey，
+ * 把包内会话的归属映射对齐到目标机路径，避免跨路径映射后 `bundled.get(projectKeyOf(rec.path))` 查空。
+ */
+function resolveBundledSessionDirs(
+  sessionsData: unknown,
+  relocated: ReadonlyMap<string, string> | undefined,
+): Map<string, Map<string, string>> {
+  const byProject = bundledSessionDirs(sessionsData);
+  if (relocated === undefined || relocated.size === 0) return byProject;
+  for (const [unit, nextKey] of relocated) {
+    const slash = unit.indexOf('/');
+    if (slash <= 0) continue;
+    const prevKey = unit.slice(0, slash);
+    const dirName = unit.slice(slash + 1);
+    if (prevKey === nextKey || dirName === '') continue;
+    const bare = sessionIdKey(dirName);
+    const fromBucket = byProject.get(prevKey);
+    const actualDir = fromBucket?.get(bare) ?? dirName;
+    if (fromBucket !== undefined) {
+      fromBucket.delete(bare);
+      if (fromBucket.size === 0) byProject.delete(prevKey);
+    }
+    const toBucket = byProject.get(nextKey) ?? new Map<string, string>();
+    toBucket.set(bare, actualDir);
+    byProject.set(nextKey, toBucket);
+  }
+  return byProject;
 }
 
 /** 一个待登记会话：同一会话在注册表与日志 header 里可能写成两种形态，两种都要试。 */

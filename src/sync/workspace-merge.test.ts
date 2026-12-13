@@ -9,6 +9,14 @@ import assert from 'node:assert/strict';
 
 import { mergeWorkspacesSection } from './workspace-merge.ts';
 import { merge as mergeSections } from './merge.ts';
+import { SectionExporter, packageSectionData } from './section-export.ts';
+import { hashSection } from './sync-state.ts';
+import { makeContext } from '../adapters/test-helpers.ts';
+import { WorkspacesAdapter } from '../adapters/workspaces.ts';
+import { SessionsAdapter } from '../adapters/sessions.ts';
+import { projectKeyOf } from '../core/session-meta.ts';
+import { zhMsg } from '../core/messages.ts';
+import { createSecretScanner } from '../security/secret-scanner.ts';
 import type { SectionData, WorkspaceRecord, WorkspacesSection } from '../schema/types.ts';
 
 function ws(records: WorkspaceRecord[]): WorkspacesSection {
@@ -215,4 +223,76 @@ test('#180 形状不对的字段（非数组）按「读不到」处理，不抛
   );
   assert.ok(out !== undefined);
   assert.deepEqual(asWs(out.merged).archivedSessionIds, ['s1', 's7'], '坏值当读不到，取读得到的那侧');
+});
+
+/* ---------------- 同步导出侧 workspaces ↔ sessions 归属自洽 ---------------- */
+
+async function setupSectionExportEnv() {
+  const wsPath = '/home/alice/proj';
+  const key = projectKeyOf(wsPath);
+  const ctx = makeContext('linux', '/home/alice');
+  ctx.workspace.records.set('ws-1', {
+    id: 'ws-1',
+    path: wsPath,
+    title: 'Proj',
+    sessionIds: [],
+  });
+  await ctx.fs.writeFile(
+    `sessions/${key}/session-aaa/session.v3.jsonl.zstd`,
+    new TextEncoder().encode('fake-zstd-payload'),
+  );
+  const workspaces = new WorkspacesAdapter();
+  const sessions = new SessionsAdapter();
+  const scanner = createSecretScanner();
+  const env = {
+    ctx,
+    adapters: [workspaces, sessions],
+    scanner,
+    cache: null,
+    msg: zhMsg,
+  };
+  return { env, workspaces, sessions, scanner };
+}
+
+test('SectionExporter: pushSections 同时带 sessions + workspaces 时自动补声明 workspaces.sessionIds', async () => {
+  const { env, workspaces, sessions } = await setupSectionExportEnv();
+  const exporter = new SectionExporter(env);
+  const res = await exporter.pushSections([workspaces, sessions], { includeSecrets: false });
+  const section = res.sections.workspaces as WorkspacesSection | undefined;
+  assert.ok(section);
+  assert.deepEqual(section.workspaces[0]?.sessionIds, ['session-aaa']);
+});
+
+test('SectionExporter: 仅导出 workspaces（不含 sessions）时不修改 sessionIds', async () => {
+  const { env, workspaces } = await setupSectionExportEnv();
+  const exporter = new SectionExporter(env);
+  const res = await exporter.pushSections([workspaces], { includeSecrets: false });
+  const section = res.sections.workspaces as WorkspacesSection | undefined;
+  assert.ok(section);
+  assert.deepEqual(section.workspaces[0]?.sessionIds, []);
+});
+
+test('SectionExporter: pushSections / localSections / appliedSections / forBaseline 四出口 workspaces hash 完全同源', async () => {
+  const { env, workspaces, sessions, scanner } = await setupSectionExportEnv();
+  const pushed = await new SectionExporter(env).pushSections([workspaces, sessions], { includeSecrets: false });
+  const local = await new SectionExporter(env).localSections(new Set(['workspaces', 'sessions']));
+  const applied = await new SectionExporter(env).appliedSections(['workspaces', 'sessions']);
+  const baselineSection = await new SectionExporter(env).forBaseline(workspaces, undefined, true);
+  const baselineData = packageSectionData({
+    adapter: workspaces,
+    data: baselineSection.data as SectionData,
+    includeSecrets: false,
+    scanner,
+  }).data;
+
+  assert.ok(pushed.sections.workspaces);
+  assert.ok(local.sections.workspaces);
+  assert.ok(applied?.workspaces);
+  assert.deepEqual((pushed.sections.workspaces as WorkspacesSection).workspaces[0]?.sessionIds, ['session-aaa']);
+  assert.deepEqual((baselineData as WorkspacesSection).workspaces[0]?.sessionIds, ['session-aaa']);
+
+  const pushedHash = hashSection(pushed.sections.workspaces);
+  assert.equal(hashSection(local.sections.workspaces), pushedHash, 'localSections 必须与 pushSections 同 hash');
+  assert.equal(hashSection(applied.workspaces), pushedHash, 'appliedSections 必须与 pushSections 同 hash');
+  assert.equal(hashSection(baselineData), pushedHash, 'forBaseline（hasLocalChanges 口径）必须与 pushSections 同 hash');
 });

@@ -171,6 +171,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **跨机路径映射与同步搬迁后，会话不再漏挂到工作区变成「未分组」**：跨路径映射或自动重定基导入时，会话归位后的目标目录键现已同步用于工作区登记，且同步推送时也会自动把本轮带走的会话补声明到所属工作区（未归位成功或登记失败仍如实提示）。
+  **Sessions migrated across path mappings or via Sync no longer fall into "Ungrouped"**: workspace attachment after import now follows the relocated session directory key produced by path mapping or automatic rebasing, and Sync pushes now declare bundled sessions in their owning workspaces automatically (while still reporting any failed relocation or attachment honestly).
+
 - **插件数据与插件大文件分区现在真的会同步**：此前这两类分区扫描出来恒为 0 个文件，界面看着「没有改动」，实际从没上传过；现在按声明目录逐个对象比对。
   **Plugin data and plugin large-file sections now actually sync**: these sections used to scan as zero files, so the UI showed "no changes" while nothing was ever uploaded; objects are now compared one by one against the declared directories.
 
