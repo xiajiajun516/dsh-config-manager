@@ -9,7 +9,7 @@
  * 它们要证的是**判定**（失败与冲突如何记账），替身能精确制造「写失败」「读到的内容变了」。
  */
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -24,7 +24,7 @@ import type {
   SyncProvider,
 } from '../contracts.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import { createSectionExecutor } from './executor.ts'
+import { createSectionExecutor, makeAdapterSectionSource } from './executor.ts'
 import { advanceLocalBaseline } from './landed-baseline.ts'
 import type { LocalSectionSource } from './executor.ts'
 import type { DetailedLister } from './executor.ts'
@@ -36,6 +36,7 @@ import { defaultGitExec } from '../../git/git-transport.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { SyncTransportError } from '../../transport.ts'
 import type { SectionId } from '../../../schema/types.ts'
+import type { HostContext } from '../../../core/types.ts'
 
 const ITEM: SectionPlanItem = { sectionId: 'settings', providerId: 'provider-a' }
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text)
@@ -653,4 +654,134 @@ test('l) BUG-14：listing 报来的物理域摘要不得被当成对象身份（
   assert.equal(landed.remoteHash, hashBytes(enc(body)), '记录里的远端身份必须是明文域摘要')
   assert.equal(inner.writeCalls(), 0, '内容已一致 ⇒ 一次远端都不写')
   assert.equal(new TextDecoder().decode(local.store.get(path)), body, '本机字节不得被覆盖')
+})
+
+/* ------------------------------------------------------------ BUG-17：本机落盘目标的围栏 */
+
+/** 记录型门面：根固定，写入按「根内相对路径」记账（不碰真盘）。 */
+function recordingFs(root: string): {
+  readonly fs: unknown
+  readonly written: Map<string, Uint8Array>
+  readonly removed: string[]
+} {
+  const files = new Map<string, Uint8Array>()
+  const written = new Map<string, Uint8Array>()
+  const removed: string[] = []
+  const abs = (rel: string): string => `${root}/${rel}`
+  const fs = {
+    async readFile(rel: string): Promise<Uint8Array> {
+      const hit = files.get(abs(rel))
+      if (hit === undefined) throw Object.assign(new Error(`ENOENT: ${rel}`), { code: 'ENOENT' })
+      return hit
+    },
+    async exists(rel: string): Promise<boolean> {
+      return files.has(abs(rel))
+    },
+    async writeFile(rel: string, data: Uint8Array): Promise<void> {
+      files.set(abs(rel), data)
+      written.set(rel, data)
+    },
+    async remove(rel: string): Promise<void> {
+      files.delete(abs(rel))
+      removed.push(rel)
+    },
+  }
+  return { fs, written, removed }
+}
+
+test('n) BUG-17：pluginData 是 osHome 根 ⇒ 落到 ~ 的门面，不落 $DSH_HOME', async () => {
+  const dshHome = 'C:/fake/dsh-home'
+  const osHome = 'C:/fake/user-home'
+  const dsh = recordingFs(dshHome)
+  const home = recordingFs(osHome)
+  const host = { homeDir: dshHome, osHomeDir: osHome, fs: dsh.fs, homeFs: home.fs } as unknown as HostContext
+  const source = makeAdapterSectionSource({ adapters: [], host })
+
+  await source.writeObject!('pluginData', '.mnemon/data/x.db', enc('db'), null)
+
+  assert.deepEqual([...home.written.keys()], ['.mnemon/data/x.db'], 'osHome 分区必须落在系统 home 门面')
+  assert.equal(dsh.written.size, 0, '写进 $DSH_HOME 会落在错误位置，并让 self 的可比内容哈希对不上')
+})
+
+test('o) BUG-17：保留内部路径（v2 状态 / 快照 / 锁）拒绝写与删，self 的合法配置仍放行', async () => {
+  const dshHome = 'C:/fake/dsh-home'
+  const dsh = recordingFs(dshHome)
+  const host = {
+    homeDir: dshHome,
+    osHomeDir: 'C:/fake/user-home',
+    fs: dsh.fs,
+    homeFs: recordingFs('C:/fake/user-home').fs,
+  } as unknown as HostContext
+  const source = makeAdapterSectionSource({ adapters: [], host })
+  const body = enc('{}')
+
+  await assert.rejects(
+    () => source.writeObject!('self', 'dsh-config-manager/sync/v2/baseline/x.json', body, null),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, 'LOCAL_TARGET_REJECTED')
+      assert.match((error as Error).message, /reserved internal path/)
+      return true
+    },
+    'v2 自己的状态目录不得被镜像对象写进来',
+  )
+  await assert.rejects(
+    () => source.removeObject!('self', 'dsh-config-manager/snapshots/x.bin', hashBytes(enc('x'))),
+    /reserved internal path/,
+  )
+  assert.equal(dsh.written.size, 0, '被拒的写一个字节都不落盘')
+  assert.deepEqual(dsh.removed, [], '被拒的删一次都不执行')
+
+  // 反向自检：不能因为加了围栏就把 self 的合法对象一起拦掉。
+  await source.writeObject!('self', 'dsh-config-manager/sync/sync-selection.json', body, null)
+  assert.ok(dsh.written.has('dsh-config-manager/sync/sync-selection.json'))
+})
+
+test('p) BUG-17：base 目录被换成 junction ⇒ 写被拒，绝不跟着逃出根', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'dcm-bug17-home-'))
+  const outside = await mkdtemp(join(tmpdir(), 'dcm-bug17-outside-'))
+  try {
+    // Windows 上目录 junction 不需要管理员权限；POSIX 上就是普通目录链接。
+    await symlink(outside, join(home, 'skills'), 'junction')
+
+    const diskFs = {
+      async readFile(rel: string): Promise<Uint8Array> {
+        return new Uint8Array(await readFile(join(home, rel)))
+      },
+      async exists(rel: string): Promise<boolean> {
+        try {
+          await stat(join(home, rel))
+          return true
+        } catch {
+          return false
+        }
+      },
+      async writeFile(rel: string, data: Uint8Array): Promise<void> {
+        await writeFile(join(home, rel), data)
+      },
+      async remove(rel: string): Promise<void> {
+        await rm(join(home, rel), { force: true })
+      },
+    }
+    const host = { homeDir: home, osHomeDir: home, fs: diskFs, homeFs: diskFs } as unknown as HostContext
+    const source = makeAdapterSectionSource({ adapters: [], host })
+
+    await assert.rejects(
+      () => source.writeObject!('skills', 'skills/a.md', enc('pwn'), null),
+      (error: unknown) => {
+        assert.equal((error as { code?: string }).code, 'LOCAL_TARGET_REJECTED')
+        assert.match((error as Error).message, /unsafe target/)
+        return true
+      },
+      '祖先目录是 junction ⇒ 真实落点在根外，必须拒绝',
+    )
+    await assert.rejects(
+      async () => {
+        await stat(join(outside, 'a.md'))
+      },
+      '根外一个字节都不许出现',
+    )
+  } finally {
+    await rm(home, { recursive: true, force: true })
+    await rm(outside, { recursive: true, force: true })
+  }
 })

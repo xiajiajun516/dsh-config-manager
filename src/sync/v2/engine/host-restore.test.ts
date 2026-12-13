@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -264,4 +264,43 @@ test('A10 removeLocalObject：hash 匹配时留安全副本并删文件；hash �
   const oldHash = `sha256:${createHash('sha256').update(OLD).digest('hex')}` as const;
   await restore.removeLocalObject(REL, oldHash);
   assert.equal(removedPath, REL);
+});
+
+test('BUG-17：osHome 分区的对象按 fsForPath 走系统 home 门面，不读 $DSH_HOME', async () => {
+  const home = await makeTempDirForTest('dcm-restore-dsh-');
+  const osHome = await makeTempDirForTest('dcm-restore-oshome-');
+  const syncDir = await makeTempDirForTest('dcm-restore-sync-');
+  const rel = 'pluginData/.mnemon/data/x.db';
+  const bytes = Buffer.from('db', 'utf8');
+  const hash = `sha256:${createHash('sha256').update(bytes).digest('hex')}` as const;
+  await mkdir(join(osHome, 'pluginData', '.mnemon', 'data'), { recursive: true });
+  await writeFile(join(osHome, rel), bytes);
+
+  const base = { homeDir: home, profile: 'web', syncDir };
+  // 旧行为：只有一个门面 ⇒ 在 osHome 分区上恒判「不存在」，如实报 precondition-failed（绝不静默当删除成功）。
+  const withoutRouting = makeHostRestoreVersion({ ...base, fs: homeFs(home) });
+  await assert.rejects(
+    () => withoutRouting.removeLocalObject(rel, hash),
+    (error: unknown) => (error as { code?: string }).code === 'version-precondition-failed',
+  );
+
+  // 注入按分区的门面 ⇒ 读到系统 home，删除落在系统 home 的那份文件上。
+  const deletedFromOsHome: string[] = [];
+  const withRouting = makeHostRestoreVersion({
+    ...base,
+    fs: homeFs(home),
+    fsForPath: (path) =>
+      path.startsWith('pluginData/')
+        ? homeFs(osHome, {
+          remove: async (rel) => {
+            deletedFromOsHome.push(rel);
+            await rm(join(osHome, rel), { force: true });
+          },
+        })
+        : homeFs(home),
+  });
+  await withRouting.removeLocalObject(rel, hash);
+  assert.deepEqual(deletedFromOsHome, [rel], '删除必须走系统 home 门面');
+  const stillThere = await stat(join(osHome, rel)).then(() => true, () => false);
+  assert.equal(stillThere, false, '系统 home 的那份文件已被删除');
 });

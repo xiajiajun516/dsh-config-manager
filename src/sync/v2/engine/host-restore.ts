@@ -47,6 +47,17 @@ export interface HostRestoreFs {
 
 export interface HostRestoreOptions {
   readonly fs: HostRestoreFs
+  /**
+   * BUG-17：按对象路径取「该对象所属分区自己的门面」。
+   *
+   * `pluginData` / `pluginAssets` 的根是**系统 home**（`sectionFileRoot() === 'osHome'`），
+   * 其余分区是 `$DSH_HOME`。只拿一个 `fs` 去恢复，会把 osHome 分区的对象写进 `$DSH_HOME`
+   * ——看起来成功、实际写错位置（审计 BUG-17 的形态）。根选择只走 `core/backup.ts` 的
+   * `sectionFileRoot` / `fsForSection`：调用方知道分区，就按分区注入这里。
+   *
+   * 缺省 = 旧行为（一律用 `fs`），保持既有调用方不变；**新增调用方必须注入**。
+   */
+  readonly fsForPath?: (path: ObjectPath) => HostRestoreFs
   /** `$DSH_HOME` 绝对路径（`makeRestoreExecutor` 的 `absPath` 与 profile 目录推导用）。 */
   readonly homeDir: string
   readonly profile: string
@@ -122,6 +133,8 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
         }).readObjectBytes
       : null)
 
+  const fsOf = options.fsForPath ?? ((): HostRestoreFs => options.fs)
+
   // 只给 fileRestore 分支用得到的那一小块；其余字段缺失不会在该分支被读取。
   const restoreHost = {
     fs: options.fs,
@@ -148,11 +161,12 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
   }
 
   async function rollback(path: ObjectPath, previous: Uint8Array | null): Promise<void> {
+    const fs = fsOf(path)
     if (previous === null) {
-      await options.fs.remove(path)
+      await fs.remove(path)
       return
     }
-    await options.fs.writeFile(path, previous)
+    await fs.writeFile(path, previous)
   }
 
   async function restoreJsonSection(
@@ -220,8 +234,11 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
       return await restoreJsonSection(jsonSection, path, hash, bytes)
     }
 
-    const existed = await options.fs.exists(path)
-    const previous = existed ? new Uint8Array(await options.fs.readFile(path)) : null
+    // BUG-17：noop 判定必须读**该分区自己的根**；读 $DSH_HOME 会在 osHome 分区上恒判「不存在」，
+    // 于是每轮都把对象重写一遍（并留下 pre-restore 安全副本），看似成功其实写错位置。
+    const targetFs = fsOf(path)
+    const existed = await targetFs.exists(path)
+    const previous = existed ? new Uint8Array(await targetFs.readFile(path)) : null
     if (previous !== null && sha256Hex(previous) === hash.slice('sha256:'.length)) {
       return { path, hash, action: 'noop', safetyCopy: null }
     }
@@ -233,7 +250,11 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     await writeFile(join(txDir, blobRel), bytes)
 
     try {
-      const executor = makeRestoreExecutor(txDir, restoreHost, options.profile)
+      const executor = makeRestoreExecutor(
+        txDir,
+        { ...restoreHost, fs: fsOf(path) } as unknown as HostContext,
+        options.profile,
+      )
       const report = await executeRestorePlan({
         snapshotId: 'sync-v2-restore',
         createdAt: new Date(now()).toISOString(),
@@ -289,11 +310,13 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     if (jsonSectionOf(path) !== null) {
       throw new SyncV2SourceError('restore-write-failed', `json section object cannot be deleted as raw file: ${path}`)
     }
-    const exists = await options.fs.exists(path)
+    // BUG-17：删除前的存在/内容复核同样必须读该分区自己的根。
+    const targetFs = fsOf(path)
+    const exists = await targetFs.exists(path)
     if (!exists) {
       throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found absent`)
     }
-    const current = new Uint8Array(await options.fs.readFile(path))
+    const current = new Uint8Array(await targetFs.readFile(path))
     const currentHash: ContentHash = `sha256:${sha256Hex(current)}`
     if (currentHash !== expectedHash) {
       throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found ${currentHash}`)
@@ -303,7 +326,7 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     const preDir = join(options.syncDir, 'v2', 'restore-tx', tokenId, 'pre-restore')
     await mkdir(preDir, { recursive: true })
     await writeFile(join(preDir, basename(path)), current)
-    await options.fs.remove(path)
+    await targetFs.remove(path)
   }
 
   return {

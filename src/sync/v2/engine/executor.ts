@@ -31,6 +31,11 @@ import { removeGuarded, writeGuarded } from '../providers/write-guard.ts';
 import { SyncTransportError } from '../../transport.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import type { DomainHashRef } from '../security/integrity.ts';
+import { relative, resolve, sep } from 'node:path';
+import { osHomeDirOf, resolveFileTargetWithFs } from '../../../core/backup.ts';
+import type { FileSystemFacade } from '../../../core/types.ts';
+import { createTargetSafetyChecker } from '../../../utils/target-safety.ts';
+import { isReservedInternalRel, normalizePath } from '../../../utils/paths.ts';
 import { mergeObject } from '../core/merge.ts';
 import { createLocalScanner } from './scan.ts';
 import type { LocalScanSectionSurface } from './scan.ts';
@@ -893,6 +898,88 @@ export async function applyJsonSectionPayload(
  * 字节只 export 一次并缓存：同一次 scan 里 `listRelPaths` 与 `readBytes` 问的是同一份数据，
  * 二次 export 会让「hash 用 A 份、写入用 B 份」——那正是 R-02 要灭的错位。
  */
+/* ------------------------------------------------------------ BUG-17：本机落盘目标的围栏 */
+
+/**
+ * v2 自己的状态目录（`<syncDir>/v2/**`，含分档案作用域）。
+ *
+ * 为什么单独列：`isReservedInternalRel()` 收的是控制面（快照 / 事务 / 锁 / safe-mode / vault），
+ * 不含 v2 状态目录本身；而 v2 的账本、基线、队列全在这一层，一旦被镜像对象写进来，
+ * 下一次同步就不是「配置不一致」，而是「状态被投毒」。
+ */
+const V2_STATE_REL = /^dsh-config-manager\/(?:sync|sync-profiles\/[^/]+)\/v2(?:\/|$)/;
+
+/** 本机落盘目标的拒绝码（与 `atomic-write` 的 `SYMLINK_REJECTED`、`IMPORT_PATH_ESCAPE` 同族不同源）。 */
+export const LOCAL_TARGET_REJECTED_CODE = 'LOCAL_TARGET_REJECTED' as const;
+
+function localTargetRejected(section: SectionId, path: ObjectPath, reason: string): SyncTransportError {
+  return new SyncTransportError(`refusing to touch local object ${path} in ${section}: ${reason}`, {
+    kind: 'protocol',
+    retryable: false,
+    code: LOCAL_TARGET_REJECTED_CODE,
+  });
+}
+
+/** 目标该落在哪个根：`osHome` 分区是系统 home，其余是 `$DSH_HOME`（取最长前缀，避免 homeDir 嵌在 osHome 里时判错）。 */
+function rootAbsOf(host: HostContext, abs: string): string | null {
+  const candidates = [osHomeDirOf(host), host.homeDir]
+    .filter((entry) => typeof entry === 'string' && entry !== '')
+    .map((entry) => resolve(entry))
+    .sort((left, right) => right.length - left.length);
+  for (const candidate of candidates) {
+    if (abs === candidate || abs.startsWith(`${candidate}${sep}`)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * 一个本机对象路径的落盘目标：**门面 + 根内相对路径**，并且三处围栏都在这里合上。
+ *
+ * BUG-17 的三条缺陷都源于「写路径自己猜」：
+ * 1. 根：`pluginData` / `pluginAssets` 的根是**系统 home**（`sectionFileRoot()`），拿 `host.fs`
+ *    （`$DSH_HOME`）去写会落进错误目录，还会让 `self` 的 `comparableContent` 哈希对不上；
+ *    根选择只走 `core/backup.ts` 的 `resolveFileTargetWithFs`（`fsForSection` 内部按
+ *    `sectionFileRoot` 选门面，osHome 缺 `homeFs` 时**显式抛错**而不是退回 `ctx.fs`）。
+ * 2. symlink / junction：门面写入口的 `symlink: 'reject'` 只挡**目标自身**那一段；祖先目录被换成
+ *    链接（含 Windows junction）仍能逃出根。判据用 `utils/target-safety.ts` 的单一实现。
+ * 3. 保留内部路径：落在 `$DSH_HOME` 的控制面（快照 / 事务 / 锁 / safe-mode / vault）与 v2 状态目录
+ *    一律拒绝 —— 远端对象不得改写本机的同步账本。
+ */
+function localTargetOf(
+  host: HostContext,
+  section: SectionId,
+  objectPath: ObjectPath,
+): { readonly fs: FileSystemFacade; readonly rel: string; readonly abs: string; readonly rootAbs: string } {
+  const base = resolveSyncV2ObjectBase(section);
+  const basePath = base === null || base === undefined
+    ? ''
+    : base.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+  const ref = basePath !== '' && objectPath.startsWith(`${basePath}/`)
+    ? objectPath.slice(basePath.length + 1)
+    : objectPath;
+
+  const { fs, abs } = resolveFileTargetWithFs(host, section, ref);
+  const rootAbs = rootAbsOf(host, abs);
+  if (rootAbs === null) {
+    throw localTargetRejected(section, objectPath, 'target is outside both the DSH home and the OS home');
+  }
+
+  const homeAbs = resolve(host.homeDir);
+  if (abs === homeAbs || abs.startsWith(`${homeAbs}${sep}`)) {
+    const relToHome = normalizePath(relative(homeAbs, abs));
+    if (isReservedInternalRel(relToHome) || V2_STATE_REL.test(relToHome)) {
+      throw localTargetRejected(section, objectPath, `reserved internal path ${relToHome}`);
+    }
+  }
+
+  const denied = createTargetSafetyChecker(rootAbs)(abs);
+  if (denied !== null) {
+    throw localTargetRejected(section, objectPath, `unsafe target (${denied})`);
+  }
+
+  return { fs, rel: normalizePath(relative(rootAbs, abs)), abs, rootAbs };
+}
+
 export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): LocalSectionSource {
   const surfaceOf = makeSectionSurfaceOf({
     adapters: options.adapters,
@@ -963,14 +1050,16 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
         return;
       }
 
-      const exists = await options.host.fs.exists(path);
-      const currentHash = exists ? hashBytes(new Uint8Array(await options.host.fs.readFile(path))) : null;
+      // BUG-17：根由分区决定（osHome 分区是 `~`），门面与相对路径都从这里取；
+      // 目标自身/祖先的 symlink 与保留内部路径已在 `localTargetOf` 里判完。
+      const target = localTargetOf(options.host, section, path);
+      const exists = await target.fs.exists(target.rel);
+      const currentHash = exists ? hashBytes(new Uint8Array(await target.fs.readFile(target.rel))) : null;
       if (currentHash !== expectedHash) {
         throw providerConflict('local', path, `local file ${path} changed before write`);
       }
-      await options.host.fs.writeFile(path, body);
+      await target.fs.writeFile(target.rel, body, { symlink: 'reject' });
     },
-
     async removeObject(
       section: SectionId,
       path: ObjectPath,
@@ -980,13 +1069,14 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
       if (!isFileSection(section)) {
         throw unsupportedCapability('local', 'delete', `cannot remove whole json section object: ${section}`);
       }
-      const exists = await options.host.fs.exists(path);
+      const target = localTargetOf(options.host, section, path);
+      const exists = await target.fs.exists(target.rel);
       if (!exists) return;
-      const currentHash = hashBytes(new Uint8Array(await options.host.fs.readFile(path)));
+      const currentHash = hashBytes(new Uint8Array(await target.fs.readFile(target.rel)));
       if (currentHash !== expectedHash) {
         throw providerConflict('local', path, `local file ${path} changed before delete`);
       }
-      await options.host.fs.remove(path);
+      await target.fs.remove(target.rel);
     },
   };
 }
