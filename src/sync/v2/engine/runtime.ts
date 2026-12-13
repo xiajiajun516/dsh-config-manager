@@ -166,8 +166,15 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       code: 'channel-unconfigured',
     })
   }
-  // P0-04 红线：v2 尚未接入端到端对象加密，检测到通道已配置加密密码时必须 fail-closed 拒绝，
-  // 绝不允许把用户期望加密的配置明文推送到远端或落盘明文账本。
+  // P0-04 红线（SYNC-BUSY-07）。**不变量是「配了加密密码就绝不明文同步」，不是「配了就一律拒绝」**：
+  //  · 加密能力**就绪**（密码可取 + cipher 可建）→ 走真加密通道（`wrapEncryptedProvider`），**不抛**；
+  //  · 加密能力**不可用**（密码槽位空 / cipher 初始化失败）→ **必须 fail-closed 拒绝**，绝不允许把
+  //    用户期望加密的内容明文推送到远端或落盘明文账本。
+  //
+  // 错误码映射（不许静默变普通失败）：接上真加密通道后，原 `encrypted-channel-unsupported`
+  // （含义是「v2 还没有加密能力」）已不成立；不可用分支改用更精确的 `credential-missing`
+  // —— 它指明「是凭据槽位的问题」，而不是「通道不支持加密」。两个都是 `SyncTransportError.code`
+  // 上的稳定机器码，调用方可判别。
   const encrypted = await isHostChannelEncrypted({
     syncDir: options.syncDir,
     credentials: options.credentials,
@@ -184,6 +191,8 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
     })
     if (resolvedCipher === null) {
+      // 加密能力不可用 ⇒ 拒绝明文（P0-04 红线）。`credential-missing` 是稳定机器码：
+      // 见上方映射说明，原码 `encrypted-channel-unsupported` 的语义（「没有加密能力」）已被真加密通道取代。
       throw new SyncTransportError('encrypted sync channel requires password in credentials slot', {
         kind: 'auth',
         retryable: false,
