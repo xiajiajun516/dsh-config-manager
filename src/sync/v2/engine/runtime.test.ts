@@ -31,6 +31,7 @@ import { hashBytes } from '../core/handlers/conflict.ts'
 import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeOptions } from './runtime.ts'
+import { createBaselineStore } from './baseline-store.ts'
 import type { LocalSectionSource } from './executor.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
 import type { SectionId } from '../../../schema/types.ts'
@@ -66,6 +67,70 @@ function localSource(): LocalSectionSource {
       }
     },
   }
+}
+
+const enc = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+/** 一份清单：给定文件表 ⇒ 同 hash 的 objects（本机/远端/基线三面都用它对齐）。 */
+function snapshotOf(files: Record<string, string>, overrides: Partial<ManifestV2> = {}): ManifestV2 {
+  const objects: Record<string, ObjectEntry> = {}
+  for (const [path, text] of Object.entries(files)) {
+    const bytes = enc(text)
+    objects[path] = { path, hash: hashBytes(bytes), size: bytes.byteLength, kind: 'file' }
+  }
+  return { ...emptyRemoteManifest(), objects, ...overrides }
+}
+
+/**
+ * 可写本机面（pull 会写它、跟随删除会删它）。
+ *
+ * CAS 语义与生产 `makeAdapterSectionSource` 一致：摘要不符就抛 `local-changed-during-sync`，
+ * 绝不静默覆盖 —— 否则「本机改动是否被吞」根本测不出来。
+ */
+function mutableLocalSource(initial: Record<string, string>): {
+  readonly source: LocalSectionSource
+  readonly store: Map<string, Uint8Array>
+} {
+  const store = new Map<string, Uint8Array>()
+  for (const [path, text] of Object.entries(initial)) store.set(path, enc(text))
+
+  const localChanged = (path: string): never => {
+    throw new SyncTransportError(`local object changed during sync: ${path}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'local-changed-during-sync',
+    })
+  }
+
+  const source: LocalSectionSource = {
+    async scan(_section: SectionId) {
+      const objects: Record<string, ObjectEntry> = {}
+      for (const [path, bytes] of store) {
+        objects[path] = { path, hash: hashBytes(bytes), size: bytes.byteLength, kind: 'file' }
+      }
+      return {
+        manifest: snapshotOf({}, { objects, groupId: 'local', providerId: 'local', deviceId: 'device-a' }),
+        async read(path: ObjectPath): Promise<Uint8Array> {
+          const bytes = store.get(path)
+          if (bytes === undefined) throw new Error(`missing local object: ${path}`)
+          return bytes
+        },
+      }
+    },
+    async writeObject(_section, path, body, expectedHash): Promise<void> {
+      const current = store.get(path)
+      const actual = current === undefined ? null : hashBytes(current)
+      if (actual !== expectedHash) localChanged(path)
+      store.set(path, body)
+    },
+    async removeObject(_section, path, expectedHash): Promise<void> {
+      const current = store.get(path)
+      if (current === undefined) return
+      if (hashBytes(current) !== expectedHash) localChanged(path)
+      store.delete(path)
+    },
+  }
+  return { source, store }
 }
 
 interface FakeProvider extends SyncProvider {
@@ -633,5 +698,108 @@ test('h) 观测吃同一个 provider 栈：不再自建裸 provider（BUG-14）'
     }
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('l) PROBE-03 反向断言：连续两次 pull 后，未推送的本机新建与本地编辑 100% 完好', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  // 本机：a.md 被本地改过（未推送），另有一个本地新建（未推送）。
+  const local = mutableLocalSource({
+    ...shared,
+    'settings/a.md': 'A1-local-edit',
+    'settings/local-new.md': 'LOCAL-NEW',
+  })
+  const baseline = snapshotOf(shared)
+  const remoteManifest = snapshotOf(shared)
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+    // 远端真的持有这些对象字节：不摆进去，「远端没有」就会被读成「远端删了」，测的就不是 PROBE-03 了。
+    for (const [path, text] of Object.entries(shared)) harness.provider.seed(path, enc(text))
+
+    for (let round = 0; round < 2; round += 1) {
+      await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+      const report = await runtime.runOnce()
+      const tasks = await runtime.queue.list()
+      const detail = JSON.stringify({ report, tasks })
+      assert.equal(report.failed, 0, `第 ${round + 1} 轮 pull 不得失败 :: ${detail}`)
+      assert.equal(report.succeeded, 1, `第 ${round + 1} 轮 pull 必须跑完一条任务 :: ${detail}`)
+
+      // 每一轮之后、以及第二轮之后都要完好 —— 这正是 PROBE-03 在旧实现上被删掉/回滚的时点。
+      assert.equal(
+        new TextDecoder().decode(local.store.get('settings/local-new.md')),
+        'LOCAL-NEW',
+        `第 ${round + 1} 轮 pull 不得删除未推送的本机新建文件`,
+      )
+      assert.equal(
+        new TextDecoder().decode(local.store.get('settings/a.md')),
+        'A1-local-edit',
+        `第 ${round + 1} 轮 pull 不得把本地编辑回滚成远端旧版`,
+      )
+    }
+
+    // 基线也不许把这些未推送内容记成「双端一致」（BUG-02 的根因就在这一步）。
+    const after = await runtime.baseline()
+    assert.ok(after !== null)
+    assert.equal(after.objects['settings/local-new.md'], undefined, '未推送的本机新建绝不进基线')
+    assert.equal(after.objects['settings/a.md']?.hash, hashBytes(enc('A0')), '本地编辑不覆盖基线条目')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('m) pull 保留的本机编辑，下一轮必须走「单侧本机改 → push」，不得再进三方合并（永不收敛）', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+    'settings/d.md': 'D0',
+  }
+  const local = mutableLocalSource({ ...shared, 'settings/a.md': 'A1-local-edit' })
+  const baseline = snapshotOf(shared)
+  const remoteManifest = snapshotOf(shared)
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+    // 同上：远端必须真的持有这些对象字节，否则「远端没有」会被读成「远端删了」。
+    for (const [path, text] of Object.entries(shared)) harness.provider.seed(path, enc(text))
+
+    // 第一轮 pull：本机单侧改、远端未动 ⇒ 保留本机，基线不推进。
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    assert.equal((await runtime.runOnce()).succeeded, 1)
+    assert.equal(new TextDecoder().decode(local.store.get('settings/a.md')), 'A1-local-edit')
+
+    // 第二轮 bidirectional：相对基线只有本机改了 ⇒ 必须 push 上去。
+    // 若基线被「扫本机现状」污染（旧 BUG-02），这里会判成 in-sync，远端永远收不到这次编辑。
+    await runtime.enqueue({ sections: ['settings'], direction: 'bidirectional', trigger: 'manual' })
+    assert.equal((await runtime.runOnce()).succeeded, 1)
+    assert.equal(
+      new TextDecoder().decode(harness.provider.peek('settings/a.md')),
+      'A1-local-edit',
+      '本机单侧改动必须在下一轮推上去，而不是被当成「双方都已一致」永远留在本机',
+    )
+    const after = await runtime.baseline()
+    assert.equal(after?.objects['settings/a.md']?.hash, hashBytes(enc('A1-local-edit')), '推成功后基线才推进到新 hash')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
   }
 })
