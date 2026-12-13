@@ -30,6 +30,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- **同步设置支持按插件与目录细选「插件数据」与「插件资产」**：在「同步内容」弹窗中可直接分别展开「插件数据」与「插件资产」行，按插件与数据目录逐项勾选要手动同步的范围（首次启用时自动沿用定时备份的勾选，后续与备份互不影响；自动同步仍不带插件数据与资产），并移除底部重复的旧占位入口。
+  **Per-plugin and per-directory selection for Plugin Data and Plugin Assets in Sync settings**: the "Sync content" dialog now expands the "Plugin data" and "Plugin assets" rows inline into separate plugin-to-directory trees for manual sync (seeding once from scheduled backup selections on first enable while evolving independently thereafter, and staying excluded from auto-sync), replacing the old bottom placeholder entry.
+
 - **Sync v1 → v2 升级隔离与全套兼容性护栏落地**：Sync v2 远端默认启用独立命名空间（Git 独立分支 `dsh-sync-v2`、WebDAV/S3 `/v2` 隔离前缀、Gist `-v2` 前缀），防止老版本采纳拒收与双数据面分裂；v2 通道现已支持密码加密同步与 16 MiB 大对象自动分块，突破 64 MiB 单对象上限；同时新增前后端版本不一致重启提醒、Gist 通道附件分区前置禁选、三段式迁移受控重建出口与多设备旧版兼容过滤。
   **Sync v1-to-v2 upgrade isolation and full compatibility guardrails**: Sync v2 now isolates remote storage by default (dedicated `dsh-sync-v2` Git branch, `/v2` prefix for WebDAV/S3, and `-v2` prefix for Gist) to prevent legacy `adopt` rejections and split-brain sync; v2 now supports password-encrypted channels and automatic 16 MiB object chunking beyond the 64 MiB cap, alongside host/UI version mismatch banners, upfront Gist attachment guards, three-phase migration reset exits, and multi-device legacy peer checks.
 
@@ -38,6 +41,39 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **二进制/不可读冲突详情现展示三侧只读内容指纹**：当冲突文件无法按文本预览时，详情区在诚实提示的基础上展示本地、远端与共同祖先的截断内容哈希，便于辨别版本差异。
   **Read-only content hashes for unreadable/binary conflict details**: when a conflicted file cannot be rendered as text, the detail panel now displays truncated content hashes for local, remote, and ancestor sides alongside the unreadable notice.
+
+- **「为什么没删这个插件」在结果里逐条说清**：恢复/同步的应用结果新增「保留的插件（N）」一节，按原因逐条列出（本机改过版本、备份插件自身、外壳层条目、开关没开、本机没装），版本改过的还能看到 `0.5.1 → 0.5.3` 的方向；远端仍装着的折成一句汇总；整节可一次复制核对。（issue [#176](https://github.com/xiajiajun516/dsh-config-manager/issues/176)）
+  **"Why wasn't this plugin removed" is now answered line by line**: a restore/sync result gains a "Plugins kept (N)" section listing each one with its reason (changed locally, the backup plugin itself, shell-layer entry, switch off, not installed here), with the `0.5.1 → 0.5.3` direction when the version really moved; plugins still installed remotely fold into one summary line, and the whole section copies in one go.
+
+- **插件数据目录声明（v1）**：插件作者可以给每个数据目录起名、给一个稳定编号、只挑几个子目录备份、标成「必须有」；子目录可以嵌套，也可以用配置文件或环境变量搬到父目录之外甚至另一块盘，系统目录、符号链接根与跨机器路径不匹配一律拒绝。
+  **Plugin data-directory declarations (v1)**: plugin authors can name each data directory, give it a stable id, back up only chosen subfolders and mark one as required; child entries nest, and a child can be relocated outside its parent — or onto another drive — via config or an environment variable, while system directories, symlink roots and cross-machine path mismatches are refused.
+
+- **声明变了、写坏了、插件不在了，都会点名**：插件数据区域改名仍算同一份数据，导出报告会点明「这次的声明和上次不一样」；某条规则写错（多一个斜杠、以斜杠开头、含 `..`、把 `~/.xxx` 当路径）只跳过它自己，报告点名是哪条、为什么；插件卸载后声明目录仍留在磁盘上会提示「数据仍在但没进本次备份」，按插件配置解析目录失败也会说清原因并回退到声明路径继续收集；多个来源指向同一个物理目录时按内置来源优先收敛，并点名谁胜出。
+  **A changed declaration, a malformed one, or an uninstalled plugin is always named**: a renamed area still counts as the same data and the export report says the declaration changed; a malformed rule (a trailing slash, a leading slash, `..`, or `~/.xxx` written as a path) is skipped on its own while the rest of the declaration still applies, with the report naming which entry and why; an uninstalled plugin whose data directory is still on disk is reported as "data still there but not in this backup", a failed dynamic-path read falls back to the declared path with its cause stated, and when several sources point at one physical directory, built-in sources win and the report names the winner.
+
+- **定时备份可以按树勾选到底**：可按分组勾选分区、一键恢复默认，展开「插件数据目录 / 插件大文件」后能精确选某个插件的特定目录（例如只备份记忆数据而不带走其他插件配置）；勾上历史会话后还能同时带上被引用的附件并限制最近会话数量。
+  **Scheduled backups can be picked down to the leaf**: tick sections by group or reset to defaults, expand plugin data dirs / plugin large files to choose one specific area (memory data without other plugins' configs), and when sessions are included you can also take the attachments they reference and cap how many recent sessions to keep.
+
+- **记忆数据默认跟着备份走**：记忆与文档现在随定时备份和默认导出一起走，不再需要手动勾「第三方插件数据」才带上——以前勾了又会顺带把壁纸、机器人工作区一起带走。（issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163)）
+  **Memory data now travels by default**: memory and documents go with a scheduled backup and a default export instead of needing "third-party plugin data" ticked by hand — which used to drag wallpapers and the bot workspace along with them. (issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163))
+
+- **备份勾选按数据身份记（默认关闭）**：打开后目录改名或搬家不再丢勾选；切换前会先预览「多少旧勾选跟着走、多少无法映射」，旧的路径勾选会自动映射到新身份。
+  **Backup selections keyed by data identity (off by default)**: once enabled, renaming or moving a directory no longer drops your selection, and the switch first previews how many saved selections move with the data or cannot be mapped; existing path-based selections migrate to the new identities automatically.
+
+- **离线命令行补了两件事**：`dcm backup` 能收插件数据目录并按插件自己声明的区域收集，非法或越界的声明跳过并逐条告警、绝不静默少收；`dcm doctor` 让插件作者在发布前离线体检数据目录声明，逐条给出第几条、哪个字段、原因与改法。
+  **Two additions to the offline CLI**: `dcm backup` now collects plugin data directories by each plugin's own declared areas — skipping invalid or out-of-bounds declarations with a warning per item instead of quietly collecting less — and `dcm doctor` lets authors audit declarations before release, naming the entry index, the field, the reason and the suggested fix.
+
+- **没进备份的东西会当场说清**：导出界面直接列出三类可动作提示——规则写错了、位置被环境变量改写、主目录外的位置还没授权——并说明怎么改配置才生效。
+  **What did not make it into a backup is stated right there**: the export view lists three actionable cases — an invalid rule, a location overridden by an environment variable, a path outside your home directory that is not authorized — with the fix that makes it take effect.
+
+- **备份包带一份插件数据归属清单**：导入前自动核对本机是否装了对应插件、声明位置是否已经改变，并逐条提示未匹配项；没有这份清单的旧包照常导入。
+  **Backup bundles carry a plugin-data inventory**: before importing, the tool checks whether each plugin is installed locally and whether its declared path has changed, listing every mismatch — while older bundles without the inventory still import as before.
+
+- **恢复可以一键反悔**：恢复快照时会同步写出一份不含文件内容明文的回退计划，误恢复能一步还原到恢复前；恢复还会保存并还原文件权限位与修改时间，旧快照照常通过完整性校验。
+  **A restore can be undone in one step**: restoring now writes a revert plan with no plaintext file contents so a mistaken restore rolls back in one step, and snapshots preserve and restore file permissions and modification times while older snapshots still pass integrity checks.
+
+- **恢复中途失败不再留半新半旧（默认关闭）**：打开后先在暂存区写完并校验每一块内容，提交时同一区域内一旦中途失败即整体回退；代价是恢复期间会临时多占一份待恢复数据的磁盘空间。
+  **A restore that fails midway no longer leaves half-new, half-old state (off by default)**: once enabled, payloads are staged and verified before commit and any mid-area failure rolls that area back cleanly, at the cost of temporarily using up to double disk space for the restored files.
 
 ### 🔧 变更 · Changed
 
@@ -128,41 +164,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **同步单个对象上限 64 MiB**：超出的对象立刻报错并写明超了多少，不会被硬塞进内存——一个超大附件拖不到整个后台。
   **Single synced objects are capped at 64 MiB**: an oversized object is refused right away with the actual size instead of being loaded into memory, so one huge attachment cannot drag the whole backend down.
 
-### 🆕 新增 · Added
-
-- **「为什么没删这个插件」在结果里逐条说清**：恢复/同步的应用结果新增「保留的插件（N）」一节，按原因逐条列出（本机改过版本、备份插件自身、外壳层条目、开关没开、本机没装），版本改过的还能看到 `0.5.1 → 0.5.3` 的方向；远端仍装着的折成一句汇总；整节可一次复制核对。（issue [#176](https://github.com/xiajiajun516/dsh-config-manager/issues/176)）
-  **"Why wasn't this plugin removed" is now answered line by line**: a restore/sync result gains a "Plugins kept (N)" section listing each one with its reason (changed locally, the backup plugin itself, shell-layer entry, switch off, not installed here), with the `0.5.1 → 0.5.3` direction when the version really moved; plugins still installed remotely fold into one summary line, and the whole section copies in one go.
-
-- **插件数据目录声明（v1）**：插件作者可以给每个数据目录起名、给一个稳定编号、只挑几个子目录备份、标成「必须有」；子目录可以嵌套，也可以用配置文件或环境变量搬到父目录之外甚至另一块盘，系统目录、符号链接根与跨机器路径不匹配一律拒绝。
-  **Plugin data-directory declarations (v1)**: plugin authors can name each data directory, give it a stable id, back up only chosen subfolders and mark one as required; child entries nest, and a child can be relocated outside its parent — or onto another drive — via config or an environment variable, while system directories, symlink roots and cross-machine path mismatches are refused.
-
-- **声明变了、写坏了、插件不在了，都会点名**：插件数据区域改名仍算同一份数据，导出报告会点明「这次的声明和上次不一样」；某条规则写错（多一个斜杠、以斜杠开头、含 `..`、把 `~/.xxx` 当路径）只跳过它自己，报告点名是哪条、为什么；插件卸载后声明目录仍留在磁盘上会提示「数据仍在但没进本次备份」，按插件配置解析目录失败也会说清原因并回退到声明路径继续收集；多个来源指向同一个物理目录时按内置来源优先收敛，并点名谁胜出。
-  **A changed declaration, a malformed one, or an uninstalled plugin is always named**: a renamed area still counts as the same data and the export report says the declaration changed; a malformed rule (a trailing slash, a leading slash, `..`, or `~/.xxx` written as a path) is skipped on its own while the rest of the declaration still applies, with the report naming which entry and why; an uninstalled plugin whose data directory is still on disk is reported as "data still there but not in this backup", a failed dynamic-path read falls back to the declared path with its cause stated, and when several sources point at one physical directory, built-in sources win and the report names the winner.
-
-- **定时备份可以按树勾选到底**：可按分组勾选分区、一键恢复默认，展开「插件数据目录 / 插件大文件」后能精确选某个插件的特定目录（例如只备份记忆数据而不带走其他插件配置）；勾上历史会话后还能同时带上被引用的附件并限制最近会话数量。
-  **Scheduled backups can be picked down to the leaf**: tick sections by group or reset to defaults, expand plugin data dirs / plugin large files to choose one specific area (memory data without other plugins' configs), and when sessions are included you can also take the attachments they reference and cap how many recent sessions to keep.
-
-- **记忆数据默认跟着备份走**：记忆与文档现在随定时备份和默认导出一起走，不再需要手动勾「第三方插件数据」才带上——以前勾了又会顺带把壁纸、机器人工作区一起带走。（issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163)）
-  **Memory data now travels by default**: memory and documents go with a scheduled backup and a default export instead of needing "third-party plugin data" ticked by hand — which used to drag wallpapers and the bot workspace along with them. (issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163))
-
-- **备份勾选按数据身份记（默认关闭）**：打开后目录改名或搬家不再丢勾选；切换前会先预览「多少旧勾选跟着走、多少无法映射」，旧的路径勾选会自动映射到新身份。
-  **Backup selections keyed by data identity (off by default)**: once enabled, renaming or moving a directory no longer drops your selection, and the switch first previews how many saved selections move with the data or cannot be mapped; existing path-based selections migrate to the new identities automatically.
-
-- **离线命令行补了两件事**：`dcm backup` 能收插件数据目录并按插件自己声明的区域收集，非法或越界的声明跳过并逐条告警、绝不静默少收；`dcm doctor` 让插件作者在发布前离线体检数据目录声明，逐条给出第几条、哪个字段、原因与改法。
-  **Two additions to the offline CLI**: `dcm backup` now collects plugin data directories by each plugin's own declared areas — skipping invalid or out-of-bounds declarations with a warning per item instead of quietly collecting less — and `dcm doctor` lets authors audit declarations before release, naming the entry index, the field, the reason and the suggested fix.
-
-- **没进备份的东西会当场说清**：导出界面直接列出三类可动作提示——规则写错了、位置被环境变量改写、主目录外的位置还没授权——并说明怎么改配置才生效。
-  **What did not make it into a backup is stated right there**: the export view lists three actionable cases — an invalid rule, a location overridden by an environment variable, a path outside your home directory that is not authorized — with the fix that makes it take effect.
-
-- **备份包带一份插件数据归属清单**：导入前自动核对本机是否装了对应插件、声明位置是否已经改变，并逐条提示未匹配项；没有这份清单的旧包照常导入。
-  **Backup bundles carry a plugin-data inventory**: before importing, the tool checks whether each plugin is installed locally and whether its declared path has changed, listing every mismatch — while older bundles without the inventory still import as before.
-
-- **恢复可以一键反悔**：恢复快照时会同步写出一份不含文件内容明文的回退计划，误恢复能一步还原到恢复前；恢复还会保存并还原文件权限位与修改时间，旧快照照常通过完整性校验。
-  **A restore can be undone in one step**: restoring now writes a revert plan with no plaintext file contents so a mistaken restore rolls back in one step, and snapshots preserve and restore file permissions and modification times while older snapshots still pass integrity checks.
-
-- **恢复中途失败不再留半新半旧（默认关闭）**：打开后先在暂存区写完并校验每一块内容，提交时同一区域内一旦中途失败即整体回退；代价是恢复期间会临时多占一份待恢复数据的磁盘空间。
-  **A restore that fails midway no longer leaves half-new, half-old state (off by default)**: once enabled, payloads are staged and verified before commit and any mid-area failure rolls that area back cleanly, at the cost of temporarily using up to double disk space for the restored files.
-
 ### 🐛 修复 · Fixed
 
 - **同步页「取消」真正能中止本轮同步**：点下去按钮立刻转为「正在取消…」并停用，不再被正在跑的那一轮挡住；中止后如实提示「已取消」（写出过几个分区会说数量、已写入的不回滚），取消请求没送达时给出明确错误而不是静默无反应。
@@ -231,12 +232,19 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **两台机器之间同步后，归档与置顶状态不再静默丢掉**：远程同步勾选「工作区」分区后，另一台机器上新增的归档与置顶会一起过来，落地后归档列表与置顶顺序都对得上，不再出现「本机归档 78 条、拉过来还是 0 条」。（issue [#180](https://github.com/xiajiajun516/dsh-config-manager/issues/180)）
   **Archived and pinned sessions now survive a cross-machine sync**: with the workspaces section selected for remote sync, sessions archived or pinned on the other machine arrive as well, so the archive list and pin order match after landing instead of "78 archived here, still 0 there".
 
-
 - **基线太旧时，「跟随远端删除插件」不再一声不响**：有分区连续两轮没落地，同步面板就直接说「基线过期：本轮不会执行跟随远端删除」，并列出是哪几个分区、各几轮，不再让人以为删除指令已经生效。（issue [#178](https://github.com/xiajiajun516/dsh-config-manager/issues/178)）
   **A stale baseline no longer makes follow-remote deletion fail silently**: once sections have gone two consecutive rounds without landing, the sync panel states that the baseline is stale and that follow-remote deletion will not run this round, naming which sections and for how many rounds.
 
 - **目标机现在能分清「文件被剥空」和「本来就没有」**：源机因为文件命中凭据而脱敏、或整份不带出时，同步下行结果会逐条说明是哪个分区、哪个路径、属于脱敏还是排除及原因码；加密快照本来就不携带这份清单，如实报「未知」而不推测。本机保存的快照副本与祖先副本也不再把这个清单弄丢。（issue [#168](https://github.com/xiajiajun516/dsh-config-manager/issues/168)）
   **The receiving machine can now tell "stripped for credentials" from "never there"**: when the source machine redacts a file or leaves it out because it matched a credential, the sync result names the section, the path, whether it was redacted or excluded, and the reason code; encrypted snapshots never carry that list and are reported as unknown instead of guessed. The local snapshot copy and the baseline copy no longer lose the list either.
+
+### 🗑️ 移除 · Removed
+
+- **产物库里不再出现「置顶」**：快照行没有置顶徽章、展开后也没有「置顶：是/否」那一行——这个动作早就下线了，留着痕迹只会让人以为点了有用。
+  **The artifact library no longer shows "Pinned"**: snapshot rows carry no pinned badge and the expanded details no longer list a pinned state, because the action itself was retired long ago and the leftover traces only suggested it still did something.
+
+- **不再把 dsh-ops 的 `~/.fastctx/` 当作插件数据采集**：那是它早期后台组件留下的旧目录，当前版本从不读写它，收进备份只会带上一份永不更新的旧数据。
+  **`~/.fastctx/` is no longer collected as dsh-ops plugin data**: it is a leftover from its earlier background component, the current version never reads or writes it, and packing it only carried a copy of stale data.
 
 ### 🔐 安全 · Security
 
@@ -248,14 +256,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **恢复与导入的写盘保护**：恢复在写盘那一刻复查目标及中间目录是否被换成链接，命中风险立即中止该项并标记待处理；导入文件类配置时同样拒绝写入链接目标；导入与恢复都不再能覆盖同步设置与云同步配置；手动与定时导出、离线备份（只读预演除外）、备份计划与同步配置的写入共用一个环境互斥锁，导出超时也会等后台写完并清掉临时明文包再放锁。
   **Write-time protection for restore and import**: restore re-checks right before writing that neither the target nor an intermediate directory was swapped for a link, halting and flagging that item if unsafe; importing file collections also rejects symlink targets; neither import nor restore can overwrite sync and cloud-sync configuration; and exports, offline backups (except read-only dry runs), backup schedules and sync-config writes share one environment lock, where a timed-out export waits for its background write and cleans up temporary plaintext archives before releasing it.
-
-### 🗑️ 移除 · Removed
-
-- **产物库里不再出现「置顶」**：快照行没有置顶徽章、展开后也没有「置顶：是/否」那一行——这个动作早就下线了，留着痕迹只会让人以为点了有用。
-  **The artifact library no longer shows "Pinned"**: snapshot rows carry no pinned badge and the expanded details no longer list a pinned state, because the action itself was retired long ago and the leftover traces only suggested it still did something.
-
-- **不再把 dsh-ops 的 `~/.fastctx/` 当作插件数据采集**：那是它早期后台组件留下的旧目录，当前版本从不读写它，收进备份只会带上一份永不更新的旧数据。
-  **`~/.fastctx/` is no longer collected as dsh-ops plugin data**: it is a leftover from its earlier background component, the current version never reads or writes it, and packing it only carried a copy of stale data.
 
 ## [0.13.0] - 2026-11-29
 
