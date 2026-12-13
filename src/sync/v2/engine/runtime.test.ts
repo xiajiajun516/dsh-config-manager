@@ -24,10 +24,11 @@ import type {
   SyncProvider,
 } from '../contracts.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import type { HostContext } from '../../../core/types.ts'
+import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import { SyncTransportError } from '../../transport.ts'
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
+import { writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeOptions } from './runtime.ts'
 import type { LocalSectionSource } from './executor.ts'
@@ -347,5 +348,95 @@ test('f) 多分区首次 push 且远端 missing：全部 PASS 不互绊安全门
     assert.ok(baseline.objects['settings/a.json'] !== undefined)
   } finally {
     await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('g) 加密通道：SyncRunInput.encrypted 透传，manifest.sections[id].encrypted 为 true（BUG-12）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-enc-'))
+  const provider = fakeProvider()
+  // 真适配器：让 `makeAdapterSectionSource` 走真实分区扫描（分区摘要才会被写进基线）。
+  const adapter = {
+    id: 'skills',
+    displayName: 'Skills',
+    defaultIncluded: true,
+    portability: 'portable',
+    async export() {
+      return {
+        sectionId: 'skills',
+        data: { files: [] },
+        files: [{ relativePath: 'a.md', data: BODY }],
+        counts: { files: 1 },
+        warnings: [],
+      }
+    },
+  } as unknown as ConfigAdapter<unknown>
+  try {
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [adapter],
+      host: {} as HostContext,
+      // 加密通道的判据是「加密密码槽位有值」；密码只在内存派生密钥，不落盘、不回显。
+      credentials: {
+        resolve: async (ref: string) => (ref.includes('ENCRYPT') ? { value: 'secret-pass' } : undefined),
+      },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => fakeObserver(async () => ({ status: 'missing' })),
+    })
+    const [task] = await runtime.enqueue({ sections: ['skills'], direction: 'push' })
+    assert.ok(task !== undefined)
+    const request = await runtime.buildRequestFor(task)
+    assert.equal(request.encrypted, true, 'SyncRunInput.encrypted 必须来自通道加密态，不得缺省成 false')
+
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 1, '加密通道首推必须正常落地')
+    const baseline = await runtime.baseline()
+    assert.ok(baseline !== null)
+    assert.equal(
+      baseline.sections.skills?.encrypted,
+      true,
+      'BUG-12：加密通道的分区摘要必须说 encrypted: true（否则撤销账本按明文分区记账）',
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('h) 观测吃同一个 provider 栈：不再自建裸 provider（BUG-14）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-observer-'))
+  const provider = fakeProvider()
+  let factoryCalls = 0
+  try {
+    // 远端真相：清单 + 一个逻辑对象 + 一个分块物理块（裸 provider 会把块当逻辑对象）。
+    await provider.write('manifest.json', writeManifestV2(emptyRemoteManifest()))
+    await provider.write('settings/a.json', BODY)
+    await provider.write('chunks/aa', new Uint8Array([1, 2, 3]))
+
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => {
+        factoryCalls += 1
+        return provider
+      },
+      // 故意不给 observerFactory：走 `observerFor` 的真实分支。
+    })
+    const observation = await runtime.observe()
+    assert.equal(
+      observation.status,
+      'ok',
+      '观测必须落在注入的 provider 栈上；旧实现会另 new 一个 GitProvider 直接抛（工作副本不是 git 仓库）',
+    )
+    assert.equal(factoryCalls, 1, 'provider 栈只装配一次，观测不再自建第二个 provider')
+    if (observation.status === 'ok') {
+      assert.equal(observation.manifest.groupId, 'group-default', '清单读的是同一份远端对象')
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })

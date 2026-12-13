@@ -30,12 +30,10 @@ import { SyncTransportError } from '../../transport.ts'
 import { writeManifestV2 } from '../model/manifest.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
-import { createGitObserver } from '../providers/observe-git.ts'
-import { createS3Observer } from '../providers/observe-s3.ts'
-import { createWebDavObserver } from '../providers/observe-webdav.ts'
 import { createGistObserver } from '../providers/observe-gist.ts'
-import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts'
+import { SYNC_V2_MANIFEST_KEY, observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
+import type { DetailedListing } from '../providers/listing.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
@@ -120,27 +118,62 @@ export interface SyncV2Runtime {
   baseline(): Promise<ManifestV2 | null>
 }
 
-/** 按通道 kind 选 observer；没有 observer 的通道返回 `undefined`（如实缺失）。 */
+/**
+ * 按通道 kind 选 observer；没有 observer 的通道返回 `undefined`（如实缺失）。
+ *
+ * BUG-14：观测必须吃**同一个** provider 栈（`stack.provider`）。原先 git/webdav/s3 三个
+ * `createXxxObserver` 各自 `new` 一个裸 provider —— 那套没有分块层，`chunks/*` 会被当成
+ * 逻辑对象列进清单；加密通道下也没有解密层，只能靠 `openSealed` 旁路。层序与块命名空间
+ * 只允许 `composeProviderStack` 决定一次，所以这里改成在已建好的栈上装观测。
+ */
 function observerFor(
   spec: ProviderSpec,
+  provider: SyncProvider & DetailedListing,
   objectsPrefix: string | undefined,
   openSealed?: (blob: SealedBlob) => Promise<Uint8Array>,
 ): CapabilityAwareObserver | undefined {
-  const extra = {
-    ...(objectsPrefix === undefined ? {} : { objectsPrefix }),
-    ...(openSealed === undefined ? {} : { openSealed }),
-  }
   switch (spec.kind) {
     case 'git':
-      return createGitObserver({ ...spec, ...extra })
     case 'webdav':
-      return createWebDavObserver({ ...spec, ...extra })
     case 's3':
-      return createS3Observer({ ...spec, ...extra })
+      return observerOverProvider(provider, objectsPrefix, openSealed)
     case 'gist':
+      // gist 没有对象级清单，观测恒 `unsupported`；但仍要构造 provider，让「gistId 非法 /
+      // 令牌缺失」这类配置错误在装配期就暴露，而不是等用户点了同步才报。
       return createGistObserver({ ...spec, ...(openSealed === undefined ? {} : { openSealed }) })
     default:
       return undefined
+  }
+}
+
+/**
+ * 在已建好的 provider 栈上装观测器。
+ *
+ * `connect` 惰性一次（与通道 observer 原来的时序一致：真正可达性由三态观测自己证明）；
+ * 能力位由**实例**派生而不是手写，避免「provider 声明了什么」与「观测报了什么」不一致。
+ */
+function observerOverProvider(
+  provider: SyncProvider & DetailedListing,
+  objectsPrefix: string | undefined,
+  openSealed?: (blob: SealedBlob) => Promise<Uint8Array>,
+): CapabilityAwareObserver {
+  const capabilities = observerCapabilitiesOf(provider)
+  let connected = false
+  return {
+    capabilities: () => [...capabilities],
+    async observe() {
+      if (!connected) {
+        await provider.connect()
+        connected = true
+      }
+      return await observeRemote({
+        source: provider,
+        capabilities,
+        manifestKey: SYNC_V2_MANIFEST_KEY,
+        objectsPrefix: objectsPrefix ?? '',
+        ...(openSealed === undefined ? {} : { openSealed }),
+      })
+    },
   }
 }
 
@@ -219,7 +252,7 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   const provider = stack.provider
   const observer =
     options.observerFactory === undefined
-      ? observerFor(spec, options.objectsPrefix, openSealed)
+      ? observerFor(spec, provider, options.objectsPrefix, openSealed)
       : options.observerFactory(spec, options.objectsPrefix ?? '')
   const groupId = options.groupId ?? DEFAULT_BASELINE_GROUP
   const store: BaselineStore = createBaselineStore({
@@ -233,6 +266,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       host: options.host,
       ...(options.scope === undefined ? {} : { scope: options.scope }),
       ...(options.now === undefined ? {} : { now: options.now }),
+      // BUG-12：通道加密态必须进分区扫描，否则 `manifest.sections[id].encrypted` 说假话
+      // （撤销账本 `activeLocalChange` 的 `event.encrypted` 正是从分区摘要取的）。
+      encrypted,
     })
   // 执行器只认识一个 onProgress 回调；「它现在在跑哪条任务」由 runOnce 在每次 claim 后绑定。
   let activeProgress: ((event: SectionProgressEvent) => void) | undefined
@@ -343,6 +379,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       direction,
       baseline,
       remote,
+      // BUG-12：加密通道必须原样透传给编排层（`evaluateRemoteSafety` 的 R-02 sections
+      // 空集检查靠它生效），绝不缺省成 false 让密文通道按明文规则放行。
+      encrypted,
       plan: [{ sectionId, providerId: task.providerId ?? provider.id }],
     }
   }

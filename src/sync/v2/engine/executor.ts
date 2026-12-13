@@ -708,6 +708,11 @@ export interface AdapterSectionSourceOptions {
   /** 缺省 `local-device`（清单里的设备身份，不参与内容判定）。 */
   readonly deviceId?: DeviceId;
   readonly now?: () => number;
+  /**
+   * 通道加密态（BUG-12）：必须与 `SyncRunInput.encrypted` 同源。
+   * 缺省 `false` 会让 `manifest.sections[id].encrypted` 说假话，撤销账本按「明文分区」记账。
+   */
+  readonly encrypted?: boolean;
 }
 
 function assertSafeRelativePath(path: ObjectPath): void {
@@ -874,6 +879,8 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
     adapters: options.adapters,
     host: options.host,
     ...(options.scope === undefined ? {} : { scope: options.scope }),
+    // BUG-12：执行器侧的分区面必须与扫描侧同域，否则两边对同一分区说法不一致。
+    ...(options.encrypted === undefined ? {} : { encrypted: options.encrypted }),
   });
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>();
   for (const adapter of options.adapters) adapterById.set(adapter.id, adapter);
