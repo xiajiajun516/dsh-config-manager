@@ -957,6 +957,19 @@ test('BUG-09 journal 尾行完整但缺换行 ⇒ 补换行而不是截断（合
   assert.equal(anchor?.state, 'queued', '回放到 running 后由首开自愈归位');
   assert.ok((await fs.readFile(journalPath, 'utf8')).endsWith('\n'), '修复方式是补一个换行');
 
+  // ↑ 这一条 endsWith 只是代理判据，**单独不可信**：首开自愈会追一条 `recover` 行，
+  // 它自带 `\n`，于是「没补换行」的文件也以换行结尾（实测：关掉修复这条断言照样绿）。
+  // 真正的判据是「下一次追加没有被粘成中间行」——那才是用户可见的故障
+  // （粘出来的 `{claim}{recover}` 落在中间，再打开就是 queue-corrupt，队列永久打不开）。
+  await second.enqueue(taskInput('k-tail-newline-next'));
+  const third = open();
+  const rows = await third.list();
+  assert.equal(rows.length, 2, '粘行时这里会抛 queue-corrupt —— 两次入队都必须读得回来');
+  const repaired = await fs.readFile(journalPath, 'utf8');
+  for (const line of repaired.split('\n').filter((row) => row !== '')) {
+    assert.doesNotThrow(() => JSON.parse(line), `每一行都必须是完整 JSON（粘行即是坏行）：${line.slice(0, 48)}`);
+  }
+
   await fs.rm(dir, { recursive: true, force: true });
 });
 
