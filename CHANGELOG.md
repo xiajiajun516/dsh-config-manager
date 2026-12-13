@@ -48,43 +48,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **环境页重构为「健康 / 档案 / 空间」三子视图**：默认进入「健康」总览，顶部提供精简状态条与上次体检时刻，主体以 2×2 卡片直览布局归位、覆盖面体检、会话体检与工作区+会话回滚摘要并支持页内下钻；异常与救援态自动置顶展示；「空间」子视图拆分为「磁盘占用」自适应明细卡（按体积降序、三列对齐、精简策略标签、遗留数据独立分隔）与底部「释放空间」独立操作卡，档案页同步收紧布局。
   **Redesigned Environment page into Health / Profiles / Space**: opens on a clean Health dashboard with a top status bar (last check time, refresh, and low-profile rescue entry) and a 2×2 diagnostic summary grid (layout repair, coverage audit, session health, and workspace + session rollback) with in-page drill-down views; incidents and active rescue states surface at the top; the Space tab separates disk usage (size-descending, three-column aligned rows, concise policy labels, and a visually separated legacy block) from a dedicated bottom reclaim card, and Profiles is visually aligned.
 
-### 🆕 新增 · Added
-
-- **「为什么没删这个插件」在结果里逐条说清**：恢复/同步的应用结果新增「保留的插件（N）」一节，按原因逐条列出（本机改过版本、备份插件自身、外壳层条目、开关没开、本机没装），版本改过的还能看到 `0.5.1 → 0.5.3` 的方向；远端仍装着的折成一句汇总；整节可一次复制核对。（issue [#176](https://github.com/xiajiajun516/dsh-config-manager/issues/176)）
-  **"Why wasn't this plugin removed" is now answered line by line**: a restore/sync result gains a "Plugins kept (N)" section listing each one with its reason (changed locally, the backup plugin itself, shell-layer entry, switch off, not installed here), with the `0.5.1 → 0.5.3` direction when the version really moved; plugins still installed remotely fold into one summary line, and the whole section copies in one go.
-
-- **插件数据目录声明（v1）**：插件作者可以给每个数据目录起名、给一个稳定编号、只挑几个子目录备份、标成「必须有」；子目录可以嵌套，也可以用配置文件或环境变量搬到父目录之外甚至另一块盘，系统目录、符号链接根与跨机器路径不匹配一律拒绝。
-  **Plugin data-directory declarations (v1)**: plugin authors can name each data directory, give it a stable id, back up only chosen subfolders and mark one as required; child entries nest, and a child can be relocated outside its parent — or onto another drive — via config or an environment variable, while system directories, symlink roots and cross-machine path mismatches are refused.
-
-- **声明变了、写坏了、插件不在了，都会点名**：插件数据区域改名仍算同一份数据，导出报告会点明「这次的声明和上次不一样」；某条规则写错（多一个斜杠、以斜杠开头、含 `..`、把 `~/.xxx` 当路径）只跳过它自己，报告点名是哪条、为什么；插件卸载后声明目录仍留在磁盘上会提示「数据仍在但没进本次备份」，按插件配置解析目录失败也会说清原因并回退到声明路径继续收集；多个来源指向同一个物理目录时按内置来源优先收敛，并点名谁胜出。
-  **A changed declaration, a malformed one, or an uninstalled plugin is always named**: a renamed area still counts as the same data and the export report says the declaration changed; a malformed rule (a trailing slash, a leading slash, `..`, or `~/.xxx` written as a path) is skipped on its own while the rest of the declaration still applies, with the report naming which entry and why; an uninstalled plugin whose data directory is still on disk is reported as "data still there but not in this backup", a failed dynamic-path read falls back to the declared path with its cause stated, and when several sources point at one physical directory, built-in sources win and the report names the winner.
-
-- **定时备份可以按树勾选到底**：可按分组勾选分区、一键恢复默认，展开「插件数据目录 / 插件大文件」后能精确选某个插件的特定目录（例如只备份记忆数据而不带走其他插件配置）；勾上历史会话后还能同时带上被引用的附件并限制最近会话数量。
-  **Scheduled backups can be picked down to the leaf**: tick sections by group or reset to defaults, expand plugin data dirs / plugin large files to choose one specific area (memory data without other plugins' configs), and when sessions are included you can also take the attachments they reference and cap how many recent sessions to keep.
-
-- **记忆数据默认跟着备份走**：记忆与文档现在随定时备份和默认导出一起走，不再需要手动勾「第三方插件数据」才带上——以前勾了又会顺带把壁纸、机器人工作区一起带走。（issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163)）
-  **Memory data now travels by default**: memory and documents go with a scheduled backup and a default export instead of needing "third-party plugin data" ticked by hand — which used to drag wallpapers and the bot workspace along with them. (issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163))
-
-- **备份勾选按数据身份记（默认关闭）**：打开后目录改名或搬家不再丢勾选；切换前会先预览「多少旧勾选跟着走、多少无法映射」，旧的路径勾选会自动映射到新身份。
-  **Backup selections keyed by data identity (off by default)**: once enabled, renaming or moving a directory no longer drops your selection, and the switch first previews how many saved selections move with the data or cannot be mapped; existing path-based selections migrate to the new identities automatically.
-
-- **离线命令行补了两件事**：`dcm backup` 能收插件数据目录并按插件自己声明的区域收集，非法或越界的声明跳过并逐条告警、绝不静默少收；`dcm doctor` 让插件作者在发布前离线体检数据目录声明，逐条给出第几条、哪个字段、原因与改法。
-  **Two additions to the offline CLI**: `dcm backup` now collects plugin data directories by each plugin's own declared areas — skipping invalid or out-of-bounds declarations with a warning per item instead of quietly collecting less — and `dcm doctor` lets authors audit declarations before release, naming the entry index, the field, the reason and the suggested fix.
-
-- **没进备份的东西会当场说清**：导出界面直接列出三类可动作提示——规则写错了、位置被环境变量改写、主目录外的位置还没授权——并说明怎么改配置才生效。
-  **What did not make it into a backup is stated right there**: the export view lists three actionable cases — an invalid rule, a location overridden by an environment variable, a path outside your home directory that is not authorized — with the fix that makes it take effect.
-
-- **备份包带一份插件数据归属清单**：导入前自动核对本机是否装了对应插件、声明位置是否已经改变，并逐条提示未匹配项；没有这份清单的旧包照常导入。
-  **Backup bundles carry a plugin-data inventory**: before importing, the tool checks whether each plugin is installed locally and whether its declared path has changed, listing every mismatch — while older bundles without the inventory still import as before.
-
-- **恢复可以一键反悔**：恢复快照时会同步写出一份不含文件内容明文的回退计划，误恢复能一步还原到恢复前；恢复还会保存并还原文件权限位与修改时间，旧快照照常通过完整性校验。
-  **A restore can be undone in one step**: restoring now writes a revert plan with no plaintext file contents so a mistaken restore rolls back in one step, and snapshots preserve and restore file permissions and modification times while older snapshots still pass integrity checks.
-
-- **恢复中途失败不再留半新半旧（默认关闭）**：打开后先在暂存区写完并校验每一块内容，提交时同一区域内一旦中途失败即整体回退；代价是恢复期间会临时多占一份待恢复数据的磁盘空间。
-  **A restore that fails midway no longer leaves half-new, half-old state (off by default)**: once enabled, payloads are staged and verified before commit and any mid-area failure rolls that area back cleanly, at the cost of temporarily using up to double disk space for the restored files.
-
-### 🔧 变更 · Changed
-
 - **同步差异预览弹窗样式优化**：移除嵌套滚动框导致的双层边框与底部露底暗条，改由弹窗正文统一滚动；按类别分组呈现带语义状态点与浅底标题栏的紧凑文件列表，弱化目录前缀突出文件名，并将冲突对象详情收拢为带边框的键值卡片。
   **Sync diff preview modal polish**: removed the nested scroll box that caused double borders and a dark bottom strip so the modal body scrolls cleanly; grouped entries into bordered cards with semantic status dots, subtle headers, directory/filename visual hierarchy, and a framed key-value card for object-level conflict details.
 
@@ -153,6 +116,41 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **同步单个对象上限 64 MiB**：超出的对象立刻报错并写明超了多少，不会被硬塞进内存——一个超大附件拖不到整个后台。
   **Single synced objects are capped at 64 MiB**: an oversized object is refused right away with the actual size instead of being loaded into memory, so one huge attachment cannot drag the whole backend down.
+
+### 🆕 新增 · Added
+
+- **「为什么没删这个插件」在结果里逐条说清**：恢复/同步的应用结果新增「保留的插件（N）」一节，按原因逐条列出（本机改过版本、备份插件自身、外壳层条目、开关没开、本机没装），版本改过的还能看到 `0.5.1 → 0.5.3` 的方向；远端仍装着的折成一句汇总；整节可一次复制核对。（issue [#176](https://github.com/xiajiajun516/dsh-config-manager/issues/176)）
+  **"Why wasn't this plugin removed" is now answered line by line**: a restore/sync result gains a "Plugins kept (N)" section listing each one with its reason (changed locally, the backup plugin itself, shell-layer entry, switch off, not installed here), with the `0.5.1 → 0.5.3` direction when the version really moved; plugins still installed remotely fold into one summary line, and the whole section copies in one go.
+
+- **插件数据目录声明（v1）**：插件作者可以给每个数据目录起名、给一个稳定编号、只挑几个子目录备份、标成「必须有」；子目录可以嵌套，也可以用配置文件或环境变量搬到父目录之外甚至另一块盘，系统目录、符号链接根与跨机器路径不匹配一律拒绝。
+  **Plugin data-directory declarations (v1)**: plugin authors can name each data directory, give it a stable id, back up only chosen subfolders and mark one as required; child entries nest, and a child can be relocated outside its parent — or onto another drive — via config or an environment variable, while system directories, symlink roots and cross-machine path mismatches are refused.
+
+- **声明变了、写坏了、插件不在了，都会点名**：插件数据区域改名仍算同一份数据，导出报告会点明「这次的声明和上次不一样」；某条规则写错（多一个斜杠、以斜杠开头、含 `..`、把 `~/.xxx` 当路径）只跳过它自己，报告点名是哪条、为什么；插件卸载后声明目录仍留在磁盘上会提示「数据仍在但没进本次备份」，按插件配置解析目录失败也会说清原因并回退到声明路径继续收集；多个来源指向同一个物理目录时按内置来源优先收敛，并点名谁胜出。
+  **A changed declaration, a malformed one, or an uninstalled plugin is always named**: a renamed area still counts as the same data and the export report says the declaration changed; a malformed rule (a trailing slash, a leading slash, `..`, or `~/.xxx` written as a path) is skipped on its own while the rest of the declaration still applies, with the report naming which entry and why; an uninstalled plugin whose data directory is still on disk is reported as "data still there but not in this backup", a failed dynamic-path read falls back to the declared path with its cause stated, and when several sources point at one physical directory, built-in sources win and the report names the winner.
+
+- **定时备份可以按树勾选到底**：可按分组勾选分区、一键恢复默认，展开「插件数据目录 / 插件大文件」后能精确选某个插件的特定目录（例如只备份记忆数据而不带走其他插件配置）；勾上历史会话后还能同时带上被引用的附件并限制最近会话数量。
+  **Scheduled backups can be picked down to the leaf**: tick sections by group or reset to defaults, expand plugin data dirs / plugin large files to choose one specific area (memory data without other plugins' configs), and when sessions are included you can also take the attachments they reference and cap how many recent sessions to keep.
+
+- **记忆数据默认跟着备份走**：记忆与文档现在随定时备份和默认导出一起走，不再需要手动勾「第三方插件数据」才带上——以前勾了又会顺带把壁纸、机器人工作区一起带走。（issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163)）
+  **Memory data now travels by default**: memory and documents go with a scheduled backup and a default export instead of needing "third-party plugin data" ticked by hand — which used to drag wallpapers and the bot workspace along with them. (issue [#163](https://github.com/xiajiajun516/dsh-config-manager/issues/163))
+
+- **备份勾选按数据身份记（默认关闭）**：打开后目录改名或搬家不再丢勾选；切换前会先预览「多少旧勾选跟着走、多少无法映射」，旧的路径勾选会自动映射到新身份。
+  **Backup selections keyed by data identity (off by default)**: once enabled, renaming or moving a directory no longer drops your selection, and the switch first previews how many saved selections move with the data or cannot be mapped; existing path-based selections migrate to the new identities automatically.
+
+- **离线命令行补了两件事**：`dcm backup` 能收插件数据目录并按插件自己声明的区域收集，非法或越界的声明跳过并逐条告警、绝不静默少收；`dcm doctor` 让插件作者在发布前离线体检数据目录声明，逐条给出第几条、哪个字段、原因与改法。
+  **Two additions to the offline CLI**: `dcm backup` now collects plugin data directories by each plugin's own declared areas — skipping invalid or out-of-bounds declarations with a warning per item instead of quietly collecting less — and `dcm doctor` lets authors audit declarations before release, naming the entry index, the field, the reason and the suggested fix.
+
+- **没进备份的东西会当场说清**：导出界面直接列出三类可动作提示——规则写错了、位置被环境变量改写、主目录外的位置还没授权——并说明怎么改配置才生效。
+  **What did not make it into a backup is stated right there**: the export view lists three actionable cases — an invalid rule, a location overridden by an environment variable, a path outside your home directory that is not authorized — with the fix that makes it take effect.
+
+- **备份包带一份插件数据归属清单**：导入前自动核对本机是否装了对应插件、声明位置是否已经改变，并逐条提示未匹配项；没有这份清单的旧包照常导入。
+  **Backup bundles carry a plugin-data inventory**: before importing, the tool checks whether each plugin is installed locally and whether its declared path has changed, listing every mismatch — while older bundles without the inventory still import as before.
+
+- **恢复可以一键反悔**：恢复快照时会同步写出一份不含文件内容明文的回退计划，误恢复能一步还原到恢复前；恢复还会保存并还原文件权限位与修改时间，旧快照照常通过完整性校验。
+  **A restore can be undone in one step**: restoring now writes a revert plan with no plaintext file contents so a mistaken restore rolls back in one step, and snapshots preserve and restore file permissions and modification times while older snapshots still pass integrity checks.
+
+- **恢复中途失败不再留半新半旧（默认关闭）**：打开后先在暂存区写完并校验每一块内容，提交时同一区域内一旦中途失败即整体回退；代价是恢复期间会临时多占一份待恢复数据的磁盘空间。
+  **A restore that fails midway no longer leaves half-new, half-old state (off by default)**: once enabled, payloads are staged and verified before commit and any mid-area failure rolls that area back cleanly, at the cost of temporarily using up to double disk space for the restored files.
 
 ### 🐛 修复 · Fixed
 
