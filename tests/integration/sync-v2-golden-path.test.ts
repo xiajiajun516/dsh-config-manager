@@ -61,6 +61,7 @@ import {
   MANIFEST_V2_VERSION,
   type ContentHash,
   type ManifestV2,
+  type ObjectEntry,
   type ObjectPath,
   type RemoteObjectRef,
   type SyncProvider,
@@ -71,6 +72,7 @@ import { createSectionExecutor, pathBelongsToSection } from '../../src/sync/v2/e
 import type { LocalSectionSource } from '../../src/sync/v2/engine/executor.ts';
 import { makeSyncV2Groups } from '../../src/sync/v2/engine/groups.ts';
 import type { SectionId } from '../../src/schema/types.ts';
+import type { SectionDigest } from '../../src/sync/v2/engine/landed-baseline.ts';
 import { serializeManifestV2 } from '../../src/sync/v2/model/manifest.ts';
 import { syncV2Routes } from '../../src/routes/sync-v2.ts';
 import { routeSpecOf } from '../../src/routes/kit.ts';
@@ -247,6 +249,61 @@ function hashOf(text: string): ContentHash {
   return hashBytes(toBytes(text));
 }
 
+/**
+ * 分区摘要表：`ManifestV2.sections` 的类型是 `Record<SectionId, …>`（19 个键全必填），
+ * 而本夹具的 `scan(section)` 一次只扫一个分区。这里按**真实分区全集**补全：
+ * 被扫分区填真实摘要，其余分区填「本快照里该分区 0 个对象」。
+ *
+ * 不写 `{} as ManifestV2['sections']`：那种写法会让类型系统以为 19 个分区都带了摘要，
+ * 正是本轮要反转掉的「会撒谎的 fixture」。
+ *
+ * 摘要口径与生产扫描器逐字一致（`src/sync/v2/engine/scan.ts:130` 的 `sectionHashOf`）：
+ * 分区 hash = sha256(`sync-v2-section:v1\0` + 排序后的 `path\0hash` 用 `\1` 连接)。
+ * 本文件没有任何断言消费这个值（执行器只读 `objects`），镜像公式只为不留下第二套语义。
+ */
+function sectionDigestsOf(
+  section: SectionId,
+  entries: readonly ObjectEntry[],
+): Record<SectionId, SectionDigest> {
+  const digestOf = (list: readonly ObjectEntry[]): SectionDigest => {
+    const body = list
+      .map((entry) => `${entry.path}\u0000${entry.hash}`)
+      .sort()
+      .join('\u0001');
+    return {
+      hash: hashBytes(toBytes(`sync-v2-section:v1\u0000${body}`)),
+      objectCount: list.length,
+      encrypted: false,
+    };
+  };
+  const empty = digestOf([]);
+  const pick = (id: SectionId): SectionDigest => (id === section ? digestOf(entries) : empty);
+  // 显式 19 键 + `Record<SectionId, …>` 注解：新增分区而这里没补键时**编译失败**，
+  // 用类型系统保证「分区全集被覆盖」，而不是靠人记得回来加一行。
+  const sections: Record<SectionId, SectionDigest> = {
+    settings: pick('settings'),
+    ui: pick('ui'),
+    providers: pick('providers'),
+    plugins: pick('plugins'),
+    mcp: pick('mcp'),
+    prompts: pick('prompts'),
+    skills: pick('skills'),
+    agentPresets: pick('agentPresets'),
+    agentInstructions: pick('agentInstructions'),
+    workspaces: pick('workspaces'),
+    pluginFiles: pick('pluginFiles'),
+    credentialsStatus: pick('credentialsStatus'),
+    secrets: pick('secrets'),
+    sessions: pick('sessions'),
+    self: pick('self'),
+    pluginData: pick('pluginData'),
+    pluginAssets: pick('pluginAssets'),
+    attachments: pick('attachments'),
+    extras: pick('extras'),
+  };
+  return sections;
+}
+
 /* ------------------------------------------------ 真实执行器需要的两个夹具 */
 
 /**
@@ -282,7 +339,7 @@ function makeDiskLocalSectionSource(
           providerId: 'git-golden',
           objects,
           tombstones: {},
-          sections: {},
+          sections: sectionDigestsOf(section, Object.values(objects)),
           capabilitiesUsed: [],
         },
         read: async (path) => new Uint8Array(await readFile(join(objectsRoot, path))),
