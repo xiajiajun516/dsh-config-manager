@@ -17,7 +17,7 @@
 | 分层方向 + 循环依赖 | `dependency-cruiser@18` | `npm run arch:check` |
 | 未用文件 / 导出 / 依赖 | `knip@6` | `npm run arch:unused` |
 
-自研测试已删除。它守护的 6 条规则逐条落到 `.dependency-cruiser.cjs`，另有循环检测是新增能力（见 §3 对照表）。
+自研测试已删除。它守护的 6 条规则逐条落到 `config/dependency-cruiser.cjs`，另有循环检测是新增能力（见 §3 对照表）。
 
 ## 2 怎么跑
 
@@ -27,11 +27,11 @@ npm run arch:unused   # 未用文件/导出/依赖，warn 级存量不阻塞
 npm run check:architecture   # 两者串起来
 ```
 
-`arch:check` 用的是 `depcruise --config .dependency-cruiser.cjs src --ignore-known`：`--ignore-known` 读 `.dependency-cruiser-known-violations.json`，只对**新增**违规失败。
+`arch:check` 用的是 `depcruise src --config config/dependency-cruiser.cjs`：历史循环依赖已清零，任意新增环或分层违规直接 exit 1。
 
 ## 3 规则表与来源
 
-规则文件 `.dependency-cruiser.cjs`，每条规则的 `comment` 写明理由。判据来源是 `AGENTS.md`「架构与代码基线」节 + `docs/architecture/core.md`。
+规则文件 `config/dependency-cruiser.cjs`，每条规则的 `comment` 写明理由。判据来源是 `AGENTS.md`「架构与代码基线」节 + `docs/architecture/core.md`。
 
 | 规则名 | 约束 | 对应旧测试规则 |
 |---|---|---|
@@ -53,25 +53,21 @@ npm run check:architecture   # 两者串起来
 
 **为什么测试文件不进图**：`exclude` 里有 `\.test\.tsx?$`。测试与实现同目录且用 `node:test`，纳入后「client 不碰 node」立刻变成必然违规——规则守护的是发布产物里的模块，不是测试夹具。
 
-## 4 baseline 怎么维护
+## 4 循环依赖基线
 
-`.dependency-cruiser-known-violations.json` 是官方 baseline 格式，当前登记 227 条循环依赖（存量）。
-
-- **只降不升**：新增环直接让 `arch:check` 失败，不许靠 `--ignore-known` 蒙过去。
-- 修掉一批环之后重生成：`npx depcruise src --config .dependency-cruiser.cjs --output-type baseline > .dependency-cruiser-known-violations.json`。重生成必须让文件**变小**，变大说明这一轮引入了新环，先修再重生成。
-- 文件变化要进 PR 说明，写清「消掉哪几条、还剩多少」。
+存量循环依赖已全部清零，不再维护独立的 baseline 文件；任意新增循环依赖直接让 `arch:check` 失败。
 
 ## 5 加一条规则的流程
 
 1. 先在 `docs/evidence/` 或本文补证据：这条约束挡住的是什么真实腐化，有没有量化。
 2. 回 `AGENTS.md` 对应域补**一行**判据 + 指向本文的指针（不另起小节）。
-3. 再改 `.dependency-cruiser.cjs` 或 `knip.json`，`comment` 写理由。
+3. 再改 `config/dependency-cruiser.cjs` 或 `config/knip.json`，`comment` 写理由。
 4. 跑 `npm run check:architecture`；存量违规进 baseline 并在 PR 里报数。
 5. 若新规则会挡住既有代码，先修代码，不许为了过门把 `pathNot` 写成宽前缀。
 
 ## 6 knip 的口径
 
-`knip.json` 只把 `files` / `dependencies` / `devDependencies` / `unlisted` / `binaries` / `unresolved` 定成 `error`；`exports` / `types` / `duplicates` 是 `warn`。
+`config/knip.json` 只把 `files` / `dependencies` / `devDependencies` / `unlisted` / `binaries` / `unresolved` 定成 `error`；`exports` / `types` / `duplicates` 是 `warn`。
 
 理由：未用导出是存量技术债（132 个导出 + 49 个导出类型），一刀切成 error 会让门禁从第一天就是红的，最后大家学会绕过门禁。处理方向是逐步删导出，不是关规则。
 

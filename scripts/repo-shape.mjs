@@ -14,38 +14,26 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** 根目录允许出现的条目（新增前先问：这是对外文档/协作规范，还是应该进 docs/？） */
 export const ROOT_ALLOWLIST = [
-  '.dependency-cruiser-known-violations.json',
-  '.dependency-cruiser.cjs',
   '.gitattributes',
   '.gitignore',
-  '.markdownlint-cli2.jsonc',
   '.plugin-scanner.toml',
   'AGENTS.md',
   'CHANGELOG.md',
   'DESIGN.md',
   'DEVELOPERS.md',
   'LICENSE',
-  'PROJECT-CARDS.md',
   'README.md',
   'README.zh-CN.md',
   'SECURITY.md',
-  'build-env.mjs',
   'cordis.patch.yml',
   'icon.svg',
-  'knip.json',
   'package-lock.json',
   'package.json',
-  'playwright.config.ts',
-  'pnpm-lock.yaml',
-  'pnpm-workspace.yaml',
-  'screenshots.json',
-  'tsconfig.build.json',
   'tsconfig.json',
-  'tsconfig.tests.json',
   'tsdown.config.ts',
 ];
 
-/** 运行时依赖白名单：只加不换，加一条必须在 .dependency-cruiser.cjs 里同步分层规则 */
+/** 运行时依赖白名单：只加不换，加一条必须在 config/dependency-cruiser.cjs 里同步分层规则 */
 export const RUNTIME_DEP_ALLOWLIST = ['js-yaml'];
 
 /** 禁止出现的测试/断言框架依赖（测试一律 node:test + node:assert） */

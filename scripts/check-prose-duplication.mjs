@@ -91,7 +91,7 @@ export const RULES = [
   {
     id: 'client-no-node',
     pattern: /client[^\n]{0,16}禁\s*import\s*Node\s*模块/,
-    mechanism: '.dependency-cruiser.cjs（client-no-node）',
+    mechanism: 'config/dependency-cruiser.cjs（client-no-node）',
     why: '跨端依赖方向由 dependency-cruiser 的 client-no-node 规则裁决',
   },
   {

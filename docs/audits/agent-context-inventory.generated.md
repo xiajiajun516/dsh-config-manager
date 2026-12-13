@@ -7,12 +7,12 @@
 | 类别 | 文件数 | 字节 | 估算 token |
 |---|---:|---:|---:|
 | 无条件注入（每会话必付） | 1 | 6422 | 1808 |
-| 路由表「必读」列点名（一开工就要求读） | 10 | 74614 | 21691 |
+| 路由表「必读」列点名（一开工就要求读） | 10 | 74630 | 21695 |
 | 技能（按需加载） | 1 | 7352 | 2157 |
 | 根目录长文（按需打开） | 2 | 122691 | 35361 |
-| 根指令里提到过（按需打开） | 19 | 678961 | 196384 |
-| 无人点名（只有主动搜索才会打开） | 75 | 2617660 | 746689 |
-| **合计** | 108 | — | 1004090 |
+| 根指令里提到过（按需打开） | 19 | 678535 | 196268 |
+| 无人点名（只有主动搜索才会打开） | 76 | 2619306 | 747183 |
+| **合计** | 109 | — | 1004472 |
 
 根指令 `AGENTS.md`：6422 B ≈ 1808 token（占无条件上下文 100%）。
 
@@ -24,7 +24,7 @@
 | `docs/architecture/core.md` | 路由表「必读」列点名（一开工就要求读） | 17346 | 4976 | 168 | 8 | 14 |
 | `docs/contributing/doc-maintenance.md` | 路由表「必读」列点名（一开工就要求读） | 15590 | 4624 | 188 | 8 | 24 |
 | `docs/architecture/agent-tools.md` | 路由表「必读」列点名（一开工就要求读） | 10228 | 2983 | 71 | 6 | 7 |
-| `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 7537 | 2127 | 125 | 23 | 32 |
+| `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 7553 | 2131 | 125 | 23 | 32 |
 | `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 5931 | 1754 | 30 | 1 | 22 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 路由表「必读」列点名（一开工就要求读） | 4621 | 1319 | 34 | 3 | 20 |
 | `docs/architecture/client-ui-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3765 | 1084 | 32 | 3 | 18 |
@@ -50,7 +50,7 @@
 | `docs/evidence/git-and-release.md` | 根指令里提到过（按需打开） | 9850 | 2799 | 56 | 8 | 17 |
 | `docs/architecture/foreign-import.md` | 根指令里提到过（按需打开） | 8682 | 2493 | 116 | 10 | 7 |
 | `docs/index.md` | 根指令里提到过（按需打开） | 8555 | 2400 | 103 | 6 | 0 |
-| `docs/architecture/architecture-guardrails.md` | 根指令里提到过（按需打开） | 6532 | 1881 | 95 | 8 | 5 |
+| `docs/architecture/architecture-guardrails.md` | 根指令里提到过（按需打开） | 6106 | 1765 | 91 | 8 | 2 |
 | `docs/architecture/client-dependencies.md` | 根指令里提到过（按需打开） | 5390 | 1488 | 95 | 4 | 0 |
 | `docs/agents/domain.md` | 根指令里提到过（按需打开） | 3067 | 856 | 51 | 4 | 3 |
 | `docs/archive/2026-11-01-technical-audit.md` | 无人点名（只有主动搜索才会打开） | 207755 | 59601 | 1724 | 20 | 45 |
@@ -117,13 +117,14 @@
 | `docs/evidence/packaging-and-bundle.md` | 无人点名（只有主动搜索才会打开） | 7776 | 2231 | 41 | 6 | 15 |
 | `docs/evidence/foreign-import.md` | 无人点名（只有主动搜索才会打开） | 7446 | 2113 | 83 | 7 | 10 |
 | `docs/archive/2026-11-01-visual-pass.md` | 无人点名（只有主动搜索才会打开） | 7078 | 2075 | 78 | 5 | 10 |
-| `docs/contributing/doc-quality.md` | 无人点名（只有主动搜索才会打开） | 6638 | 1958 | 93 | 5 | 12 |
+| `docs/contributing/doc-quality.md` | 无人点名（只有主动搜索才会打开） | 6644 | 1960 | 93 | 5 | 12 |
 | `docs/overview.md` | 无人点名（只有主动搜索才会打开） | 6410 | 1786 | 56 | 5 | 10 |
 | `docs/archive/README.md` | 无人点名（只有主动搜索才会打开） | 5012 | 1443 | 79 | 4 | 0 |
 | `docs/architecture/README.md` | 无人点名（只有主动搜索才会打开） | 4835 | 1401 | 41 | 2 | 5 |
 | `docs/archive/2026-10-28-native-directory-picker.md` | 无人点名（只有主动搜索才会打开） | 4810 | 1390 | 47 | 5 | 15 |
 | `docs/audits/ablation-preregistration.md` | 无人点名（只有主动搜索才会打开） | 4128 | 1234 | 56 | 7 | 6 |
 | `docs/contracts/README.md` | 无人点名（只有主动搜索才会打开） | 2148 | 621 | 28 | 2 | 5 |
+| `docs/out-of-scope/README.md` | 无人点名（只有主动搜索才会打开） | 1640 | 492 | 49 | 7 | 2 |
 | `docs/ui/README.md` | 无人点名（只有主动搜索才会打开） | 1546 | 453 | 13 | 0 | 0 |
 | `docs/agents/README.md` | 无人点名（只有主动搜索才会打开） | 1222 | 350 | 19 | 2 | 2 |
 | `docs/contributing/README.md` | 无人点名（只有主动搜索才会打开） | 1167 | 339 | 18 | 2 | 2 |

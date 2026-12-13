@@ -20,7 +20,7 @@
 
 ### 2.1 markdownlint-cli2
 
-配置 `.markdownlint-cli2.jsonc`。glob 是 `docs/**/*.md` + 根 `*.md`，忽略：
+配置 `config/markdownlint-cli2.jsonc`。glob 是 `docs/**/*.md` + 根 `*.md`，忽略：
 
 | 忽略项 | 理由 |
 |---|---|
