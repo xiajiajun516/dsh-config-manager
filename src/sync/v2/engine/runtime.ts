@@ -43,7 +43,13 @@ import { createStateWriteLockGuard } from '../state/state-lock.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { writeGuarded } from '../providers/write-guard.ts'
 import type { ExpectedCurrent } from '../providers/write-guard.ts'
-import { isHostChannelEncrypted, resolveHostChannelCipher, resolveHostProviderSpec } from './host-diff.ts'
+import {
+  createRemoteCiphertextProbe,
+  decideChannelEncryption,
+  resolveHostChannelCipher,
+  resolveHostChannelEncryption,
+  resolveHostProviderSpec,
+} from './host-diff.ts'
 import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
@@ -243,11 +249,21 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   }
   // P0-04 红线：v2 尚未接入端到端对象加密，检测到通道已配置加密密码时必须 fail-closed 拒绝，
   // 绝不允许把用户期望加密的配置明文推送到远端或落盘明文账本。
-  const encrypted = await isHostChannelEncrypted({
+  //
+  // ISSUE #186：这里**只问本地槽位**（装配期还没有远端观测）。完整判定 =
+  // `decideChannelEncryption(本地槽位 ∪ 远端事实)`，在每轮的 `buildRequest` 里做 ——
+  // 因为远端事实只有观测到手之后才存在。
+  const assemblyDecision = await resolveHostChannelEncryption({
     syncDir: options.syncDir,
     credentials: options.credentials,
     ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
   })
+  const encrypted = assemblyDecision.state === 'encrypted'
+  /**
+   * 远端密文事实探针（ISSUE #186）：同一份观测只判定一次，且**没有任何 I/O**。
+   * 逐轮复用同一份观测即可，不必（也不许）为判定额外读一趟远端。
+   */
+  const encryptionProbe = createRemoteCiphertextProbe()
   // 收窄一次、之后一律用 `spec`：闭包里对 `providerSpec` 的收窄不可靠（会被判 possibly null）。
   const spec = providerSpec
   let openSealed: ((blob: SealedBlob) => Promise<Uint8Array>) | undefined
@@ -427,6 +443,21 @@ const groups = makeSyncV2Groups({
     }
     // 观测先于基线：观测失败就别去读基线，避免「观测不可用」被后续步骤掩盖。
     const remote = await observe()
+    // ISSUE #186：加密判定的输入 = 本地槽位 ∪ **本次观测**的远端事实。
+    // 「远端早就是密文、本地密码被清空（或换机没迁凭据）」这一档，任何写入都是往密文堆里掺
+    // 明文，且不可逆 —— 必须在执行前拒绝，绝不许压成「未配置加密」后照常明文同步。
+    // 抛在 `buildRequest` 里 = 该任务失败、零远端写入（执行器还没拿到这一条请求）。
+    const encryptionDecision = decideChannelEncryption({
+      localSlotHasPassword: encrypted,
+      remote: encryptionProbe.factOf(remote),
+    })
+    if (encryptionDecision.state === 'refused') {
+      // 只带固定 token：不含密码、不含路径，也不夹带底层 message。
+      throw new SyncTransportError(
+        `sync-v2:${encryptionDecision.code}: channel=${spec.kind} evidence=${encryptionDecision.evidence}`,
+        { kind: 'config', retryable: false, code: encryptionDecision.code },
+      )
+    }
     // BUG-04：把**执行前**这份已提交远端清单的墓碑事实绑给执行器（DD-05）。
     // 观测不是 ok（missing / corrupt）就不给事实 —— 执行器按「无法证明删除」保守拒绝。
     activeRemoteTombstones =

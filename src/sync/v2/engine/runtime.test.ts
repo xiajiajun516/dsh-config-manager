@@ -1190,3 +1190,112 @@ test('v) BUG-21：无 conditional-write 通道触发降级写 ⇒ runOnce 报告
     await rm(harness.dir, { recursive: true, force: true })
   }
 })
+
+/* ─────────── ISSUE #186：无密码 + 远端已有密文 ⇒ fail-closed ─────────── */
+
+/**
+ * 造一份「远端清单已经加密」的真实现场：`manifest.json` 是 SealedBlob 信封。
+ *
+ * 为什么不用假的 `{status:'corrupt'}` 桩：无密码时真实观测链会把密文清单收口成
+ * `corrupt/sealed-unreadable`，这正是本 issue 要判的指纹。造真信封才能证明「装配 → 观测 →
+ * 判定 → 拒绝」整条链，而不是只证明我写了一个 if。
+ */
+function sealedManifestBytes(): Uint8Array {
+  return new TextEncoder().encode(
+    JSON.stringify({
+      format: 'dcm-sync-sealed',
+      formatVersion: 1,
+      keyId: 'CHANNEL_PASSWORD',
+      keyVersion: 1,
+      nonce: Buffer.alloc(12, 7).toString('base64'),
+      ciphertext: Buffer.alloc(64, 9).toString('base64'),
+      aad: 'dcm-sync-sealed|v=1|path=manifest.json',
+    }),
+  )
+}
+
+test('w) ISSUE-186：无密码 + 远端已是密文 ⇒ 拒绝且零远端写入，码可判别', async () => {
+  // 不注入 observerFactory：走真实观测链，密文清单才会被降级成 sealed-unreadable。
+  const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'missing' })), {
+    observerFactory: undefined,
+  })
+  let manifestReads = 0
+  const readOriginal = harness.provider.read.bind(harness.provider)
+  harness.provider.read = async (ref) => {
+    if (ref.key === 'manifest.json') manifestReads += 1
+    return await readOriginal(ref)
+  }
+  try {
+    harness.provider.seed('manifest.json', sealedManifestBytes())
+    const [task] = await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    assert.ok(task !== undefined)
+    // ① 断言可判别的拒绝原因：不能压成「未配置加密」后带着 encrypted:false 进编排。
+    await assert.rejects(
+      () => runtime.buildRequestFor(task),
+      (error: unknown) => {
+        assert.ok(error instanceof SyncTransportError, '必须是带码的传输层错误，不许是普通失败')
+        assert.equal(error.code, 'remote-ciphertext-without-password')
+        assert.equal(error.retryable, false, '把密码配回来之前重试没有意义，必须不可重试')
+        return true
+      },
+    )
+    assert.equal(manifestReads, 1, '判定只能复用本次观测：多读一次就是判定偷偷打了一趟远端')
+    // ② 真跑一轮：任务失败、远端一个字节都没写（拒绝发生在任何远端写入之前）。
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 0, `无密码 + 远端密文绝不许成功 :: ${JSON.stringify(report)}`)
+    assert.equal(report.failed, 1)
+    assert.equal(harness.provider.writes(), 0, '拒绝必须在任何远端写入之前发生（零远端写入）')
+    const tasks = await runtime.queue.list()
+    assert.equal(tasks[0]?.state, 'failed')
+    assert.match(
+      tasks[0]?.error?.message ?? '',
+      /remote-ciphertext-without-password/,
+      '任务失败原因必须留下可判别的码，不许退化成笼统的损坏/未配置',
+    )
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('x) ISSUE-186：无密码 + 远端无密文 ⇒ 仍允许明文同步（正常场景不被误拦）', async () => {
+  const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'missing' })))
+  try {
+    await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 1, `远端没有密文时明文通道必须照常工作 :: ${JSON.stringify(report)}`)
+    assert.ok(harness.provider.writes() > 0, '明文通道必须真的把对象写出去')
+    assert.deepEqual(
+      harness.provider.peek('settings/a.json'),
+      BODY,
+      '明文通道写出的字节必须与明文逐字节一致（没有被误加一层密）',
+    )
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('y) ISSUE-186：加密判定零额外远端读取（读次数 = 观测自己那一次）', async () => {
+  // 真实观测链：远端没有清单 ⇒ 明文通道；判定不得为了「看远端有没有密文」再读一趟。
+  const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'missing' })), {
+    observerFactory: undefined,
+  })
+  let manifestReads = 0
+  const readOriginal = harness.provider.read.bind(harness.provider)
+  harness.provider.read = async (ref) => {
+    if (ref.key === 'manifest.json') manifestReads += 1
+    return await readOriginal(ref)
+  }
+  try {
+    const [task] = await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    assert.ok(task !== undefined)
+    const request = await runtime.buildRequestFor(task)
+    assert.equal(request.encrypted, false, '远端无密文 + 无密码 = 明文通道')
+    assert.equal(
+      manifestReads,
+      1,
+      '一次 buildRequest 只许有一次清单读（观测自己那次）；多于 1 就说明加密判定另打了一趟远端',
+    )
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
