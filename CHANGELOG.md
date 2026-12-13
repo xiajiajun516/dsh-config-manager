@@ -187,6 +187,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **「读不出工作副本状态」的明细不再把状态文案当数据填两遍**：弹窗直接给出读不出的真实原因，并给一个「重试探测」按钮；路径与 origin 两行只在真的读到工作副本时出现。
   **The working-copy "state unreadable" detail no longer fills both rows with the status label**: the dialog states the actual reason and offers "Probe again", while the path and origin rows appear only when the working copy was really read.
 
+- **大工作副本上「先看差异」不再把超时误报成文件损坏**：约两分钟读不完时会说清「读取超时，稍后重试」，而不是「本机同步状态读不出来（文件损坏或权限不足）」；权限不足、路径不对、真读不出仍各自照实说，并保留错误码。
+  **A timed-out diff on a large working copy no longer claims the files are corrupt**: running past the two-minute budget now says the read timed out and can be retried, instead of "local sync state cannot be read (corrupt file or insufficient permission)"; permission failures, bad paths and genuinely unreadable state still report their own cause, with the error code kept.
+
+
 ### 🔐 安全 · Security
 
 - **明文备份与同步快照都不再带可用令牌**：技能等目录里的文本文件在进包或上行之前先把密钥值换成占位符，`.md` / `.txt` 这类改不了的文件只要命中就整份不进包，OAuth 凭据文件与 `credentials*.json` 默认不进包；无论走哪条同步入口（推送、合并落地、本地改动比对），实际传上去的字节与报告一致。（issue [#164](https://github.com/xiajiajun516/dsh-config-manager/issues/164) / [#165](https://github.com/xiajiajun516/dsh-config-manager/issues/165)）
