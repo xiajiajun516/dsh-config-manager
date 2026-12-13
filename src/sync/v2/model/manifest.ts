@@ -357,6 +357,15 @@ function validateObjectEntry(raw: unknown, path: ObjectPath): ObjectEntry {
     }
     entry.mtimeMs = mtimeMs;
   }
+  // BUG-06：显式分区归属必须**原样往返**。缺失 = 未知（旧清单），既不填默认值也不按路径猜，
+  // 更不因此拒绝整份清单 —— 升级策略由用户决定，读侧回退 `pathBelongsToSection` 即可。
+  const sectionId = raw['sectionId'];
+  if (sectionId !== undefined) {
+    if (typeof sectionId !== 'string' || !SECTION_ID_SET.has(sectionId)) {
+      fail('field-invalid', `objects.${path}.sectionId must be a registered section id`);
+    }
+    entry.sectionId = sectionId as SectionId;
+  }
   return entry;
 }
 

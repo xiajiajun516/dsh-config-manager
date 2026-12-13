@@ -39,6 +39,14 @@ export interface ObjectEntry {
   mode?: number;
   /** 辅助线索，不参与一致性判定（D-3） */
   mtimeMs?: number;
+  /**
+   * 对象所属分区（BUG-06）：四个同根分区（`pluginData` / `pluginFiles` / `pluginAssets` /
+   * `extras`）的对象路径前缀完全相同，只有这个字段能区分归属。
+   *
+   * 缺省 = **未知**（BUG-06 之前写下的旧清单）：消费侧不得填默认值、不得按路径猜、也不强制
+   * 升级；读侧没有该字段时按老规矩回退路径前缀判定。
+   */
+  sectionId?: SectionId;
 }
 
 /** manifest v2 的 schema 标识（与文件名、文档标题同源）。 */

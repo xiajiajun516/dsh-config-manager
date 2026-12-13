@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ManifestV2 } from '../contracts.ts';
+import type { ManifestV2, ObjectEntry } from '../contracts.ts';
 import {
   ManifestValidationError,
   TOMBSTONE_SOFT_LIMIT,
@@ -374,4 +374,56 @@ test('BUG-04 水位：mergeTombstonesThreeWay 不把「按上限淘汰」误报�
   assert.equal(realResurrection.conflicts[0]?.reason, 'resurrected');
 
   assert.equal(mergeTombstonesThreeWay(base, {}, remoteOnly).conflicts.length, 1, '不传 floors 时与旧版一致');
+});
+
+test('BUG-06：ObjectEntry.sectionId 写读往返原样保留；旧清单缺该字段仍是 undefined', () => {
+  const tagged: ObjectEntry = {
+    path: 'shared/thing.json',
+    hash: HASH_A,
+    size: 12,
+    kind: 'file',
+    sectionId: 'pluginData',
+  };
+  const manifest = makeManifest({ objects: { [tagged.path]: tagged } });
+  const roundTrip = readManifestV2(writeManifestV2(manifest));
+  assert.equal(roundTrip.kind, 'ok');
+  if (roundTrip.kind !== 'ok') return;
+  assert.equal(
+    roundTrip.manifest.objects['shared/thing.json']?.sectionId,
+    'pluginData',
+    '四同根分区只能靠这个字段区分归属，写读一轮必须原样还在',
+  );
+  assert.deepEqual(roundTrip.manifest, manifest);
+
+  // 旧清单（BUG-06 之前写下，没有该字段）：读回来仍是「未知」——不填默认值、不按路径猜。
+  const legacy = makeManifest();
+  const legacyRound = readManifestV2(writeManifestV2(legacy));
+  assert.equal(legacyRound.kind, 'ok');
+  if (legacyRound.kind !== 'ok') return;
+  const entry = legacyRound.manifest.objects['settings/cordis.patch.yml'];
+  assert.ok(entry !== undefined);
+  assert.equal(entry.sectionId, undefined, '缺字段 = 未知，不得填默认值');
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(entry, 'sectionId'),
+    false,
+    '序列化里不许凭空多出该键（否则老版本字节口径被动改变）',
+  );
+
+  // 未注册的分区名不是「未知」，是坏值：必须拒，不得当成合法归属放行。
+  // 用 `Record<string, unknown>` 构造：这是「读外部字节」，库函数签名就收 `unknown`。
+  const bogusManifest: Record<string, unknown> = {
+    ...makeManifest(),
+    objects: {
+      'shared/thing.json': {
+        path: 'shared/thing.json',
+        hash: HASH_A,
+        size: 12,
+        kind: 'file',
+        sectionId: 'not-a-section',
+      },
+    },
+  };
+  const bogus = readManifestV2(JSON.stringify(bogusManifest));
+  assert.equal(bogus.kind, 'corrupt');
+  if (bogus.kind === 'corrupt') assert.equal(bogus.reason, 'field-invalid');
 });
