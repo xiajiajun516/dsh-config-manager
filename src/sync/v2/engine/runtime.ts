@@ -20,13 +20,14 @@
 import { randomUUID } from 'node:crypto'
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import type { ManifestV2, ObjectEntry, SealedBlob, SnapshotCipher, SyncProvider, SyncTask } from '../contracts.ts'
+import type { ManifestV2, SealedBlob, SnapshotCipher, SyncProvider, SyncTask } from '../contracts.ts'
+import type { LandedObjectRecord } from '../coordinator/types.ts'
+import { advanceLocalBaseline } from './landed-baseline.ts'
 import type { RemoteObservation as OrchestratorObservation } from '../coordinator/safety-gate.ts'
 import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync-group.ts'
 import type { SyncDirection, TriggerSource } from '../coordinator/types.ts'
 import { SyncTransportError } from '../../transport.ts'
-import { enforceTombstoneLimit, mergeTombstones2Way, validateManifestV2, writeManifestV2 } from '../model/manifest.ts'
+import { writeManifestV2 } from '../model/manifest.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { createGitObserver } from '../providers/observe-git.ts'
@@ -45,7 +46,7 @@ import { wrapEncryptedProvider } from '../security/encrypted-provider.ts'
 import { wrapChunkedProvider } from '../providers/chunked-provider.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
-import { makeAdapterSectionSource, pathBelongsToSection } from './executor.ts'
+import { makeAdapterSectionSource } from './executor.ts'
 import type { LocalObjectChangeEvent, LocalSectionSource, SectionProgressEvent } from './executor.ts'
 import type { ScanScopeProvider } from './section-scan.ts'
 import { makeSyncV2Groups } from './groups.ts'
@@ -292,66 +293,36 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     prev: ManifestV2 | null,
     targetGroupId: string,
     sectionId: SectionId,
+    landed: readonly LandedObjectRecord[],
     remoteObservation: OrchestratorObservation | undefined,
   ): Promise<ManifestV2> {
+    // BUG-02：对象真相**只**来自本轮逐对象落地记录。这里的 `local.scan()` 只剩一个用途——
+    // 取本分区摘要（hash/objectCount/encrypted）；它产出的 `objects` 一个都不许进基线。
     const after = await local.scan(sectionId)
-    const baseManifest = prev ?? (remoteObservation?.status === 'ok' ? remoteObservation.manifest : null)
-    const nextGeneration = (baseManifest?.generation ?? 0) + 1
-    const parentGeneration = baseManifest?.generation ?? null
-    const at = nowIso()
     const deviceId = (await localReaders.currentDeviceId()) ?? after.manifest.deviceId ?? 'local-device'
-
-    const mergedObjects: Record<string, ObjectEntry> = {}
-    if (baseManifest !== null) {
-      for (const [path, entry] of Object.entries(baseManifest.objects)) {
-        if (!pathBelongsToSection(path, sectionId)) {
-          mergedObjects[path] = entry
-        }
-      }
-    }
-    for (const [path, entry] of Object.entries(after.manifest.objects)) {
-      mergedObjects[path] = entry
-    }
-
-    const addedTombstones: ManifestV2['tombstones'] = {}
-    if (baseManifest !== null) {
-      for (const prevPath of Object.keys(baseManifest.objects)) {
-        if (pathBelongsToSection(prevPath, sectionId) && mergedObjects[prevPath] === undefined) {
-          addedTombstones[prevPath] = { at, deviceId, generation: nextGeneration }
-        }
-      }
-    }
-    const existingTombstones: ManifestV2['tombstones'] = {}
-    if (baseManifest !== null) {
-      for (const [path, tomb] of Object.entries(baseManifest.tombstones)) {
-        // 路径重新出现 ⇒ 撤销旧墓碑
-        if (mergedObjects[path] === undefined) {
-          existingTombstones[path] = tomb
-        }
-      }
-    }
-    const combinedTombstones = enforceTombstoneLimit(
-      mergeTombstones2Way(existingTombstones, addedTombstones),
-    ).kept
-
-    const mergedSections: Record<string, { hash: string; objectCount: number; encrypted: boolean }> = {
-      ...(baseManifest?.sections ?? {}),
-      ...(after.manifest.sections ?? {}),
-    }
-
-    return validateManifestV2({
-      schema: MANIFEST_V2_SCHEMA,
-      schemaVersion: MANIFEST_V2_VERSION,
+    const sectionDigest = after.manifest.sections[sectionId]
+    // BUG-05：首次配对（`prev === null`）绝不拿远端清单的 objects 当历史——那会把本机本轮
+    // 没参与的分区写进基线，下一轮就按「本机全删、远端未改」把远端清空。
+    // 但**代次链**仍然要接上：远端已提交清单就是本轮基线的祖先，只借它的 generation，不借条目。
+    const chainBase =
+      prev ??
+      (remoteObservation?.status === 'ok'
+        ? {
+            ...remoteObservation.manifest,
+            objects: {},
+            tombstones: {},
+            sections: {} as ManifestV2['sections'],
+          }
+        : null)
+    return advanceLocalBaseline({
       groupId: targetGroupId,
-      generation: nextGeneration,
-      parentGeneration,
-      createdAt: at,
+      previous: chainBase,
+      landed,
       deviceId,
       providerId: provider.id,
-      objects: mergedObjects,
-      tombstones: combinedTombstones,
-      sections: mergedSections,
       capabilitiesUsed: [...provider.capabilities],
+      at: nowIso(),
+      ...(sectionDigest === undefined ? {} : { sections: { [sectionId]: sectionDigest } }),
     })
   }
 
@@ -495,7 +466,13 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
             if (sectionId === null) return
             const existingGroup = pendingByGroup.get(task.groupId)
             const current = existingGroup?.manifest ?? (await store.read(task.groupId))
-            const updated = await computeNextBaseline(current, task.groupId, sectionId, remoteObs)
+            const updated = await computeNextBaseline(
+              current,
+              task.groupId,
+              sectionId,
+              result.landedObjects ?? [],
+              remoteObs,
+            )
             const initialManifestExpected =
               existingGroup?.initialManifestExpected ?? (await resolveInitialManifestExpected(remoteObs))
             pendingByGroup.set(task.groupId, {

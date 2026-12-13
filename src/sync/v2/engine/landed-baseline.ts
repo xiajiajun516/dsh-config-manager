@@ -24,14 +24,17 @@
  */
 import type { SectionId } from '../../../schema/types.ts';
 import { SyncTransportError } from '../../transport.ts';
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
 import type {
   ContentHash,
   DeviceId,
   ManifestV2,
+  ObjectEntry,
   ObjectPath,
   ProviderCapability,
 } from '../contracts.ts';
 import type { LandedObjectRecord } from '../coordinator/types.ts';
+import { enforceTombstoneLimit, validateManifestV2 } from '../model/manifest.ts';
 
 /** 分区摘要（`ManifestV2.sections` 的值；构造清单时原样带上）。 */
 export interface SectionDigest {
@@ -121,11 +124,77 @@ function notFrozenYet(what: string, owner: string): never {
 /**
  * 旧本机基线 + 本轮落地记录 ⇒ 新的本机基线。
  *
- * 空壳（R1-0）：实现由 BUG-02 / BUG-05 接手。接通前调用它会抛 `not-implemented`，
- * 而不是返回一个「看起来能用」的错误基线。
+ * 推进规则只有四条，其余一律「基线不动」：
+ * 1. `skipped`：方向/能力不允许，本对象没动过 ⇒ 基线不动（R-08）。
+ * 2. 双侧都无（`localHash === null && remoteHash === null`）⇒ 落墓碑、从 objects 移除。
+ * 3. 双侧有且相等 ⇒ 这才叫「双端一致」，写进基线（形状面 `size`/`kind` 缺失则 fail-closed）。
+ * 4. 其余（单侧为 null、或两侧不等）⇒ 未收敛，基线保持上一轮的旧值。
+ *
+ * 第 4 条是 BUG-02 的核心：以前用「事后 `local.scan()`」造基线，等于把「本机现状」
+ * 冒充「双端一致」，未推送的本机新建/编辑因此进基线，下一轮就被当成删除/回滚处理。
  */
-export function advanceLocalBaseline(_input: LocalBaselineAdvanceInput): ManifestV2 {
-  return notFrozenYet('advanceLocalBaseline', 'BUG-02 / BUG-05');
+export function advanceLocalBaseline(input: LocalBaselineAdvanceInput): ManifestV2 {
+  const previous = input.previous;
+  const generation = (previous?.generation ?? 0) + 1;
+  const objects: Record<ObjectPath, ObjectEntry> = { ...(previous?.objects ?? {}) };
+  const tombstones: ManifestV2['tombstones'] = { ...(previous?.tombstones ?? {}) };
+
+  for (const record of input.landed) {
+    if (record.action === 'skipped') continue;
+
+    const goneBothSides = record.localHash === null && record.remoteHash === null;
+    if (goneBothSides) {
+      delete objects[record.path];
+      tombstones[record.path] = { at: input.at, deviceId: input.deviceId, generation };
+      continue;
+    }
+
+    const converged =
+      record.localHash !== null && record.remoteHash !== null && record.localHash === record.remoteHash;
+    if (!converged) continue;
+
+    if (record.size === undefined || record.kind === undefined) {
+      throw new SyncTransportError(
+        `landed object ${record.path} is converged but carries no manifest shape (size/kind)`,
+        { kind: 'protocol', retryable: false, code: 'landed-object-shape-missing' },
+      );
+    }
+    objects[record.path] = {
+      path: record.path,
+      hash: record.localHash as ContentHash,
+      size: record.size,
+      kind: record.kind,
+      ...(record.mode === undefined ? {} : { mode: record.mode }),
+      ...(record.mtimeMs === undefined ? {} : { mtimeMs: record.mtimeMs }),
+    };
+    // 路径重新出现 ⇒ 撤销旧墓碑
+    delete tombstones[record.path];
+  }
+
+  const sections = { ...(previous?.sections ?? {}) } as ManifestV2['sections'];
+  for (const [sectionId, digest] of Object.entries(input.sections ?? {})) {
+    if (digest !== undefined) sections[sectionId as SectionId] = digest;
+  }
+
+  const capabilities = new Set<ProviderCapability>([
+    ...(previous?.capabilitiesUsed ?? []),
+    ...input.capabilitiesUsed,
+  ]);
+
+  return validateManifestV2({
+    schema: MANIFEST_V2_SCHEMA,
+    schemaVersion: MANIFEST_V2_VERSION,
+    groupId: input.groupId,
+    generation,
+    parentGeneration: previous?.generation ?? null,
+    createdAt: input.at,
+    deviceId: input.deviceId,
+    providerId: input.providerId,
+    objects,
+    tombstones: enforceTombstoneLimit(tombstones).kept,
+    sections,
+    capabilitiesUsed: [...capabilities],
+  });
 }
 
 /**

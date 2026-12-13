@@ -23,7 +23,7 @@ import { createLogger } from '../../../utils/logger.ts';
 import type { ContentHash, DeviceId, ManifestV2, MergeConflictReason, ObjectEntry, ObjectPath, RemoteObjectRef, SyncProvider } from '../contracts.ts';
 import type { StoredConflictRecord } from '../state/conflict-store.ts';
 import type { SectionExecution, SectionExecutionContext, SectionExecutor } from '../coordinator/sync-group.ts';
-import type { SectionPlanItem } from '../coordinator/types.ts';
+import type { LandedObjectRecord, SectionPlanItem } from '../coordinator/types.ts';
 import { providerConflict, unsupportedCapability } from '../providers/errors.ts';
 import type { ObjectListOutcome } from '../providers/listing.ts';
 import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts';
@@ -314,6 +314,32 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
 
       const total = paths.length;
       let done = 0;
+      // BUG-02：逐对象落地记录是基线推进的唯一增量来源（不再事后重扫本机当基线）。
+      // 只记录「本执行器真的看过并处理完」的对象；未收敛（单侧为 null 或两侧不等）也照实记，
+      // 由 `advanceLocalBaseline` 判定「不推进」，绝不在这里就地猜。
+      const landed: LandedObjectRecord[] = [];
+      const markLanded = (
+        path: ObjectPath,
+        action: LandedObjectRecord['action'],
+        localHash: ContentHash | null,
+        remoteHash: ContentHash | null,
+        shape?: ObjectEntry,
+      ): void => {
+        landed.push({
+          path,
+          action,
+          localHash,
+          remoteHash,
+          ...(shape === undefined
+            ? {}
+            : {
+                size: shape.size,
+                kind: shape.kind,
+                ...(shape.mode === undefined ? {} : { mode: shape.mode }),
+                ...(shape.mtimeMs === undefined ? {} : { mtimeMs: shape.mtimeMs }),
+              }),
+        });
+      };
       const report = (line?: string): void => {
         options.onProgress?.({
           sectionId: item.sectionId,
@@ -396,6 +422,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                   });
                   await removeLocal(item.sectionId, path, localEntry.hash);
                   await options.onPathConverged?.(path);
+                  markLanded(path, 'removed-local', null, null);
                   done += 1;
                   report(`\u2713 ${path}`);
                   continue;
@@ -410,6 +437,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               const body = await readLocalChecked(local, path, localEntry.hash);
               await writeGuarded(provider, key, body, { kind: 'absent' });
               await options.onPathConverged?.(path);
+              markLanded(path, 'pushed', localEntry.hash, localEntry.hash, localEntry);
               done += 1;
               report(`\u2713 ${path}`);
             } else {
@@ -436,6 +464,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               if ((direction === 'push' || direction === 'bidirectional') && provider.capabilities.has('delete')) {
                 await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash });
                 await options.onPathConverged?.(path);
+                markLanded(path, 'removed-remote', null, null);
                 done += 1;
                 report(`\u2713 ${path}`);
               } else {
@@ -456,6 +485,12 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               });
               await writeLocal!(item.sectionId, path, remoteBytes, null);
               await options.onPathConverged?.(path);
+              markLanded(path, 'pulled', afterHash, afterHash, {
+                path,
+                hash: afterHash,
+                size: remoteBytes.length,
+                kind: 'file',
+              });
               done += 1;
               report(`\u2713 ${path}`);
             } else {
@@ -471,6 +506,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           const remoteInfo = await resolveRemoteInfo(provider, remoteOk);
           if (remoteInfo.hash === localOk.hash) {
             await options.onPathConverged?.(path);
+            markLanded(path, 'in-sync', localOk.hash, localOk.hash, localOk);
             done += 1;
             report(`\u2013 ${path}`);
             continue;
@@ -493,6 +529,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             const body = await readLocalChecked(local, path, localOk.hash);
             await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
             await options.onPathConverged?.(path);
+            markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
             done += 1;
             report(`\u2713 ${path}`);
             continue;
@@ -514,6 +551,12 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             });
             await writeLocal!(item.sectionId, path, remoteBytes, localOk.hash);
             await options.onPathConverged?.(path);
+            markLanded(path, 'pulled', afterHash, afterHash, {
+              path,
+              hash: afterHash,
+              size: remoteBytes.length,
+              kind: 'file',
+            });
             done += 1;
             report(`\u2713 ${path}`);
             continue;
@@ -525,6 +568,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               const body = await readLocalChecked(local, path, localOk.hash);
               await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
               await options.onPathConverged?.(path);
+              markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
               done += 1;
               report(`\u2713 ${path}`);
             } else {
@@ -578,6 +622,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash });
             }
             await options.onPathConverged?.(path);
+            markLanded(path, 'merged', null, null);
             done += 1;
             report(`\u2713 ${path}`);
             continue;
@@ -600,6 +645,13 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             await writeGuarded(provider, key, mergedBytes, { kind: 'hash', hash: remoteInfo.hash });
           }
           await options.onPathConverged?.(path);
+          markLanded(
+            path,
+            'merged',
+            mergedHash,
+            direction === 'bidirectional' ? mergedHash : remoteInfo.hash,
+            { path, hash: mergedHash, size: mergedBytes.length, kind: 'file' },
+          );
           done += 1;
           report(`\u2713 ${path}`);
         } catch (error) {
@@ -610,7 +662,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           throw error;
         }
       }
-      return { status: 'succeeded' };
+      return { status: 'succeeded', landedObjects: landed };
     },
   };
 }

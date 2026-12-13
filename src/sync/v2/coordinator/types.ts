@@ -79,4 +79,12 @@ export interface LandedObjectRecord {
   readonly action: LandedObjectAction;
   readonly localHash: ContentHash | null;
   readonly remoteHash: ContentHash | null;
+  /**
+   * 落地后本机对象的清单形状面（BUG-02：基线推进只吃这份，不再回读本机目录）。
+   * 双侧收敛（`localHash === remoteHash` 且非 null）时 `size`/`kind` 必填，缺失即 fail-closed。
+   */
+  readonly size?: number;
+  readonly kind?: 'file' | 'symlink';
+  readonly mode?: number;
+  readonly mtimeMs?: number;
 }
