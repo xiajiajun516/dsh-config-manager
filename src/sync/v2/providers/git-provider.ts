@@ -356,6 +356,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
     void opts;
     this.throwIfAborted();
     return await this.withLock(async () => {
+      const prevHead = (await this.tryGit(['rev-parse', '--verify', 'HEAD']))?.stdout.trim();
       const abs = this.absOf(key);
       try {
         await mkdir(dirname(abs), { recursive: true });
@@ -364,7 +365,13 @@ export class GitProvider implements SyncProvider, DetailedListing {
         throw this.fsFailure(`write ${key}`, err);
       }
       await this.stageAndCommit(key, `write ${key}`);
-      await this.push();
+      try {
+        await this.push();
+      } catch (err) {
+        // BUG-26：git push 失败时回滚本次未推送的本地提交，防止工作副本残留脏提交并被后续读作「远端已存在」。
+        await this.rollbackUnpushedCommit(prevHead, abs);
+        throw err;
+      }
 
       const ref: RemoteObjectRef = { key, size: body.byteLength };
       const version = await this.getVersion(key);
@@ -384,6 +391,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
     }
     this.throwIfAborted();
     await this.withLock(async () => {
+      const prevHead = (await this.tryGit(['rev-parse', '--verify', 'HEAD']))?.stdout.trim();
       const abs = this.absOf(key);
       try {
         await rm(abs, { force: false });
@@ -392,7 +400,12 @@ export class GitProvider implements SyncProvider, DetailedListing {
         throw this.fsFailure(`delete ${key}`, err);
       }
       await this.stageAndCommit(key, `delete ${key}`);
-      await this.push();
+      try {
+        await this.push();
+      } catch (err) {
+        await this.rollbackUnpushedCommit(prevHead, abs);
+        throw err;
+      }
     });
   }
 
@@ -511,6 +524,16 @@ export class GitProvider implements SyncProvider, DetailedListing {
     }
     const res = await this.git(['push', this.remote, `HEAD:${this.branch}`]);
     if (res.code !== 0) throw this.gitFailure('push', res.stderr);
+  }
+
+  /** BUG-26：push 失败后回滚未推送的本地提交，恢复工作副本到 push 前状态。 */
+  private async rollbackUnpushedCommit(prevHead: string | undefined, abs: string): Promise<void> {
+    if (prevHead !== undefined && prevHead !== '') {
+      await this.tryGit(['reset', '--hard', prevHead]);
+      return;
+    }
+    await this.tryGit(['update-ref', '-d', 'HEAD']);
+    await rm(abs, { force: true }).catch(() => undefined);
   }
 
   /** 执行 git（网络子命令自动加低速上限）；非 0 退出抛出分类后的错误。 */

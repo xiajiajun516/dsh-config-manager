@@ -250,3 +250,30 @@ test('Phase 1.1：isolatedBranch 创建孤立分支 dsh-sync-v2，不污染原 v
     await rm(workdir, { recursive: true, force: true });
   }
 });
+
+test('BUG-26：git push 失败时回滚未推送的本地提交，防止工作副本残留脏对象', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const workdir = await mkdtemp(join(tmpdir(), 'dcm-git-push-fail-'));
+  try {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: workdir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: workdir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: workdir, stdio: 'ignore' });
+    // 先有一个初始提交 + 指向不存在的远端（push 必失败）
+    execFileSync('git', ['commit', '--allow-empty', '-m', 'init'], { cwd: workdir, stdio: 'ignore' });
+    execFileSync('git', ['remote', 'add', 'origin', join(workdir, 'nonexistent-bare.git')], { cwd: workdir, stdio: 'ignore' });
+    const headBefore = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+
+    const p = new GitProvider({ workdir, remote: 'origin', branch: 'main', id: 'git:push-fail' });
+    await assert.rejects(() => p.write('settings/a.json', new TextEncoder().encode('{"a":1}')));
+
+    const headAfter = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    assert.equal(headAfter, headBefore, 'push 失败后 HEAD 必须回滚到 push 前');
+    await assert.rejects(
+      () => p.read({ key: 'settings/a.json' }),
+      'push 失败的对象绝不能留在工作副本被误读成远端已存在',
+    );
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(workdir, { recursive: true, force: true });
+  }
+});

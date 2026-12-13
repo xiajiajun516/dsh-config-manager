@@ -210,13 +210,19 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
         const key = this.keyOfHref(entry.href);
         if (key === undefined) continue;
         if (entry.isCollection) {
-          if (current.depth < MAX_DEPTH) {
-            const childUrl = this.collectionUrl(key);
-            const childPath = pathOfUrl(childUrl);
-            if (!visited.has(childPath)) {
-              visited.add(childPath);
-              queue.push({ url: childUrl, depth: current.depth + 1, isRoot: false });
-            }
+          if (current.depth >= MAX_DEPTH) {
+            // BUG-26：超过递归深度上限属于不完整列举，绝不静默丢弃子树后返回 listOk。
+            return {
+              kind: 'corrupt',
+              reason: 'depth-exceeded',
+              detail: `WebDAV directory depth exceeded ${MAX_DEPTH} at ${key}`,
+            };
+          }
+          const childUrl = this.collectionUrl(key);
+          const childPath = pathOfUrl(childUrl);
+          if (!visited.has(childPath)) {
+            visited.add(childPath);
+            queue.push({ url: childUrl, depth: current.depth + 1, isRoot: false });
           }
           continue;
         }
@@ -292,6 +298,10 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
     const res = await this.req('DELETE', this.objectUrl(key), { headers });
     if (res.status === 412) {
       throw providerConflict(this.id, key, 'If-Match assertion failed; the remote changed');
+    }
+    if (res.status === 207) {
+      // BUG-26：WebDAV DELETE 返回 207 Multi-Status 表示部分失败（如资源被锁或权限拒绝），绝不视为删除成功。
+      throw providerConflict(this.id, key, 'WebDAV DELETE returned 207 Multi-Status (partial failure)');
     }
     if (isDefiniteMissingStatus(res.status)) return;
     if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `delete ${key}`, res);

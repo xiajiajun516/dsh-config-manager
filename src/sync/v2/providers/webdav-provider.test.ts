@@ -184,3 +184,11 @@ test('读不到的对象归 notfound，read 之外的 5xx 归可重试', async (
   });
   assert.equal(await notFound.checkIntegrity({ key: 'a.json' }, hashBytes(new Uint8Array())), 'missing');
 });
+
+test('BUG-26：WebDAV DELETE 返回 207 Multi-Status（部分失败）必须报 conflict，绝不当删除成功', async () => {
+  const provider = makeWebDav(scripted(() => ({ status: 207 })).request);
+  await assert.rejects(
+    () => provider.remove('objects/locked.json'),
+    (err: unknown) => isSyncTransportError(err) && err.kind === 'conflict',
+  );
+});

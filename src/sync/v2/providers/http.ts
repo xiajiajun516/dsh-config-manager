@@ -211,17 +211,44 @@ export function createProviderHttp(transport: ProviderHttpTransport = requestOnc
 
 export const defaultProviderHttp: ProviderHttpFn = createProviderHttp(requestOnce);
 
+/** 解析 `Retry-After` 响应头（秒整数或 HTTP 日期），返回非负毫秒数；无效返回 undefined。 */
+export function parseRetryAfterMs(headers: Record<string, string>, nowMs = Date.now()): number | undefined {
+  const raw = headerValue(headers, 'retry-after')?.trim();
+  if (raw === undefined || raw === '') return undefined;
+  if (/^\d+$/.test(raw)) {
+    const seconds = Number(raw);
+    return Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : undefined;
+  }
+  const dateMs = Date.parse(raw);
+  if (Number.isNaN(dateMs)) return undefined;
+  return Math.max(0, dateMs - nowMs);
+}
+
 /**
  * 非 2xx 响应 → 传输层错误（分类复用 v1 `classifyHttpStatus`）。
  *
+ * BUG-26：显式识别 HTTP 429 与 GitHub 403 限流（`X-RateLimit-Remaining: 0` 或带 `Retry-After`），
+ * 归类为可重试 `rate-limited`，避免把限流误判为不可重试鉴权失败而永久杀掉同步任务。
+ *
  * 刻意**不带响应体片段**：对象存储的错误体可能回显请求细节，落进日志就等于绕过脱敏。
- * 需要错误码的调用方（如 S3 的 `<Code>`）自己解析。
  */
 export function httpFailure(
   providerId: string,
   what: string,
   res: ProviderHttpResponse,
 ): SyncTransportError {
+  const retryAfterMs = parseRetryAfterMs(res.headers);
+  const rateLimitRemaining = headerValue(res.headers, 'x-ratelimit-remaining')?.trim();
+  const isRateLimited =
+    res.status === 429
+    || (res.status === 403 && (rateLimitRemaining === '0' || retryAfterMs !== undefined));
+  if (isRateLimited) {
+    const suffix = retryAfterMs === undefined ? '' : ` (retry-after=${Math.ceil(retryAfterMs / 1000)}s)`;
+    return new SyncTransportError(
+      `provider ${providerId} ${what} rate-limited: HTTP ${res.status}${suffix}`,
+      { kind: 'network', retryable: true, status: res.status, code: 'rate-limited' },
+    );
+  }
   const classified = classifyHttpStatus(res.status);
   return new SyncTransportError(
     `provider ${providerId} ${what} failed: HTTP ${res.status}`,

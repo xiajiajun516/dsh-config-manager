@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { isSyncTransportError } from '../../transport.ts';
-import { createProviderHttp } from './http.ts';
+import { createProviderHttp, httpFailure, parseRetryAfterMs } from './http.ts';
 import type { ProviderHttpTransport } from './http.ts';
 
 function fakeRes(status: number, headers: Record<string, string> = {}, body = ''): Awaited<ReturnType<ProviderHttpTransport>> {
@@ -97,4 +97,40 @@ test('BUG-24：GET 跨域 302 跟随但剥离 Authorization / Cookie，防止令
   assert.equal(seenHeaders[1]?.['Authorization'], undefined, '跨域 GET 重定向必须剥离 Authorization');
   assert.equal(seenHeaders[1]?.['Cookie'], undefined, '跨域 GET 重定向必须剥离 Cookie');
   assert.equal(seenHeaders[1]?.['Accept'], '*/*');
+});
+
+test('BUG-26：httpFailure 识别 HTTP 429 与 GitHub 403 限流（可重试 + Retry-After 解析）', () => {
+  const err429 = httpFailure('webdav:1', 'write a.json', {
+    status: 429,
+    headers: { 'Retry-After': '45' },
+    body: new Uint8Array(),
+    url: 'https://dav.example.com/a.json',
+  });
+  assert.equal(err429.code, 'rate-limited');
+  assert.equal(err429.retryable, true);
+  assert.match(err429.message, /retry-after=45s/);
+
+  const errGh403 = httpFailure('gist:1', 'write a.json', {
+    status: 403,
+    headers: { 'X-RateLimit-Remaining': '0' },
+    body: new Uint8Array(),
+    url: 'https://api.github.com/gists/1',
+  });
+  assert.equal(errGh403.code, 'rate-limited');
+  assert.equal(errGh403.retryable, true);
+  assert.equal(errGh403.kind, 'network');
+
+  // 普通 403（非限流）仍归 auth 不可重试
+  const errAuth403 = httpFailure('gist:1', 'write a.json', {
+    status: 403,
+    headers: {},
+    body: new Uint8Array(),
+    url: 'https://api.github.com/gists/1',
+  });
+  assert.equal(errAuth403.kind, 'auth');
+  assert.equal(errAuth403.retryable, false);
+
+  // HTTP-date 格式 Retry-After 解析
+  const now = Date.parse('2026-12-13T00:00:00.000Z');
+  assert.equal(parseRetryAfterMs({ 'retry-after': 'Sun, 13 Dec 2026 00:01:00 GMT' }, now), 60_000);
 });
