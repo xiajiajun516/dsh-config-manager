@@ -457,3 +457,29 @@ test('BUG-16 已知缺口：providers 记录仍保留 revision（其 validate �
   const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { providers: Record<string, { revision?: unknown }> }
   assert.equal(parsed.providers['routeA']?.revision, 5, 'providers.validate 仍要求 revision 是数字；放宽授权到位后才可剥离')
 })
+
+/* ------------------------------------------------------------------ *
+ * BUG-12（section-scan 侧）：通道加密态必须透传，不许硬编码 false
+ * ------------------------------------------------------------------ */
+
+test('BUG-12：encrypted 透传到 manifest.sections[id].encrypted 与执行器侧分区面', async () => {
+  const adapter = fakeAdapter('skills', { 'alpha/SKILL.md': 3 })
+
+  // 缺省必须逐字等于改造前（未加密通道）：不能因为新增字段就把所有分区标成密文。
+  const plain = await makeSectionScanLocal({ adapters: [adapter], host: HOST })(null)
+  assert.equal(plain.manifest.sections['skills']?.encrypted, false, '缺省 = 未加密')
+
+  const secure = await makeSectionScanLocal({ adapters: [adapter], host: HOST, encrypted: true })(null)
+  assert.equal(
+    secure.manifest.sections['skills']?.encrypted,
+    true,
+    '加密通道必须如实标记：标成 false 就等于告诉撤销账本「这些字节是明文」',
+  )
+
+  // 执行器侧必须与扫描侧同域，否则同一分区两边说法不一致（R-02 安全门按哪边都错）。
+  const secureSurface = makeSectionSurfaceOf({ adapters: [adapter], host: HOST, encrypted: true })('skills')
+  assert.ok(secureSurface !== undefined)
+  assert.equal(secureSurface.encrypted, true)
+  const plainSurface = makeSectionSurfaceOf({ adapters: [adapter], host: HOST })('skills')
+  assert.equal(plainSurface?.encrypted, false)
+})

@@ -89,6 +89,16 @@ export interface SectionScanOptions extends SectionScanHost {
   readonly includeItems?: Partial<Record<SectionId, string[]>>
   /** pluginData 分区字节上限；缺省 {@link PLUGIN_DATA_SYNC_MAX_BYTES}（测试用来压低阈值）。 */
   readonly pluginDataMaxBytes?: number
+  /**
+   * 本次同步通道是否加密（`SyncRunInput.encrypted` 原样透传，BUG-12）。
+   *
+   * 为什么必须透传：分区面交出的字节就是**落盘字节**，加密通道下它是密文；面上一律写死
+   * `encrypted: false` 会让 `manifest.sections[id].encrypted` 说假话，撤销账本就按「这是明文」
+   * 把解密后的明文字节写进 `v2/ledger/blobs/`（R-02 安全门因此恒不触发）。
+   *
+   * 缺省 `false` = 改造前行为（未加密通道）。
+   */
+  readonly encrypted?: boolean
 }
 
 interface SectionFiles {
@@ -266,6 +276,8 @@ export interface SectionSurfaceOptions {
   readonly includeItems?: Partial<Record<SectionId, string[]>>
   /** 同 {@link SectionScanOptions.pluginDataMaxBytes}。 */
   readonly pluginDataMaxBytes?: number
+  /** 同 {@link SectionScanOptions.encrypted}（执行器侧必须与扫描侧同域，否则两边对同一分区说法不一致）。 */
+  readonly encrypted?: boolean
 }
 
 /**
@@ -286,6 +298,7 @@ export function makeSectionSurfaceOf(
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
   for (const adapter of options.adapters) adapterById.set(adapter.id, adapter)
   const pluginDataMaxBytes = options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES
+  const encrypted = options.encrypted === true
 
   const filesOf = async (adapter: ConfigAdapter<unknown>): Promise<Map<string, Uint8Array>> => {
     const scope = options.scope === undefined ? undefined : await options.scope()
@@ -306,7 +319,7 @@ export function makeSectionSurfaceOf(
     }
     return {
       section,
-      encrypted: false,
+      encrypted,
       listRelPaths: async () => [...(await getFiles()).keys()],
       readBytes: async (relativePath: string) => {
         const bytes = (await getFiles()).get(relativePath)
@@ -330,6 +343,8 @@ export function makeSectionScanLocal(
   options: SectionScanOptions,
 ): (groupId: string | null) => Promise<LocalScanResult> {
   const deviceId = options.deviceId ?? 'local-device'
+  // 通道加密态（BUG-12）：manifest.sections[id].encrypted 必须由它决定，不是默认 false。
+  const encrypted = options.encrypted === true
 
   return async (_groupId: string | null): Promise<LocalScanResult> => {
     const scope = options.scope === undefined ? undefined : await options.scope()
@@ -345,7 +360,7 @@ export function makeSectionScanLocal(
     for (const [section, sectionFiles] of collected) {
       surfaces.set(section, {
         section,
-        encrypted: false,
+        encrypted,
         listRelPaths: async () => [...sectionFiles.files.keys()],
         readBytes: async (relativePath: string) => {
           const bytes = sectionFiles.files.get(relativePath)
