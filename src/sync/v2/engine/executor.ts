@@ -764,11 +764,12 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             // 「本机未改」+「已提交墓碑」两个条件缺一不可（DD-05：读侧只认已提交清单，
             // 本机基线只回答「本机改没改」）。
             //
-            // 可达性说明：`mergeObject` 只在 local/remote 都定义时才被调用（本分支上游），
-            // 而 `deleted` 要求「某一侧缺失且另一侧等于 base」或「两侧都缺」；上游
-            // `localOk.hash === baselineHash` / `remoteInfo.hash === baselineHash` 两个分支已经
-            // 截走「某一侧等于 base」的全部情形 ⇒ 本分支目前**不可达**。守卫按口径留下：
-            // 一旦 `mergeObject` 的删除语义被放宽，这里不会成为第二个无围栏的删除点。
+            // 可达性说明（**本分支当前不可达**，别误以为这里被覆盖了）：
+            // `mergeObject` 的生产者 `deleted` 只有三处（`core/merge.ts:105` 两侧都缺、
+            // `:115` 取到的一侧缺失、`:128` 留下的一侧等于 base），而执行器调它时
+            // local/remote 都是读出来的实体字节；「某一侧等于 base」又已被上游两处截走
+            // （`executor.ts` 的 `localOk.hash === baselineHash` 与 `remoteInfo.hash === baselineHash`）。
+            // 守卫按口径留下：一旦 merge 的删除语义被放宽，这里不会成为第二个无围栏的删除点。
             if (baselineHash === undefined || localOk.hash !== baselineHash) {
               await recordConflictAndThrow(
                 path,

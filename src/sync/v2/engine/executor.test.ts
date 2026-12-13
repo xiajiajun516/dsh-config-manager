@@ -665,9 +665,10 @@ test('l) BUG-14：listing 报来的物理域摘要不得被当成对象身份（
 
 test('t) BUG-04：两侧都在、且都与基线不同 ⇒ mergeObject 绝不产出 deleted（聚合删除分支的前提）', async () => {
   // 为什么钉这条：执行器的「聚合删除」分支（removeLocal + removeGuarded）只有在
-  // `mergeObject` 返回 `deleted` 时才跑。`deleted` 的三个产出点都要求**某一侧缺字节**
-  // 或「留下的一侧等于 base」，而执行器调它时 local/remote 都是读出来的实体字节，
-  // 且上游已把「某一侧等于 base」的两种情形各自分支走了 ⇒ 今天该分支不可达。
+  // `mergeObject` 返回 `deleted` 时才跑。`deleted` 的三个产出点（`core/merge.ts:105/115/128`）
+  // 都要求**某一侧缺字节**或「留下的一侧等于 base」，而执行器调它时 local/remote 都是
+  // 读出来的实体字节，且上游 `localOk.hash === baselineHash` / `remoteInfo.hash === baselineHash`
+  // 两个分支已把「某一侧等于 base」全部截走 ⇒ 今天该分支不可达。
   // 一旦 merge 语义被放宽（例如允许内容为空即删除），这条锚点会先红，提醒把守卫补上。
   const base = enc('{"a":1}\n')
   const local = enc('{"a":2}\n') // 与 base 不同
