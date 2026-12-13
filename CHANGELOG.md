@@ -10,11 +10,7 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 > the build fails fast if the section is missing, so you cannot forget to update it.
 >
 > **条目落位（按改动性质分组）**：新条目一律先写进 `## [Unreleased]`，并放进对应分组 ——
-> `- **插件数与备份里的条数差 1，现在有句话解释**：分区构成里插件那一行注明「插件数不含备份插件自身（dsh-config-manager）」，市场「已安装 (N)」与备份 N−1 条的口径差异当场可见，不必再自己对着三种数字排查。（issue [#177](https://github.com/xiajiajun516/dsh-config-manager/issues/177)）
-  **The one-plugin gap between the Market count and a backup now explains itself**: the plugin row of the section composition notes that the count excludes the backup plugin itself (dsh-config-manager), so the Market's "installed (N)" against a backup's N−1 is visible at a glance instead of three numbers compared by hand.
-### 🆕 新增 · Added` / `- **「为什么没删这个插件」在结果里逐条说清**：恢复/同步的应用结果新增「保留的插件（N）」一节，按原因逐条列出（本机改过版本、备份插件自身、外壳层条目、开关没开、本机没装），版本改过的还能看到 `0.5.1 → 0.5.3` 的方向；远端仍装着的折成一句汇总；整节可一次复制核对。（issue [#176](https://github.com/xiajiajun516/dsh-config-manager/issues/176)）
-  **"Why wasn't this plugin removed" is now answered line by line**: a restore/sync result gains a "Plugins kept (N)" section listing each one with its reason (changed locally, the backup plugin itself, shell-layer entry, switch off, not installed here), with the `0.5.1 → 0.5.3` direction when the version really moved; plugins still installed remotely fold into one summary line, and the whole section copies in one go.
-### 🔧 变更 · Changed` / `### 🐛 修复 · Fixed`（`🗑️ 移除 · Removed` / `🔐 安全 · Security` 同理）；
+> `### 🆕 新增 · Added` / `### 🔧 变更 · Changed` / `### 🐛 修复 · Fixed`（`🗑️ 移除 · Removed` / `🔐 安全 · Security` 同理）；
 > 没有内容的分组**不写标题**。已发布的历史版本段保留当时写法，不回改。
 >
 > **一句话一条**：一条 = **一个用户能看懂的更新或修复**（中文一行 + 英文缩进续行），只写「现在能做什么 / 不再怎样」；
@@ -34,6 +30,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **插件数与备份里的条数差 1，现在有句话解释**：分区构成里插件那一行注明「插件数不含备份插件自身（dsh-config-manager）」，市场「已安装 (N)」与备份 N−1 条的口径差异当场可见，不必再自己对着三种数字排查。（issue [#177](https://github.com/xiajiajun516/dsh-config-manager/issues/177)）
+  **The one-plugin gap between the Market count and a backup now explains itself**: the plugin row of the section composition notes that the count excludes the backup plugin itself (dsh-config-manager), so the Market's "installed (N)" against a backup's N−1 is visible at a glance instead of three numbers compared by hand.
+
 - **内容选择树半选状态优化**：导出/导入等分区选择弹窗中，当仅选中部分子项时，父级复选框现在显示居中品牌色正方形点（对齐树选择器半选视觉），全选、部分选中与未选中三态一目了然。
   **Improved indeterminate state in the content picker tree**: when only part of a subtree is selected in the export/import content picker modal, parent checkboxes now display a centered brand-colored square dot so checked, partially selected, and unchecked states are immediately distinguishable.
 
@@ -50,6 +49,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Redesigned Environment page into Health / Profiles / Space**: opens on a clean Health dashboard with a top status bar (last check time, refresh, and low-profile rescue entry) and a 2×2 diagnostic summary grid (layout repair, coverage audit, session health, and workspace + session rollback) with in-page drill-down views; incidents and active rescue states surface at the top; the Space tab separates disk usage (size-descending, three-column aligned rows, concise policy labels, and a visually separated legacy block) from a dedicated bottom reclaim card, and Profiles is visually aligned.
 
 ### 🆕 新增 · Added
+
+- **「为什么没删这个插件」在结果里逐条说清**：恢复/同步的应用结果新增「保留的插件（N）」一节，按原因逐条列出（本机改过版本、备份插件自身、外壳层条目、开关没开、本机没装），版本改过的还能看到 `0.5.1 → 0.5.3` 的方向；远端仍装着的折成一句汇总；整节可一次复制核对。（issue [#176](https://github.com/xiajiajun516/dsh-config-manager/issues/176)）
+  **"Why wasn't this plugin removed" is now answered line by line**: a restore/sync result gains a "Plugins kept (N)" section listing each one with its reason (changed locally, the backup plugin itself, shell-layer entry, switch off, not installed here), with the `0.5.1 → 0.5.3` direction when the version really moved; plugins still installed remotely fold into one summary line, and the whole section copies in one go.
 
 - **插件数据目录声明（v1）**：插件作者可以给每个数据目录起名、给一个稳定编号、只挑几个子目录备份、标成「必须有」；子目录可以嵌套，也可以用配置文件或环境变量搬到父目录之外甚至另一块盘，系统目录、符号链接根与跨机器路径不匹配一律拒绝。
   **Plugin data-directory declarations (v1)**: plugin authors can name each data directory, give it a stable id, back up only chosen subfolders and mark one as required; child entries nest, and a child can be relocated outside its parent — or onto another drive — via config or an environment variable, while system directories, symlink roots and cross-machine path mismatches are refused.
