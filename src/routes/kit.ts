@@ -28,6 +28,7 @@ import { LOOPBACK_ONLY_CODE } from '../core/access-mode.ts'
 import { invalidateEngineLocale } from '../core/engine-locale.ts'
 import { TransactionRecoveryRequiredError } from '../core/phase3-host.ts'
 import { EnvironmentLockUnavailableError } from '../utils/env-lock.ts'
+import { errorMessage } from '../utils/error-message.ts'
 import { lockCodeOf } from './sync-v2-error-map.ts'
 import { engineMsg } from './messages.ts'
 
@@ -90,10 +91,13 @@ export class RouteError extends Error {
   }
 }
 
-/** 错误 → 文本的一口径（原先 65 处 `error instanceof Error ? error.message : String(error)` 的内联三元）。 */
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
+/**
+ * 错误 → 文本的一口径（原先 65 处 `error instanceof Error ? error.message : String(error)` 的内联三元）。
+ *
+ * 实现已下沉到 `utils/error-message.ts`：它是最底层纯函数，`adapters` 这类下层模块也要用，
+ * 留在 routes 会让「下层依赖上层」。这里只 import（本文件内部两处要用）+ re-export 保兼容。
+ */
+export { errorMessage }
 
 /* --------------------------------------------------------- 响应与请求体 */
 
