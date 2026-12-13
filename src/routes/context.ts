@@ -41,6 +41,8 @@ export type SelectionView = {
   sections: SectionId[]
   sessionsLimit: number
   sessionsInclude: string[]
+  pluginDataInclude?: string[]
+  pluginAssetsInclude?: string[]
   encrypt: boolean
   includeSecrets: boolean
   deletePlugins: boolean

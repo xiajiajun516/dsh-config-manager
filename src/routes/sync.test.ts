@@ -455,3 +455,56 @@ test('SYNC-SCOPE-01 兜底告警文案：含档案名 / 来源 / 作用域目录
   assert.match(text, /\/home\/u\/\.dsh\/dsh-config-manager\/sync/, '要报当前作用域目录');
   assert.doesNotMatch(text, /\{profile\}|\{source\}|\{syncDir\}/, '占位不许漏填');
 });
+
+test('sync/selection：pluginDataInclude 归一化、回显、省略保留与非法类型 400', async () => {
+  await withTempDir(async (dir) => {
+    const calls: CredentialCalls = { set: 0, unset: 0 };
+    const env = {
+      ...(envWith(dir, calls) as Record<string, unknown>),
+      syncRootDir: dir,
+      syncSectionCatalog: [{ id: 'settings' }, { id: 'pluginData' }],
+    };
+    await withServer(routeOf(env), async (base) => {
+      // 1. 合法数组：归一化并回显，同时持久化到 sync-selection.json
+      const r1 = await post(base, {
+        transport: 'git',
+        mode: 'advanced',
+        sections: ['settings', 'pluginData'],
+        pluginDataInclude: ['pluginData:.a/data', 'bare-invalid', 'pluginData:.a/data', 'pluginData:@$/x'],
+      });
+      assert.equal(r1.status, 200);
+      assert.deepEqual((r1.body as Record<string, unknown>)['pluginDataInclude'], ['pluginData:.a/data', 'pluginData:@$/x']);
+      assert.deepEqual((await readSyncSelection(dir, 'git')).pluginDataInclude, ['pluginData:.a/data', 'pluginData:@$/x']);
+
+      // 2. 省略 pluginDataInclude 时保留缓存里的既有白名单（局部保存不抹掉）
+      const r2 = await post(base, {
+        transport: 'git',
+        mode: 'advanced',
+        sections: ['settings', 'pluginData'],
+      });
+      assert.equal(r2.status, 200);
+      assert.deepEqual((r2.body as Record<string, unknown>)['pluginDataInclude'], ['pluginData:.a/data', 'pluginData:@$/x']);
+
+      // 3. 显式空数组：清空并落盘 []
+      const r3 = await post(base, {
+        transport: 'git',
+        mode: 'advanced',
+        sections: ['settings'],
+        pluginDataInclude: [],
+      });
+      assert.equal(r3.status, 200);
+      assert.deepEqual((r3.body as Record<string, unknown>)['pluginDataInclude'], []);
+      assert.deepEqual((await readSyncSelection(dir, 'git')).pluginDataInclude, []);
+
+      // 4. 非数组类型 → 400 invalid-plugin-data-include
+      const r4 = await post(base, {
+        transport: 'git',
+        mode: 'advanced',
+        sections: ['settings'],
+        pluginDataInclude: 'pluginData:.a/data',
+      });
+      assert.equal(r4.status, 400);
+      assert.equal((r4.body as Record<string, unknown>)['code'], 'invalid-plugin-data-include');
+    });
+  });
+});

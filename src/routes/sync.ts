@@ -55,7 +55,8 @@ import { SyncEngine } from '../sync/sync-engine.ts'
 import { isProbeUnsupported } from '../sync/transport.ts'
 import type { ApplyItemsReport } from '../sync/sync-engine.ts'
 import { readSyncHistory } from '../sync/sync-history.ts'
-import { SYNC_SELECTION_SCHEMA_VERSION, normalizeSessionsInclude, normalizeSessionsLimit, writeSyncSelection } from '../sync/sync-selection.ts'
+import { readBackupSchedule } from '../sync/backup-schedule-config.ts'
+import { SYNC_SELECTION_SCHEMA_VERSION, normalizePluginAssetsInclude, normalizePluginDataInclude, normalizeSessionsInclude, normalizeSessionsLimit, seedPluginAssetsIncludeFromBackup, seedPluginDataIncludeFromBackup, writeSyncSelection } from '../sync/sync-selection.ts'
 import type { SyncSelection, SyncSelectionMode } from '../sync/sync-selection.ts'
 import { loadSyncState } from '../sync/sync-state.ts'
 import { resolveSessionFormatDisposition, sessionFormatAbortResponse } from './session-format.ts'
@@ -171,6 +172,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
     selectionViewByChannel,
     syncCredentialsByChannelView,
     syncDir,
+    syncRootDir,
     syncPasswordConfigured,
     syncSectionCatalog,
     syncSessions,
@@ -518,11 +520,32 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
       const body = await requireJsonObject(req)
       try {
         const syncCfg = await prepareSync(body)
-        // 用户驱动的推送：放行持久化选择里勾选的可选分区（mcp / sessions），否则它们按非 portable 跳过
-        const engine = makeSyncEngine(syncCfg, { optInSections: selectionOptInSections(channelOf(syncCfg)) })
+        const pushChannel: SyncTransportType = channelOf(syncCfg)
+        const sections = extractSyncSections(body, knownSyncSectionIds)
+        // pluginData / pluginAssets 区域白名单：请求体显式提供则优先；否则若缓存未播种且本轮带该分区，从定时备份复制一次（D1）
+        const bodyPluginDataInclude = Array.isArray(body['pluginDataInclude'])
+          ? normalizePluginDataInclude(body['pluginDataInclude'])
+          : undefined
+        const bodyPluginAssetsInclude = Array.isArray(body['pluginAssetsInclude'])
+          ? normalizePluginAssetsInclude(body['pluginAssetsInclude'])
+          : undefined
+        const needSeedData = bodyPluginDataInclude === undefined && sections !== undefined && sections.includes('pluginData')
+        const needSeedAssets = bodyPluginAssetsInclude === undefined && sections !== undefined && sections.includes('pluginAssets')
+        if (needSeedData || needSeedAssets) {
+          const cachedSel = selectionCache[pushChannel]
+          if (cachedSel !== undefined && ((needSeedData && cachedSel.pluginDataInclude === undefined) || (needSeedAssets && cachedSel.pluginAssetsInclude === undefined))) {
+            const backup = await readBackupSchedule(syncRootDir).catch(() => undefined)
+            let seeded = cachedSel
+            if (needSeedData) seeded = seedPluginDataIncludeFromBackup(seeded, backup?.includeItems?.pluginData)
+            if (needSeedAssets) seeded = seedPluginAssetsIncludeFromBackup(seeded, backup?.includeItems?.pluginAssets)
+            selectionCache[pushChannel] = seeded
+            await writeSyncSelection(syncDir, pushChannel, seeded).catch(() => undefined)
+          }
+        }
+        // 用户驱动的推送：放行持久化选择里勾选的可选分区（mcp / sessions / pluginData），否则它们按非 portable 跳过
+        const engine = makeSyncEngine(syncCfg, { optInSections: selectionOptInSections(pushChannel) })
         const snapshotId =
           typeof body['snapshotId'] === 'string' && body['snapshotId'] !== '' ? body['snapshotId'] : undefined
-        const sections = extractSyncSections(body, knownSyncSectionIds)
         // 加密快照选项：encrypt=true 时携带密码（仅内存传输，绝不落盘/落日志）；
         // includeSecrets=true 由 engine 强制要求 encrypt（密钥绝不明文进同步通道）
         const encrypt = body['encrypt'] === true
@@ -533,13 +556,16 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
             : undefined
         // 已保存的加密密码兜底（DSH credentials；用户不必每次重输）。请求体里的密码优先，
         // 因为那是用户此刻输入的覆盖值；两者都没有 → 交给 engine 报「加密需要密码」。
-        const pushChannel: SyncTransportType = channelOf(syncCfg)
         const effectiveEncryptPassword = encryptPassword ?? await resolveSyncPassword(passwordRef('ENCRYPT', pushChannel))
         // sessions 的导出参数（「最新 N 个」/ 逐会话点名）；**放行**由引擎的 optInSections 决定
         const sessions = extractSyncSessions(body)
         const sessionsOpt = sections !== undefined && sections.includes('sessions') && sessions !== undefined
           ? { sessions }
           : {}
+        const pluginDataOpt = {
+          ...(bodyPluginDataInclude !== undefined ? { pluginDataInclude: bodyPluginDataInclude } : {}),
+          ...(bodyPluginAssetsInclude !== undefined ? { pluginAssetsInclude: bodyPluginAssetsInclude } : {}),
+        }
         // issue #140：强制推送（GUI 等价入口，agent 侧早已有 force）。缺省 false = 内容与远端
         // 最新快照一致时不新建快照（引擎返回 skipped:'unchanged'）；true 时即使一致也新建。
         const force = body['force'] === true
@@ -551,6 +577,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
               engine.previewPush({
                 ...(sections === undefined ? {} : { sections }),
                 ...sessionsOpt,
+                ...pluginDataOpt,
                 ...(encrypt || includeSecrets ? { encrypt: true, includeSecrets } : {}),
                 // 空数组 = 连磁盘上的历史待裁决一起扣下（issue #146：预览与实推必须同口径，
                 // 否则「没得推」的预览会漏掉「其实还挂着冲突」这一事实）。
@@ -564,6 +591,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
                 ...(snapshotId === undefined ? {} : { snapshotId }),
                 ...(sections === undefined ? {} : { sections }),
                 ...sessionsOpt,
+                ...pluginDataOpt,
                 ...(encrypt || includeSecrets ? { encrypt: true, includeSecrets, password: effectiveEncryptPassword ?? '' } : {}),
                 ...(force ? { force: true } : {}),
                 // 手动推送同样扣下仍在等裁决的分区（issue #146）：本机没合完就整分区上行，
@@ -1367,7 +1395,21 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
             return
           }
         }
-        const next: SyncSelection = {
+        if (body['pluginDataInclude'] !== undefined && !Array.isArray(body['pluginDataInclude'])) {
+          writeJsonError(res, 400, 'pluginDataInclude must be an array when provided', 'invalid-plugin-data-include')
+          return
+        }
+        if (body['pluginAssetsInclude'] !== undefined && !Array.isArray(body['pluginAssetsInclude'])) {
+          writeJsonError(res, 400, 'pluginAssetsInclude must be an array when provided', 'invalid-plugin-assets-include')
+          return
+        }
+        const rawPluginDataInclude = body['pluginDataInclude'] !== undefined
+          ? normalizePluginDataInclude(body['pluginDataInclude'])
+          : selectionCache[channel]?.pluginDataInclude
+        const rawPluginAssetsInclude = body['pluginAssetsInclude'] !== undefined
+          ? normalizePluginAssetsInclude(body['pluginAssetsInclude'])
+          : selectionCache[channel]?.pluginAssetsInclude
+        let next: SyncSelection = {
           schemaVersion: SYNC_SELECTION_SCHEMA_VERSION,
           mode,
           sections: [...new Set(rawSections as string[])] as SectionId[],
@@ -1375,6 +1417,9 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           sessionsLimit: normalizeSessionsLimit(body['sessionsLimit']),
           // 显式勾选的会话单元 id（非空时优先于 sessionsLimit；形状非法一律丢弃）
           sessionsInclude: normalizeSessionsInclude(body['sessionsInclude']),
+          // pluginData / pluginAssets 区域白名单：传数组则归一化写入；未传则保留既有值
+          ...(rawPluginDataInclude === undefined ? {} : { pluginDataInclude: rawPluginDataInclude }),
+          ...(rawPluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: rawPluginAssetsInclude }),
           encrypt: body['encrypt'] === true,
           // 安全兜底：includeSecrets 必须同时 encrypt（密钥绝不明文进同步通道）
           includeSecrets: body['includeSecrets'] === true && body['encrypt'] === true,
@@ -1382,6 +1427,14 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           // issue #152：恢复时安装/升级插件 —— 缺字段 ⇒ **开**（与改造前一致）。两条非 boolean 都在上面 400。
           deletePlugins: deletePlugins.value,
           installPlugins: installPlugins.value,
+        }
+        // 首启播种（D1）：勾选 pluginData / pluginAssets 且从未播种过时，从定时备份复制一次
+        const seedData = next.sections.includes('pluginData') && next.pluginDataInclude === undefined
+        const seedAssets = next.sections.includes('pluginAssets') && next.pluginAssetsInclude === undefined
+        if (seedData || seedAssets) {
+          const backup = await readBackupSchedule(syncRootDir).catch(() => undefined)
+          if (seedData) next = seedPluginDataIncludeFromBackup(next, backup?.includeItems?.pluginData)
+          if (seedAssets) next = seedPluginAssetsIncludeFromBackup(next, backup?.includeItems?.pluginAssets)
         }
         // 加密/解密密码持久化（用户要求：勾选即记住，取消勾选或主动删除才清）。
         // 值只写进 DSH credentials（绝不进 sync-selection.json / 日志 / 响应）；
@@ -1408,6 +1461,8 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           mode: next.mode,
           sections: next.sections,
           sessionsLimit: next.sessionsLimit,
+          ...(next.pluginDataInclude === undefined ? {} : { pluginDataInclude: next.pluginDataInclude }),
+          ...(next.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: next.pluginAssetsInclude }),
           encrypt: next.encrypt,
           includeSecrets: next.includeSecrets,
           // 回显落盘结果（ADV-4）：两个插件开关的**实际**取值，调用方不必再发一次 GET 自证

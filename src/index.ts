@@ -1216,7 +1216,7 @@ function makeRoutes(deps: RoutesDeps): {
   /** 指定通道的分区选择视图。 */
   /** SyncSelection → SelectionView（字段白名单；密码值永不进视图）。 */
   const toSelectionView = (sel: SyncSelection): SelectionView =>
-    ({ mode: sel.mode, sections: sel.sections, sessionsLimit: sel.sessionsLimit, sessionsInclude: sel.sessionsInclude, encrypt: sel.encrypt, includeSecrets: sel.includeSecrets, deletePlugins: sel.deletePlugins, installPlugins: sel.installPlugins })
+    ({ mode: sel.mode, sections: sel.sections, sessionsLimit: sel.sessionsLimit, sessionsInclude: sel.sessionsInclude, ...(sel.pluginDataInclude === undefined ? {} : { pluginDataInclude: sel.pluginDataInclude }), ...(sel.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: sel.pluginAssetsInclude }), encrypt: sel.encrypt, includeSecrets: sel.includeSecrets, deletePlugins: sel.deletePlugins, installPlugins: sel.installPlugins })
 
   const selectionView = async (channel: SyncTransportType): Promise<SelectionView> => toSelectionView(await ensureSelectionLoaded(channel))
 
@@ -1343,7 +1343,7 @@ function makeRoutes(deps: RoutesDeps): {
       // 与 HTTP 导出路由 / config_backup / 定时备份共用同一个实例（见 secretScanner 构造处）。
       ...(deps.scanner === undefined ? {} : { scanner: deps.scanner }),
       // issue #132/#152：两个插件环境开关（授权删 / 恢复时装，方向相反、缺省各自归一）；self 守卫防同步把自己删掉
-      deletePlugins: selection.deletePlugins, installPlugins: selection.installPlugins, selfPluginName: PLUGIN_NPM_PACKAGE,
+      deletePlugins: selection.deletePlugins, installPlugins: selection.installPlugins, selfPluginName: PLUGIN_NPM_PACKAGE, ...(selection.pluginDataInclude === undefined ? {} : { pluginDataInclude: selection.pluginDataInclude }), ...(selection.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: selection.pluginAssetsInclude }),
       ...(engineOpts.optInSections?.length ? { optInSections: engineOpts.optInSections } : {}),
       // m-retention：远端裁剪与本地备份共用 GFS 策略（缺省最近 10 个，每次 prune 重读 ⇒ 改完即时生效）。
       retentionPolicy: () => retentionPolicyProvider(),
