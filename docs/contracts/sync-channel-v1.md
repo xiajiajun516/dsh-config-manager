@@ -65,6 +65,23 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 | `deviceId` | `string?` | 无 | 产生该快照的**设备稳定标识**（UUID）。首次推送时生成并持久化在推送机的设备侧状态里；换主机名 / 改机器名都不变。供同步历史展示「哪台设备推的」。缺字段 = 旧快照 / 未记录（读侧不猜） |
 | `deviceName` | `string?` | 无 | 该设备的人类可读名（缺省取主机名；取不到时由实现回落到本地化兜底文案）。与 `deviceId` 同源，**仅供展示**，不参与任何判定 |
 
+### 2.1 sync v2 清单的墓碑水位（`minTombstoneGeneration`）
+
+v2 通道的清单是 `ManifestV2`（`src/sync/v2/contracts.ts:70` 起，`schema: "dsh-sync-manifest"`、`schemaVersion: 2`），比 v1 的 `ManifestSummary` 多一个顶层字段：
+
+| 字段 | 类型 | 缺省 | 语义 |
+|---|---|---|---|
+| `minTombstoneGeneration` | `number`（整数 ≥ 0） | 0 | **墓碑水位**：本清单保证「任何 `generation ≤ minTombstoneGeneration` 的墓碑，若不在 `tombstones` 里，都是本端按上限主动淘汰的，不是复活」。对端据此**不得**把「缺失」读成「复活尝试」 |
+
+四条实现口径（`src/sync/v2/model/manifest.ts`）：
+
+1. **缺失即 0**：`tombstoneWatermarkOf`（`:54`）对缺失或形状不合法一律返回 0 —— 旧清单 = 从未淘汰过任何墓碑。读侧不抛错，真正的拒绝留到新写入侧的 `validateManifestV2`（`:310`，`requireInteger(..., 0)`）。
+2. **0 不是「未知」**：`validateTombstone` 强制墓碑 `generation ≥ 1`（`:363` 起 `requireInteger(..., 1)`），0 落在值域下界之外，因此它只能表示「没有任何墓碑被淘汰」。这是可证明安全的 fail-closed 默认，**不得**解释成「水位未知」。
+3. **只增不减**：`enforceTombstoneLimit` 把水位抬到 `max(上一轮水位, 被淘汰墓碑的最大 generation)`（`:706` 起）。
+4. **水位为 0 时不写出该字段**：序列化在 `minTombstoneGeneration === 0` 时省略（`:330`；规范化路径 `:411` 直接 `delete`）。所以「没淘汰过墓碑的清单」字节与加字段之前完全一致 —— 这是 byte-level 兼容的依据。
+
+兼容矩阵（向后 / 向前 / 字节）见 `compat-matrix.md` §5.2。
+
 ## 3. 内容寻址外置（大文件分区）
 
 **目的**：会话日志是「大且多数 push 不变」的内容。内联进每份快照会让 WebDAV 通道
