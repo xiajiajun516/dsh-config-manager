@@ -22,22 +22,29 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { PersistentTaskQueue } from './task-queue.ts';
-import type { SyncTask } from '../contracts.ts';
+import type { ContentHash, ManifestV2, ProviderCapability, RemoteObjectRef, SyncProvider, SyncTask } from '../contracts.ts';
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
+import { hashBytes } from '../core/handlers/conflict.ts';
 import { classifyError } from '../coordinator/errors.ts';
 import { classifyProviderFailure } from '../providers/errors.ts';
+import { listOk } from '../providers/listing.ts';
 import { SyncTransportError, classifyNetworkErrorText } from '../../transport.ts';
 import { createSyncGroup } from '../coordinator/sync-group.ts';
-import type { SectionExecution, SectionExecutor, SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts';
+import type { SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts';
 import type { RemoteObservation } from '../coordinator/safety-gate.ts';
 import { makeManifest, makeProvider } from '../coordinator/test-fixtures.ts';
 import { planItemKey } from '../coordinator/types.ts';
 import type { SectionPlanItem } from '../coordinator/types.ts';
+import { createSectionExecutor, type DetailedLister, type LocalSectionSource } from '../engine/executor.ts';
 import { runPending } from '../engine/runner.ts';
 import type { SyncRunnerEngine } from '../engine/runner.ts';
 
 const BASE_MS = Date.parse('2026-12-03T00:00:00.000Z');
 
 const ITEM: SectionPlanItem = { sectionId: 'settings', providerId: 'provider-a' };
+const SETTINGS_PATH = 'config/settings.json';
+const SETTINGS_BYTES = new TextEncoder().encode('{"general":{"theme":"dark"}}\n');
+const SETTINGS_HASH = hashBytes(SETTINGS_BYTES);
 
 type EnqueueInput = Omit<SyncTask, 'id' | 'attempts' | 'state' | 'createdAt' | 'updatedAt'>;
 
@@ -107,28 +114,120 @@ function buildRequestOf(
 	};
 }
 
-/** 执行器：`online` 决定这一轮通不通；`attempts` 记录执行器真实被调用了几次。 */
-function flakyExecutor(state: { online: boolean; attempts: number[] }): SectionExecutor {
-	return {
-		async execute(): Promise<SectionExecution> {
+interface FlakyProvider extends SyncProvider, DetailedLister {
+	readonly store: Map<string, Uint8Array>;
+	readonly attempts: number[];
+}
+
+/** 真执行器背后的可控断网 provider：断网时在传输层抛 ECONNRESET，恢复后真实落盘对象字节。 */
+function makeFlakyProvider(state: { online: boolean; attempts: number[] }): FlakyProvider {
+	const store = new Map<string, Uint8Array>();
+	const capabilities = new Set<ProviderCapability>(['list', 'read', 'write', 'delete']);
+	const provider: FlakyProvider = {
+		id: ITEM.providerId,
+		kind: 'webdav',
+		capabilities,
+		store,
+		attempts: state.attempts,
+		async connect() {},
+		async test() {
+			return { ok: true, message: 'ok', capabilities };
+		},
+		async listDetailed(prefix: string) {
 			state.attempts.push(state.online ? 2 : 1);
 			if (!state.online) throw providerNetworkError();
-			return { status: 'succeeded' };
+			const objects: RemoteObjectRef[] = [];
+			for (const [key, data] of store.entries()) {
+				if (prefix === '' || key.startsWith(prefix)) {
+					objects.push({ key, size: data.byteLength, hash: hashBytes(data) });
+				}
+			}
+			return listOk(objects);
+		},
+		async list(prefix: string) {
+			const outcome = await provider.listDetailed(prefix);
+			return outcome.kind === 'ok' ? outcome.objects : [];
+		},
+		async read(ref: RemoteObjectRef) {
+			if (!state.online) throw providerNetworkError();
+			const data = store.get(ref.key);
+			if (data === undefined) throw new SyncTransportError(`not found: ${ref.key}`, { kind: 'notfound', retryable: false });
+			return new Uint8Array(data);
+		},
+		async write(key: string, body: Uint8Array) {
+			if (!state.online) throw providerNetworkError();
+			const copy = new Uint8Array(body);
+			store.set(key, copy);
+			return { key, size: copy.byteLength, hash: hashBytes(copy) };
+		},
+		async remove(key: string) {
+			if (!state.online) throw providerNetworkError();
+			store.delete(key);
+		},
+		async getVersion() {
+			return undefined;
+		},
+		async checkIntegrity(ref: RemoteObjectRef, expected: ContentHash) {
+			const data = store.get(ref.key);
+			if (data === undefined) return 'missing';
+			return hashBytes(data) === expected ? 'ok' : 'mismatch';
+		},
+	};
+	return provider;
+}
+
+function makeLocalSettingsSource(): LocalSectionSource {
+	const manifest: ManifestV2 = {
+		schema: MANIFEST_V2_SCHEMA,
+		schemaVersion: MANIFEST_V2_VERSION,
+		groupId: 'group-a',
+		generation: 1,
+		parentGeneration: null,
+		createdAt: '2026-12-03T00:00:00.000Z',
+		deviceId: 'dev-a',
+		providerId: ITEM.providerId,
+		objects: {
+			[SETTINGS_PATH]: {
+				path: SETTINGS_PATH,
+				hash: SETTINGS_HASH,
+				size: SETTINGS_BYTES.byteLength,
+				kind: 'file',
+				sectionId: 'settings',
+			},
+		},
+		tombstones: {},
+		sections: {} as ManifestV2['sections'],
+		capabilitiesUsed: ['list', 'read', 'write', 'delete'],
+	};
+	return {
+		async scan() {
+			return {
+				manifest,
+				async read(p: string) {
+					if (p === SETTINGS_PATH) return SETTINGS_BYTES;
+					throw new Error(`unexpected local read: ${p}`);
+				},
+			};
 		},
 	};
 }
 
 /**
- * 真引擎：`runSync` 直接委托给真 `SyncGroup`（安全门、落地判据、基线推进判据全在它里面）。
- * 这里不写 `SyncRunnerEngine` 之外的行为 —— 一旦 runner 改了记账口径，这条用例就红。
+ * 真引擎：`runSync` 委托给真 `SyncGroup` + 真 `createSectionExecutor`（安全门、逐对象收敛、
+ * 落地判据、基线推进判据全走生产路径，不再用空壳假执行器）。
  */
-function engineOver(executor: SectionExecutor): SyncRunnerEngine {
+function engineOver(provider: FlakyProvider): SyncRunnerEngine {
+	const executor = createSectionExecutor({
+		providers: [provider],
+		local: makeLocalSettingsSource(),
+		getBaseline: async () => null,
+	});
 	return {
 		async runSync(request): Promise<SyncRunResult> {
 			const group = createSyncGroup({
 				groupId: request.groupId,
 				mode: 'independent',
-				providers: [makeProvider('provider-a', ['read', 'write'])],
+				providers: [makeProvider(provider.id, ['list', 'read', 'write', 'delete'])],
 				executor,
 				now: () => BASE_MS,
 				random: () => 0.5,
@@ -142,12 +241,13 @@ test('B3 真链路：runPending 把 ECONNRESET 记成可重试（queued + retrya
 	const { dir, queue } = await makeQueue();
 	const enqueued = await queue.enqueue(taskInput());
 	const state = { online: false, attempts: [] as number[] };
+	const provider = makeFlakyProvider(state);
 	let failedRound: SyncRunResult | undefined;
 
 	// 归一化走既有两层：provider 层（providers/errors.ts）与编排层（coordinator/errors.ts）。
 	assert.equal(classifyProviderFailure(providerNetworkError()), 'retryable', 'provider 层：网络类故障可重试');
 
-	const report = await runPending(queue, engineOver(flakyExecutor(state)), {
+	const report = await runPending(queue, engineOver(provider), {
 		maxTasks: 1,
 		buildRequest: buildRequestOf,
 		onTaskResult: (_task, result) => {
@@ -173,6 +273,8 @@ test('B3 真链路：runPending 把 ECONNRESET 记成可重试（queued + retrya
 	assert.deepEqual(failedRound?.landed, [], '断网项不得进 landed');
 	assert.deepEqual(failedRound?.baselineAdvance, [], '未落地项一律不推进基线');
 	assert.equal(failedRound?.baselineComplete, false);
+	assert.equal(provider.store.size, 0, '断网轮次远端不得落地任何对象字节');
+	assert.deepEqual(failedRound?.landedObjects, [], '断网轮次 landedObjects 必须为空');
 
 	assert.equal(await queue.claim(), null, '退避窗口未到点，claim 不得取到它');
 
@@ -197,7 +299,8 @@ test('B3 真链路：退避到点后 runPending 重试同一条任务并成功 �
 	const { dir, clock, queue } = await makeQueue();
 	const enqueued = await queue.enqueue(taskInput());
 	const state = { online: false, attempts: [] as number[] };
-	const engine = engineOver(flakyExecutor(state));
+	const provider = makeFlakyProvider(state);
+	const engine = engineOver(provider);
 
 	const first = await runPending(queue, engine, { maxTasks: 1, buildRequest: buildRequestOf });
 	assert.equal(first.retried, 1, '第一轮：断网 ⇒ 可重试失败');
@@ -236,6 +339,12 @@ test('B3 真链路：退避到点后 runPending 重试同一条任务并成功 �
 		'成功那一轮才推进基线，且只推进这一项',
 	);
 	assert.equal(successRound?.baselineComplete, true);
+	assert.deepEqual(provider.store.get(SETTINGS_PATH), SETTINGS_BYTES, '恢复成功后真实对象字节必须落盘到远端');
+	assert.equal(
+		successRound?.landedObjects.some((r) => r.path === SETTINGS_PATH && r.action === 'pushed'),
+		true,
+		'恢复成功后 landedObjects 必须记录真实 pushed 对象',
+	);
 
 	await fs.rm(dir, { recursive: true, force: true });
 });
