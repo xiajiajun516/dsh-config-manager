@@ -5,7 +5,7 @@
  * - P0-01：push 方向两侧都有且无基线或远端已偏离基线时必须拒绝覆盖并记录冲突；
  * - P0-02：pathBelongsToSection 中 pluginData / extras 等 home 根分区绝不抢领 AGENTS.md / CLAUDE.md；
  * - P0-03：makeSectionSurfaceOf 不再跨调用永久缓存，本机修改后立即反映在下次 scan；
- * - P0-04：通道开启加密时 makeSyncV2Runtime fail-closed 抛 encrypted-channel-unsupported；
+ * - P0-04 / P0-04a / P0-04b：通道开启加密时就绪走真加密（绝不明文）、密钥解析失败时 fail-closed 抛 credential-missing；
  * - P0-05：WebDAV listDetailed 递归遍历子目录，不再漏扫 config/settings.json 等嵌套对象；
  * - P0-07：runtime.runOnce 收尾写远端 manifest.json 走条件写，远端已被并发修改时拒绝覆盖；
  * - P1-01：observeRemote 从已校验 manifest.objects 回填 RemoteObjectRef.hash，diff 不再全标 unknown；
@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { makeContext } from '../src/adapters/test-helpers.ts';
 import type { ConfigAdapter, HostContext } from '../src/core/types.ts';
 import type { ManifestV2, ObjectPath, ProviderCapability, RemoteObjectRef, SyncProvider } from '../src/sync/v2/contracts.ts';
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/v2/contracts.ts';
@@ -303,6 +304,65 @@ test('P0-04: 通道配了加密密码时同步真的加密（远端无明文、�
     assert.deepEqual(leaked.map(([key]) => key), [], '加密通道不得把明文写进远端任何对象');
   } finally {
     await rm(sealed.dir, { recursive: true, force: true });
+  }
+});
+
+test('P0-04a: 加密能力就绪时不拒绝：走真加密通道且确实查询 ENCRYPT 凭据槽位', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dshcm-rt-p004a-'));
+  const asked: string[] = [];
+  try {
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: makeContext('win32', dir),
+      readConfig: async () => ({ schemaVersion: 2 as const, transport: 'webdav', webdav: { url: 'https://dav.example.com/sync/' } }),
+      credentials: {
+        async resolve(ref: string) {
+          asked.push(ref);
+          if (ref.includes('ENCRYPT')) return { value: 'secret-pass' };
+          return undefined;
+        },
+      },
+    });
+    assert.ok(runtime !== undefined, '加密能力就绪时不许 fail-closed');
+    assert.ok(
+      asked.some((ref) => ref.includes('ENCRYPT')),
+      `加密分支必须去取 ENCRYPT 槽位，实际问过: ${asked.join(',')}`,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('P0-04b: 加密能力不可用（密钥解析失败）⇒ fail-closed 拒绝明文，码=credential-missing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dshcm-rt-p004b-'));
+  let encryptProbes = 0;
+  try {
+    await assert.rejects(
+      () =>
+        makeSyncV2Runtime({
+          syncDir: dir,
+          adapters: [],
+          host: makeContext('win32', dir),
+          readConfig: async () => ({ schemaVersion: 2 as const, transport: 'webdav', webdav: { url: 'https://dav.example.com/sync/' } }),
+          credentials: {
+            async resolve(ref: string) {
+              if (!ref.includes('ENCRYPT')) return undefined;
+              encryptProbes += 1;
+              if (encryptProbes === 1) return { value: 'secret-pass' };
+              throw new Error('keyring unreadable: key missing');
+            },
+          },
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof SyncTransportError, '必须是带 code 的传输层错误，不许是普通失败');
+        assert.equal(err.code, 'credential-missing');
+        return true;
+      },
+    );
+    assert.ok(encryptProbes >= 2, '必须真的走到「解析密钥」那一步，而不是在探测阶段就返回 false');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
