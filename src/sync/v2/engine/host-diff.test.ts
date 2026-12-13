@@ -16,9 +16,13 @@ import { wrapChunkedProvider } from '../providers/chunked-provider.ts';
 import { defaultChunkKeyDomainId } from '../security/provider-stack.ts';
 import {
   createHostRemoteReader,
+  createRemoteCiphertextProbe,
+  decideChannelEncryption,
   deriveS3V2Prefix,
   deriveWebDavV2BaseUrl,
   makeHostDiffDeps,
+  remoteCiphertextOf,
+  resolveHostChannelEncryption,
   resolveHostProviderSpec,
 } from './host-diff.ts';
 import type { HostCredentialPort } from './host-diff.ts';
@@ -252,4 +256,104 @@ test('Phase 1.1：WebDAV 与 S3 派生 /v2 隔离命名空间且幂等', async (
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }
+});
+
+/* ─────────── ISSUE #186：加密判据扩到「本地槽位 ∪ 远端事实」 ─────────── */
+
+test('ISSUE-186：远端密文事实只从已捕获观测读（四种观测各有定论，不发请求）', () => {
+  // ① 清单可解析、分区摘要自报加密：对端确实用加密通道写过。
+  assert.deepEqual(
+    remoteCiphertextOf({ status: 'ok', manifest: makeManifest({ objects: 0, sections: 1, encrypted: true }) }),
+    { present: true, evidence: 'encrypted-sections' },
+  );
+  // ② 没有解密能力时清单是密文 —— observer 已经把它降级成 `sealed-unreadable`。
+  //    这是「密码被清空 / 换机没迁凭据」的唯一可观测指纹，也是主证据。
+  assert.deepEqual(
+    remoteCiphertextOf({ status: 'corrupt', reason: 'sealed-unreadable' }),
+    { present: true, evidence: 'sealed-manifest' },
+  );
+  // ③ 确知远端没有清单（不是「读不出」）= 没有密文。
+  assert.deepEqual(remoteCiphertextOf({ status: 'missing' }), { present: false, evidence: 'none' });
+  // ④ 只是坏 / 认不出：既不能证明有、也不能证明没有，绝不据此拒绝（那是 R-03 的事）。
+  assert.deepEqual(remoteCiphertextOf({ status: 'corrupt', reason: 'unparsable' }), {
+    present: false,
+    evidence: 'unknown',
+  });
+  // 装配期还没有观测：同样不算「有密文」的证据。
+  assert.deepEqual(remoteCiphertextOf(undefined), { present: false, evidence: 'unknown' });
+});
+
+test('ISSUE-186：有密码/无密码 × 远端有密文/无密文 —— 四种组合各有定论', () => {
+  const sealed = remoteCiphertextOf({ status: 'corrupt', reason: 'sealed-unreadable' });
+  const plain = remoteCiphertextOf({ status: 'missing' });
+
+  // ① 有密码 + 远端有密文 ⇒ 按加密通道走（对端写过密文，本地也有钥匙）。
+  assert.deepEqual(decideChannelEncryption({ localSlotHasPassword: true, remote: sealed }), {
+    state: 'encrypted',
+    evidence: 'sealed-manifest',
+  });
+  // ② 有密码 + 远端无密文 ⇒ 依旧加密（本地槽位优先，本轮开始把后续对象封起来）。
+  assert.deepEqual(decideChannelEncryption({ localSlotHasPassword: true, remote: plain }), {
+    state: 'encrypted',
+    evidence: 'none',
+  });
+  // ③ 槽位空 + 远端已有密文 ⇒ fail-closed 拒绝，且码可判别。
+  assert.deepEqual(decideChannelEncryption({ localSlotHasPassword: false, remote: sealed }), {
+    state: 'refused',
+    code: 'remote-ciphertext-without-password',
+    evidence: 'sealed-manifest',
+  });
+  // ④ 槽位空 + 远端无密文 ⇒ 仍允许明文（正常场景不能被误拦）。
+  assert.deepEqual(decideChannelEncryption({ localSlotHasPassword: false, remote: plain }), {
+    state: 'plaintext',
+    evidence: 'none',
+  });
+});
+
+test('ISSUE-186：resolveHostChannelEncryption 把远端事实并进判定（无密码 + 密文远端 ⇒ 拒绝）', async () => {
+  const syncDir = await makeSyncDir();
+  try {
+    // 只关心「槽位 ∪ 远端」这一层判定，通道配置用注入替身（git 的完整配置字段不参与本判据）。
+    const readConfig = async () => ({ transport: 'git' }) as never;
+    const noPassword = credentials({});
+    const withPassword: HostCredentialPort = {
+      async resolve(ref) {
+        return ref.includes('ENCRYPT') ? { value: 'secret-pass' } : undefined;
+      },
+    };
+
+    const refused = await resolveHostChannelEncryption({
+      syncDir,
+      credentials: noPassword,
+      readConfig,
+      remote: { status: 'corrupt', reason: 'sealed-unreadable' },
+    });
+    assert.equal(refused.state, 'refused', '无密码 + 远端密文必须拒绝，不能压成「未配置」');
+    assert.equal(refused.state === 'refused' ? refused.code : null, 'remote-ciphertext-without-password');
+
+    const plaintext = await resolveHostChannelEncryption({
+      syncDir,
+      credentials: noPassword,
+      readConfig,
+      remote: { status: 'missing' },
+    });
+    assert.equal(plaintext.state, 'plaintext', '无密码 + 远端无密文仍是明文通道');
+
+    const encrypted = await resolveHostChannelEncryption({ syncDir, credentials: withPassword, readConfig });
+    assert.equal(encrypted.state, 'encrypted', '有密码就是加密通道（与远端事实无关）');
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('ISSUE-186：远端密文判断一次性缓存，同一份观测不重复判定', () => {
+  const probe = createRemoteCiphertextProbe();
+  const observation = { status: 'corrupt' as const, reason: 'sealed-unreadable' as const };
+  const first = probe.factOf(observation);
+  const second = probe.factOf(observation);
+  assert.equal(second, first, '同一份观测必须复用同一份判定结果（不是每问一次重算一遍）');
+
+  const fresh = createRemoteCiphertextProbe();
+  assert.notEqual(fresh.factOf(observation), first, '新的一轮/新的探针必须重新判定，绝不跨轮陈旧');
+  assert.deepEqual(fresh.factOf(observation), first, '重算的结果必须与缓存那份一致');
 });

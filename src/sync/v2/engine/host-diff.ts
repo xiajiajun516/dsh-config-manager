@@ -27,7 +27,7 @@ import { observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts'
-import type { ContentHash, ObjectPath, SealedBlob, SnapshotCipher, SyncProvider } from '../contracts.ts'
+import type { ContentHash, ManifestV2, ObjectPath, SealedBlob, SnapshotCipher, SyncProvider } from '../contracts.ts'
 import { CHANNEL_PASSWORD_KEY_ID, createPasswordSnapshotCipher } from '../security/encrypted-provider.ts'
 import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
@@ -207,12 +207,146 @@ export async function isHostChannelEncrypted(options: {
   readonly credentials: HostCredentialPort
   readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
 }): Promise<boolean> {
+  const decision = await resolveHostChannelEncryption(options)
+  return decision.state === 'encrypted'
+}
+
+/* ════════════════════════════════════════════════════════════════
+ * ISSUE #186：`encrypted` 判定的输入 = 「本地凭据槽位」∪「远端已有密文的事实」
+ *
+ * 旧口径只看本地槽位：曾经用加密通道推过密文、之后密码被清空（或换机没迁凭据）时，
+ * 本轮会判「未配置加密」并直接走明文同步 —— 远端已有密文却往里传明文。这与
+ * 「配置过加密就绝不明文同步」冲突，而且属于**不可逆**的语义破坏（明文一旦上行就收不回来）。
+ *
+ * 新口径三态，判据只有这一处（不是散在每个调用点的 if）：
+ * - 本地槽位有密码 ⇒ `encrypted`（远端有没有密文都一样：本地说了算）
+ * - 槽位空 + 远端已有密文 ⇒ `refused`，码 `remote-ciphertext-without-password`（fail-closed）
+ * - 槽位空 + 远端无密文 ⇒ `plaintext`（正常明文通道，不许误拦）
+ *
+ * 「远端有密文」的事实**只从已捕获的观测里读**：没有观测时（装配期）拿不到，就按 `unknown`
+ * 处理 —— 绝不为了判定再打一次远端（那是每轮多一次往返，而且判据会与本次执行看到的远端不一致）。
+ * ════════════════════════════════════════════════════════════════ */
+
+/** 远端「已有密文」的证据来源。 */
+export type RemoteCiphertextEvidence = 'sealed-manifest' | 'encrypted-sections' | 'none' | 'unknown'
+
+/** 远端密文事实：`present` 才是「能证明有密文」；`unknown` 既不是有、也不是无。 */
+export interface RemoteCiphertextFact {
+  readonly present: boolean
+  readonly evidence: RemoteCiphertextEvidence
+}
+
+/** 判定所需的最小观测面（`RemoteObservation` 与编排层观测都满足这个结构子集）。 */
+export interface RemoteCiphertextSource {
+  readonly status: 'ok' | 'corrupt' | 'missing'
+  readonly reason?: string
+  readonly manifest?: ManifestV2
+}
+
+/**
+ * 从一份**已捕获**的观测里读出远端密文事实。纯函数、零 I/O。
+ *
+ * 三条来源按「能证明的程度」排：
+ * 1. `corrupt` + `sealed-unreadable`：没有解密能力时混入的清单是 SealedBlob（ADV-15 那一档），
+ *    observer 已把它收口成这个原因码 —— **这就是「密码没了但远端是密文」的指纹**；
+ * 2. `ok` + 任一 `sections[*].encrypted === true`：对端自报的分区摘要说它用过加密；
+ * 3. `missing`：确知远端没有清单 ⇒ 没有密文。
+ *
+ * `corrupt` 的其它原因（`unparsable` 等）只说明「读不出」，不构成密文证据：那种情形由
+ * `evaluateRemoteSafety` 的 R-03 拒绝，不该在这里被冒充成「加密导致的」。
+ */
+export function remoteCiphertextOf(remote: RemoteCiphertextSource | null | undefined): RemoteCiphertextFact {
+  if (remote === null || remote === undefined) return { present: false, evidence: 'unknown' }
+  if (remote.status === 'corrupt') {
+    return remote.reason === 'sealed-unreadable'
+      ? { present: true, evidence: 'sealed-manifest' }
+      : { present: false, evidence: 'unknown' }
+  }
+  if (remote.status === 'missing') return { present: false, evidence: 'none' }
+  const sections: ManifestV2['sections'] = remote.manifest === undefined ? {} as ManifestV2['sections'] : remote.manifest.sections
+  const encryptedSection = Object.values(sections).some((section) => section.encrypted === true)
+  return encryptedSection ? { present: true, evidence: 'encrypted-sections' } : { present: false, evidence: 'none' }
+}
+
+/**
+ * 「无密码 + 远端已有密文」的可判别错误码。
+ *
+ * 与 `credential-missing` 的区别：后者是「通道配了加密、但密钥取不到」；这个是
+ * 「本地根本没配加密，而远端已经是密文」—— 处置方向不同（前者修密钥，后者要么补回密码、
+ * 要么明确放弃远端密文），所以必须能被调用方分开判别，不能压成同一个 false。
+ */
+export const REMOTE_CIPHERTEXT_WITHOUT_PASSWORD = 'remote-ciphertext-without-password' as const
+
+/** 一次通道加密判定。`refused` 是唯一允许拦下同步的结论。 */
+export type ChannelEncryptionDecision =
+  | { readonly state: 'encrypted'; readonly evidence: RemoteCiphertextEvidence }
+  | { readonly state: 'plaintext'; readonly evidence: 'none' }
+  | {
+      readonly state: 'refused'
+      readonly code: typeof REMOTE_CIPHERTEXT_WITHOUT_PASSWORD
+      readonly evidence: 'sealed-manifest' | 'encrypted-sections'
+    }
+
+/** 四组合判定本体（纯函数）：本地槽位优先，其次才看远端事实。 */
+export function decideChannelEncryption(input: {
+  readonly localSlotHasPassword: boolean
+  readonly remote: RemoteCiphertextFact
+}): ChannelEncryptionDecision {
+  if (input.localSlotHasPassword) return { state: 'encrypted', evidence: input.remote.evidence }
+  if (input.remote.present) {
+    return {
+      state: 'refused',
+      code: REMOTE_CIPHERTEXT_WITHOUT_PASSWORD,
+      evidence: input.remote.evidence === 'sealed-manifest' ? 'sealed-manifest' : 'encrypted-sections',
+    }
+  }
+  return { state: 'plaintext', evidence: 'none' }
+}
+
+/** 同一份观测只判定一次（探针）；**没有任何 I/O**，所以「多问一次」不会多打一次远端。 */
+export interface RemoteCiphertextProbe {
+  factOf(remote: RemoteCiphertextSource | null | undefined): RemoteCiphertextFact
+}
+
+/**
+ * 造一个按观测对象记忆的探针。
+ *
+ * 记忆的键是观测对象本身：一轮同步里同一份观测会被问多次（`buildRequest` 与收尾都可能看），
+ * 只算一次；换一份观测（新的一轮 / CAS 重观测）自动重算，因此不可能出现跨轮陈旧。
+ */
+export function createRemoteCiphertextProbe(): RemoteCiphertextProbe {
+  const memo = new WeakMap<object, RemoteCiphertextFact>()
+  return {
+    factOf(remote) {
+      if (typeof remote !== 'object' || remote === null) return remoteCiphertextOf(remote)
+      const cached = memo.get(remote)
+      if (cached !== undefined) return cached
+      const fact = remoteCiphertextOf(remote)
+      memo.set(remote, fact)
+      return fact
+    },
+  }
+}
+
+/**
+ * 通道加密判定（异步外壳）：读配置 + 查槽位 + 并入**已捕获**的远端事实。
+ *
+ * `remote` 缺省 = 还没有观测（装配期 / 仅问本地槽位）：此时拿不到密文证据，判定只会是
+ * `encrypted` 或 `plaintext`，绝不会给出 `refused`。
+ */
+export async function resolveHostChannelEncryption(options: {
+  readonly syncDir: string
+  readonly credentials: HostCredentialPort
+  readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
+  readonly remote?: RemoteCiphertextSource | null
+}): Promise<ChannelEncryptionDecision> {
   const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const fact = remoteCiphertextOf(options.remote)
   const config = await readConfig(options.syncDir)
-  if (config === null) return false
-  return await channelEncrypted(config, options.credentials, {
-    syncDir: options.syncDir,
-    credentials: options.credentials,
+  if (config === null) return decideChannelEncryption({ localSlotHasPassword: false, remote: fact })
+  return decideChannelEncryption({
+    localSlotHasPassword: await localSlotHasPassword(config, options.credentials, options.syncDir),
+    remote: fact,
   })
 }
 
@@ -248,13 +382,19 @@ export async function resolveHostChannelCipher(options: {
   return { cipher, keyId: CHANNEL_PASSWORD_KEY_ID }
 }
 
-/** 通道是否加密：只看该通道加密密码槽位是否有值。 */
-async function channelEncrypted(
+/**
+ * 本地槽位问题：该通道的加密密码槽位是否有值（**只回答本地**，不看远端）。
+ *
+ * 为什么保留这个名字：栈装配只能看本地槽位 —— 没有密码就解不开远端密文，
+ * 「远端有密文」并不能让一个没有钥匙的通道变成加密通道。最终判定见
+ * `decideChannelEncryption`（它把远端事实并进来，并可能给出 `refused`）。
+ */
+async function localSlotHasPassword(
   config: SyncConfig,
   credentials: HostCredentialPort,
-  options: SyncV2HostDiffOptions,
+  syncDir: string,
 ): Promise<boolean> {
-  const profile = profileOfSyncDir(options.syncDir)
+  const profile = profileOfSyncDir(syncDir)
   const ref = syncPasswordRef('ENCRYPT', config.transport, profile)
   return await hasSecret(credentials, ref)
 }
@@ -320,7 +460,7 @@ export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRe
   async function openProvider(): Promise<SyncProvider | null> {
     const config = await readConfig(options.syncDir)
     if (config === null) return null
-    const encrypted = await channelEncrypted(config, options.credentials, options)
+    const encrypted = await localSlotHasPassword(config, options.credentials, options.syncDir)
     const spec = await specOf(config, options.credentials, options)
     // BUG-14：与运行时同一套栈（`chunked → encrypted → inner`）。这里少叠分块层，
     // >16 MiB 的对象就永远读不回来；层序叠反则密文摘要与明文摘要互换，`hasObject` 恒判 false。
@@ -382,7 +522,7 @@ export async function makeHostDiffDeps(
   if (config === null) return undefined
 
   const factory = options.providerFactory ?? createProvider
-  const encrypted = await channelEncrypted(config, options.credentials, options)
+  const encrypted = await localSlotHasPassword(config, options.credentials, options.syncDir)
 
   const observeRemoteFacts = async (): Promise<RemoteObservation> => {
     const spec = await specOf(config, options.credentials, options)
