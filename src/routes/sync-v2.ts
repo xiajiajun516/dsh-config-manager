@@ -53,7 +53,8 @@ import {
   describeUnreadableDetail,
   PROVIDER_READ_TIMEOUT_TARGET_MS,
 } from './sync-v2-reason.ts'
-import { isSectionId, SECTION_REGISTRY } from '../schema/section-registry.ts'
+import { DEFAULT_INCLUDED_SECTION_IDS, isSectionId, SECTION_REGISTRY } from '../schema/section-registry.ts'
+import type { SectionId } from '../schema/types.ts'
 import { redact } from '../security/redaction.ts'
 import type { ContentHash, ObjectPath, SyncTask } from '../sync/v2/contracts.ts'
 import {
@@ -85,6 +86,8 @@ import {
 import { listSnapshotObjects } from '../sync/v2/engine/snapshot-objects.ts'
 import type { SnapshotObjectsFailureCode } from '../sync/v2/engine/snapshot-objects.ts'
 import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
+import { probeAutoMigration, resetAutoMigration, runAutoMigration } from '../sync/v2/migrate/auto-migrate.ts'
+import { MigrationError } from '../sync/v2/migrate/types.ts'
 
 /**
  * 本组用到的 env 成员：`syncDir` 与写门这一件。
@@ -978,6 +981,109 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         writeJson(res, answer.status, answer.body)
       }
     }),
+    /* ------------------------------------------ 10. v1 → v2 主动迁移（Phase 2） */
+    /**
+     * `GET` 只读探测迁移状态（`needed / running / done / not-needed / blocked` + `planId`）；
+     * `POST` 执行三段式迁移（`{ action: 'run', planId, sections? }`，盘面变化回 409 `plan-changed`）
+     * 或受控归档重置（`{ action: 'reset' }`）。写路径过 `withMutationGate`。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/migration', methods: ['GET', 'POST'] }, async (req, res) => {
+      if (req.method === 'GET') {
+        const state = await probeOrFail(res, env)
+        if (state === undefined) return
+        try {
+          const status = await withTimeout(
+            probeAutoMigration({
+              syncDir: env.syncDir,
+              ...(env.snapshotsDir === undefined ? {} : { snapshotsDir: env.snapshotsDir }),
+            }),
+            DATA_READ_TIMEOUT_MS,
+            DATA_TIMEOUT_MESSAGE,
+          )
+          writeJson(res, 200, available(status, state))
+        } catch (error) {
+          const answer = failure(reasonFromError(error), state, describeUnreadableDetail(error) ?? undefined)
+          writeJson(res, answer.status, answer.body)
+        }
+        return
+      }
+
+      const state = await probeOrFail(res, env)
+      if (state === undefined) return
+      await withMutationGate('sync-v2-migration', async (gatedReq, gatedRes) => {
+        const body = await requireJsonObject(gatedReq)
+        const action = body['action']
+        if (action !== 'run' && action !== 'reset') {
+          rejectInvalid(gatedRes, `unsupported migration action: ${String(action)}`, state)
+          return
+        }
+        if (action === 'reset') {
+          try {
+            const reset = await resetAutoMigration(env.syncDir)
+            writeJson(gatedRes, 200, available(reset, state))
+          } catch (error) {
+            const answer = failure(reasonFromError(error), state, describeUnreadableDetail(error) ?? undefined)
+            writeJson(gatedRes, answer.status, answer.body)
+          }
+          return
+        }
+
+        const rawPlanId = body['planId']
+        if (!isNonEmptyText(rawPlanId)) {
+          rejectInvalid(gatedRes, 'planId is required', state)
+          return
+        }
+        const sections: SectionId[] = []
+        const rawSections = body['sections']
+        if (rawSections !== undefined) {
+          if (!Array.isArray(rawSections)) {
+            rejectInvalid(gatedRes, 'sections must be an array of section ids', state)
+            return
+          }
+          for (const raw of rawSections) {
+            if (!isNonEmptyText(raw) || !isSectionId(raw.trim())) {
+              rejectInvalid(gatedRes, `unknown section id: ${String(raw)}`, state)
+              return
+            }
+            const id = raw.trim() as SectionId
+            const meta = SECTION_REGISTRY[id]
+            if (meta.portability !== 'portable' && meta.syncOptIn === 'off') continue
+            sections.push(id)
+          }
+        } else {
+          for (const id of DEFAULT_INCLUDED_SECTION_IDS) {
+            const meta = SECTION_REGISTRY[id]
+            if (meta.portability === 'portable' || meta.syncOptIn !== 'off') sections.push(id)
+          }
+        }
+
+        const engine = resolveSyncV2Engine(env)
+        const runHost = resolveSyncV2RunHost(env)
+        try {
+          const result = await runAutoMigration(
+            {
+              syncDir: env.syncDir,
+              ...(env.snapshotsDir === undefined ? {} : { snapshotsDir: env.snapshotsDir }),
+              sections,
+              ...(engine === undefined ? {} : { diffPort: engine }),
+              ...(runHost === undefined ? {} : { runPort: runHost }),
+            },
+            rawPlanId.trim(),
+          )
+          writeJson(gatedRes, 200, available(result, state))
+        } catch (error) {
+          if (error instanceof MigrationError && error.detail === 'plan-changed') {
+            writeJson(gatedRes, 409, unavailable('invalid-request', { state, detail: 'plan-changed' }))
+            return
+          }
+          const detail = error instanceof MigrationError
+            ? (error.detail ?? error.code)
+            : (describeUnreadableDetail(error) ?? undefined)
+          const answer = failure(reasonFromError(error), state, detail)
+          writeJson(gatedRes, answer.status, answer.body)
+        }
+      }, { journaled: true })(req, res)
+    }),
   ]
 }
 
@@ -1001,5 +1107,6 @@ export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
   '/api/dsh-config-manager/sync/v2/undo',
   '/api/dsh-config-manager/sync/v2/run',
   '/api/dsh-config-manager/sync/v2/snapshot-objects',
+  '/api/dsh-config-manager/sync/v2/migration',
 ]
 

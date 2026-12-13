@@ -172,21 +172,24 @@ const PATH_CONFLICT = '/api/dsh-config-manager/sync/v2/conflict'
 const PATH_UNDO = '/api/dsh-config-manager/sync/v2/undo'
 const PATH_RUN = '/api/dsh-config-manager/sync/v2/run'
 const PATH_SNAPSHOT_OBJECTS = '/api/dsh-config-manager/sync/v2/snapshot-objects'
+const PATH_MIGRATION = '/api/dsh-config-manager/sync/v2/migration'
 
 const HASH = 'sha256:' + 'a'.repeat(64)
 
 /* ------------------------------------------------------------ 声明与端口 */
 
-test('9 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
+test('10 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
   const routes = syncV2Routes({} as never)
-  assert.equal(routes.length, 9)
+  assert.equal(routes.length, 10)
   assert.deepEqual(routes.map((route) => routeSpecOf(route)?.path), [...SYNC_V2_ROUTE_PATHS])
   for (const route of routes) {
     const spec = routeSpecOf(route)
     assert.ok(spec !== undefined, '必须经 kit 的 endpoint() 声明')
     assert.equal(spec.kind, 'exact')
   }
-  assert.deepEqual(routeSpecOf(routeByPath(routes, PATH_TASKS))?.methods, ['GET', 'POST'])
+  for (const path of [PATH_TASKS, PATH_MIGRATION]) {
+    assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['GET', 'POST'])
+  }
   for (const path of [PATH_DASHBOARD, PATH_DEVICES, PATH_SNAPSHOT_OBJECTS]) {
     assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['GET'])
   }

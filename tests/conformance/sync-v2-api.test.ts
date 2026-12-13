@@ -1,8 +1,8 @@
 /**
  * Sync 2.0 API 可执行契约测试（对应 `docs/contracts/sync-v2-api-v1.md`）。
  *
- * 验证 9 条 `/sync/v2/*` 端点的核心对外契约：
- * 1. 客户端 `SYNC_V2_API` 与宿主 `SYNC_V2_ROUTE_PATHS` 一一对应（9/9）；
+ * 验证 10 条 `/sync/v2/*` 端点的核心对外契约：
+ * 1. 客户端 `SYNC_V2_API` 与宿主 `SYNC_V2_ROUTE_PATHS` 一一对应（10/10）；
  * 2. `POST /sync/v2/run` 校验 `direction` 白名单（合法三值通过，非法 400 `invalid-request`）；
  * 3. `POST /sync/v2/undo` 对未提交（缺 `.done`）事务返回 404 `not-found`，对已提交事务返回真实 `UndoPlan`；
  * 4. `POST /sync/v2/conflict` 返回真实对象级三侧摘要，收敛后返回 404 `not-found`。
@@ -59,10 +59,10 @@ function fakeRes(): { res: ServerResponse; status: () => number; json: () => unk
   };
 }
 
-test('conformance: SYNC_V2_API 与 SYNC_V2_ROUTE_PATHS 九条路径一一对应', () => {
+test('conformance: SYNC_V2_API 与 SYNC_V2_ROUTE_PATHS 十条路径一一对应', () => {
   const clientSet = new Set(Object.values(SYNC_V2_API));
   const hostSet = new Set(SYNC_V2_ROUTE_PATHS);
-  assert.equal(clientSet.size, 9);
+  assert.equal(clientSet.size, 10);
   assert.deepEqual([...clientSet].sort(), [...hostSet].sort());
 });
 
