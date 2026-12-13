@@ -223,6 +223,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **基线太旧时，「跟随远端删除插件」不再一声不响**：有分区连续两轮没落地，同步面板就直接说「基线过期：本轮不会执行跟随远端删除」，并列出是哪几个分区、各几轮，不再让人以为删除指令已经生效。（issue [#178](https://github.com/xiajiajun516/dsh-config-manager/issues/178)）
   **A stale baseline no longer makes follow-remote deletion fail silently**: once sections have gone two consecutive rounds without landing, the sync panel states that the baseline is stale and that follow-remote deletion will not run this round, naming which sections and for how many rounds.
+
+- **目标机现在能分清「文件被剥空」和「本来就没有」**：源机因为文件命中凭据而脱敏、或整份不带出时，同步下行结果会逐条说明是哪个分区、哪个路径、属于脱敏还是排除及原因码；加密快照本来就不携带这份清单，如实报「未知」而不推测。本机保存的快照副本与祖先副本也不再把这个清单弄丢。（issue [#168](https://github.com/xiajiajun516/dsh-config-manager/issues/168)）
+  **The receiving machine can now tell "stripped for credentials" from "never there"**: when the source machine redacts a file or leaves it out because it matched a credential, the sync result names the section, the path, whether it was redacted or excluded, and the reason code; encrypted snapshots never carry that list and are reported as unknown instead of guessed. The local snapshot copy and the baseline copy no longer lose the list either.
+
 ### 🔐 安全 · Security
 
 - **明文备份与同步快照都不再带可用令牌**：技能等目录里的文本文件在进包或上行之前先把密钥值换成占位符，`.md` / `.txt` 这类改不了的文件只要命中就整份不进包，OAuth 凭据文件与 `credentials*.json` 默认不进包；无论走哪条同步入口（推送、合并落地、本地改动比对），实际传上去的字节与报告一致。（issue [#164](https://github.com/xiajiajun516/dsh-config-manager/issues/164) / [#165](https://github.com/xiajiajun516/dsh-config-manager/issues/165)）
