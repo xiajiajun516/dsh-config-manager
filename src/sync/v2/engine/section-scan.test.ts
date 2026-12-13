@@ -1,5 +1,5 @@
 /**
- * section-scan：同步面（v2 载荷装配）的四条口径。
+ * section-scan：同步面（v2 载荷装配）的五条口径。
  *
  *  ① **零变化**：没配 pluginData 白名单时，适配器收到的导出参数必须逐字等于
  *     `{ includeSecrets: false }` —— 多带一个 `includeItems: {}` 都会让基类走另一条分支，
@@ -12,6 +12,8 @@
  *     本文件旧版夹具把 `files` 摆在顶层，正是掩盖该 P0 的「虚假信心」来源，因此夹具改成
  *     **真实基类的导出形状**（`data: { version: 1, files: [...] }`），根分区用生产里同款的
  *     「baseDir '' + 覆写 listRelPaths」白名单收集。
+ *  ⑤ **BUG-16（P1）**：JSON 分区的单机易变字段（`revision` / `secrets[*].set`）不得参与 v2
+ *     身份字节，否则同内容跨设备永不相同、每轮都判「本地有改动」。
  *
  * 阈值在测试里压低（`pluginDataMaxBytes`）：真实 64 MiB 既吃内存又慢，与仓库既有
  * 「测试用受保护钩子压阈值」同一套路（见 `file-collection.ts` 的 `sectionByteLimit()`）。
@@ -27,7 +29,10 @@ import { FileCollectionAdapter } from '../../../adapters/file-collection.ts'
 import { listFilesDetailed } from '../../../adapters/link-report.ts'
 import { makeContext } from '../../../adapters/test-helpers.ts'
 import { FILE_BASES } from '../../../core/backup.ts'
+import { SettingsAdapter } from '../../../adapters/settings.ts'
+import type { SettingsSection } from '../../../schema/types.ts'
 import {
+  canonicalJsonBytes,
   makeSectionScanLocal,
   makeSectionSurfaceOf,
   PLUGIN_DATA_SYNC_MAX_BYTES,
@@ -367,4 +372,88 @@ test('空分区：扫描照常返回 0 对象，不报错也不伪造文件', as
   assert.equal(result.stats.objects, 0)
   assert.deepEqual(Object.keys(result.manifest.objects), [])
   assert.equal(result.manifest.sections['skills'], undefined, '零对象分区不进清单：不编造 0 字节对象')
+})
+
+/* ------------------------------------------------------------------ *
+ * BUG-16：JSON 分区的单机易变字段不得参与身份哈希
+ * ------------------------------------------------------------------ */
+
+/** settings 导出的真实形状：`namespaces[ns] = { value, revision, secrets[] }`。 */
+function settingsExport(revision: number, secretSet: boolean, value: unknown = { theme: 'dark' }): ExportSection<unknown> {
+  return {
+    sectionId: 'settings',
+    data: {
+      version: 1,
+      namespaces: {
+        general: {
+          value,
+          revision,
+          secrets: [{ path: ['apiKey'], set: secretSet }],
+        },
+      },
+    },
+    counts: { namespaces: 1 },
+    warnings: [],
+  }
+}
+
+function fixedExportAdapter(id: SectionId, exported: ExportSection<unknown>): ConfigAdapter<unknown> {
+  return {
+    id,
+    displayName: id,
+    defaultIncluded: true,
+    portability: 'portable',
+    export: async () => exported,
+  } as unknown as ConfigAdapter<unknown>
+}
+
+async function hashOfSettings(exported: ExportSection<unknown>): Promise<string> {
+  const scan = makeSectionScanLocal({ adapters: [fixedExportAdapter('settings', exported)], host: HOST })
+  const result = await scan(null)
+  const entry = result.manifest.objects['config/settings.json']
+  assert.ok(entry !== undefined, 'JSON 分区必须产出 config/settings.json')
+  return entry.hash
+}
+
+test('BUG-16：同内容、不同 revision / secrets.set ⇒ 同一对象哈希（跨设备不漂移）', async () => {
+  const a = await hashOfSettings(settingsExport(3, true))
+  const b = await hashOfSettings(settingsExport(97, false))
+  assert.equal(a, b, 'revision 与 secrets.set 是本机观测，不得进入身份字节')
+})
+
+test('BUG-16：真实内容变化仍必须改变哈希（剥离只针对易变字段）', async () => {
+  const base = await hashOfSettings(settingsExport(3, true))
+  const changed = await hashOfSettings(settingsExport(3, true, { theme: 'light' }))
+  assert.notEqual(base, changed)
+})
+
+test('BUG-16：剥离后的载荷不再携带单机易变字段（缺失 = 未知，绝不填 0）', async () => {
+  const surface = makeSectionSurfaceOf({
+    adapters: [fixedExportAdapter('settings', settingsExport(42, true))],
+    host: HOST,
+  })('settings')
+  assert.ok(surface !== undefined)
+  const payload = JSON.parse(new TextDecoder().decode(await surface.readBytes('config/settings.json'))) as {
+    namespaces: Record<string, Record<string, unknown>>
+  }
+  const record = payload.namespaces['general']
+  assert.ok(record !== undefined)
+  assert.equal('revision' in record, false, 'revision 是本机乐观锁计数：不进身份字节，也不编造 0')
+  assert.equal('secrets' in record, false, 'secrets 是本机密钥槽观测：同样不进身份字节')
+  assert.deepEqual(record.value, { theme: 'dark' }, '真实内容必须原样保留')
+})
+
+test('BUG-16：剥离后的载荷仍能过 settings.validate（缺失按未知，不判 error）', async () => {
+  const adapter = new SettingsAdapter(['general'])
+  const exported = settingsExport(42, true)
+  const parsed = JSON.parse(new TextDecoder().decode(canonicalJsonBytes(exported.data))) as SettingsSection
+  const validation = await adapter.validate(parsed)
+  assert.deepEqual(validation.issues, [], 'validate 不得因为「本机 token 缺失」而拒绝落地')
+  assert.equal('revision' in (parsed.namespaces['general'] ?? {}), false, '前置：载荷确实已剥离')
+})
+
+test('BUG-16 已知缺口：providers 记录仍保留 revision（其 validate 硬要求数字，放宽未授权）', () => {
+  const bytes = canonicalJsonBytes({ version: 1, providers: { routeA: { namespace: 'llm-x', revision: 5 } } })
+  const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { providers: Record<string, { revision?: unknown }> }
+  assert.equal(parsed.providers['routeA']?.revision, 5, 'providers.validate 仍要求 revision 是数字；放宽授权到位后才可剥离')
 })

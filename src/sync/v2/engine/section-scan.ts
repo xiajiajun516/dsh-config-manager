@@ -120,11 +120,76 @@ function canonicalizeJsonValue(value: unknown): unknown {
   return out
 }
 
+/**
+ * JSON 分区里「同一份内容、不同机器必然不同」的**观测字段**（BUG-16）：
+ * - `revision`：本机乐观锁计数，每次本机写入自增，跨设备毫无可比性；
+ * - `secrets`：本机密钥槽观测（`[{ path, set }]`，`set` 是本机是否已配置）。
+ *
+ * 不剥离的后果是**哈希漂移**：两台机器值一模一样，v2 对象 hash 却不同 ⇒ 每轮都判「本地有改动」，
+ * push/pull 无限循环、并把同一份配置算成假冲突。
+ *
+ * 剥离方式是**删字段**而不是填默认值：`revision: 0` 是伪造一个本机从未观测到的值，
+ * 读侧无法区分「没见过」与「真的是 0」（缺失 = 未知，绝不猜）。为此 `settings.validate`
+ * 已放宽为「`revision` 缺省合法、存在则必须是数字」（同队改动，见该文件注释）。
+ *
+ * 为什么按**形状**判而不是按名字全删：providers 的记录是 `{ route, namespace, revision,
+ * secrets, ...provider 配置, raw }` 展开而来，用户配置里同名的键是**真实内容**，
+ * 只有在它长得像观测字段（数字 / `{path,set}` 数组）时才剥离。
+ *
+ * 已知缺口：`providers` 的 `revision` 仍保留 —— `providers.validate` 至今硬要求数字，
+ * 放宽它不在本文件授权范围内（对应测试逐字记录了这一缺口）。
+ */
+function stripVolatileRecordField(record: unknown, dropRevision: boolean): unknown {
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return record
+  const source = record as Record<string, unknown>
+  let out: Record<string, unknown> | null = null
+  const secrets = source.secrets
+  const looksLikeObservation = secrets === undefined
+    || (Array.isArray(secrets) && secrets.every((entry) => entry === null || typeof entry === 'object'))
+  if (dropRevision && typeof source.revision === 'number') {
+    out = { ...(out ?? source) }
+    delete out.revision
+  }
+  if (secrets !== undefined && looksLikeObservation) {
+    out = { ...(out ?? source) }
+    delete out.secrets
+  }
+  return out ?? record
+}
+
+/**
+ * 身份投影：只作用于 settings/ui 的 `namespaces[*]` 与 providers 的 `providers[*]` 记录。
+ *
+ * 绝不递归进 `value` / `raw`：用户配置里同名的 `revision`、`secrets` 键是**真实内容**，
+ * 按名字全局清洗会把用户数据改掉（这类「为了对齐哈希而改内容」比漂移更严重）。
+ */
+function projectJsonIdentity(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+  const source = value as Record<string, unknown>
+  let out: Record<string, unknown> | null = null
+  for (const groupKey of ['namespaces', 'providers'] as const) {
+    const group = source[groupKey]
+    if (group === null || typeof group !== 'object' || Array.isArray(group)) continue
+    out ??= { ...source }
+    out[groupKey] = Object.fromEntries(
+      Object.entries(group as Record<string, unknown>)
+        .map(([name, record]) => [name, stripVolatileRecordField(record, groupKey === 'namespaces')]),
+    )
+  }
+  return out ?? value
+}
+
 const UTF8_ENCODER = new TextEncoder()
 
-/** 把 JSON 分区数据编成确定性 UTF-8 字节（2 空格缩进 + 尾换行，便于字段级与行级合并）。 */
+/**
+ * 把 JSON 分区数据编成确定性 UTF-8 字节（2 空格缩进 + 尾换行，便于字段级与行级合并）。
+ *
+ * 这里同时是 **v2 身份字节**的唯一出口：导出载荷、执行器写前复核（`applyJsonSectionPayload`）、
+ * 恢复 side 的 noop 判定（`host-restore`）都走它。三处必须同域，否则「本机当前 hash」与
+ * 「远端对象 hash」永远不相等，落地判定就失效 —— 因此易变字段剥离必须落在这一层（BUG-16）。
+ */
 export function canonicalJsonBytes(value: unknown): Uint8Array {
-  return UTF8_ENCODER.encode(`${JSON.stringify(canonicalizeJsonValue(value), null, 2)}\n`)
+  return UTF8_ENCODER.encode(`${JSON.stringify(canonicalizeJsonValue(projectJsonIdentity(value)), null, 2)}\n`)
 }
 
 /**
