@@ -56,6 +56,24 @@ function isRedirectStatus(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
+/** 只读安全方法（允许 301/302/303 重定向与跨域跟随；跨域时剥离凭据头）。 */
+function isSafeReadMethod(method: string): boolean {
+  return method === 'GET' || method === 'HEAD';
+}
+
+const SENSITIVE_REDIRECT_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization']);
+
+function stripSensitiveHeaders(headers: Record<string, string>): void {
+  for (const key of Object.keys(headers)) {
+    if (SENSITIVE_REDIRECT_HEADERS.has(key.toLowerCase())) {
+      delete headers[key];
+    }
+  }
+}
+
+/** 底层单次请求原语签名（便于单测注入，生产固定走 `requestOnce`）。 */
+export type ProviderHttpTransport = typeof requestOnce;
+
 /** 大小写不敏感地取响应头（不同服务端 ETag 写法不同）。 */
 export function headerValue(
   headers: Record<string, string>,
@@ -99,69 +117,99 @@ function toTransportError(err: unknown, url: string, signal?: AbortSignal): Sync
 }
 
 /**
- * 默认实现：requestOnce + 有界重定向。
+ * 构造 provider HTTP 函数（BUG-24）：
  *
- * 307/308 保留方法与 body；301/302/303 按浏览器惯例把非 GET/HEAD 降级成 GET
- * （GitHub 的 raw 重定向是 302 + GET，降级正确）。
+ * - 只读请求（GET / HEAD）：允许跟随 301/302/303/307/308（最多 `MAX_REDIRECTS` 跳）；
+ *   若跨域（origin 变化），剥离 `Authorization` / `Cookie` / `Proxy-Authorization`，防止令牌泄露到 CDN。
+ * - 写/非幂等请求（PUT / POST / PATCH / DELETE / MKCOL 等）：
+ *   - 301/302/303：**绝不静默降级成 GET**（降级成 GET 返回 200 会造出「零写入的假成功」），直接报 `write-redirect-refused`；
+ *   - 307/308：仅允许**同源**跟随并原样保留 method / body / headers；跨域一律报 `write-redirect-cross-origin`。
  */
-export const defaultProviderHttp: ProviderHttpFn = async (req) => {
-  let url = req.url;
-  let method = req.method.toUpperCase();
-  let body = req.body;
-  const timeoutMs = req.timeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS;
-  const headers: Record<string, string> = { ...(req.headers ?? {}) };
+export function createProviderHttp(transport: ProviderHttpTransport = requestOnce): ProviderHttpFn {
+  return async (req) => {
+    let url = req.url;
+    const method = req.method.toUpperCase();
+    const body = req.body;
+    const timeoutMs = req.timeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS;
+    const headers: Record<string, string> = { ...(req.headers ?? {}) };
 
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    let res;
-    try {
-      res = await requestOnce({
-        method,
-        url,
-        headers,
-        body: body === undefined ? undefined : Buffer.from(body),
-        timeoutMs,
-        signal: req.signal,
-      });
-    } catch (err) {
-      throw toTransportError(err, url, req.signal);
-    }
-
-    const flat = flattenHeaders(res.headers);
-    const location = headerValue(flat, 'location');
-    if (isRedirectStatus(res.status) && location !== undefined) {
-      if (hop === MAX_REDIRECTS) {
-        throw new SyncTransportError(`provider request exceeded ${MAX_REDIRECTS} redirects: ${req.url}`, {
-          kind: 'protocol',
-          retryable: false,
-          status: res.status,
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      let res;
+      try {
+        res = await transport({
+          method,
+          url,
+          headers,
+          body: body === undefined ? undefined : Buffer.from(body),
+          timeoutMs,
+          signal: req.signal,
         });
+      } catch (err) {
+        throw toTransportError(err, url, req.signal);
       }
-      url = new URL(location, url).toString();
-      if (res.status !== 307 && res.status !== 308) {
-        if (method !== 'GET' && method !== 'HEAD') method = 'GET';
-        body = undefined;
-        delete headers['content-type'];
-        delete headers['Content-Type'];
-        delete headers['content-length'];
-        delete headers['Content-Length'];
+
+      const flat = flattenHeaders(res.headers);
+      const location = headerValue(flat, 'location');
+      if (isRedirectStatus(res.status) && location !== undefined) {
+        if (hop === MAX_REDIRECTS) {
+          throw new SyncTransportError(`provider request exceeded ${MAX_REDIRECTS} redirects: ${req.url}`, {
+            kind: 'protocol',
+            retryable: false,
+            status: res.status,
+          });
+        }
+        const prevOrigin = new URL(url).origin;
+        const nextUrl = new URL(location, url);
+        const sameOrigin = nextUrl.origin === prevOrigin;
+
+        if (!isSafeReadMethod(method)) {
+          if (res.status !== 307 && res.status !== 308) {
+            throw new SyncTransportError(
+              `refusing ${res.status} redirect on ${method} request (would lose method/body): ${req.url}`,
+              {
+                kind: 'protocol',
+                retryable: false,
+                status: res.status,
+                code: 'write-redirect-refused',
+              },
+            );
+          }
+          if (!sameOrigin) {
+            throw new SyncTransportError(
+              `refusing cross-origin ${res.status} redirect on ${method} request: ${req.url}`,
+              {
+                kind: 'protocol',
+                retryable: false,
+                status: res.status,
+                code: 'write-redirect-cross-origin',
+              },
+            );
+          }
+        } else if (!sameOrigin) {
+          stripSensitiveHeaders(headers);
+        }
+
+        url = nextUrl.toString();
+        continue;
       }
-      continue;
+
+      return {
+        status: res.status,
+        headers: flat,
+        body: new Uint8Array(res.body),
+        url,
+      };
     }
 
-    return {
-      status: res.status,
-      headers: flat,
-      body: new Uint8Array(res.body),
-      url,
-    };
-  }
+    // 循环体里必定 return 或 throw，这里只是让类型收窄成立。
+    throw new SyncTransportError(`provider request incomplete: ${req.url}`, {
+      kind: 'unknown',
+      retryable: false,
+    });
+  };
+}
 
-  // 循环体里必定 return 或 throw，这里只是让类型收窄成立。
-  throw new SyncTransportError(`provider request incomplete: ${req.url}`, {
-    kind: 'unknown',
-    retryable: false,
-  });
-};
+export const defaultProviderHttp: ProviderHttpFn = createProviderHttp(requestOnce);
 
 /**
  * 非 2xx 响应 → 传输层错误（分类复用 v1 `classifyHttpStatus`）。
