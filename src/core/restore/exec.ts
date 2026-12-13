@@ -12,11 +12,12 @@
 import fs from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
+import { fsForSection, osHomeDirOf } from '../backup.ts'
 import { engineMsg } from '../engine-locale.ts'
 import { msgOf } from '../messages.ts'
 import { resolveProfileDir, runDshPlugin } from '../plugin-cli.ts'
 import { createPreRestoreAttemptDir } from '../restore.ts'
-import type { RestorePlan, RestoreReport } from '../restore.ts'
+import type { RestoreAction, RestorePlan, RestoreReport } from '../restore.ts'
 import { collectRestoreWalEntries, createRestoreWal, isExternalPluginKind, restoreActionStepId, restoreWalHandlesFromSteps } from '../restore-wal.ts'
 import type { RestoreJournalPort, RestoreWalHandle, RestoreWalSettleStatus } from '../restore-wal.ts'
 import type { RestoreResumeHint } from '../restore-resume.ts'
@@ -32,12 +33,12 @@ export interface RestoreExecutor {
   /** 读快照目录内 blob（相对 snapshotDir） */
   readBlob(blobPath: string): Promise<Uint8Array>
   /** 把当前 home 文件内容复制到 <snapshotDir>/pre-restore/<本次 attempt>/（覆盖/删除前的双保险） */
-  savePreRestore(relPath: string): Promise<void>
+  savePreRestore(relPath: string, targetRoot?: RestoreAction['targetRoot']): Promise<void>
   /** 本次执行的 pre-restore attempt 目录（未发生任何备份 → null）；用于报告如实回填 */
   preRestoreDir?(): Promise<string | null>
-  existsHome(relPath: string): Promise<boolean>
-  writeHome(relPath: string, data: Uint8Array): Promise<void>
-  removeHome(relPath: string): Promise<void>
+  existsHome(relPath: string, targetRoot?: RestoreAction['targetRoot']): Promise<boolean>
+  writeHome(relPath: string, data: Uint8Array, targetRoot?: RestoreAction['targetRoot']): Promise<void>
+  removeHome(relPath: string, targetRoot?: RestoreAction['targetRoot']): Promise<void>
   /** 卸载插件（官方通道）；失败返回 { ok:false, message } */
   uninstallPlugin(name: string): Promise<{ ok: boolean; message?: string }>
   /** 装回跟远端删掉的插件（官方通道，issue 132 的反向）；失败返回 { ok:false, message } */
@@ -46,7 +47,7 @@ export interface RestoreExecutor {
    * home 相对路径 → 磁盘绝对路径（逐动作 WAL 用：journal 的 ref 必须是绝对路径，
    * reconcile 的 verifyStepFingerprint 直接拿它读盘算指纹）。缺省 = 不登记 WAL。
    */
-  absPath?(relPath: string): string
+  absPath?(relPath: string, targetRoot?: RestoreAction['targetRoot']): string
 }
 
 /**
@@ -80,7 +81,7 @@ export async function executeRestorePlan(
   const absOf = (action: (typeof plan.actions)[number]): string | null =>
     isExternalPluginKind(action.kind) || action.target === undefined || exec.absPath === undefined
       ? null
-      : exec.absPath(action.target)
+      : exec.absPath(action.target, action.targetRoot)
   if (wal !== null && exec.absPath !== undefined) {
     const { mutating, entries } = collectRestoreWalEntries(plan.actions, absOf)
     if (resume === undefined) {
@@ -116,17 +117,19 @@ export async function executeRestorePlan(
           if (action.target === undefined || action.blobPath === undefined) {
             throw new Error(engineMsg('restore.missingTargetBlob'))
           }
-          if (await exec.existsHome(action.target)) await exec.savePreRestore(action.target)
-          await exec.writeHome(action.target, await exec.readBlob(action.blobPath))
+          if (await exec.existsHome(action.target, action.targetRoot)) {
+            await exec.savePreRestore(action.target, action.targetRoot)
+          }
+          await exec.writeHome(action.target, await exec.readBlob(action.blobPath), action.targetRoot)
           report.restored.push(action.target)
           break
         }
         case 'hostFileRemove':
         case 'fileRemove': {
           if (action.target === undefined) throw new Error(engineMsg('restore.missingTarget'))
-          if (await exec.existsHome(action.target)) {
-            await exec.savePreRestore(action.target)
-            await exec.removeHome(action.target)
+          if (await exec.existsHome(action.target, action.targetRoot)) {
+            await exec.savePreRestore(action.target, action.targetRoot)
+            await exec.removeHome(action.target, action.targetRoot)
           }
           report.restored.push(action.target)
           break
@@ -185,9 +188,23 @@ export async function executeRestorePlan(
   return report
 }
 
-/** 宿主 restore 执行器装配：ctx.fs（home-relative）+ 快照目录（node fs）+ runDshPlugin。 */
-export function makeRestoreExecutor(snapshotDir: string, host: HostContext, profile: string): RestoreExecutor {
+export interface MakeRestoreExecutorOptions {
+  /** §34：按相对路径自定义目标文件系统门面（`targetRoot === 'osHome'` 恒走 `fsForSection(host, 'pluginData')`）。 */
+  readonly fsForPath?: (relPath: string) => Pick<HostContext['fs'], 'readFile' | 'writeFile' | 'remove' | 'exists'>
+}
+
+/** 宿主 restore 执行器装配：按 `targetRoot` 分流 `$DSH_HOME`（`host.fs`）与系统 home（`host.homeFs`）。 */
+export function makeRestoreExecutor(
+  snapshotDir: string,
+  host: HostContext,
+  profile: string,
+  options?: MakeRestoreExecutorOptions,
+): RestoreExecutor {
   const profileDir = resolveProfileDir(host.homeDir, profile)
+  const fsForTarget = (relPath: string, targetRoot?: RestoreAction['targetRoot']) => {
+    if (targetRoot === 'osHome') return fsForSection(host, 'pluginData')
+    return options?.fsForPath !== undefined ? options.fsForPath(relPath) : host.fs
+  }
   let seq = 0
   // D5：本次执行的 attempt 目录（惰性创建；与 core/restore.ts 同一命名实现，绝不另写一套）
   let preDir: string | null = null
@@ -201,8 +218,8 @@ export function makeRestoreExecutor(snapshotDir: string, host: HostContext, prof
       if (!isSameOrChild(target, snapshotDir)) throw new Error(msgOf(host)('host.restoreBlobEscape', { blob: blobPath }))
       return fs.readFile(target)
     },
-    savePreRestore: async (relPath) => {
-      const data = await host.fs.readFile(relPath)
+    savePreRestore: async (relPath, targetRoot) => {
+      const data = await fsForTarget(relPath, targetRoot).readFile(relPath)
       seq += 1
       const safe = relPath.replace(/[\\/:*?"<>|]/g, '_')
       const dir = await ensurePreDir()
@@ -213,10 +230,10 @@ export function makeRestoreExecutor(snapshotDir: string, host: HostContext, prof
       await fs.rename(tmp, target)
     },
     preRestoreDir: async () => preDir,
-    absPath: (relPath) => join(host.homeDir, relPath),
-    existsHome: (relPath) => host.fs.exists(relPath),
-    writeHome: (relPath, data) => host.fs.writeFile(relPath, data),
-    removeHome: (relPath) => host.fs.remove(relPath),
+    absPath: (relPath, targetRoot) => join(targetRoot === 'osHome' ? osHomeDirOf(host) : host.homeDir, relPath),
+    existsHome: (relPath, targetRoot) => fsForTarget(relPath, targetRoot).exists(relPath),
+    writeHome: (relPath, data, targetRoot) => fsForTarget(relPath, targetRoot).writeFile(relPath, data),
+    removeHome: (relPath, targetRoot) => fsForTarget(relPath, targetRoot).remove(relPath),
     uninstallPlugin: async (name) => {
       const result = await runDshPlugin(profileDir, profile, ['remove', name])
       if (result.exitCode === 0) return { ok: true }
