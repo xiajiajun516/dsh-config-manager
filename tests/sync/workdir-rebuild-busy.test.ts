@@ -54,7 +54,7 @@ function rebuildBlockOf(source: string): string {
   const start = source.indexOf('\n        rebuild: (')
   assert.notEqual(start, -1, 'src/index.ts 里必须仍然存在 syncWorkDir.rebuild')
   const tail = source.indexOf('rebuildWorkdirChecked(', start)
-  assert.notEqual(tail, -1, 'rebuild 必须委托给 rebuildWorkdirChecked（判定已下沉到 sync/workdir-rebuild-guard.ts）')
+  assert.notEqual(tail, -1, 'rebuild 必须委托给 rebuildWorkdirChecked（判定已下沉到 sync/workdir/rebuild-guard.ts）')
   const end = source.indexOf('\n', tail)
   assert.notEqual(end, -1, 'rebuild 委托行必须以换行收尾')
   return source.slice(start, end)
@@ -87,9 +87,9 @@ test('前提（复现问题）：外部持锁时 inspectWorkDir 不抛，回一�
   assert.equal(facts.busy?.pid, process.pid, 'holder 就是本次进程')
 })
 
-test('结构：判定在 workdir-rebuild-guard，宿主入口只留一行委托', async () => {
+test('结构：判定在 workdir/rebuild-guard，宿主入口只留一行委托', async () => {
   // 判定逻辑的新家（SYNC-BUSY-03 下沉）：busy → 抛可判别错误。
-  const guard = await readFile(new URL('../../src/sync/workdir-rebuild-guard.ts', import.meta.url), 'utf8')
+  const guard = await readFile(new URL('../../src/sync/workdir/rebuild-guard.ts', import.meta.url), 'utf8')
   assert.match(guard, /facts\.busy === undefined/, '必须先判 facts.busy：它是「这次自检什么都没读到」的唯一证据')
   assert.match(guard, /kind: 'conflict'/, '分类要与 v1 写路径同口径（busy = 可重试的冲突，不是故障）')
   assert.match(guard, /retryable: true/, '忙是瞬时的：必须可重试')

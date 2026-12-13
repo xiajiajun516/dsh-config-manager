@@ -142,7 +142,7 @@ import { Phase3Recovery, mapLockStateForStartup } from './core/phase3-host.ts'
 import type { JournalRunContext } from './core/phase3-host.ts'
 import { classifyStartup, FAIL_CLOSED_STARTUP, resolveStartupSafeMode } from './core/startup-barrier.ts'
 import { GitTransport, type GitWorkDirFacts } from './sync/git/git-transport.ts'
-import { rebuildWorkdirChecked } from './sync/workdir-rebuild-guard.ts'
+import { rebuildWorkdirChecked } from './sync/workdir/rebuild-guard.ts'
 import { WebDavTransport } from './sync/webdav/webdav-transport.ts'
 import { S3Transport } from './sync/s3/s3-transport.ts'
 import { GistTransport } from './sync/gist/gist-transport.ts'
@@ -2525,7 +2525,7 @@ function makeRoutes(deps: RoutesDeps): {
         },
         // 重建：relink 非破坏；adopt 合并远端历史（不改写本地提交，issue #104）；
         // reclone 删目录重克隆（调用方必须先取得用户确认）。
-        // 「收尾自检撞锁 ⇒ 不许当成功」的判定下沉在 `sync/workdir-rebuild-guard.ts`（SYNC-BUSY-03）——
+        // 「收尾自检撞锁 ⇒ 不许当成功」的判定下沉在 `sync/workdir/rebuild-guard.ts`（SYNC-BUSY-03）——
         // 本文件受巨型文件棘轮约束（只许降），判定逻辑不在此处复述。
         rebuild: (repoUrl: string, mode: 'relink' | 'adopt' | 'reclone', subdir?: string): Promise<GitWorkDirFacts> =>
           rebuildWorkdirChecked(makeGitTransport(repoUrl, subdir), mode, msg),
