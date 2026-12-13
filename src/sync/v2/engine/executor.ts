@@ -510,7 +510,6 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         if (emittedNotices.has(res.notice)) return;
         emittedNotices.add(res.notice);
         options.onNotice?.(res.notice);
-        report(`! ${res.notice}`);
       };
 
       for (const path of paths) {
