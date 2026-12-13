@@ -675,11 +675,13 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           done += 1;
           report(`\u2713 ${path}`);
         } catch (error) {
-          // 失败对象也计入 done（它是「处理过」的），并先留一行 ✗ 再抛 —— 用户要看到卡在哪个对象。
+          // 失败对象也计入 done（它是「处理过」的），并先留一行 ✗ 再结束 —— 用户要看到卡在哪个对象。
           done += 1;
           const code = error instanceof SyncTransportError ? (error.code ?? error.kind) : 'write-failed';
           report(`\u2717 ${path} \u2014 ${code}`);
-          throw error;
+          // C5（DD-03）：用返回值而不是 `throw` 表达失败，把**已处理完**对象的落地记录带出去。
+          // 否则同分区后面一个冲突就让前面已改写本机的对象永远进不了基线（BUG-10 形态）。
+          return { status: 'failed', error, landedObjects: landed };
         }
       }
       return { status: 'succeeded', landedObjects: landed };

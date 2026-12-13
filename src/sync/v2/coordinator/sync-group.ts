@@ -32,7 +32,18 @@ import type { GroupMode, LandedObjectRecord, SectionPlanItem, SyncDirection, Tri
  */
 export type SectionExecution =
   | { status: 'succeeded'; landedObjects?: readonly LandedObjectRecord[] }
-  | { status: 'skipped'; reason: string; landedObjects?: readonly LandedObjectRecord[] };
+  | { status: 'skipped'; reason: string; landedObjects?: readonly LandedObjectRecord[] }
+  | {
+      /**
+       * 执行单元失败，但**已处理完的对象照样报上来**（DD-03：按对象推进基线）。
+       * `error` 是原始抛出物，编排层用 `classifyError` 归类后决定重试与终态 ——
+       * 用返回值而不是 `throw` 表达失败，就是为了不让「同分区后面的对象冲突」
+       * 把前面已经落地的记录整批吞掉（BUG-10 形态）。
+       */
+      status: 'failed';
+      error: unknown;
+      landedObjects?: readonly LandedObjectRecord[];
+    };
 
 /** 执行器拿到的上下文；`signal` 用于取消（取消后剩余项标记 skipped，不吞掉成功项）。 */
 export interface SectionExecutionContext {
@@ -310,16 +321,28 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
         if (execution.status === 'succeeded') {
           outcomes.push({ sectionId: item.sectionId, providerId: item.providerId, status: 'succeeded' });
           landed.push({ sectionId: item.sectionId, providerId: item.providerId });
-        } else {
+        } else if (execution.status === 'skipped') {
           outcomes.push({
             sectionId: item.sectionId,
             providerId: item.providerId,
             status: 'skipped',
             skipReason: execution.reason,
           });
+        } else {
+          // 执行器用返回值表达「失败但已落地一部分」，与抛错同一条记账路径。
+          const failure = classifyError(execution.error);
+          outcomes.push({
+            sectionId: item.sectionId,
+            providerId: item.providerId,
+            status: 'failed',
+            failure,
+          });
+          retries.push(buildRetry(item, failure, input.attempts, input.trigger));
         }
-        // 逐对象记录只为**已落地**的执行单元收集：失败的单元即便报了记录也不得进基线。
-        if (execution.status === 'succeeded' && execution.landedObjects !== undefined) {
+        // C5（DD-03）：落地记录与执行终态解耦 —— 执行器报了什么就收什么。
+        // 执行器只在「真的处理完某个对象」时才记录；同分区后面的对象失败/报冲突，
+        // 不得让前面已落地的对象失去基线推进资格。
+        if (execution.landedObjects !== undefined) {
           landedObjects.push(...execution.landedObjects);
         }
       } catch (error) {

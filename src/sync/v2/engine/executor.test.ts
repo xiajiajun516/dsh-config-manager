@@ -517,3 +517,37 @@ test('h) 双侧皆无的基线对象必须进评估集：清僵尸条目，下�
     '已清掉的僵尸条目不得在后一轮再次出现',
   )
 })
+
+test('i) 同分区 1 干净 + 1 冲突：已落地对象的记录不得随失败丢弃（DD-03）', async () => {
+  const remoteStore = new Map<string, Uint8Array>([
+    ['skills/a.md', enc('A0')],
+    ['skills/b.md', enc('B2')],
+  ])
+  const provider = stubProvider({ store: remoteStore })
+  // a.md：本机单侧改（远端仍等于基线）⇒ 走 pushed；b.md：两侧都改且无祖先字节 ⇒ 冲突。
+  const local = writableLocalOf({ 'skills/a.md': 'A1', 'skills/b.md': 'B1' })
+  const baseline = manifestFor({ 'skills/a.md': 'A0', 'skills/b.md': 'B0' })
+
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+  })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'bidirectional',
+    baseline,
+    remote: { status: 'ok', manifest: manifestFor({ 'skills/a.md': 'A0', 'skills/b.md': 'B2' }) },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+
+  assert.equal(result.verdict, 'CONFLICT')
+  assert.deepEqual(result.landed, [], '执行单元整体失败，不计入 landed')
+
+  const clean = (result.landedObjects ?? []).find((record) => record.path === 'skills/a.md')
+  assert.ok(clean, 'a.md 已经推成功，它的落地记录不得因为 b.md 冲突被整批丢掉')
+  assert.equal(clean.action, 'pushed')
+  assert.equal(clean.remoteHash, hashBytes(enc('A1')))
+  assert.equal(clean.localHash, hashBytes(enc('A1')))
+})
