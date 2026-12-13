@@ -66,6 +66,7 @@ import {
 import type { AutosyncConfig, AutosyncInterval } from './autosync-config.ts';
 import { readSyncConfigFor, isGitConfig, isWebDavConfig, isS3Config, isGistConfig, SYNC_CHANNELS } from './sync-config.ts';
 import type { SyncConfig, SyncConfigIssue, SyncTransportType } from './sync-config.ts';
+import type { AutosyncV2RoundFn } from './v2/coordinator/host-autosync.ts';
 import { readSyncHistory, appendAutosyncEntry, markAutosyncNotified } from './sync-history.ts';
 import { loadSyncState } from './sync-state.ts';
 // issue #155：未生效项的判据只有一处实现（`sectionId` 才是真分区 id，`adapter` 不是）
@@ -331,6 +332,8 @@ export interface AutoSyncSchedulerOptions {
   profile?: string;
   /** 注入 watcher 工厂（缺省 = 真实 SyncWatcher；测试可传内存实现）。 */
   makeWatcher?: (opts: WatcherFactoryOptions) => SyncWatcher;
+  /** Phase 3：注入 Sync v2 自动同步执行器（提供时非 Gist 通道默认走 Sync v2，不再因 v2 基线自抑）。 */
+  runV2Round?: AutosyncV2RoundFn;
   /** 触发合并窗口（ms）：连续保存/连续远端探测只跑一轮。缺省 3000。 */
   minTriggerGapMs?: number;
   /** J 项：短暂环境锁阻塞后补偿重试基础延迟（ms；缺省 DEFAULT_LOCK_RETRY_BASE_MS=15s，测试可注入小值） */
@@ -391,6 +394,7 @@ export class AutoSyncScheduler {
   private readonly homeDir: string | undefined;
   private readonly profile: string | undefined;
   private readonly makeWatcher: ((opts: WatcherFactoryOptions) => SyncWatcher) | undefined;
+  private readonly runV2Round: AutosyncV2RoundFn | undefined;
   private readonly minTriggerGapMs: number;
   private readonly lockRetryBaseMs: number;
   private readonly readPendingMerge: () => Promise<readonly SectionId[]>;
@@ -439,6 +443,7 @@ export class AutoSyncScheduler {
     this.homeDir = opts.homeDir;
     this.profile = opts.profile;
     this.makeWatcher = opts.makeWatcher ?? defaultMakeWatcher;
+    this.runV2Round = opts.runV2Round;
     this.minTriggerGapMs = opts.minTriggerGapMs ?? 3000;
     this.lockRetryBaseMs = opts.lockRetryDelayMs ?? DEFAULT_LOCK_RETRY_BASE_MS;
     this.readPendingMerge = opts.readPendingMerge ?? (async () => {
@@ -505,7 +510,7 @@ export class AutoSyncScheduler {
   /** 启动：读两个通道配置 → enabled 通道各自排定时器 → 对每个 enabled 通道执行一次启动触发。 */
   start(): void {
     if (this.stopped) return;
-    if (hasV2BaselineOnDisk(this.syncDir)) {
+    if (this.runV2Round === undefined && hasV2BaselineOnDisk(this.syncDir)) {
       this.stop();
       this.host.log.info('Sync v2 baseline detected; v1 AutoSyncScheduler suppressed to prevent dual-scheduler contention');
       return;
@@ -537,7 +542,7 @@ export class AutoSyncScheduler {
   /** 重新加载配置（路由 POST /sync/autosync 后调用；重排所有通道定时器）。 */
   async reload(): Promise<void> {
     if (this.stopped) return;
-    if (hasV2BaselineOnDisk(this.syncDir)) {
+    if (this.runV2Round === undefined && hasV2BaselineOnDisk(this.syncDir)) {
       this.stop();
       return;
     }
@@ -760,6 +765,63 @@ export class AutoSyncScheduler {
   }
 
   /**
+   * Phase 3：Sync v2 自动同步单轮（定时 / 实时 / 重试统一入口）。
+   * 复用 `AutoSyncScheduler` 的 SAFE MODE 守卫、watcher 暂停/恢复、运行中心登记与状态/历史落盘。
+   */
+  private async runV2AutosyncRound(
+    channel: SyncTransportType,
+    cfg: AutosyncConfig,
+    nowIso: string,
+    historyId: string,
+    opts: AutosyncRunOptions,
+    finishRun: (extra?: { idle?: true }) => void,
+  ): Promise<AutosyncRunResult> {
+    let idle = false;
+    try {
+      if (this.isBlocked?.() === true) {
+        const res: AutosyncRunResult = {
+          status: 'skipped',
+          direction: 'none',
+          skipReason: 'safe-mode',
+          historyId,
+          consecutiveFailures: cfg.consecutiveFailures,
+        };
+        await this.writeConfig(channel, {
+          ...cfg,
+          lastRunAt: nowIso,
+          lastRunStatus: 'skipped',
+          lastRunHistoryId: historyId,
+          lastRunMessage: 'safe-mode',
+        }).catch(() => undefined);
+        return res;
+      }
+      const outcome = await this.runV2Round!(channel, { ...(opts.reason === undefined ? {} : { reason: opts.reason }) });
+      idle = outcome.idle === true;
+      const nextFailures = outcome.status === 'failed' ? cfg.consecutiveFailures + 1 : 0;
+      await this.writeConfig(channel, {
+        ...cfg,
+        lastRunAt: nowIso,
+        lastRunStatus: outcome.status,
+        consecutiveFailures: nextFailures,
+        lastRunHistoryId: historyId,
+        ...(outcome.status === 'success' ? { lastSuccessAt: nowIso } : {}),
+        lastRunMessage: outcome.error ?? outcome.skipReason ?? '',
+      }).catch(() => undefined);
+      return {
+        status: outcome.status,
+        direction: outcome.status === 'success' || outcome.status === 'partial' ? 'both' : 'none',
+        ...(outcome.skipReason === undefined ? {} : { skipReason: outcome.skipReason }),
+        ...(outcome.error === undefined ? {} : { error: outcome.error }),
+        historyId,
+        consecutiveFailures: nextFailures,
+      };
+    } finally {
+      this.watcher?.resume();
+      finishRun(idle ? { idle: true } : {});
+    }
+  }
+
+  /**
    * 执行一次指定通道的自动同步（§6.1）。
    * @param channel - 同步通道（git / webdav；各自独立的配置与运行状态）
    * @param opts.startup - true 表示启动触发（支持先合并下行，再按冲突策略保护上行离线本地改动）
@@ -836,6 +898,11 @@ export class AutoSyncScheduler {
         /* 尽力而为：收尾失败不影响同步结果 */
       }
     };
+
+    // Phase 3：注入 Sync v2 自动同步执行器时，非 Gist 通道默认直接走 Sync v2（含定时、实时与重试）。
+    if (this.runV2Round !== undefined && channel !== 'gist') {
+      return await this.runV2AutosyncRound(channel, cfg, nowIso, historyId, opts, finishRun);
+    }
 
 
     // Phase 1：无锁预检（只读：读配置 + 列远端 + 检测两端变化）。
