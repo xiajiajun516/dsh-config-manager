@@ -249,42 +249,72 @@ export function describeSyncScope(scope: SyncScopeInfo | null | undefined): Sync
  */
 export interface SyncStatusNotice {
   /** 稳定标识（渲染层写成 `data-sync-notice`，测试与排障都按它定位，不靠中文全文）。 */
-  readonly id: 'busy' | 'busyHint' | 'scope' | 'scopeFallback';
-  /** 级别：忙与兜底提示都是 warn（提醒），作用域本身是 info（说明性小字）。 */
+  readonly id: 'busy' | 'busyHint' | 'scopeFallback';
+  /** 级别：忙与兜底提示都是 warn（提醒）。 */
   readonly severity: 'warn' | 'info';
   readonly key: SyncKey;
   readonly params: Record<string, string>;
 }
 
+/** 非空字符串才算「有值」（空白串按缺失处理）。 */
+function nonEmptyText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
 /**
  * `GET /sync/status` → 顶部状态行列表（纯函数，无 React、不读时钟）。
  *
- * 规则：
- * - `status` 本身没到（首屏前 / 加载中）→ 空数组：不提前占位，也不在不知道时瞎说「作用域未知」；
- * - 有 `workdirLock` → `busy`（按 `waitedMs` 分 holding / waiting）+ `busyHint`；
- * - `status` 到了但没锁 → 不出现忙那两行；
- * - 作用域永远出现一行（`unknown` 档也显示，说明宿主没返回），`source === 'default'` 再多一行兜底提示；
- * - `options.workdirBusy`：某次请求以「工作副本忙」的错误码失败时，由控制器置真 —— 此时即使没有
- *   `workdirLock`（错误包里不带锁信息），也要说「忙」而不是报错。
+ * 2026-12-13 用户真机反馈后的两条修正（SYNC-UI-02）：
+ * - **常驻的「当前同步作用域」那行删掉**：它是状态噪音，用户不需要；`sync.scope.current/unknown`
+ *   两个键仍留在字典里（别的界面可能用），但这里不再产出 `scope` notice。
+ * - **只有「另一个实例」才警示**：占用者就是当前档案自己（同 profile 多窗口 / 上一轮没结束）属于
+ *   正常等待，不该弹横幅。判据 = `workdirLock.profile` 与 `status.scope.profile` **都存在且不等**。
+ *   任一方缺失（旧宿主没返回 scope / 锁信息里档案名为空）→ 无法证明是「另一个实例」→ **不产出**
+ *   （宁可不说，也不误报）。
+ *
+ * `options.workdirBusy`（某次请求以 busy 错误码失败时的降级标记）没有锁信息、比不出档案，
+ * 因此只在「当前档案名已知」时才说一句中性的「工作副本正在同步中」；按钮等待态由
+ * `workdirWaitActive()` 另行提供，避免静默。
  */
 export function syncStatusNotices(
   status: Pick<SyncStatusResponse, 'workdirLock' | 'scope'> | null | undefined,
   options: { readonly workdirBusy?: boolean } = {},
 ): SyncStatusNotice[] {
+  // `status` 没到时连当前档案名都没有：不提前占位，也不在不知道时瞎说
+  if (status === null || status === undefined) return [];
   const notices: SyncStatusNotice[] = [];
-  const busy = workdirBusyFromStatus(status);
-  const busyDescription = busy ?? (options.workdirBusy === true ? describeWorkdirBusy(null) : null);
+  const lock = status.workdirLock ?? null;
+  const selfProfile = nonEmptyText(status.scope?.profile);
+  const lockProfile = lock === null ? null : nonEmptyText(lock.profile);
+  const anotherInstance = lock !== null && lockProfile !== null && selfProfile !== null && lockProfile !== selfProfile;
+  const errorBusy = options.workdirBusy === true && selfProfile !== null;
+  const busyDescription = anotherInstance ? describeWorkdirBusy(lock) : errorBusy ? describeWorkdirBusy(null) : null;
   if (busyDescription !== null) {
     notices.push({ id: 'busy', severity: 'warn', key: busyDescription.key, params: { ...busyDescription.params } });
     notices.push({ id: 'busyHint', severity: 'warn', key: 'sync.busy.hint', params: {} });
   }
-  if (status === null || status === undefined) return notices;
   const scope = describeSyncScope(status.scope ?? null);
-  notices.push({ id: 'scope', severity: 'info', key: scope.key, params: { ...scope.params } });
   if (scope.fallbackHint) {
     notices.push({ id: 'scopeFallback', severity: 'warn', key: 'sync.scope.fallbackHint', params: {} });
   }
   return notices;
+}
+
+/**
+ * 是否该把写动作按钮置成「排队等占用」态（SYNC-UI-02 C）。
+ *
+ * 与 `syncStatusNotices` 的分工：横幅只在**跨档案**时出现（噪声控制），但按钮必须诚实 ——
+ * 只要工作副本被任何一方锁着（含本档案自己的另一窗口 / 错误码降级），现在点下去都会失败，
+ * 所以按钮进入等待态（disabled + `aria-busy` + 「同步中…（等占用结束）」）。
+ */
+export function workdirWaitActive(
+  status: Pick<SyncStatusResponse, 'workdirLock'> | null | undefined,
+  options: { readonly workdirBusy?: boolean } = {},
+): boolean {
+  if (options.workdirBusy === true) return true;
+  return (status?.workdirLock ?? null) !== null;
 }
 
 export interface SyncStatusResponse {

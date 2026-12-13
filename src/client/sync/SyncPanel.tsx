@@ -10,7 +10,7 @@ import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { Banner } from '../common/primitives/ui.tsx'
 import { redact } from '../../security/redaction.ts'
 import type { SyncApi } from './sync-api.ts'
-import { syncStatusNotices } from './sync-api.ts'
+import { syncStatusNotices, workdirWaitActive } from './sync-api.ts'
 import { SYNC_CHANNEL_ORDER, type SyncChannel } from './sync-view.ts'
 import { buildSyncChannelBody } from '../../ui/sync-settings-view.ts'
 import { SyncChannelCard } from './SyncChannelCard.tsx'
@@ -58,6 +58,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         catalogCount={state.catalog.length}
         loadError={state.loadError}
         busy={state.busy}
+        workdirBusy={workdirWaiting}
         syncPhase={syncPhase}
         githubBusy={githubBusy}
         progress={liveProgress.progress}
@@ -94,14 +95,16 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   }
 
   /**
-   * 顶部状态行（SYNC-UI-01）：工作副本忙 → 一行「正在同步 / 已排队 Ns」+ 一句「会自己恢复」；
-   * 作用域 → 一行小字（`unknown` 档也显示，说明宿主没返回）；`source === 'default'` 再多一条兜底提示。
+   * 顶部状态行（SYNC-UI-01/02）：只在**另一个档案**占用工作副本时给一条 warn 横幅；
+   * 「当前同步作用域」那行是常驻噪音，已整行删除（用户真机反馈）。
+   * `source === 'default'` 仍给一条可操作提示（不是噪音）。
    * 判定全在 `syncStatusNotices`（纯函数，可单测），这里只画。
    */
   const statusNotices = syncStatusNotices(state.statusInfo, { workdirBusy: state.workdirBusy })
   const busyNotice = statusNotices.find((notice) => notice.id === 'busy')
-  const scopeNotice = statusNotices.find((notice) => notice.id === 'scope')
   const scopeFallbackNotice = statusNotices.find((notice) => notice.id === 'scopeFallback')
+  /** 同档案 / 跨档案都算「现在写会失败」：按钮进入等待态（横幅只在跨档案时出现）。 */
+  const workdirWaiting = workdirWaitActive(state.statusInfo, { workdirBusy: state.workdirBusy })
 
   return (
     <div className={css.viewBody}>
@@ -124,11 +127,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         </Banner>
       )}
 
-      {scopeNotice !== undefined && (
-        <div className={css.hint} data-sync-notice="scope">{t(scopeNotice.key, scopeNotice.params)}</div>
-      )}
-
-      {/* 只在宿主明确回 source='default' 时出现（来源判定，不猜路径） */}
       {scopeFallbackNotice !== undefined && (
         <Banner kind="warn">
           <span data-sync-notice="scopeFallback">{t('sync.scope.fallbackHint')}</span>

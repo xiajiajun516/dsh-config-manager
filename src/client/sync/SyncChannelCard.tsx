@@ -84,6 +84,14 @@ export interface SyncChannelCardProps {
   showUnlanded: boolean
   expanded: boolean
   contentId: string
+  /**
+   * 工作副本被锁着（同档案另一窗口 / 跨档案 / 错误码降级）：写动作按钮进入等待态。
+   *
+   * 为什么需要（SYNC-UI-02 C）：横幅只在**另一个档案**占用时出现（噪声控制），但本档案自己
+   * 的另一窗口也占着锁 —— 这时点「从远端合并」「推送」「先看差异」都会失败。静默等于让人以为没点上，
+   * 所以按钮 disabled + `aria-busy` + 「同步中…（等占用结束）」。
+   */
+  workdirBusy?: boolean
   /** 只读自检的请求体（壳层已按该通道的表单构造） */
   probeBody: SyncPushPayload
   handlers: SyncChannelCardHandlers
@@ -113,10 +121,13 @@ export function SyncChannelCard({
   showUnlanded,
   expanded,
   contentId,
+  workdirBusy = false,
   probeBody,
   handlers,
 }: SyncChannelCardProps): ReactNode {
   const busyAny = busy !== null
+  /** 写动作是否该等（与 `busyAny` 互补：一个说「本轮操作在跑」，一个说「别人的锁挡着」）。 */
+  const waitForWorkdir = workdirBusy === true
   const canPush = computeSyncButtons(busy, true, uiT).canPush
   const primary = pickSyncPrimary(statusInfo, channel)
   const gistRiskKey = gistSessionsRiskKey(channel, cs.syncSections)
@@ -166,27 +177,32 @@ export function SyncChannelCard({
         {cs.syncSections.length === 0 && <Banner kind="warn">{t('mode.atLeastOne')}</Banner>}
         {gistRiskKey !== null && <Banner kind="warn">{t(gistRiskKey)}</Banner>}
         {/* 合并动作行：左侧拉取 / 推送 / 先看差异；右侧快照下拉 + 刷新 + 连接自检 */}
-        <div className={css.actionRow}>
+        <div className={css.actionRow} data-workdir-busy={waitForWorkdir ? 'true' : undefined}>
           <Button
             variant={primary === 'sync' ? 'primary' : 'ghost'}
-            disabled={busyAny}
+            disabled={busyAny || waitForWorkdir}
             loading={busy === 'sync'}
+            aria-busy={waitForWorkdir || undefined}
             onClick={handlers.onRunSyncSmart}
           >
-            {busy === 'sync'
-              ? (syncPhase === 'preview' ? t('syncflow.checkingRemote') : t('syncflow.syncing'))
-              : t('syncflow.button')}
+            {waitForWorkdir && busy !== 'sync'
+              ? t('sync.busy.buttonWaiting')
+              : busy === 'sync'
+                ? (syncPhase === 'preview' ? t('syncflow.checkingRemote') : t('syncflow.syncing'))
+                : t('syncflow.button')}
           </Button>
           <Button
             variant={primary === 'push' ? 'primary' : 'ghost'}
-            disabled={!canPush || githubBusy || !hasSelectedSections(cs) || computeEncryptInvalid(cs)}
+            disabled={!canPush || githubBusy || !hasSelectedSections(cs) || computeEncryptInvalid(cs) || waitForWorkdir}
+            aria-busy={waitForWorkdir || undefined}
             onClick={() => { handlers.onSwitchChannel(); handlers.onPushPreview() }}
           >
             {computeSyncButtons(busy, true, uiT).pushLabel}
           </Button>
           <Button
             variant="ghost"
-            disabled={busyAny}
+            disabled={busyAny || waitForWorkdir}
+            aria-busy={waitForWorkdir || undefined}
             onClick={handlers.onOpenDiff}
           >
             {t('syncflow.previewDiff')}

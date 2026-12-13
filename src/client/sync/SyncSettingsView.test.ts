@@ -12,7 +12,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { syncStatusNotices } from './sync-api.ts'
+import { syncStatusNotices, workdirWaitActive } from './sync-api.ts'
 
 /* ------------------------------- 结构守卫：SyncPanel.tsx 的分层边界（t42） */
 
@@ -365,10 +365,15 @@ test('审计 AC-1：未落地展开区先给「本轮原因」行，空原因不
 /* ------------------------------- SYNC-UI-01：顶部「忙 / 作用域」两行 ------------------------------- */
 
 /**
- * 这两行都是**状态**而不是错误（忙）或装点（作用域），所以判定放在纯函数 `syncStatusNotices` 里：
- * 本文件直接调它断言「哪几行出现」，再用源码守卫钉住 `SyncPanel` 真的把这几行画出来、且忙块里没有重试按钮。
+ * 用户真机反馈（SYNC-UI-02）后的口径：
+ * - 常驻的「当前同步作用域」那行**整行删除**（状态噪音）；
+ * - 横幅只在**另一个档案**占用工作副本时出现（同档案另一窗口 / 上一轮没结束属于正常等待）；
+ * - 写动作按钮在任何一方占着锁时进入等待态（横幅安静，但按钮必须诚实）。
+ * 判定在纯函数里，本文件直接调；再用源码守卫钉住渲染面。
  */
-const LOCK_HELD = { pid: 7, profile: 'desktop', op: 'sync-push', startedAtMs: 1_766_000_000_000, waitedMs: 0 }
+const LOCK_SELF = { pid: 7, profile: 'desktop', op: 'sync-push', startedAtMs: 1_766_000_000_000, waitedMs: 0 }
+/** 另一个档案（profile 与当前 scope 不同）占着锁。 */
+const LOCK_OTHER = { ...LOCK_SELF, pid: 9, profile: 'web' }
 
 function statusOf(over: Partial<Record<'workdirLock' | 'scope', unknown>> = {}) {
   return {
@@ -378,71 +383,100 @@ function statusOf(over: Partial<Record<'workdirLock' | 'scope', unknown>> = {}) 
   } as Parameters<typeof syncStatusNotices>[0]
 }
 
-test('SYNC-UI-01：waitedMs=0 → busy(holding) + busyHint 两行；workdirLock=null → 忙两行都不出现', () => {
-  const busy = syncStatusNotices(statusOf({ workdirLock: LOCK_HELD }))
+test('SYNC-UI-02：另一个档案占锁 → busy(holding) + busyHint；同档案 / 没锁 → 一条都不出现', () => {
+  const busy = syncStatusNotices(statusOf({ workdirLock: LOCK_OTHER }))
   const busyRow = busy.find((notice) => notice.id === 'busy')
-  assert.ok(busyRow !== undefined, '有锁必须出现忙那一行');
+  assert.ok(busyRow !== undefined, '跨档案必须警示');
   assert.equal(busyRow.key, 'sync.busy.holding');
-  assert.deepEqual(busyRow.params, { profile: 'desktop' });
+  assert.deepEqual(busyRow.params, { profile: 'web' }, '占用者就是锁里的 profile');
   assert.equal(busyRow.severity, 'warn', '忙是 warn 级提醒，不是 error');
   const hint = busy.find((notice) => notice.id === 'busyHint');
   assert.ok(hint !== undefined, '忙行后面必须紧跟「会自己恢复」那句');
   assert.equal(hint.key, 'sync.busy.hint');
 
-  const idle = syncStatusNotices(statusOf({ workdirLock: null }));
-  assert.deepEqual(idle.map((notice) => notice.id), ['scope'], '没锁时只剩作用域一行，忙那两行不得占位');
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: LOCK_SELF })), [],
+    '占用者就是当前档案 ⇒ 正常等待，不出横幅');
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: null })), [], '没锁 ⇒ 什么都不出');
 });
 
-test('SYNC-UI-01：waitedMs>0 → busy(waiting) 带 seconds（排队秒数说清楚）', () => {
-  const busyRow = syncStatusNotices(statusOf({ workdirLock: { ...LOCK_HELD, waitedMs: 4200 } }))
+test('SYNC-UI-02：waitedMs>0 且跨档案 → busy(waiting) 带 seconds', () => {
+  const busyRow = syncStatusNotices(statusOf({ workdirLock: { ...LOCK_OTHER, waitedMs: 4200 } }))
     .find((notice) => notice.id === 'busy');
   assert.ok(busyRow !== undefined);
   assert.equal(busyRow.key, 'sync.busy.waiting');
-  assert.deepEqual(busyRow.params, { profile: 'desktop', seconds: '4' });
+  assert.deepEqual(busyRow.params, { profile: 'web', seconds: '4' });
 });
 
-test('SYNC-UI-01：source=default → 出现 scopeFallback；source=config → 不出现（反误报）', () => {
+test('SYNC-UI-02：任一方缺失 → 不产出忙横幅（无法证明是「另一个实例」）', () => {
+  // 旧宿主不返回 scope：比不出「是不是自己」
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: LOCK_OTHER, scope: null })), []);
+  // 锁信息里档案名为空
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: { ...LOCK_OTHER, profile: '  ' } })), []);
+  // status 整体没到
+  assert.deepEqual(syncStatusNotices(null), []);
+  assert.deepEqual(syncStatusNotices(undefined), []);
+});
+
+test('SYNC-UI-02：scope 行已删除，source 兜底提示保留（反误报用例不放松）', () => {
+  // 任何输入都不再有 scope notice
+  for (const over of [{}, { workdirLock: LOCK_OTHER }, { scope: null }] as const) {
+    assert.equal(syncStatusNotices(statusOf(over)).some((notice) => notice.id === ('scope' as never)), false);
+  }
   const fallback = syncStatusNotices(statusOf({
     scope: { profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'default' as const },
   }))
-  assert.deepEqual(fallback.map((notice) => notice.id), ['scope', 'scopeFallback']);
+  assert.deepEqual(fallback.map((notice) => notice.id), ['scopeFallback']);
   assert.equal(fallback.find((notice) => notice.id === 'scopeFallback')?.severity, 'warn');
 
   const explicit = syncStatusNotices(statusOf({
     scope: { profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'config' as const },
   }))
-  assert.deepEqual(explicit.map((notice) => notice.id), ['scope'], '宿主确实给了档案名 ⇒ 不得弹「没提供」');
+  assert.deepEqual(explicit.map((notice) => notice.id), [], '宿主确实给了档案名 ⇒ 不得弹「没提供」');
 });
 
-test('SYNC-UI-01：status 未到 → 空数组（不提前说「作用域未知」）；到了但没 scope → unknown 行', () => {
-  assert.deepEqual(syncStatusNotices(null), []);
-  assert.deepEqual(syncStatusNotices(undefined), []);
-  const unknown = syncStatusNotices(statusOf({ scope: null }));
-  assert.equal(unknown.find((notice) => notice.id === 'scope')?.key, 'sync.scope.unknown');
-  assert.equal(unknown.some((notice) => notice.id === 'scopeFallback'), false, '不知道来源时不提示兜底');
-});
-
-test('SYNC-UI-01：忙错误降级 —— 没有 workdirLock 也能说「忙」（unknown 档 + hint），且不进错误态', () => {
-  const notices = syncStatusNotices(statusOf({ workdirLock: null }), { workdirBusy: true });
-  const busyRow = notices.find((notice) => notice.id === 'busy');
-  assert.ok(busyRow !== undefined, '错误码已判明是忙 ⇒ 仍要给忙那一行');
+test('SYNC-UI-02：忙错误降级仍受档案约束 —— 有当前档案才说「同步中」，没有则静默（靠按钮等待态）', () => {
+  const withScope = syncStatusNotices(statusOf({ workdirLock: null }), { workdirBusy: true });
+  const busyRow = withScope.find((notice) => notice.id === 'busy');
+  assert.ok(busyRow !== undefined, '当前档案已知 ⇒ 给一条中性的忙提示');
   assert.equal(busyRow.key, 'sync.busy.unknown', '错误包里没有锁信息 ⇒ 只说「同步中」');
   assert.deepEqual(busyRow.params, {}, '不得凭空造占用者');
-  assert.ok(notices.some((notice) => notice.id === 'busyHint'));
+  assert.ok(withScope.some((notice) => notice.id === 'busyHint'));
+
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: null, scope: null }), { workdirBusy: true }), [],
+    '比不出档案就别说话（按钮等待态兜底）');
 });
 
-test('SYNC-UI-01：SyncPanel 渲染守卫 —— 四个 data-sync-notice 锚点、忙块无重试按钮、控制器不把忙当 loadError', () => {
+test('SYNC-UI-02：写动作等待态判据 —— 任何一方占锁或错误降级都为真', () => {
+  assert.equal(workdirWaitActive(statusOf({ workdirLock: LOCK_SELF })), true, '同档案另一窗口也要等（点下去会失败）');
+  assert.equal(workdirWaitActive(statusOf({ workdirLock: LOCK_OTHER })), true);
+  assert.equal(workdirWaitActive(statusOf({ workdirLock: null })), false);
+  assert.equal(workdirWaitActive(statusOf({ workdirLock: null }), { workdirBusy: true }), true, '错误降级也算忙');
+  assert.equal(workdirWaitActive(null), false);
+});
+
+test('SYNC-UI-02：渲染守卫 —— 无 scope 行、按钮等待态接上、忙块仍无重试按钮', () => {
   const panel = readSource(VIEW_PATH);
-  for (const id of ['busy', 'busyHint', 'scope', 'scopeFallback'] as const) {
+  assert.doesNotMatch(panel, /data-sync-notice="scope"/, '常驻作用域行必须整行删除');
+  for (const id of ['busy', 'busyHint', 'scopeFallback'] as const) {
     assert.match(panel, new RegExp(`data-sync-notice="${id}"`), '缺少锚点: ' + id);
   }
   assert.match(panel, /syncStatusNotices\(state\.statusInfo, \{ workdirBusy: state\.workdirBusy \}\)/,
     '判定必须走纯函数，并把「忙错误降级」标记传进去');
-  assert.match(panel, /<Banner kind="warn">/, '忙与兜底提示用现成 Banner（warn 级），不新造组件');
+  assert.match(panel, /workdirWaitActive\(state\.statusInfo, \{ workdirBusy: state\.workdirBusy \}\)/,
+    '按钮等待态也必须走纯函数');
+  assert.match(panel, /workdirBusy=\{workdirWaiting\}/, '等待态必须传给通道卡');
   // 忙块内不得出现重试/错误横幅：忙不是失败（用户点了也还是忙）
-  const busyBlock = panel.slice(panel.indexOf('data-sync-notice="busy"'), panel.indexOf('data-sync-notice="scope"'));
+  const busyBlock = panel.slice(panel.indexOf('data-sync-notice="busy"'), panel.indexOf('data-sync-notice="scopeFallback"'));
   assert.doesNotMatch(busyBlock, /onRetry|ErrorBanner|<Button/, '忙块里不得有重试按钮或错误横幅');
   assert.ok(busyBlock.includes("t('sync.busy.hint')"), '忙行必须紧跟 hint 那句');
+
+  // 通道卡：三个写动作都进入等待态（disabled + aria-busy + 等待文案），且动作行有稳定锚点
+  const card = readSource(fileURLToPath(new URL('./SyncChannelCard.tsx', import.meta.url)));
+  assert.match(card, /data-workdir-busy=\{waitForWorkdir \? 'true' : undefined\}/, '动作行缺等待态锚点');
+  assert.match(card, /disabled=\{busyAny \|\| waitForWorkdir\}/, '「从远端合并」必须等');
+  assert.match(card, /computeEncryptInvalid\(cs\) \|\| waitForWorkdir/, '「推送到远端」必须等');
+  assert.match(card, /aria-busy=\{waitForWorkdir \|\| undefined\}/, '等待态要给 aria-busy');
+  assert.ok(card.includes("t('sync.busy.buttonWaiting')"), '等待态要有自己的文案键');
 
   // 控制器：忙错误不落 loadError，且重探次数有上限（不排无限定时器）
   assert.match(viewSource, /if \(isWorkdirBusyError\(err\)\) \{\s*patch\(\{ loading: false, loadError: null, workdirBusy: true \}\)/,

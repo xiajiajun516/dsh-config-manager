@@ -448,6 +448,8 @@ export const zh = {
   'sync.busy.waiting': '工作副本被占用：已排队 {seconds}s（占用者 {profile}）',
   'sync.busy.unknown': '工作副本正在同步中',
   'sync.busy.hint': '另一实例或上一轮同步还没结束；结束后会自己恢复，不用改设置',
+  // 同档案另一窗口 / 跨档案占用时，写动作按钮的等待文案（横幅只在跨档案时出现，按钮必须诚实）。
+  'sync.busy.buttonWaiting': '同步中…（等占用结束）',
   // 当前同步作用域（#W224 的只读 scope 字段）：分档没落地时用户会误以为两个 profile 各写一份。
   'sync.scope.current': '当前同步作用域：{profile}',
   'sync.scope.unknown': '当前同步作用域未知（宿主未返回）',
@@ -1253,6 +1255,8 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.busy.waiting': 'The working copy is held: queued for {seconds}s (held by {profile})',
   'sync.busy.unknown': 'The working copy is busy syncing',
   'sync.busy.hint': 'Another instance or the previous sync run has not finished; it recovers on its own once that ends — no settings to change',
+  // The write buttons wait while any holder has the lock (the banner only appears across profiles).
+  'sync.busy.buttonWaiting': 'Syncing… (waiting for the current holder)',
   // Current sync scope (the read-only scope field from #W224): without per-profile directories two
   // profiles silently write the same place, which looks like "already separated".
   'sync.scope.current': 'Current sync scope: {profile}',
