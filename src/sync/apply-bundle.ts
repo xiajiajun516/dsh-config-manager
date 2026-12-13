@@ -15,7 +15,7 @@
  * 不越权凭空造工作区。伴随失败**不阻断**主流程（宁可少挂会话，也不让整次同步失败）。
  */
 import type { ConfigAdapter, HostContext } from '../core/types.ts';
-import type { Platform, SectionData, SectionId } from '../schema/types.ts';
+import type { FileSectionSecretManifestEntry, Platform, SectionData, SectionId } from '../schema/types.ts';
 import { CURRENT_SCHEMA_VERSION } from '../schema/versions.ts';
 import type { MergeSectionResult } from './merge.ts';
 import type { ManifestSummary, SyncSnapshot } from './transport.ts';
@@ -42,6 +42,11 @@ export interface ApplyBundleInput {
   platform: Platform;
   /** 远端快照的源机 home（'' = 未知，不写进 manifest，跨机重定基自然不发生） */
   sourceHome: string;
+  /**
+   * issue #168：远端快照 manifest 里的凭据处理清单（缺省 = 未知：旧快照 / 加密快照）。
+   * 临时快照只做搬运 —— 这份清单是**源机事实**，装配时不许推断、不许补造。
+   */
+  fileSectionRedactions?: FileSectionSecretManifestEntry[];
 }
 
 export interface ApplyBundle {
@@ -72,6 +77,9 @@ export async function prepareApplyBundle(input: ApplyBundleInput): Promise<Apply
     sectionIds: [...sectionIds],
     containsSecrets: false,
     ...(input.sourceHome !== '' ? { sourceHome: input.sourceHome } : {}),
+    // issue #168：条件展开（缺省不写 = 未知）。这份临时快照是落地路径上的 manifest 源头之一，
+    // 在这里漏掉就等于落地之后再也说不清「为什么这个文件是空的」。
+    ...(input.fileSectionRedactions !== undefined ? { fileSectionRedactions: input.fileSectionRedactions } : {}),
   };
   return {
     sectionIds,

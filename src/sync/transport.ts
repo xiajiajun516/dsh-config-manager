@@ -3,7 +3,7 @@
  * 纯类型 + 纯 helper，零副作用、零 fs —— 传输通道实现（git 等）由后续波次提供。
  * 与核心引擎同原则：只依赖 src/schema/types.ts 的纯类型，不 import 任何 DSH 运行时包。
  */
-import type { EncryptionInfo, Manifest, SectionData, SectionId } from '../schema/types.ts';
+import type { EncryptionInfo, FileSectionSecretManifestEntry, Manifest, SectionData, SectionId } from '../schema/types.ts';
 import { markRetryableExternalFailure, NON_BLOCKING_EXTERNAL_REASONS } from '../core/external-failure.ts';
 import { hashSection } from './sync-state.ts';
 
@@ -45,6 +45,17 @@ export interface ManifestSummary {
    */
   deviceId?: string;
   deviceName?: string;
+  /**
+   * issue #168：源机在文件类分区里**被脱敏 / 被整文件排除**的凭据条目（只有路径 + 动作 + 原因码，绝不含值）。
+   *
+   * 为什么必须随快照走：目标机看到的是「文件没了 / 空了」，与「源机本来就没有这个文件」在字节上完全一样。
+   * 只有这份清单能把两者分开 —— 它是**解释性事实**，不参与任何写盘决策。
+   *
+   * 缺省 undefined 有三种来源，语义一律是**未知**（绝不等于「没脱敏」）：
+   * ① 旧快照（本字段出现前推的）；② 加密快照（契约明令不写：manifest 是明文，
+   *    列出文件名本身就等于泄露「哪些文件带凭据」）；③ 读到的形状不认识。
+   */
+  fileSectionRedactions?: FileSectionSecretManifestEntry[];
 }
 
 /** 快照元信息：list() 条目 / upload() 返回值 */
@@ -418,5 +429,10 @@ export function manifestSummaryFrom(manifest: Manifest): ManifestSummary {
       .map(([id]) => id) as SectionId[],
     containsSecrets: manifest.security.containsSecrets,
     ...(manifest.sourceHome !== undefined && manifest.sourceHome !== '' ? { sourceHome: manifest.sourceHome } : {}),
+    // issue #168：整块透传（缺省不写 = 未知，旧快照/加密快照的形状不变）。投影是逐键手挑，
+    // 漏掉哪一个键就等于在那个键上把源机的事实丢掉 —— 这就是本字段此前「目标机永远看不见」的成因。
+    ...(manifest.fileSectionRedactions !== undefined
+      ? { fileSectionRedactions: manifest.fileSectionRedactions }
+      : {}),
   };
 }
