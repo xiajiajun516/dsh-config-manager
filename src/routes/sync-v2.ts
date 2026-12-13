@@ -332,6 +332,34 @@ function failure(
 }
 
 /**
+ * 端口失败的 `detail`：干净码 + **缺的是哪一个源**。
+ *
+ * 为什么不能只用 `describeUnreadableDetail`：它按契约只回码（`docs/contracts/sync-v2-error-map.md`
+ * §9.1「有 `code` → 只认码」），而「缺哪个源」引擎单独放在 `SyncV2EngineError.detail` 里
+ * （`src/sync/v2/engine/port.ts:233` 的 `requireSource(value, 'diff')` ⇒ `code: 'capability-missing'`、
+ * `detail: 'diff'`）。丢掉它，`/diff`、`/conflict`、`/devices`、`/undo` 四个端点会回**同一句**
+ * `capability-missing` —— 界面只能说出「缺能力」，说不出缺哪一块，用户与排查者都无从下手。
+ *
+ * 尾巴走 `describeUnreadableDetail` 的**同一道形状门**（不另立判据、不新造码表）：形状不像
+ * 机器码就当没有 ⇒ 与「宁可丢 detail，也不带路径」（error-map §9.1）同口径。拼出来的
+ * `code: tail` 与 `/snapshot-objects` 的 `code: detail`（本文件 `:790`）同一个形状
+ * （`docs/contracts/sync-v2-api-v1.md` §1「`detail` 为 ASCII 机器码/说明」）。
+ */
+function composeEngineDetail(error: unknown): string | undefined {
+  const code = describeUnreadableDetail(error)
+  if (code === null) return undefined
+  // 只读一次属性访问：非对象 / getter 抛错一律当「没有尾巴」，绝不因拼 detail 让端点崩。
+  let raw: unknown
+  try {
+    raw = (error as { detail?: unknown }).detail
+  } catch {
+    raw = undefined
+  }
+  const tail = describeUnreadableDetail({ code: raw })
+  return tail === null || tail === code ? code : `${code}: ${tail}`
+}
+
+/**
  * 取一次数据：先解端口，再调它，最后投影。
  *
  * 任何一步「说不出」都走 unavailable：没有端口 → `engine-not-implemented`；
@@ -352,7 +380,7 @@ async function runDataPlane<T>(
     return { status: 200, body: available(data, request.state) }
   } catch (error) {
     if (error instanceof SyncV2NotFoundError) return failure('not-found', request.state, redact(error.message))
-    return failure(reasonFromError(error), request.state, (describeUnreadableDetail(error) ?? undefined))
+    return failure(reasonFromError(error), request.state, composeEngineDetail(error))
   }
 }
 
