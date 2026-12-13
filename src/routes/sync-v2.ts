@@ -210,6 +210,7 @@ export interface SyncV2RunReportView {
   readonly retried: number
   readonly stopped: 'idle' | 'limit' | 'aborted'
   readonly remoteMissing?: boolean
+  readonly notices?: readonly string[]
 }
 
 /**

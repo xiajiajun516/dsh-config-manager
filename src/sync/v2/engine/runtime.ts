@@ -306,6 +306,7 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   // 执行器只认识一个 onProgress 回调；「它现在在跑哪条任务」由 runOnce 在每次 claim 后绑定。
   let activeProgress: ((event: SectionProgressEvent) => void) | undefined
   let activeLocalChange: ((event: LocalObjectChangeEvent) => Promise<void>) | undefined
+  let activeNotices: Set<string> | undefined
   const localReaders = createSyncV2LocalReaders({
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -351,6 +352,7 @@ const groups = makeSyncV2Groups({
       await conflictStore.resolve(path)
     },
     onProgress: (event) => activeProgress?.(event),
+    onNotice: (notice) => activeNotices?.add(notice),
     // BUG-04：删除判定的事实来源只能是「执行前捕获的已提交远端清单」（DD-05）。
     // 用 getter 而不是值：组/执行器在装配期就建好，而事实是**每轮**才有的。
     remoteTombstones: () => activeRemoteTombstones,
@@ -486,6 +488,8 @@ const groups = makeSyncV2Groups({
       }
       const pendingByGroup = new Map<string, PendingGroup>()
       const lastRemoteByTask = new Map<string, OrchestratorObservation>()
+      const runNotices = new Set<string>()
+      activeNotices = runNotices
       let sawPullRemoteMissing = false
       let sawAnyNonPullOrRemoteOk = false
       // P2-01 / BUG-10：按单条任务（单分区）隔离撤销账本 txId。
@@ -546,7 +550,10 @@ const groups = makeSyncV2Groups({
             sections: entry.sections,
           })
           try {
-            await writeGuarded(provider, manifestKey, writeManifestV2(next), expected)
+            const writeRes = await writeGuarded(provider, manifestKey, writeManifestV2(next), expected)
+            if (writeRes.degraded && writeRes.notice !== undefined) {
+              runNotices.add(writeRes.notice)
+            }
             return attempt
           } catch (error) {
             const conflict = error instanceof SyncTransportError && error.kind === 'conflict'
@@ -662,14 +669,15 @@ const groups = makeSyncV2Groups({
           await store.write(targetGroupId, entry.localManifest)
         }
         const withAttempts = casAttempts > 1 ? { manifestCasAttempts: casAttempts } : {}
+        const withNotices = runNotices.size > 0 ? { notices: [...runNotices] } : {}
         // 清单已提交成功，才把本轮 PASS 的任务落 done（BUG-08 的提交闭环）。
         for (const taskId of deferredTaskIds) {
           await queue.complete(taskId)
         }
         if (sawPullRemoteMissing && !sawAnyNonPullOrRemoteOk && report.failed === 0 && report.retried === 0) {
-          return { ...report, remoteMissing: true, ...withAttempts }
+          return { ...report, remoteMissing: true, ...withAttempts, ...withNotices }
         }
-        return { ...report, ...withAttempts }
+        return { ...report, ...withAttempts, ...withNotices }
       } catch (error) {
         // 收尾失败（含 CAS 三次仍冲突）：这些任务绝不能留在 claimed 态，也不能记成成功。
         for (const taskId of deferredTaskIds) {
@@ -678,6 +686,7 @@ const groups = makeSyncV2Groups({
         throw error
       } finally {
         activeLocalChange = undefined
+        activeNotices = undefined
         // BUG-10：最后一条任务若失败或被取消且已改写本机，必须在 finally 落 `.done`。
         await commitTaskLedger()
         // 墓碑事实只在「本轮执行前那份观测」有效：留着会被下一轮误当成当前远端。

@@ -40,6 +40,8 @@ export interface SyncV2GroupsOptions {
   readonly onPathConverged?: (path: ObjectPath) => Promise<void>
   /** 逐对象进度（由运行时把它接到「当前任务」上；见 `runtime.ts` 的 attachProgress）。 */
   readonly onProgress?: (event: SectionProgressEvent) => void
+  /** BUG-21：降级/告警出口（如条件写降级为单写者复核时的 notice）。 */
+  readonly onNotice?: (notice: string) => void
   /**
    * BUG-04：**执行前**捕获的远端墓碑事实（删除判定的唯一事实来源）。
    *
@@ -62,6 +64,7 @@ export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string
     ...(options.onConflict === undefined ? {} : { onConflict: options.onConflict }),
     ...(options.onPathConverged === undefined ? {} : { onPathConverged: options.onPathConverged }),
     ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+    ...(options.onNotice === undefined ? {} : { onNotice: options.onNotice }),
     // BUG-04：执行器只认一份静态形状，而事实是每轮的 ⇒ 用 getter 转发，
     // 每次读取都取当前那一轮的值（`facts === undefined` 时读取方按「无事实」保守拒绝）。
     ...(options.remoteTombstones === undefined

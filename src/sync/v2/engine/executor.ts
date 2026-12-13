@@ -161,12 +161,13 @@ export interface SectionExecutorOptions {
   readonly onConflict?: (record: StoredConflictRecord) => Promise<void>;
   /** 对象收敛成功时清除旧冲突的回调。 */
   readonly onPathConverged?: (path: ObjectPath) => Promise<void>;
-  /**
-   * 逐对象进度回调。`done` 含**跳过 in-sync 的对象**（否则进度到不了 100%），
+  /** 逐对象进度回调。`done` 含**跳过 in-sync 的对象**（否则进度到不了 100%），
    * `line` 用 `ui/import-log.ts` 的格式（`✓ path` / `– path` / `✗ path — code`），
    * 让前端零改动复用 `ImportLogPanel`。
    */
   readonly onProgress?: (event: SectionProgressEvent) => void;
+  /** BUG-21：降级/告警出口（如 `writeGuarded` 无条件写降级时的 `notice`），绝不静默丢弃。 */
+  readonly onNotice?: (notice: string) => void;
 }
 
 /** 一次对象级进度事件（只带可直出的元数据，不带内容）。 */
@@ -503,6 +504,15 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         throw providerConflict(provider.id, key, message);
       };
 
+      const emittedNotices = new Set<string>();
+      const surfaceGuardNotice = (res: { readonly degraded: boolean; readonly notice: string | undefined }): void => {
+        if (!res.degraded || res.notice === undefined) return;
+        if (emittedNotices.has(res.notice)) return;
+        emittedNotices.add(res.notice);
+        options.onNotice?.(res.notice);
+        report(`! ${res.notice}`);
+      };
+
       for (const path of paths) {
         if (context.signal?.aborted === true) {
           throw new SyncTransportError(`execution cancelled before ${path}`, {
@@ -583,7 +593,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             // 无基线：本机单侧新增
             if (direction === 'push' || direction === 'bidirectional') {
               const body = await readLocalChecked(local, path, localEntry.hash);
-              await writeGuarded(provider, key, body, { kind: 'absent' });
+              surfaceGuardNotice(await writeGuarded(provider, key, body, { kind: 'absent' }));
               await options.onBaseBlob?.(localEntry.hash, body);
               await options.onPathConverged?.(path);
               markLanded(path, 'pushed', localEntry.hash, localEntry.hash, localEntry);
@@ -612,7 +622,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               }
               // 本机单侧删除，远端未动
               if ((direction === 'push' || direction === 'bidirectional') && provider.capabilities.has('delete')) {
-                await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash });
+                surfaceGuardNotice(await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash }));
                 await options.onPathConverged?.(path);
                 markLanded(path, 'removed-remote', null, null);
                 done += 1;
@@ -687,7 +697,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               );
             }
             const body = await readLocalChecked(local, path, localOk.hash);
-            await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
+            surfaceGuardNotice(await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash }));
             await options.onBaseBlob?.(localOk.hash, body);
             await options.onPathConverged?.(path);
             markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
@@ -729,7 +739,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             // 本机单侧改动 → bidirectional 推远端，pull 保留本机
             if (direction === 'bidirectional') {
               const body = await readLocalChecked(local, path, localOk.hash);
-              await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
+              surfaceGuardNotice(await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash }));
               await options.onBaseBlob?.(localOk.hash, body);
               await options.onPathConverged?.(path);
               markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
@@ -817,7 +827,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               await removeLocal(item.sectionId, path, localOk.hash);
             }
             if (direction === 'bidirectional' && provider.capabilities.has('delete')) {
-              await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash });
+              surfaceGuardNotice(await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash }));
             }
             await options.onPathConverged?.(path);
             markLanded(path, 'merged', null, null);
@@ -840,7 +850,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             await writeLocal!(item.sectionId, path, mergedBytes, localOk.hash);
           }
           if (direction === 'bidirectional' && mergedHash !== remoteInfo.hash) {
-            await writeGuarded(provider, key, mergedBytes, { kind: 'hash', hash: remoteInfo.hash });
+            surfaceGuardNotice(await writeGuarded(provider, key, mergedBytes, { kind: 'hash', hash: remoteInfo.hash }));
           }
           if (direction === 'bidirectional' || mergedHash === remoteInfo.hash) {
             await options.onBaseBlob?.(mergedHash, mergedBytes);

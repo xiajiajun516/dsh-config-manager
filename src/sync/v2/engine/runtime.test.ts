@@ -31,6 +31,7 @@ import { hashBytes } from '../core/handlers/conflict.ts'
 import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeOptions } from './runtime.ts'
+import { DEGRADED_WRITE_NOTICE } from '../providers/write-guard.ts'
 import { createBaselineStore } from './baseline-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import type { LocalSectionSource } from './executor.ts'
@@ -269,7 +270,14 @@ test('b) runOnce 消费任务：变 succeeded、队列不再有排队项、provi
     harness.provider.seed('manifest.json', writeManifestV2(emptyRemoteManifest()))
     await runtime.enqueue({ sections: ['settings'] })
     const report = await runtime.runOnce()
-    assert.deepEqual(report, { claimed: 1, succeeded: 1, failed: 0, retried: 0, stopped: 'idle' })
+    assert.deepEqual(report, {
+      claimed: 1,
+      succeeded: 1,
+      failed: 0,
+      retried: 0,
+      stopped: 'idle',
+      notices: [DEGRADED_WRITE_NOTICE],
+    })
 
     const tasks = await runtime.queue.list()
     assert.equal(tasks.length, 1)
@@ -629,7 +637,14 @@ test('f) 多分区首次 push 且远端 missing：全部 PASS 不互绊安全门
   try {
     await runtime.enqueue({ sections: ['settings', 'ui'], direction: 'push' })
     const report = await runtime.runOnce()
-    assert.deepEqual(report, { claimed: 2, succeeded: 2, failed: 0, retried: 0, stopped: 'idle' })
+    assert.deepEqual(report, {
+      claimed: 2,
+      succeeded: 2,
+      failed: 0,
+      retried: 0,
+      stopped: 'idle',
+      notices: [DEGRADED_WRITE_NOTICE],
+    })
     const baseline = await runtime.baseline()
     assert.ok(baseline !== null, '首推全部落地后必须推进基线')
     assert.ok(baseline.objects['settings/a.json'] !== undefined)
@@ -1152,6 +1167,25 @@ test('u) BUG-15：push 落地祖先字节进 v2/base-blobs ⇒ 后续双侧非�
     const expectedMerged = 'line1-local\nline2\nline3\nline4-remote\n'
     assert.equal(new TextDecoder().decode(local.store.get('settings/notes.md')), expectedMerged)
     assert.equal(new TextDecoder().decode(harness.provider.peek('settings/notes.md')), expectedMerged)
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('v) BUG-21：无 conditional-write 通道触发降级写 ⇒ runOnce 报告必须透出 notices，绝不静默吞掉', async () => {
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'missing' })),
+  )
+  // 默认 fakeProvider 无 conditional-write，必然触发 writeGuarded 降级
+  try {
+    await runtime.enqueue({ sections: ['settings'], direction: 'push', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 1)
+    assert.ok(
+      Array.isArray(report.notices) && report.notices.length >= 1,
+      `降级提示必须透出到 report.notices :: ${JSON.stringify(report)}`,
+    )
+    assert.match(report.notices[0]!, /concurrent/iu, '降级文案必须如实说明不防并发')
   } finally {
     await rm(harness.dir, { recursive: true, force: true })
   }

@@ -152,6 +152,8 @@ export interface RunPendingReport {
    * 留给 R4 崩溃注入与诊断：重试是收敛行为，不是错误，但必须可观测。
    */
   readonly manifestCasAttempts?: number;
+  /** BUG-21：本轮触发的降级或非致命告警提示（去重后透出，绝不静默吞掉）。 */
+  readonly notices?: readonly string[];
 }
 
 /** 默认单轮上限。做成常量而不是散落魔数：调用方可用 `maxTasks` 覆盖。 */
