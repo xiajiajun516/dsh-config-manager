@@ -427,3 +427,32 @@ test('BUG-06：ObjectEntry.sectionId 写读往返原样保留；旧清单缺该�
   assert.equal(bogus.kind, 'corrupt');
   if (bogus.kind === 'corrupt') assert.equal(bogus.reason, 'field-invalid');
 });
+
+test('BUG-06：无 sectionId 的老清单序列化字节不被本次改动改写（不凭空多键 + 往返逐字节幂等）', () => {
+  const legacy = makeManifest();
+  const first = serializeManifestV2(legacy);
+  assert.equal(
+    first.includes('"sectionId"'),
+    false,
+    '没有归属的对象不得序列化出该键：老对端的字节口径不许被动改变，否则升级后第一轮就会出现假的「清单变化」',
+  );
+
+  // 往返幂等：按同一份字节读出再写回必须逐字节相同。
+  // 不幂等 = 每次读写都改一次字节 = 「本地有无改动」与内容寻址同时失真（R-13 的字节稳定性前提）。
+  const reread = readManifestV2(first);
+  assert.equal(reread.kind, 'ok');
+  if (reread.kind !== 'ok') return;
+  assert.equal(
+    serializeManifestV2(reread.manifest),
+    first,
+    '老清单读回再写必须字节一致（无意义重写的判据）',
+  );
+
+  // 反向锚点：一旦真有归属，字节里就必须出现该键 —— 上一条断言才不会退化成「永远为真」。
+  const tagged = makeManifest({
+    objects: {
+      'shared/thing.json': { path: 'shared/thing.json', hash: HASH_A, size: 12, kind: 'file', sectionId: 'pluginData' },
+    },
+  });
+  assert.ok(serializeManifestV2(tagged).includes('"sectionId": "pluginData"'));
+});
