@@ -10,8 +10,14 @@ import test from 'node:test';
 
 import type { SyncProvider } from '../contracts.ts';
 import { makeManifest } from '../coordinator/test-fixtures.ts';
-import { makeHostDiffDeps, resolveHostProviderSpec } from './host-diff.ts';
+import {
+  deriveS3V2Prefix,
+  deriveWebDavV2BaseUrl,
+  makeHostDiffDeps,
+  resolveHostProviderSpec,
+} from './host-diff.ts';
 import type { HostCredentialPort } from './host-diff.ts';
+import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts';
 
 async function makeSyncDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'dcm-host-diff-'));
@@ -144,6 +150,35 @@ test('git 通道配置了 subdir ⇒ objectsRoot 自动落入 <subdir>/objects�
     });
     assert.ok(spec !== null && spec.kind === 'git');
     assert.equal(spec.objectsRoot, 'backup/dsh/objects');
+    assert.equal(spec.branch, GIT_V2_DEFAULT_BRANCH);
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('Phase 1.1：WebDAV 与 S3 派生 /v2 隔离命名空间且幂等', async () => {
+  assert.equal(deriveWebDavV2BaseUrl('https://dav.example.com/dsh/'), 'https://dav.example.com/dsh/v2');
+  assert.equal(deriveWebDavV2BaseUrl('https://dav.example.com/dsh/v2'), 'https://dav.example.com/dsh/v2');
+  assert.equal(deriveWebDavV2BaseUrl('https://dav.example.com/dsh/v2/'), 'https://dav.example.com/dsh/v2');
+
+  assert.equal(deriveS3V2Prefix(undefined), 'dsh-config-manager/v2');
+  assert.equal(deriveS3V2Prefix('custom/prefix/'), 'custom/prefix/v2');
+  assert.equal(deriveS3V2Prefix('custom/prefix/v2'), 'custom/prefix/v2');
+  assert.equal(deriveS3V2Prefix('v2'), 'v2');
+
+  const syncDir = await makeSyncDir();
+  try {
+    await writeFile(
+      join(syncDir, 'sync-config.json'),
+      JSON.stringify({ schemaVersion: 2, transport: 'webdav', webdav: { url: 'https://dav.example.com/dsh', username: 'u' } }),
+      'utf8',
+    );
+    const webdavSpec = await resolveHostProviderSpec({
+      syncDir,
+      credentials: credentials({ DSH_CONFIG_MANAGER_SYNC_WEBDAV_PASSWORD: 'pw' }),
+    });
+    assert.ok(webdavSpec !== null && webdavSpec.kind === 'webdav');
+    assert.equal(webdavSpec.baseUrl, 'https://dav.example.com/dsh/v2');
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }

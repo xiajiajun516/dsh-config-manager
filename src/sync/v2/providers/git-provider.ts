@@ -66,6 +66,9 @@ export const GIT_DEFAULT_AUTHOR: GitAuthor = {
 /** 缺省对象根目录（工作副本内相对路径）。 */
 export const GIT_DEFAULT_OBJECTS_ROOT = 'objects';
 
+/** v2 独立分支默认名：与 v1 默认分支物理隔离，避免老版本 `adopt` 白名单拒收 `objects/`。 */
+export const GIT_V2_DEFAULT_BRANCH = 'dsh-sync-v2';
+
 /** 构造选项。 */
 export interface GitProviderOptions {
   /** v1 工作副本根（由 `GitTransport` 管理，本 provider 只读写其中 objectsRoot） */
@@ -76,6 +79,11 @@ export interface GitProviderOptions {
   remote?: string;
   /** 分支名；缺省用工作副本当前分支 */
   branch?: string;
+  /**
+   * 是否在 `connect()` 时确保工作副本签出到 `branch`（不存在则建孤立分支 `--orphan`）。
+   * 仅应在独立工作副本 / worktree 上开启，切勿在 v1 正在使用的共享工作副本上直接切走 HEAD。
+   */
+  isolatedBranch?: boolean;
   author?: GitAuthor;
   /** git 执行器（测试注入用），缺省 v1 `defaultGitExec` */
   exec?: GitExecFn;
@@ -99,6 +107,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
   private readonly objectsRoot: string;
   private readonly remote: string;
   private readonly configuredBranch: string | undefined;
+  private readonly isolatedBranch: boolean;
   private readonly author: GitAuthor;
   private readonly exec: GitExecFn;
   private readonly timeoutMs: number;
@@ -126,6 +135,7 @@ export class GitProvider implements SyncProvider, DetailedListing {
     this.configuredBranch = options.branch === undefined || options.branch.trim() === ''
       ? undefined
       : options.branch.trim();
+    this.isolatedBranch = options.isolatedBranch === true;
     this.author = options.author ?? GIT_DEFAULT_AUTHOR;
     this.exec = options.exec ?? defaultGitExec;
     this.timeoutMs = options.timeoutMs ?? 120_000;
@@ -180,6 +190,9 @@ export class GitProvider implements SyncProvider, DetailedListing {
       }
       if (this.configuredBranch !== undefined) {
         this.branch = this.configuredBranch;
+        if (this.isolatedBranch) {
+          await this.ensureIsolatedBranch(this.configuredBranch);
+        }
       } else {
         const head = await this.git(['rev-parse', '--abbrev-ref', 'HEAD']);
         const name = head.stdout.trim();
@@ -454,6 +467,39 @@ export class GitProvider implements SyncProvider, DetailedListing {
   }
 
   /** 推送（关闭远端时跳过）。 */
+  /** 确保工作副本签出到目标隔离分支（不存在则跟踪远端或创建孤立分支，不携带 v1 分支根目录）。 */
+  private async ensureIsolatedBranch(targetBranch: string): Promise<void> {
+    const current = await this.tryGit(['rev-parse', '--abbrev-ref', 'HEAD']);
+    if (current?.stdout.trim() === targetBranch) return;
+
+    const localRef = await this.tryGit(['show-ref', '--verify', '--quiet', `refs/heads/${targetBranch}`]);
+    if (localRef !== undefined) {
+      const checkedOut = await this.git(['checkout', targetBranch]);
+      if (checkedOut.code !== 0) throw this.gitFailure(`checkout ${targetBranch}`, checkedOut.stderr);
+      return;
+    }
+
+    if (this.remote !== '') {
+      const remoteUrl = await this.tryGit(['remote', 'get-url', this.remote]);
+      if (remoteUrl !== undefined && remoteUrl.stdout.trim() !== '') {
+        const fetched = await this.tryGit(['fetch', this.remote, targetBranch]);
+        if (fetched !== undefined) {
+          const remoteRef = await this.tryGit(['show-ref', '--verify', '--quiet', `refs/remotes/${this.remote}/${targetBranch}`]);
+          if (remoteRef !== undefined) {
+            const tracked = await this.git(['checkout', '-B', targetBranch, `${this.remote}/${targetBranch}`]);
+            if (tracked.code !== 0) throw this.gitFailure(`checkout ${targetBranch}`, tracked.stderr);
+            return;
+          }
+        }
+      }
+    }
+
+    const orphan = await this.git(['checkout', '--orphan', targetBranch]);
+    if (orphan.code !== 0) throw this.gitFailure(`checkout --orphan ${targetBranch}`, orphan.stderr);
+    // 清理从原分支继承的暂存区，确保孤立分支不含 v1 文件（空仓可能返回非 0，忽略）
+    await this.tryGit(['rm', '-rf', '--cached', '--ignore-unmatch', '.']);
+  }
+
   private async push(): Promise<void> {
     if (this.remote === '') return;
     if (this.branch === undefined) {
