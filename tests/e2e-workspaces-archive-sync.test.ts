@@ -31,6 +31,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { merge } from '../src/sync/merge.ts';
+import { mergeWorkspacesSection } from '../src/sync/workspace-merge.ts';
 import { WorkspacesAdapter } from '../src/adapters/workspaces.ts';
 import { DshWorkspaceFacade } from '../src/core/host-workspace-facade.ts';
 import { MemFs, makeContext, makeImportContext } from '../src/adapters/test-helpers.ts';
@@ -68,6 +69,16 @@ const A_RECORD: WorkspaceRecord = {
   updatedAt: NOW,
 };
 
+/** B 机本地新建的工作区（祖先里没有）—— 让「本地相对基线也改过」，从而必须走记录级钩子。 */
+const B_RECORD2: WorkspaceRecord = {
+  id: 'w-b2',
+  path: 'C:\\Users\\b-machine\\proj-b2',
+  title: 'proj-b2',
+  sessionIds: ['b-session-2'],
+  createdAt: NOW,
+  updatedAt: NOW,
+};
+
 /** 真机 `workspace.json` 的形状（unit / global / tables）。 */
 interface StoreDoc {
   unit: { name: string; version: number };
@@ -80,17 +91,25 @@ interface StoreDoc {
   tables: { workspaces: Record<string, WorkspaceRecord> };
 }
 
-/** B 机拉取前的盘面。 */
-function bStore(archived: readonly string[], pinned: readonly string[]): StoreDoc {
+/** B 机拉取前的盘面（`extra` = 本机自己新建、祖先里还没有的记录）。 */
+function bStore(
+  archived: readonly string[],
+  pinned: readonly string[],
+  extra: readonly WorkspaceRecord[] = [],
+): StoreDoc {
+  const records: Record<string, WorkspaceRecord> = {
+    [B_RECORD.id]: { ...B_RECORD, sessionIds: [...B_RECORD.sessionIds] },
+  };
+  for (const rec of extra) records[rec.id] = { ...rec, sessionIds: [...rec.sessionIds] };
   return {
     unit: { name: 'workspace', version: 2 },
     global: {
       initialized: true,
-      workspaceIds: [B_RECORD.id],
+      workspaceIds: [B_RECORD.id, ...extra.map((rec) => rec.id)],
       archivedSessionIds: [...archived],
       pinnedSessionIds: [...pinned],
     },
-    tables: { workspaces: { [B_RECORD.id]: { ...B_RECORD, sessionIds: [...B_RECORD.sessionIds] } } },
+    tables: { workspaces: records },
   };
 }
 
@@ -369,5 +388,85 @@ test('#180 已定口径（不是缺陷）：并集只增不减 ⇒「取消归�
     (target.workspace as unknown as Record<string, unknown>).unarchiveSession,
     undefined,
     '宿主端口不该有解除归档能力',
+  );
+});
+
+/**
+ * #180 的**真实触发形态**：只有远端有这两个集合，B 机一侧压根读不到（字段缺失）。
+ *
+ * 上一条测试是「两侧都有值」；但 #180 报的症状恰恰是「A 机归档了、B 机从没见过」——
+ * 本地字段缺失。修复前 `mergeWorkspacesSection` 只搬记录、整段丢字段，于是
+ * 目标机 `restoreArchiveSet` 拿不到 `archivedSessionIds`，一条归档动作都不做（静默无事发生）。
+ *
+ * 这条把「读不到 ≠ 空集」这一条口径钉在端到端：合并必须**出字段**，且落地后盘面集合
+ * 逐条等于远端（不丢条目、不重复、顺序不乱）。
+ */
+test('#180 e2e：只有远端有归档/置顶（B 机从没归档过）→ 合并出字段 → 落地 → workspace.json 精确等于远端集合', async () => {
+  const fs = new MemFs(HOME_B);
+  const store = bStore([], [], [B_RECORD2]);
+  await seedHome(fs, store);
+  const registry = new FileBackedWorkspaceRegistry(fs, store);
+  const target = bMachine(registry);
+
+  // 基线与本地都**没有**这两个字段：模拟「B 机宿主从没暴露过归档集」且「上次基线里也没有」
+  // （口径见 src/sync/workspace-merge.ts:125-126：读不到 ≠ 空）
+  // 本地另新建了 B_RECORD2 ⇒ 相对基线改过 ⇒ 必须走 workspaces 记录级钩子（而不是整分区 useRemote）
+  const ancestor: WorkspacesSection = { version: 1, workspaces: [B_RECORD] };
+  const local: WorkspacesSection = { version: 1, workspaces: [B_RECORD, B_RECORD2] };
+  const ARCHIVE_BAG = ['a-arch-1', 'a-arch-2'];
+  /** 置顶集按宿主排序：最近置顶在前。 */
+  const PIN_BAG = ['a-pin-new', 'a-pin-old'];
+  const remote: WorkspacesSection = {
+    version: 1,
+    workspaces: [{ ...B_RECORD, sessionIds: [...B_RECORD.sessionIds] }, A_RECORD],
+    archivedSessionIds: ARCHIVE_BAG,
+    pinnedSessionIds: PIN_BAG,
+  };
+
+  // ① 直连分区钩子：一侧读不到也照样出字段（修复前这里两个字段直接消失）
+  const hook = mergeWorkspacesSection(local, remote, ancestor);
+  assert.ok(hook !== undefined, 'workspaces 分区应走记录级钩子');
+  assert.deepEqual(hook.conflicts, [], '顶层 id 集合取并集 ⇒ 不该产生任何冲突');
+  const hookMerged = hook.merged as WorkspacesSection;
+  assert.deepEqual(hookMerged.archivedSessionIds, ARCHIVE_BAG, '本地字段缺失时归档集应取远端集合');
+  assert.deepEqual(hookMerged.pinnedSessionIds, PIN_BAG, '本地字段缺失时置顶集应取远端集合');
+
+  // ② 反向：远端字段缺失时保留本地集合（两侧不对称，但同一套并集口径）
+  const localOnly = mergeWorkspacesSection(
+    { version: 1, workspaces: [B_RECORD], archivedSessionIds: ['b-arch-own'] },
+    { version: 1, workspaces: [B_RECORD] },
+    undefined,
+  );
+  assert.deepEqual((localOnly?.merged as WorkspacesSection).archivedSessionIds, ['b-arch-own']);
+
+  // ③ 裸键去重（与记录内 sessionIds 同一套）：大小写不同算同一条，保留先出现的那次写法
+  const dedupe = mergeWorkspacesSection(
+    { version: 1, workspaces: [B_RECORD], archivedSessionIds: ['x-1'] },
+    { version: 1, workspaces: [B_RECORD], archivedSessionIds: ['X-1', 'x-2'] },
+    undefined,
+  );
+  assert.deepEqual((dedupe?.merged as WorkspacesSection).archivedSessionIds, ['x-1', 'x-2'], '并集应按裸 id 去重');
+
+  // ④ 走 merge() 的分区派发，确认钩子真的挂在 workspaces 上（不是只有直连才生效）
+  const result = workspacesResult(merge({ workspaces: local }, { workspaces: remote }, { workspaces: ancestor }));
+  assert.equal(result.decision, 'merge', '一侧字段缺失不构成冲突');
+  const merged = result.merged as WorkspacesSection;
+  assert.deepEqual(merged.archivedSessionIds, ARCHIVE_BAG);
+  assert.deepEqual(merged.pinnedSessionIds, PIN_BAG);
+
+  // ⑤ 落地 + 从盘面读回：逐条相等（deepEqual 同时钉住「丢条目」与「重复项」）
+  await landOnB(target, merged);
+  const landed = await readStore(fs);
+  assert.deepEqual(landed.global.archivedSessionIds, ARCHIVE_BAG, '归档集应逐条到位，条目数与远端一致');
+  assert.deepEqual(landed.global.pinnedSessionIds, PIN_BAG, '置顶集落库后应与包内顺序一致（最近在前）');
+
+  // 送达宿主的调用顺序也是确定的：archive 正序、pin 倒序（src/adapters/workspaces.ts:706-727）
+  assert.deepEqual(registry.archiveCalls, ARCHIVE_BAG);
+  assert.deepEqual(registry.pinCalls, [...PIN_BAG].reverse());
+
+  // ⑥ 记录同样跨机到位：排除「只有 id 被写进文件」的假通过
+  assert.ok(
+    Object.values(landed.tables.workspaces).some((rec) => rec.path === A_PATH),
+    'A 机新增的工作区记录没落到 B 机注册表',
   );
 });
