@@ -136,13 +136,14 @@ import { describePatchYamlError, dumpPatchDocument, loadPatchDocument } from './
 import { atomicCopyFile, atomicWriteFile, SYMLINK_REJECTED_CODE, writeHostFile } from './utils/atomic-write.ts'
 import { removeTree } from './utils/remove-tree.ts'
 import { isENOENT } from './utils/guards.ts'
+import { readWorkdirLockHolder, WorkdirLockError } from './utils/workdir-lock.ts'
 import { EnvironmentLockManager, runWithMutationLock, type MutationLockContext, type MutationLockPort } from './utils/env-lock.ts'
 import { activeProxySummary } from './utils/proxy.ts'
 import { listRecursiveFollowingLinks, type RecursiveListing } from './utils/recursive-walk.ts'
 import { Phase3Recovery, mapLockStateForStartup } from './core/phase3-host.ts'
 import type { JournalRunContext } from './core/phase3-host.ts'
 import { classifyStartup, FAIL_CLOSED_STARTUP, resolveStartupSafeMode } from './core/startup-barrier.ts'
-import { GitTransport, type GitWorkDirFacts } from './sync/git/git-transport.ts'
+import { GitTransport, GitTransportError, busyMessageParams, type GitWorkDirFacts } from './sync/git/git-transport.ts'
 import { WebDavTransport } from './sync/webdav/webdav-transport.ts'
 import { S3Transport } from './sync/s3/s3-transport.ts'
 import { GistTransport } from './sync/gist/gist-transport.ts'
@@ -2758,7 +2759,22 @@ function makeRoutes(deps: RoutesDeps): {
         rebuild: async (repoUrl: string, mode: 'relink' | 'adopt' | 'reclone', subdir?: string): Promise<GitWorkDirFacts> => {
           const transport = makeGitTransport(repoUrl, subdir)
           await transport.rebuildWorkDir(mode)
-          return await transport.inspectWorkDir()
+          const facts = await transport.inspectWorkDir()
+          // SYNC-BUSY-03：重建已执行，但收尾自检没拿到工作副本锁 ⇒ `exists / match / ahead` 一条都不可信
+          // （`inspectWorkDir` 在 SYNC-LOCK-08 B 之后撞锁不抛，改回一份带 `busy` 的 facts）。
+          // 直接 return 它 = 路由回 200 `ok:true`，界面把「受保护的工作副本」说成「重建好了」。
+          // 选 B（抛可判别错误）而不是 A（返回 busy 标记）：唯一调用方 `routes/sync.ts` 拿到返回值只做
+          // `writeJson(200, { ok:true, mode, workDir:{ facts } })`，客户端 `workdirReset` 也没有 busy 分支 ——
+          // A 的标记会被原样吞掉、照样报成功；B 走两侧**已有**的 catch（路由 → 500、客户端 → 错误 toast）。
+          if (facts.busy !== undefined) {
+            const holder = await readWorkdirLockHolder(facts.path)
+            const lockError = new WorkdirLockError(facts.path, facts.busy.waitedMs, holder)
+            throw new GitTransportError(
+              msg('sync.git.workdirBusy', busyMessageParams(facts.path, lockError)),
+              { kind: 'conflict', retryable: true, code: 'workdir-busy' },
+            )
+          }
+          return facts
         },
       },
       syncPasswordConfigured,
