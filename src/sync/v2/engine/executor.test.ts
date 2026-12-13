@@ -25,6 +25,7 @@ import type {
 } from '../contracts.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
 import { createSectionExecutor } from './executor.ts'
+import { advanceLocalBaseline } from './landed-baseline.ts'
 import type { LocalSectionSource } from './executor.ts'
 import type { DetailedLister } from './executor.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
@@ -439,4 +440,80 @@ test('g) pull 跟随远端删除：本机未动时删除本机文件；本机改
   })
   assert.equal(resDirty.verdict, 'CONFLICT')
   assert.equal(new TextDecoder().decode(localDirty.store.get('skills/old.md')), 'local-edited')
+})
+
+test('h) 双侧皆无的基线对象必须进评估集：清僵尸条目，下一轮不再被报到（INV-03）', async () => {
+  // 基数取 6（掉 1 个 = 17%），避开安全门 30% 骤降阈值，让用例只证「僵尸条目」这一件事。
+  const kept = {
+    'skills/k1.md': '1',
+    'skills/k2.md': '2',
+    'skills/k3.md': '3',
+    'skills/k4.md': '4',
+    'skills/k5.md': '5',
+  }
+  const remoteStore = new Map<string, Uint8Array>(Object.entries(kept).map(([key, value]) => [key, enc(value)]))
+  const provider = stubProvider({ store: remoteStore })
+  // 本机也只剩 k1/k2：`skills/gone.md` 两侧都没了，但基线里还留着它。
+  const local = writableLocalOf(kept)
+  const baseline = manifestFor({ ...kept, 'skills/gone.md': 'v1' })
+
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+  })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline,
+    remote: { status: 'ok', manifest: manifestFor(kept) },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+  assert.equal(result.verdict, 'PASS')
+
+  const records = result.landedObjects ?? []
+  const gone = records.find((record) => record.path === 'skills/gone.md')
+  assert.ok(gone, '基线里有、两侧都无的对象必须出现在落地记录里（否则条目永久占位）')
+  assert.equal(gone.localHash, null)
+  assert.equal(gone.remoteHash, null)
+
+  // 按落地记录推进基线 ⇒ 僵尸条目被清掉、落一条墓碑。
+  const next = advanceLocalBaseline({
+    groupId: 'group-a',
+    previous: baseline,
+    landed: records,
+    deviceId: 'device-a',
+    providerId: 'provider-a',
+    capabilitiesUsed: ['list', 'read'],
+    at: '2026-12-13T00:00:00.000Z',
+  })
+  assert.deepEqual(Object.keys(next.objects).sort(), Object.keys(kept).sort())
+  assert.equal(next.tombstones['skills/gone.md']?.generation, next.generation)
+
+  // 再跑一轮：该路径已经不在任何落地记录里，不会被误判成单侧新增/删除。
+  const executorAfter = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => next,
+  })
+  const groupAfter = createSyncGroup({
+    groupId: 'group-a',
+    mode: 'independent',
+    providers: [provider],
+    executor: executorAfter,
+  })
+  const resultAfter = await groupAfter.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline: next,
+    remote: { status: 'ok', manifest: manifestFor(kept) },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+  assert.equal(resultAfter.verdict, 'PASS')
+  assert.deepEqual(
+    (resultAfter.landedObjects ?? []).filter((record) => record.path === 'skills/gone.md'),
+    [],
+    '已清掉的僵尸条目不得在后一轮再次出现',
+  )
 })

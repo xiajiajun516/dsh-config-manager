@@ -206,14 +206,20 @@ function assertReadable(provider: SyncProvider): void {
 }
 
 /** 远端对象现状。`missing` = 对象根还不存在（首次推送）；`corrupt` 一律抛（R-03）。 */
-async function listRemote(lister: DetailedLister, prefix: string): Promise<Map<string, RemoteObjectRef>> {
+interface RemoteListing {
+  /** `missing` 只说明对象根不存在，**不能**用来证明「远端删掉了某对象」。 */
+  readonly kind: 'ok' | 'missing';
+  readonly objects: Map<string, RemoteObjectRef>;
+}
+
+async function listRemote(lister: DetailedLister, prefix: string): Promise<RemoteListing> {
   const outcome = await lister.listDetailed(prefix);
   if (outcome.kind === 'ok') {
     const map = new Map<string, RemoteObjectRef>();
     for (const ref of outcome.objects) map.set(ref.key, ref);
-    return map;
+    return { kind: 'ok', objects: map };
   }
-  if (outcome.kind === 'missing') return new Map();
+  if (outcome.kind === 'missing') return { kind: 'missing', objects: new Map() };
   throw new SyncTransportError(`object list unreadable: ${outcome.detail}`, {
     kind: 'protocol',
     retryable: false,
@@ -293,7 +299,8 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       await provider.connect();
 
       const local = await options.local.scan(item.sectionId);
-      const remote = await listRemote(lister, prefix);
+      const remoteListing = await listRemote(lister, prefix);
+      const remote = remoteListing.objects;
       const baseline = options.getBaseline === undefined ? null : await options.getBaseline(context.groupId);
 
       const localMap = new Map<ObjectPath, ObjectEntry>();
@@ -310,8 +317,18 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           pathSet.add(path);
         }
       }
+      // C4（INV-03）：基线里有、本机与远端都没有的对象也必须进评估集。
+      // 否则它永远不在 `paths` 里 —— 基线条目永久占位，哪天任一侧重现就被误判成「单侧新增/删除」。
+      // 只在远端列举为 `ok` 时补：`missing`（对象根还不存在）证明不了「远端删掉了它」。
+      if (baseline !== null && remoteListing.kind === 'ok') {
+        for (const path of Object.keys(baseline.objects)) {
+          if (!pathBelongsToSection(path, item.sectionId)) continue;
+          if (localMap.has(path)) continue;
+          if (remote.has(objectKeyOf(prefix, path))) continue;
+          pathSet.add(path);
+        }
+      }
       const paths = [...pathSet].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
-
       const total = paths.length;
       let done = 0;
       // BUG-02：逐对象落地记录是基线推进的唯一增量来源（不再事后重扫本机当基线）。
@@ -392,6 +409,9 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
 
         try {
           if (localEntry === undefined && remoteRef === undefined) {
+            // C4：两侧都不存在 = 双端一致地「没有」。落一条 both-null 记录，让
+            // `advanceLocalBaseline` 走「落墓碑 + 从 objects 移除」，把僵尸条目清掉。
+            markLanded(path, 'in-sync', null, null);
             done += 1;
             report(`\u2013 ${path}`);
             continue;
