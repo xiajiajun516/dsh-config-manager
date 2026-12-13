@@ -228,19 +228,22 @@ test('接线守卫：patch 门面与 boot-safety 的 YAML 解析都必须走本�
   // #144 起「读既有 patch 文件」与「读整条生效链」下沉到 utils/patch-chain-read.ts（src/index.ts 触体量棘轮），
   // 方言接线随之搬家：两处载入都必须是 loadPatchDocument。
   const chainIo = fs.readFileSync(root + 'src/utils/patch-chain-read.ts', 'utf8');
+  // S3：patch 门面的宿主实现已下沉到 adapters/host/patch-file-facade.ts —— 属于它的两条断言跟着
+  // 搬家，判据不变（必须走 DSH 方言载入、必须用 dumpPatchDocument 写回）。
+  const facade = fs.readFileSync(root + 'src/adapters/host/patch-file-facade.ts', 'utf8');
 
-  assert.ok(index.includes('doc = loadPatchDocument(text)'), 'readPatchLines 必须用方言载入');
+  assert.ok(facade.includes('doc = loadPatchDocument(text)'), 'readPatchLines 必须用方言载入');
   assert.ok(chainIo.includes('return loadPatchDocument(text)'), 'applyPatchChanges 的既有文件必须用方言载入');
   assert.ok(chainIo.includes("loadPatchDocument(await fs.readFile(resolve(homeDir, file), 'utf8'))"), '生效链各层必须用方言载入');
   assert.equal(chainIo.includes('yaml.load('), false, '生效链读取不得用裸 yaml.load');
   // 变量名随 #144 的 name 校正改动（out → items），守卫只钉「必须经 dumpPatchDocument 写回」
-  assert.match(index, /\+ dumpPatchDocument\(\w+(\.\w+)?\)/, '写回 patch 文件必须用方言（yaml.dump 会把 {__jsExpr} 写成普通 map）');
+  assert.match(facade, /\+ dumpPatchDocument\(\w+(\.\w+)?\)/, '写回 patch 文件必须用方言（yaml.dump 会把 {__jsExpr} 写成普通 map）');
   assert.match(
     index,
     /parseYaml:\s*\(text\)\s*=>\s*loadPatchDocument\(text\)/,
     'boot-safety 的 parseYaml 必须是方言：启动关键 yaml 含两层 cordis.patch.yml',
   );
-  assert.equal(index.includes('yaml.dump('), false, 'src/index.ts 不得再用裸 yaml.dump 写 patch 文件');
+  assert.equal(facade.includes('yaml.dump('), false, 'patch 门面不得再用裸 yaml.dump 写 patch 文件');
 });
 
 /* ------------------------ 键名跨大版本守卫（issue #137） ------------------------ */
