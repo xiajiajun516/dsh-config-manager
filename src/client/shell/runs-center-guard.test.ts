@@ -102,3 +102,17 @@ test('S-04 忽略集合必须是每实例状态，不得是模块级单例', () 
   const moduleLevel = /^(?:export\s+)?(?:const|let|var)\s+\w*[Dd]ismissed\w*\s*(?::[^=\n]*)?=/m;
   assert.equal(moduleLevel.test(source), false, '模块级 dismissed 单例会让多个面板/页面互相串味');
 });
+
+test('L-05 活锁无条件在运行中心展示，环境页不再渲染「正在执行的操作」卡片', () => {
+  assert.equal(
+    source.includes("lockKind(lock.state) !== 'held' || summary.running > 0"),
+    false,
+    'LOCKED 活锁不得依赖 summary.running > 0 才显示（外部进程持锁时也必须在运行中心可见）',
+  );
+  const recoveryPanel = fsSync.readFileSync(path.join(root, 'src/client/recovery/RecoveryPanel.tsx'), 'utf8');
+  assert.equal(
+    recoveryPanel.includes("t('recovery.live.title')"),
+    false,
+    '环境页不再渲染「正在执行的操作」卡片，所有运行中操作统一归口运行中心',
+  );
+});

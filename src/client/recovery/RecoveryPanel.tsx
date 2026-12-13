@@ -40,7 +40,7 @@ import { crashAdviceKey, crashReasonKey, formatRecoveryTime, rescueHintKey } fro
 import { useRecoveryPanel } from './use-recovery-panel.ts'
 import { useRollbackLedger } from './use-rollback-ledger.ts'
 import { useEnvironmentHealthData } from './use-environment-health.ts'
-import { RecoveryIncidentSection, incidentStateLabel } from './RecoveryIncidentSection.tsx'
+import { RecoveryIncidentSection } from './RecoveryIncidentSection.tsx'
 import { RecoveryDialogs } from './RecoveryDialogs.tsx'
 import css from '../config-manager.module.css'
 
@@ -337,22 +337,6 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
             <Button variant="danger" disabled={anyWrite} loading={lockBusy} onClick={() => { setLockConfirmOpen(true) }}>
               {lockBusy ? t('recovery.lock.busy') : t('recovery.lock.action')}
             </Button>
-          </div>
-        </SectionCard>
-      )}
-
-      {state.status === 'ready' && (view?.activeOperations.length ?? 0) > 0 && (
-        <SectionCard title={t('recovery.live.title')}>
-          <div className={css.snapshotList}>
-            {view!.activeOperations.map((op) => (
-              <div key={op.operationId} className={css.snapshotRow}>
-                <span className={css.snapshotRowMain} title={op.operationId}>
-                  <span>{op.operationType}</span>
-                  <span>{new Date(op.startedAt).toLocaleString()}</span>
-                  <span><Badge kind="info">{incidentStateLabel(t, op.state)}</Badge></span>
-                </span>
-              </div>
-            ))}
           </div>
         </SectionCard>
       )}

@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cancelDialogModel, relativeTimeLabel, runCards, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL, runsCenterState } from './runs-view.ts';
+import { cancelDialogModel, KNOWN_RUN_OPS, relativeTimeLabel, runCards, runKindLabelKey, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL, runsCenterState } from './runs-view.ts';
+import { en as shellEn, zh as shellZh } from '../client/locales/shell.ts';
 import type { RunState } from '../core/run-registry.ts';
 
 function run(partial: Partial<RunState> & { runId: string }): RunState {
@@ -194,4 +195,20 @@ test('runsCenterState：高优先级压过低优先级（失败压住锁与卡�
   // 活锁（held）不是「待用户处理」，不该把注意力抢过去
   assert.equal(runsCenterState({ cardCount: 0, failed: false, lock: 'held' }), 'empty');
   assert.equal(runsCenterState({ cardCount: 1, failed: false, lock: 'free' }), 'live');
+});
+
+test('runKindLabelKey：通用 operation 按已知 op 映射到 runs.op.<op>，未知兜底 runs.kind.operation', () => {
+  assert.equal(runKindLabelKey({ kind: 'operation', op: 'sync-push' }), 'runs.op.sync-push');
+  assert.equal(runKindLabelKey({ kind: 'operation', op: 'unknown-future-op' }), 'runs.kind.operation');
+  assert.equal(runKindLabelKey({ kind: 'operation' }), 'runs.kind.operation');
+  assert.equal(runKindLabelKey({ kind: 'export' }), 'runs.kind.export');
+
+  const zhKeys = new Set(Object.keys(shellZh));
+  const enKeys = new Set(Object.keys(shellEn));
+  assert.ok(zhKeys.has('runs.kind.operation') && enKeys.has('runs.kind.operation'));
+  for (const op of KNOWN_RUN_OPS) {
+    const key = `runs.op.${op}`;
+    assert.ok(zhKeys.has(key), `zh 字典缺少 ${key}`);
+    assert.ok(enKeys.has(key), `en 字典缺少 ${key}`);
+  }
 });

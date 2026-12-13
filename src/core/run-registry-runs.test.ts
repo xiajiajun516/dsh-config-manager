@@ -8,7 +8,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { RunRegistry, isIdleAutosyncRun } from './run-registry.ts';
+import { RunRegistry, isIdleAutosyncRun, trackOperation } from './run-registry.ts';
+import { failureOfOkResult, runTrackedMutation } from './env-lock-lifecycle.ts';
+import { EnvironmentLockUnavailableError } from '../utils/env-lock.ts';
+import type { MutationLockContext, MutationLockPort, MutationLockToken } from '../utils/env-lock.ts';
 
 test('pendingDecision：登记后可见，终态 run 上的晚到写入被忽略', () => {
   const runs = new RunRegistry({ now: () => 1000 });
@@ -93,4 +96,121 @@ test('isIdleAutosyncRun：只认 result.idle（running / 其它 kind / 无 resul
   const other = runs.register('import');
   runs.finish(other.runId, { idle: true });
   assert.equal(isIdleAutosyncRun(runs.get(other.runId)!), false, '标志只对 autosync 生效');
+});
+
+function makeFakeLock(mode: 'free' | 'locked' = 'free'): {
+  port: MutationLockPort;
+  releaseCount: number;
+  activeToken: MutationLockToken | null;
+} {
+  const state = {
+    releaseCount: 0,
+    activeToken: null as MutationLockToken | null,
+    port: {
+      async acquire(opts: { op: string; parentContext?: MutationLockContext }) {
+        if (mode === 'locked' || state.activeToken !== null) {
+          return { state: 'LOCKED' as const, token: null, detail: 'held' };
+        }
+        const token: MutationLockToken = {
+          tokenId: `tok-${opts.op}`,
+          managerId: 'mgr-1',
+          instanceId: 'inst-1',
+          acquiredAt: Date.now(),
+        };
+        state.activeToken = token;
+        return { state: 'ACQUIRED' as const, token };
+      },
+      validate(token: unknown): token is MutationLockToken {
+        return state.activeToken !== null && token === state.activeToken;
+      },
+      async release(token: MutationLockToken) {
+        if (state.activeToken === token) {
+          state.activeToken = null;
+          state.releaseCount += 1;
+        }
+      },
+    } satisfies MutationLockPort,
+  };
+  return state;
+}
+
+test('RunRegistry.register(operation)：保留 op 且不做同 kind 防重', () => {
+  const runs = new RunRegistry();
+  const a = runs.register('operation', { op: 'sync-push' });
+  const b = runs.register('operation', { op: 'profile-delete' });
+  assert.equal(a.kind, 'operation');
+  assert.equal(a.op, 'sync-push');
+  assert.equal(b.op, 'profile-delete');
+  assert.equal(runs.listActive().length, 2);
+});
+
+test('trackOperation：成功记 done，抛错只记错误类名并原样 rethrow', async () => {
+  const runs = new RunRegistry();
+  let seenActiveOp: string | undefined;
+  const ok = await trackOperation(runs, 'sync-push', async () => {
+    seenActiveOp = runs.listActive()[0]?.op;
+    return 42;
+  });
+  assert.equal(ok, 42);
+  assert.equal(seenActiveOp, 'sync-push', '执行中必须在 listActive 可见');
+  assert.equal(runs.listRecent()[0]?.status, 'done');
+
+  await assert.rejects(
+    () => trackOperation(runs, 'profile-delete', async () => {
+      throw new TypeError('C:/Users/secret/path failed');
+    }),
+    /C:\/Users\/secret\/path failed/,
+  );
+  const failed = runs.listRecent().find((r) => r.op === 'profile-delete');
+  assert.equal(failed?.status, 'failed');
+  assert.equal(failed?.error, 'TypeError', '不得把可能含路径的 error.message 落进 RunState');
+});
+
+test('trackOperation：failureOf 返回非 null 时记 failed；runs 缺省时直通', async () => {
+  const runs = new RunRegistry();
+  const res = await trackOperation(
+    runs,
+    'rollback-rewind',
+    async () => ({ ok: false, code: 'session-active' }),
+    failureOfOkResult,
+  );
+  assert.equal(res.ok, false);
+  const latest = runs.listRecent()[0];
+  assert.equal(latest?.status, 'failed');
+  assert.equal(latest?.error, 'session-active');
+
+  const passthrough = await trackOperation(undefined, 'sync-push', async () => 'ok');
+  assert.equal(passthrough, 'ok');
+});
+
+test('runTrackedMutation：被锁挡住时不留卡片；拿到锁后在运行中可见且嵌套复用不重复登记', async () => {
+  const runs = new RunRegistry();
+  const blockedLock = makeFakeLock('locked');
+  await assert.rejects(
+    () => runTrackedMutation(runs, blockedLock.port, { op: 'sync-push' }, async () => 'never'),
+    EnvironmentLockUnavailableError,
+  );
+  assert.equal(runs.listRecent().length, 0, '未拿到锁的被拒请求不得留下任何 run 卡片');
+
+  const freeLock = makeFakeLock('free');
+  let nestedCountDuringRun = -1;
+  await runTrackedMutation(runs, freeLock.port, { op: 'sync-apply' }, async (ctx) => {
+    assert.ok(ctx !== null);
+    await runTrackedMutation(runs, freeLock.port, { op: 'nested-op', parentContext: ctx }, async () => {
+      nestedCountDuringRun = runs.listActive().length;
+    });
+  });
+  assert.equal(nestedCountDuringRun, 1, '复用父 token 的嵌套调用不得重复登记第二张卡片');
+  assert.equal(runs.listRecent().length, 1);
+  assert.equal(runs.listRecent()[0]?.op, 'sync-apply');
+  assert.equal(runs.listRecent()[0]?.status, 'done');
+  assert.equal(freeLock.releaseCount, 1);
+});
+
+test('failureOfOkResult：只认显式 ok===false', () => {
+  assert.equal(failureOfOkResult({ ok: true }), null);
+  assert.equal(failureOfOkResult(null), null);
+  assert.equal(failureOfOkResult('plain'), null);
+  assert.equal(failureOfOkResult({ ok: false }), 'not-ok');
+  assert.equal(failureOfOkResult({ ok: false, code: 'plan-changed' }), 'plan-changed');
 });

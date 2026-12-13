@@ -361,7 +361,8 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
         // 互斥锁无条件释放（成功 / 失败 / 抛错同一条路径）：漏一次就把导出永久锁死。
         importLock.release()
       }
-    }, { deferredSnapshot: true })),
+    // tracked:false —— 本入口自己登记 `import` run（带进度/日志/终止），gate 不再另登记一张 `operation` 卡片。
+    }, { deferredSnapshot: true, tracked: false })),
     // ------------------------------------------------------------ progress
     // m1：查询单个 run 的实时状态（轮询 / 刷新恢复用；runId 不可猜，走 loopback-only 守卫）
     endpoint({ path: '/api/dsh-config-manager/progress', methods: ['GET'] }, async (req, res) => {

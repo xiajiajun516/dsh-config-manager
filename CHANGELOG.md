@@ -82,6 +82,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **所有持锁写操作统一收口至「运行中」页面展示，环境页不再单独显示「正在执行的操作」**：手动同步推送/合并、Sync v2 执行、配置档案增删改复制、磁盘清理、回滚点回退/清理、会话修复、插件更新以及 Agent 工具发起的配置写操作均已接入运行中心并展示对应操作名称与活锁状态（含外部进程持锁）；环境页移除「正在执行的操作」卡片，聚焦异常与恢复处置。
+  **Unified all running write operations in the Running panel and removed the live-operations card from the Environment page**: manual sync push/merge, Sync v2 runs, profile mutations, disk cleanup, rollback rewind/cleanup, session repair, plugin self-updates, and Agent tool writes are now registered in the Running panel with descriptive labels and unconditional active-lock visibility (including external holders), while the Environment page no longer shows transient live-operation cards such as auto-sync.
+
 - **插件数与备份里的条数差 1，现在有句话解释**：分区构成里插件那一行注明「插件数不含备份插件自身（dsh-config-manager）」，市场「已安装 (N)」与备份 N−1 条的口径差异当场可见，不必再自己对着三种数字排查。（issue [#177](https://github.com/xiajiajun516/dsh-config-manager/issues/177)）
   **The one-plugin gap between the Market count and a backup now explains itself**: the plugin row of the section composition notes that the count excludes the backup plugin itself (dsh-config-manager), so the Market's "installed (N)" against a backup's N−1 is visible at a glance instead of three numbers compared by hand.
 

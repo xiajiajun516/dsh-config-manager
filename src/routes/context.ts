@@ -151,7 +151,7 @@ export type RouteEnvInferred = {
   withMutationGate: (
     op: string,
     handler: (req: IncomingMessage, res: ServerResponse, lockCtx?: MutationLockContext, journalCtx?: JournalRunContext) => Promise<void>,
-    opts?: { journaled?: boolean; deferredSnapshot?: boolean },
+    opts?: { journaled?: boolean; deferredSnapshot?: boolean; tracked?: boolean },
   ) => ((req: IncomingMessage, res: ServerResponse) => Promise<void>)
   selfUpdate: (targetVersion: string) => Promise<SelfUpdateOutcome>
   writeItemCache: (url: string, itemId: string, manifestRaw: string, zipBytes: Uint8Array) => Promise<void>

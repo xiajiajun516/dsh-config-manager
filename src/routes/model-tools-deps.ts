@@ -12,6 +12,7 @@
  *   - roots 与 /analyze、/plan 同一判据（isControlledPath），缺省空集 = fail-closed。
  */
 import type { ConfigAdapter, HostContext, SecretScanner } from '../core/types.ts'
+import type { RunRegistry } from '../core/run-registry.ts'
 import type { Importer } from '../core/importer.ts'
 import type { ModelToolsDeps } from '../core/model-tools.ts'
 import type { SectionId } from '../schema/types.ts'
@@ -34,6 +35,7 @@ export interface AgentToolDepsInput {
   selectionOptInSections: (channel: SyncTransportType, onlyAuto?: boolean) => SectionId[]
   makeImporter: (limits?: ZipSafetyLimits) => Importer
   roots: readonly string[]
+  runs?: RunRegistry
   scanner?: SecretScanner
   exporterVersion?: string
 }
@@ -47,6 +49,7 @@ export function createAgentToolDeps(input: AgentToolDepsInput): ModelToolsDeps {
     snapshotsDir: input.snapshotsDir,
     syncDir: input.syncDir,
     makeSyncEngine: input.makeSyncEngine,
+    ...(input.runs === undefined ? {} : { runs: input.runs }),
     ...(input.exporterVersion === undefined ? {} : { exporterVersion: input.exporterVersion }),
     ...(input.scanner === undefined ? {} : { scanner: input.scanner }),
     syncPassword: async (kind, channel) => await input.resolveSyncPassword(input.syncPasswordRef(kind, channel)),

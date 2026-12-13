@@ -84,7 +84,8 @@ import { enterRescueMode, exitRescueMode, rescueAppliedInThisProcess, rescueMode
 import { auditBootSafety, type BootSafetyReport } from './core/boot-safety.ts'
 import { createRecoveryOrchestrator, type RecoveryExecutorFns } from './core/recovery-orchestrator.ts'
 import { JournalStore } from './core/journal.ts'
-import { RunRegistry } from './core/run-registry.ts'
+import { RunRegistry, trackOperation } from './core/run-registry.ts'
+import { failureOfOkResult, runTrackedMutation } from './core/env-lock-lifecycle.ts'
 import { registerModelTools } from './core/model-tools.ts'
 import { msgOf, zhMsg, type MsgFunc } from './core/messages.ts'
 import { readService } from './core/host-service.ts'
@@ -1125,29 +1126,35 @@ function makeRoutes(deps: RoutesDeps): {
    * 被另一进程/操作持有（含同进程另一操作）→ 409/423 拒绝；执行后 finally 释放。
    * 嵌套调用（rollback / applyItems 内部 executeImportPlan）在外层已持锁区域内运行，绝不 reacquire。
    * Phase 3 SAFE MODE：isBlocked 注入谓词（host.safeModeIsBlocked）被挡 → 423（不执行 destructive）。
+   * 运行中心：拿到锁后登记一条 `operation` run（op = 本 gate 的 op），响应 ≥400 记失败；
+   * 自己已登记专用 kind 的入口（如 /execute → `import`）传 `tracked:false`，避免同一次操作两张卡片。
    */
   const withMutationGate = (
     op: string,
     handler: (req: IncomingMessage, res: ServerResponse, lockCtx?: MutationLockContext, journalCtx?: JournalRunContext) => Promise<void>,
-    opts?: { journaled?: boolean; deferredSnapshot?: boolean },
+    opts?: { journaled?: boolean; deferredSnapshot?: boolean; tracked?: boolean },
   ): ((req: IncomingMessage, res: ServerResponse) => Promise<void>) => {
     return async (req, res) => {
       try {
         await runWithMutationLock(host.mutationLock, { op, isBlocked: () => host.safeModeIsBlocked?.() ?? false }, async (lockCtx) => {
-          // Step 3 P0-A：所有被 gate 覆盖的 destructive 路由在已持锁下创建 durable journal
-          // （runJournaled 不 double-acquire、不 release；锁由本 gate 的 finally 释放）。
-          if (host.phase3Recovery !== undefined && (opts?.journaled ?? true) && lockCtx !== null) {
-            await host.phase3Recovery.runJournaled({
-              operationType: op,
-              lockCtx,
-              // Phase 4：生产 snapshot 接线。deferredSnapshot = plan 在 handler 内解析后，
-              // 引擎创建 op-bound snapshot 并 bindSnapshot + markApplying（首个 destructive side effect 前）。
-              deferredSnapshot: opts?.deferredSnapshot ?? false,
-              fn: async (journalCtx) => { await handler(req, res, lockCtx, journalCtx) },
-            })
-          } else {
-            await handler(req, res, lockCtx ?? undefined, undefined)
+          const gated = async (): Promise<void> => {
+            // Step 3 P0-A：所有被 gate 覆盖的 destructive 路由在已持锁下创建 durable journal
+            // （runJournaled 不 double-acquire、不 release；锁由本 gate 的 finally 释放）。
+            if (host.phase3Recovery !== undefined && (opts?.journaled ?? true) && lockCtx !== null) {
+              await host.phase3Recovery.runJournaled({
+                operationType: op,
+                lockCtx,
+                // Phase 4：生产 snapshot 接线。deferredSnapshot = plan 在 handler 内解析后，
+                // 引擎创建 op-bound snapshot 并 bindSnapshot + markApplying（首个 destructive side effect 前）。
+                deferredSnapshot: opts?.deferredSnapshot ?? false,
+                fn: async (journalCtx) => { await handler(req, res, lockCtx, journalCtx) },
+              })
+            } else {
+              await handler(req, res, lockCtx ?? undefined, undefined)
+            }
           }
+          if (opts?.tracked === false) await gated()
+          else await trackOperation(runs, op, gated, () => (res.statusCode >= 400 ? `HTTP ${res.statusCode}` : null))
         })
       } catch (error) {
         // 423 家族（SAFE MODE / 环境锁 / 未收敛事务）的唯一映射在 routes/kit.ts 的 writeMutationError；
@@ -2110,6 +2117,7 @@ function makeRoutes(deps: RoutesDeps): {
     agentToolDeps: createAgentToolDeps({
       host, adapters, exportsDir, snapshotsDir, syncDir, makeSyncEngine,
       resolveSyncPassword, syncPasswordRef, selectionOptInSections, makeImporter, roots,
+      runs,
       ...(deps.scanner === undefined ? {} : { scanner: deps.scanner }),
       exporterVersion: PLUGIN_VERSION,
     }),
@@ -2598,9 +2606,10 @@ export function apply(ctx: Context, config?: Config): void {
     list: (sessionId) => rollbackEngine.list(),
     rewind: async ({ id }) => {
       // 与路由同一 op 名（审计/锁归属可对照）；target = 目标点 id。
-      // ⚠️ 这道门必须与 HTTP 路由同源：runWithMutationLock(host.mutationLock, {op:'rollback-rewind'}, …)。
+      // ⚠️ 这道门必须与 HTTP 路由同源：runTrackedMutation(runs, host.mutationLock, {op:'rollback-rewind'}, …)。
       // 绕过它 = 绕过 SAFE MODE 与环境锁（本文件的 route-fence/parity 守卫之外没有第二道兜底）。
-      return await runWithMutationLock(
+      return await runTrackedMutation(
+        runs,
         host.mutationLock,
         { op: 'rollback-rewind', target: id, isBlocked: () => host.safeModeIsBlocked?.() ?? false },
         async () => {
@@ -2634,6 +2643,7 @@ export function apply(ctx: Context, config?: Config): void {
             removeCreated: true,
           })
         },
+        failureOfOkResult,
       )
     },
   }

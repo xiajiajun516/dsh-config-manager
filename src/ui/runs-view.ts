@@ -17,6 +17,52 @@ import { buildImportLogModel } from './import-log.ts'
 import { isSkippablePluginInstall } from './import-wizard.ts'
 import type { ImportLogCounts } from './import-log.ts'
 
+/** 已知 `operation` run 的入口名白名单：命中时映射到 `runs.op.<op>`，未知入口兜底 `runs.kind.operation`。 */
+export const KNOWN_RUN_OPS = new Set<string>([
+  'backup-schedule-put',
+  'disk-usage-cleanup',
+  'backup-file-delete',
+  'history-retention',
+  'plugin-update',
+  'profile-create',
+  'profile-copy',
+  'profile-rename',
+  'profile-delete',
+  'snapshot-delete',
+  'sync-v2-restore',
+  'sync-v2-conflict-resolve',
+  'sync-v2-undo-apply',
+  'sync-v2-run',
+  'sync-workdir-reset',
+  'sync-push',
+  'sync-snapshot-delete',
+  'sync-apply',
+  'sync-rollback',
+  'sync-merge-apply',
+  'session-repair',
+  'session-layout-repair',
+  'rollback-cleanup',
+  'rollback-rewind',
+  'rollback-delete',
+  'fork-reconcile',
+  'recovery-confirm',
+  'recovery-verify',
+  'recovery-dismiss',
+  'model-backup',
+  'model-restore',
+  'model-sync-push',
+  'model-sync-apply',
+  'model-import-apply',
+])
+
+/** 卡片标题字典键：通用写操作按已知 `op` 细化为 `runs.op.<op>`，未知兜底 `runs.kind.operation`。 */
+export function runKindLabelKey(run: Pick<RunState, 'kind' | 'op'>): string {
+  if (run.kind === 'operation' && typeof run.op === 'string' && KNOWN_RUN_OPS.has(run.op)) {
+    return `runs.op.${run.op}`
+  }
+  return `runs.kind.${run.kind}`
+}
+
 /** 终止决策（与宿主 /runs/cancel/decision 的取值一一对应）。 */
 export type CancelDecision = 'rollback' | 'keep'
 
@@ -117,7 +163,7 @@ export function runCards(
       return {
         runId: run.runId,
         kind: run.kind,
-        kindLabelKey: `runs.kind.${run.kind}`,
+        kindLabelKey: runKindLabelKey(run),
         status: run.status,
         statusLabelKey: `runs.status.${run.status}`,
         awaitingDecision,
@@ -179,14 +225,14 @@ export interface CancelDialogModel {
  * 勾过「失败不回滚」→ 默认保留（与他的心智一致）；否则默认回滚（安全侧）。
  */
 export function cancelDialogModel(
-  run: Pick<RunState, 'runId' | 'kind' | 'item' | 'itemTotal'>,
+  run: Pick<RunState, 'runId' | 'kind' | 'op' | 'item' | 'itemTotal'>,
   opts: { defaultRollbackOnError: boolean },
 ): CancelDialogModel {
   const applied = run.item
   const total = run.itemTotal
   return {
     runId: run.runId,
-    kindLabelKey: `runs.kind.${run.kind}`,
+    kindLabelKey: runKindLabelKey(run),
     appliedCount: applied,
     totalCount: total,
     pendingCount: applied !== null && total !== null ? Math.max(0, total - applied) : null,

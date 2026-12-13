@@ -59,7 +59,8 @@ import type {
 } from './types.ts'
 import type { Importer } from './importer.ts'
 import { BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from '../utils/zip.ts'
-import { runWithMutationLock } from '../utils/env-lock.ts'
+import { runTrackedMutation, failureOfOkResult } from './env-lock-lifecycle.ts'
+import type { RunRegistry } from './run-registry.ts'
 import { formatDateStamp } from '../utils/time.ts'
 import { isSameOrChild } from '../utils/paths.ts'
 import { restorePlanFingerprint } from './restore-plan-fingerprint.ts'
@@ -71,6 +72,8 @@ import { importPlanFingerprint, ModelPlanStore, syncMergeFingerprint } from './m
 export interface ModelToolsDeps {
   /** HostContext 门面（homeDir / profile / msg / log） */
   host: HostContext
+  /** 运行注册表（可选；传入后模型工具的写操作同步登记进运行中心，与 GUI 写路由同源）。 */
+  runs?: RunRegistry
   /** 全部分区适配器 */
   adapters: ConfigAdapter[]
   /** 导出 ZIP 落盘目录（$DSH_HOME/dsh-config-manager/exports） */
@@ -387,7 +390,8 @@ export function createModelTools(deps: ModelToolsDeps) {
       // destructive 操作互斥（写 exports 产物期间确保 live config 不被并发改动，产物一致）。
       // 无锁环境（测试/mock）→ 不锁定直接执行；锁被占用 → 抛 EnvironmentLockUnavailableError。
       const outPath = join(deps.exportsDir, `dsh-config-${formatDateStamp()}-${randomBytes(3).toString('hex')}.zip`)
-      return runWithMutationLock(
+      return runTrackedMutation(
+        deps.runs,
         deps.host.mutationLock,
         { op: 'model-backup', target: 'exports', isBlocked: () => deps.host.safeModeIsBlocked?.() ?? false },
         async () => {
@@ -506,7 +510,8 @@ export function createModelTools(deps: ModelToolsDeps) {
       const resumeAllowed = resumeProbe !== null && resumeProbe.ok
       // 锁内重算：预览到执行之间盘面可能变了 —— 判定放在持锁之后（GUI 恢复路由 409 的同一位置）。
       type RestoreOutcome = { kind: 'ok'; report: RestoreReport } | { kind: 'changed' }
-      const outcome: RestoreOutcome = await runWithMutationLock(
+      const outcome: RestoreOutcome = await runTrackedMutation(
+        deps.runs,
         deps.host.mutationLock,
         { op: 'model-restore', target: snapshotId, isBlocked: () => (deps.host.safeModeIsBlocked?.() ?? false) && !resumeAllowed },
         async (lockCtx): Promise<RestoreOutcome> => {
@@ -587,18 +592,24 @@ export function createModelTools(deps: ModelToolsDeps) {
         // 否则「跑一次 push 工具」就能把用户挂着未裁决的分区整块覆盖掉。
         skipSections: [],
       })
-      const report = await runWithMutationLock(deps.host.mutationLock, { op: 'model-sync-push', isBlocked: () => deps.host.safeModeIsBlocked?.() ?? false }, async (lockCtx) => {
-        if (deps.host.phase3Recovery !== undefined && lockCtx !== null) {
-          const r = await deps.host.phase3Recovery.runExternalIntent({
-            operationType: 'model-sync-push',
-            lockCtx,
-            intent: { adapter: 'sync', ref: input.channel ?? 'default', kind: 'Push' },
-            fn: doPush,
-          })
-          return r.result
-        }
-        return doPush()
-      })
+      const report = await runTrackedMutation(
+        deps.runs,
+        deps.host.mutationLock,
+        { op: 'model-sync-push', isBlocked: () => deps.host.safeModeIsBlocked?.() ?? false },
+        async (lockCtx) => {
+          if (deps.host.phase3Recovery !== undefined && lockCtx !== null) {
+            const r = await deps.host.phase3Recovery.runExternalIntent({
+              operationType: 'model-sync-push',
+              lockCtx,
+              intent: { adapter: 'sync', ref: input.channel ?? 'default', kind: 'Push' },
+              fn: doPush,
+            })
+            return r.result
+          }
+          return doPush()
+        },
+        failureOfOkResult,
+      )
       return {
         ok: report.ok,
         snapshotId: report.snapshotId,
@@ -726,7 +737,8 @@ export function createModelTools(deps: ModelToolsDeps) {
       type ApplyOutcome =
         | { kind: 'changed' }
         | { kind: 'ok'; report: ApplyMergeResolutionsReport; ignored: string[] }
-      const outcome: ApplyOutcome = await runWithMutationLock(
+      const outcome: ApplyOutcome = await runTrackedMutation(
+        deps.runs,
         deps.host.mutationLock,
         { op: 'model-sync-apply', target: channel, isBlocked: () => deps.host.safeModeIsBlocked?.() ?? false },
         async (): Promise<ApplyOutcome> => {
@@ -850,13 +862,15 @@ export function createModelTools(deps: ModelToolsDeps) {
       if (importPlanFingerprint(fresh, decisions) !== input.planId) {
         return failure('plan-changed', 'core.modelTools.errPlanChanged', 'core.modelTools.nextRepreview', true)
       }
-      const result = await runWithMutationLock(
+      const result = await runTrackedMutation(
+        deps.runs,
         deps.host.mutationLock,
         { op: 'model-import-apply', target: zipPath, isBlocked: () => deps.host.safeModeIsBlocked?.() ?? false },
         async () => importer.executeImportPlan(zipPath, fresh, {
           confirm: true,
           ...(input.rollbackOnError === undefined ? {} : { rollbackOnError: input.rollbackOnError }),
         }),
+        failureOfOkResult,
       )
       plans.delete(input.planId)
       return summarizeImportResult(result)

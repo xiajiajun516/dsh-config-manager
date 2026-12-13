@@ -304,8 +304,8 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError }: Runs
       </div>
       {lockError !== null && <Banner kind="warn">{t('runs.lock.readFailed', { message: redact(lockError) })}</Banner>}
       {/* 环境锁卡片：FREE 不显示（绝大多数时候是空闲，别占地方）；
-          LOCKED（活锁）只在本面板确实有任务在跑时显示 —— 那正是「它在挡着我」的场景现场。 */}
-      {lock !== null && lockKind(lock.state) !== 'free' && (lockKind(lock.state) !== 'held' || summary.running > 0) && (
+          LOCKED（活锁）与残留锁一律如实显示 —— 即使锁由外部 CLI 进程持有，也能在运行中心一眼看见。 */}
+      {lock !== null && lockKind(lock.state) !== 'free' && (
         <LockCard state={lock.state} busy={lockBusy} onRecover={() => { void recoverLock() }} t={t} />
       )}
       {error !== null && (

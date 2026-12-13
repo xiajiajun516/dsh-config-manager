@@ -15,8 +15,10 @@
  *
  * 真机成因与量化数据 → `docs/evidence/recovery-console.md`；规则 → `AGENTS.md`「备份 / 恢复 / 回滚点」。
  */
-import { EnvironmentLockManager } from '../utils/env-lock.ts'
-import type { LockState } from '../utils/env-lock.ts'
+import { EnvironmentLockManager, runWithMutationLock } from '../utils/env-lock.ts'
+import type { LockState, MutationLockContext, MutationLockPort } from '../utils/env-lock.ts'
+import type { RunRegistry } from './run-registry.ts'
+import { trackOperation } from './run-registry.ts'
 import { mapLockStateForStartup } from './phase3-host.ts'
 import { utilsMsg } from '../utils/messages-utils.ts'
 
@@ -100,4 +102,33 @@ export function createExitLockReleaser(lock: Pick<EnvironmentLockManager, 'relea
   return () => {
     try { lock.releaseOnExitSync() } catch { /* 退出路径不许抛 */ }
   }
+}
+
+/**
+ * 「持环境锁 + 登记运行中心」的一步式包装（`runWithMutationLock` 的登记版）。
+ *
+ * 判据与路由层 `withMutationGate` 同源：**拿到锁之后**才登记（被锁挡住的请求不留卡片），
+ * 复用父 token 的嵌套调用不再登记（外层已经有一张卡片）。
+ */
+export async function runTrackedMutation<T>(
+  runs: RunRegistry | undefined,
+  port: MutationLockPort | undefined,
+  opts: { op: string; target?: string; parentContext?: MutationLockContext; isBlocked?: () => boolean },
+  fn: (ctx: MutationLockContext | null) => Promise<T>,
+  failureOf?: (result: T) => string | null,
+): Promise<T> {
+  const nested = opts.parentContext !== undefined && port !== undefined && port.validate(opts.parentContext.token)
+  return await runWithMutationLock(port, opts, async (ctx) =>
+    nested ? await fn(ctx) : await trackOperation(runs, opts.op, async () => await fn(ctx), failureOf))
+}
+
+/**
+ * 「不抛错、但结果是失败」的通用判据：本仓写入口惯用 `{ ok: false, code }` 形状回报失败。
+ * 只认显式 `ok === false`；失败原因只取机器码（`code` 字符串），不取任何文案或路径。
+ */
+export function failureOfOkResult(result: unknown): string | null {
+  if (result === null || typeof result !== 'object') return null
+  const r = result as { ok?: unknown; code?: unknown }
+  if (r.ok !== false) return null
+  return typeof r.code === 'string' && r.code !== '' ? r.code : 'not-ok'
 }

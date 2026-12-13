@@ -18,6 +18,7 @@ import { readRollbackEnabledSync, updateUiPrefs } from '../sync/ui-prefs.ts'
 import type { RollbackForkSeam, RollbackPreviewResult, RollbackRewindInput, RollbackRewindResult } from '../core/rollback-point.ts'
 import { reconcileForkSessions, type ForkReconcileChild, type ForkReconcileOutcome } from '../core/fork-reconcile.ts'
 import { runWithMutationLock } from '../utils/env-lock.ts'
+import { failureOfOkResult, runTrackedMutation } from '../core/env-lock-lifecycle.ts'
 import { scanSessionHealth, type SessionHealthScanResult } from '../utils/session-health-scan.ts'
 import { createSwrCache, type SwrCache } from '../utils/cache/scan-cache.ts'
 import { applySessionTitles } from '../core/session-meta.ts'
@@ -482,6 +483,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
     profiles,
     recoveryOrchestrator,
     sessionHealth,
+    runs,
     snapshotsDir,
     tryAppendHistory,
   } = env
@@ -557,7 +559,8 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
             const body = await readJsonBody(req)
             if (body === undefined) { writeJson(res, 400, { error: 'invalid JSON body' }); return }
             const homeDir = sessionHealth.homeDir
-            await runWithMutationLock(
+            await runTrackedMutation(
+              runs,
               host.mutationLock,
               { op: 'session-repair', isBlocked: () => host.safeModeIsBlocked?.() ?? false },
               async () => {
@@ -632,7 +635,8 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
               return
             }
             const unitIds = readLayoutUnitIds(body['unitIds'])
-            await runWithMutationLock(
+            await runTrackedMutation(
+              runs,
               host.mutationLock,
               { op: 'session-layout-repair', isBlocked: () => host.safeModeIsBlocked?.() ?? false },
               async () => {
@@ -871,10 +875,12 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
               return
             }
             const includeGuards = body['includeGuards'] === true
-            const result = await runWithMutationLock(
+            const result = await runTrackedMutation(
+              runs,
               host.mutationLock,
               { op: 'rollback-cleanup', target: includeGuards ? 'auto+guard' : 'auto', isBlocked: () => host.safeModeIsBlocked?.() ?? false },
               async () => await engine.purgeLedger({ includeGuards }),
+              failureOfOkResult,
             )
             await tryAppendHistory({
               kind: 'recovery',
@@ -984,7 +990,8 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
                 return
               }
             }
-            const result = await runWithMutationLock(
+            const result = await runTrackedMutation(
+              runs,
               host.mutationLock,
               { op: 'rollback-rewind', target: id, isBlocked: () => host.safeModeIsBlocked?.() ?? false },
               async () => {
@@ -1003,6 +1010,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
                 }
                 return await engine.rewind(rewindInput)
               },
+              failureOfOkResult,
             )
             await tryAppendHistory({
               kind: 'recovery',
@@ -1031,10 +1039,12 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
             const body = await readJsonBody(req)
             if (body === undefined) { writeJson(res, 400, { ok: false, code: 'invalid-input', error: 'invalid JSON body' }); return }
             const confirmed = body['userConfirmed'] === true
-            const result = await runWithMutationLock(
+            const result = await runTrackedMutation(
+              runs,
               host.mutationLock,
               { op: 'rollback-delete', target: id, isBlocked: () => host.safeModeIsBlocked?.() ?? false },
               async () => (confirmed ? await engine.remove(id) : { ok: false, code: 'confirmation-required' as const, id }),
+              failureOfOkResult,
             )
             if (result.ok) {
               await tryAppendHistory({
@@ -1072,7 +1082,8 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
         if (segments.length !== 1) { writeJson(res, 404, { error: 'not found' }); return }
         if (req.method !== 'POST') { writeJson(res, 405, { error: 'method not allowed' }); return }
         try {
-          const result = await runWithMutationLock(
+          const result = await runTrackedMutation(
+            runs,
             host.mutationLock,
             { op: 'fork-reconcile', isBlocked: () => host.safeModeIsBlocked?.() ?? false },
             async () => await reconcileForkSessions({
@@ -1165,7 +1176,9 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
         }
         // mutation 路由：withMutationLock（Phase 2 GLOBAL 锁）+ loopback fence；不 double-journal。
         // 不传 isBlocked：recovery 是解决 SAFE MODE 的机制，若被 SAFE MODE 阻断会死锁。
-        await runWithMutationLock(host.mutationLock, { op: `recovery-${action}`, target: operationId }, async () => {
+        // execute/retry 由编排器自己登记 `recovery` run（带进度），这里不再登记；其余动作以 `operation` 登记。
+        const trackedRuns = action === 'execute' || action === 'retry' ? undefined : runs
+        await runTrackedMutation(trackedRuns, host.mutationLock, { op: `recovery-${action}`, target: operationId }, async () => {
           const body = await readJsonBody(req)
           const userConfirmed = body?.['userConfirmed'] === true
           let r

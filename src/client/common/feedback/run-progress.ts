@@ -38,6 +38,7 @@ const RUN_STAGE: Record<RunKind, string> = {
   restore: 'restoring',
   'profile-switch': 'switching-profile',
   recovery: 'recovering',
+  operation: 'executing',
 }
 
 export function mapRunProgress(kind: RunKind, state: RunState): RunProgress {

@@ -23,8 +23,11 @@ import { zhMsg } from './messages.ts'
 import { engineMsg } from './messages-core.ts'
 import type { MsgFunc } from './messages.ts'
 
-/** run 类型：导出 / 导入 / 自动同步 / 一键同步逐项应用 / 定时备份 / 快照恢复 / 配置档案切换 / recovery 恢复。 */
-export type RunKind = 'export' | 'import' | 'autosync' | 'sync-apply' | 'backup-schedule' | 'restore' | 'profile-switch' | 'recovery'
+/**
+ * run 类型：导出 / 导入 / 自动同步 / 一键同步逐项应用 / 定时备份 / 快照恢复 / 配置档案切换 / recovery 恢复 /
+ * 通用写操作（`operation`：持环境锁的其余写入口，具体是哪一个写在 `RunState.op`）。
+ */
+export type RunKind = 'export' | 'import' | 'autosync' | 'sync-apply' | 'backup-schedule' | 'restore' | 'profile-switch' | 'recovery' | 'operation'
 
 /** run 状态：进行中 / 完成 / 失败。 */
 export type RunStatus = 'running' | 'done' | 'failed'
@@ -65,6 +68,11 @@ export interface RunState {
    * 还是「卡死了（要重启）」。
    */
   cancelRequestedAt?: number | null
+  /**
+   * 通用写操作的入口名（= 环境锁的 op，如 `sync-push` / `profile-delete`；只在 kind=`operation` 时出现）。
+   * 只是机器名，不含路径/目标等任何用户数据。
+   */
+  op?: string
   createdAt: number
   updatedAt: number
 }
@@ -168,11 +176,18 @@ export class RunRegistry {
     this.msg = opts.msg ?? zhMsg
   }
 
-  /** 注册新 run；同 kind 已有 running 时抛 RunConflictError。 */
-  register(kind: RunKind): RunState {
+  /**
+   * 注册新 run；同 kind 已有 running 时抛 RunConflictError。
+   *
+   * 例外：`operation` 不做同 kind 防重 —— 它总是在**已拿到环境锁之后**登记，互斥是锁的职责；
+   * 在锁内再按 kind 拒绝只会把一次合法的写操作打断（锁内嵌套/并行的只读阶段都可能撞上）。
+   */
+  register(kind: RunKind, opts: { op?: string } = {}): RunState {
     this.prune()
-    for (const run of this.runs.values()) {
-      if (run.kind === kind && run.status === 'running') throw new RunConflictError(run.runId, kind, this.msg)
+    if (kind !== 'operation') {
+      for (const run of this.runs.values()) {
+        if (run.kind === kind && run.status === 'running') throw new RunConflictError(run.runId, kind, this.msg)
+      }
     }
     const now = this.now()
     const state: RunState = {
@@ -187,6 +202,7 @@ export class RunRegistry {
       log: [],
       pendingDecision: null,
       cancelRequestedAt: null,
+      ...(opts.op !== undefined ? { op: opts.op } : {}),
       createdAt: now,
       updatedAt: now,
     }
@@ -316,4 +332,36 @@ export class RunRegistry {
       if (run.updatedAt < cutoff) this.runs.delete(id)
     }
   }
+}
+
+/**
+ * 把一次持环境锁的写操作登记成 `operation` run（运行中心据此显示「正在做什么」）。
+ *
+ * 为什么需要：环境锁只回答「有没有人在写」，不回答「在写什么」；没有登记的写操作在运行中心里
+ * 完全不可见，用户只能看到别的操作被 423 拒绝。调用方必须在**拿到锁之后**调用（被锁挡住的请求
+ * 不该留下一张失败卡片）。
+ *
+ * - `runs` 缺省（测试/无注册表环境）→ 直接执行，不登记；
+ * - `fn` 抛错 → run 记失败（只记错误类名，不记 message：message 可能带路径等用户数据）并原样 rethrow；
+ * - `failureOf` 返回非 null → run 记失败（用于「不抛错、但结果是失败」的入口，如 HTTP 4xx/5xx）。
+ */
+export async function trackOperation<T>(
+  runs: RunRegistry | undefined,
+  op: string,
+  fn: () => Promise<T>,
+  failureOf?: (result: T) => string | null,
+): Promise<T> {
+  if (runs === undefined) return await fn()
+  const { runId } = runs.register('operation', { op })
+  let result: T
+  try {
+    result = await fn()
+  } catch (error) {
+    runs.fail(runId, error instanceof Error ? error.name : 'Error')
+    throw error
+  }
+  const failure = failureOf?.(result) ?? null
+  if (failure === null) runs.finish(runId, { op })
+  else runs.fail(runId, failure)
+  return result
 }
