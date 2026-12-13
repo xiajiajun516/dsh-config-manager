@@ -49,12 +49,14 @@ async function waitUntil(check: () => boolean, timeoutMs: number): Promise<void>
   }
 }
 
-/** 从 `src/index.ts` 切出 `syncWorkDir.rebuild` 的箭头函数体（含属性名，到 8 空格缩进的 `},` 为止）。 */
+/** 从 `src/index.ts` 切出 `syncWorkDir.rebuild` 的委托（属性名到该行行尾）。 */
 function rebuildBlockOf(source: string): string {
-  const start = source.indexOf('rebuild: async (')
+  const start = source.indexOf('\n        rebuild: (')
   assert.notEqual(start, -1, 'src/index.ts 里必须仍然存在 syncWorkDir.rebuild')
-  const end = source.indexOf('\n        },', start)
-  assert.notEqual(end, -1, 'rebuild 块必须以 8 空格缩进的 `},` 收尾（宿主 env 字面量的既有形状）')
+  const tail = source.indexOf('rebuildWorkdirChecked(', start)
+  assert.notEqual(tail, -1, 'rebuild 必须委托给 rebuildWorkdirChecked（判定已下沉到 sync/workdir-rebuild-guard.ts）')
+  const end = source.indexOf('\n', tail)
+  assert.notEqual(end, -1, 'rebuild 委托行必须以换行收尾')
   return source.slice(start, end)
 }
 
@@ -85,18 +87,19 @@ test('前提（复现问题）：外部持锁时 inspectWorkDir 不抛，回一�
   assert.equal(facts.busy?.pid, process.pid, 'holder 就是本次进程')
 })
 
-test('结构：rebuild 撞锁必须抛可判别错误，不得把自检结果直接当成功返回', async () => {
+test('结构：判定在 workdir-rebuild-guard，宿主入口只留一行委托', async () => {
+  // 判定逻辑的新家（SYNC-BUSY-03 下沉）：busy → 抛可判别错误。
+  const guard = await readFile(new URL('../../src/sync/workdir-rebuild-guard.ts', import.meta.url), 'utf8')
+  assert.match(guard, /facts\.busy === undefined/, '必须先判 facts.busy：它是「这次自检什么都没读到」的唯一证据')
+  assert.match(guard, /kind: 'conflict'/, '分类要与 v1 写路径同口径（busy = 可重试的冲突，不是故障）')
+  assert.match(guard, /retryable: true/, '忙是瞬时的：必须可重试')
+  assert.match(guard, /code: 'workdir-busy'/, '必须带机器码，供上层识别（客户端 isWorkdirBusyError 认它）')
+  assert.match(guard, /t\('sync\.git\.workdirBusy'/, '文案身份必须是既有那条 busy 文案，不许另造一句')
+
+  // 宿主入口只许委托：判定不许抄回来（index.ts 卡在 3782 行棘轮上限，只许降）。
   const source = await readFile(new URL('../../src/index.ts', import.meta.url), 'utf8')
   const block = rebuildBlockOf(source)
-
-  assert.match(block, /facts\.busy !== undefined/, '必须先判 facts.busy：它是「这次自检什么都没读到」的唯一证据')
-  assert.match(block, /kind: 'conflict'/, '分类要与 v1 写路径同口径（busy = 可重试的冲突，不是故障）')
-  assert.match(block, /retryable: true/, '忙是瞬时的：必须可重试')
-  assert.match(block, /code: 'workdir-busy'/, '必须带机器码，供上层识别（客户端 isWorkdirBusyError 认它）')
-  assert.match(block, /msg\('sync\.git\.workdirBusy'/, '文案身份必须是既有那条 busy 文案，不许另造一句')
-  assert.doesNotMatch(
-    block,
-    /return await transport\.inspectWorkDir\(\)\s*\n\s*\},/,
-    '旧形态（把收尾自检结果直接当返回值）必须已消失',
-  )
+  assert.match(block, /rebuildWorkdirChecked\(/, 'index 的 rebuild 必须调用守卫')
+  assert.doesNotMatch(block, /facts\.busy/, '判定不许抄回宿主入口')
+  assert.doesNotMatch(block, /transport\.inspectWorkDir\(\)/, 'index 不许自己调自检并直接当返回值')
 })
