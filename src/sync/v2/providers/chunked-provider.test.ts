@@ -104,7 +104,7 @@ test('Phase 4：任一 chunk 被篡改或缺失 ⇒ fail-closed 抛 chunk-corrup
 
   // 篡改块内容
   const bad = new Uint8Array(inner.store.get(targetChunkKey)!);
-  bad[0] ^= 0xff;
+  bad[0] = (bad[0] ?? 0) ^ 0xff;
   inner.store.set(targetChunkKey, bad);
   await assert.rejects(
     () => chunked.read({ key: 'attachments/vid.bin' }),

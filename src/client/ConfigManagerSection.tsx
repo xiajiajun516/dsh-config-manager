@@ -40,7 +40,7 @@ import { NAV_ITEMS, NAV_TAB_ID, PAGE_PANEL_ID, useNavOverflow } from './shell/us
 import { useShellPrompts } from './shell/use-shell-prompts.ts'
 import { ShellNavBar, ShellNavMeasure } from './shell/ShellNavBar.tsx'
 import { ShellStatusBar } from './shell/ShellStatusBar.tsx'
-import { checkHostClientVersionMismatch, type HostClientVersionMismatch } from '../ui/version-mismatch.ts'
+import { checkHostClientVersionMismatch, type HostClientVersionMismatch } from '../ui/sync-v2/version-mismatch.ts'
 import css from './config-manager.module.css'
 
 /** 构建期由 tsdown define 注入；单测/未构建环境回落 undefined。 */

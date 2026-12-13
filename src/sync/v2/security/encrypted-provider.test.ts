@@ -108,7 +108,8 @@ test('Phase 2：换位攻击 / 错密码 / 篡改密文一律 fail-closed 抛 Se
 
   // 篡改密文
   const tampered = new Uint8Array(rawA);
-  tampered[tampered.length - 4] ^= 0xff;
+  const idx = tampered.length - 4;
+  tampered[idx] = (tampered[idx] ?? 0) ^ 0xff;
   inner.rawStore.set('config/a.json', tampered);
   await assert.rejects(
     () => encA.read({ key: 'config/a.json' }),

@@ -43,7 +43,7 @@ export const CHANNEL_PASSWORD_KEY_ID = 'CHANNEL_PASSWORD' as const;
  */
 export function deriveChannelAesKey(password: string, scopeLabel: string): Uint8Array {
   if (typeof password !== 'string' || password === '') {
-    throw new SealedBlobError('key-missing', 'channel sync password is empty');
+    throw new SealedBlobError('key-invalid', 'channel sync password is empty');
   }
   const salt = `${KEY_DERIVATION_SALT_PREFIX}${scopeLabel}`;
   const derived = crypto.scryptSync(password, salt, AES_KEY_BYTES, { N: 16384, r: 8, p: 1 });
@@ -63,7 +63,7 @@ export function createPasswordSnapshotCipher(
   return {
     async seal(reqKeyId: string, plaintext: Uint8Array, aad?: string): Promise<SealedBlob> {
       if (reqKeyId !== keyId) {
-        throw new SealedBlobError('key-missing', `unexpected keyId: ${reqKeyId}`);
+        throw new SealedBlobError('unknown-key', `unexpected keyId: ${reqKeyId}`);
       }
       return sealWithKey(
         key,
