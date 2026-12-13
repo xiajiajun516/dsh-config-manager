@@ -10,9 +10,9 @@
 | 路由表「必读」列点名（一开工就要求读） | 10 | 74614 | 21691 |
 | 技能（按需加载） | 1 | 7352 | 2157 |
 | 根目录长文（按需打开） | 2 | 122691 | 35361 |
-| 根指令里提到过（按需打开） | 19 | 674650 | 195175 |
-| 无人点名（只有主动搜索才会打开） | 75 | 2617409 | 746612 |
-| **合计** | 108 | — | 1002804 |
+| 根指令里提到过（按需打开） | 19 | 679073 | 196454 |
+| 无人点名（只有主动搜索才会打开） | 75 | 2617414 | 746618 |
+| **合计** | 108 | — | 1004089 |
 
 根指令 `AGENTS.md`：6422 B ≈ 1808 token（占无条件上下文 100%）。
 
@@ -38,9 +38,9 @@
 | `docs/evidence/sync-channel.md` | 根指令里提到过（按需打开） | 126894 | 36689 | 1037 | 29 | 134 |
 | `docs/evidence/sessions-import-export.md` | 根指令里提到过（按需打开） | 70233 | 20314 | 318 | 29 | 98 |
 | `docs/contracts/sync-channel-v1.md` | 根指令里提到过（按需打开） | 66041 | 19472 | 657 | 8 | 47 |
-| `docs/known-issues/known-limits.md` | 根指令里提到过（按需打开） | 44651 | 13182 | 284 | 33 | 89 |
+| `docs/known-issues/known-limits.md` | 根指令里提到过（按需打开） | 48991 | 14437 | 308 | 35 | 101 |
 | `docs/evidence/profiles-and-instances.md` | 根指令里提到过（按需打开） | 38765 | 11059 | 132 | 16 | 72 |
-| `docs/architecture/sync.md` | 根指令里提到过（按需打开） | 25013 | 7120 | 177 | 11 | 56 |
+| `docs/architecture/sync.md` | 根指令里提到过（按需打开） | 25096 | 7144 | 177 | 11 | 56 |
 | `docs/architecture/recovery.md` | 根指令里提到过（按需打开） | 22367 | 6359 | 192 | 8 | 32 |
 | `docs/architecture/backup-restore.md` | 根指令里提到过（按需打开） | 17933 | 5052 | 172 | 6 | 12 |
 | `docs/evidence/security-and-credentials.md` | 根指令里提到过（按需打开） | 17054 | 4919 | 80 | 13 | 19 |
@@ -108,7 +108,7 @@
 | `docs/evidence/three-pages-cross-flow.md` | 无人点名（只有主动搜索才会打开） | 12474 | 3588 | 167 | 9 | 0 |
 | `docs/archive/2026-08-21-market-star-filter-sort-design.md` | 无人点名（只有主动搜索才会打开） | 12381 | 3546 | 211 | 6 | 38 |
 | `docs/archive/2026-08-19-about-tab-design.md` | 无人点名（只有主动搜索才会打开） | 11615 | 3265 | 194 | 9 | 41 |
-| `docs/contracts/sync-v2-api-v1.md` | 无人点名（只有主动搜索才会打开） | 11341 | 3209 | 116 | 7 | 27 |
+| `docs/contracts/sync-v2-api-v1.md` | 无人点名（只有主动搜索才会打开） | 11346 | 3215 | 116 | 7 | 27 |
 | `docs/evidence/plugin-data-migration.md` | 无人点名（只有主动搜索才会打开） | 11061 | 3248 | 116 | 6 | 10 |
 | `docs/ui/sync-and-merge.md` | 无人点名（只有主动搜索才会打开） | 10912 | 3228 | 103 | 2 | 11 |
 | `docs/evidence/plugin-data-sync.md` | 无人点名（只有主动搜索才会打开） | 8451 | 2406 | 119 | 9 | 9 |
