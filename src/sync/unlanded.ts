@@ -42,15 +42,13 @@ export interface UnlandedDeps {
  * 排序不是为了好看：state 文件是人工可读的（真机排障直接看 sync-state.json），
  * 且测试与台账要靠稳定顺序比对。形状不符（损坏/被篡改）一律当空集 —— 诊断字段绝不抛错。
  */
-export function normalizeUnlandedSections(raw: unknown): SectionId[] {
-  if (!Array.isArray(raw)) return []
-  const out = new Set<string>()
-  for (const item of raw) {
-    if (typeof item !== 'string' || item === '') continue
-    out.add(item)
-  }
-  return [...out].sort() as SectionId[]
-}
+/**
+ * 归一化 unlanded 清单（SYNC-BUSY-04：实现搬到浏览器安全的 ui 层，这里 re-export）。
+ *
+ * 判定层（`baseline/staleness.ts`）与客户端都要用它，而本文件值导入 `state-writes.ts`
+ * —— 留在本文件会让「只是想归一化一下」的调用方拖进整条写盘链。单一真相仍在 ui 那份。
+ */
+export { normalizeUnlandedSections } from '../ui/sync-v2/baseline-staleness.ts'
 
 /** 从状态对象取 unlanded 集合（缺字段 = 空集：老 `sync-state.json` 读回 `undefined`，视同没有任何扣留）。 */
 export function unlandedSetOf(state: Pick<SyncState, 'unlandedSections'> | undefined): ReadonlySet<SectionId> {
