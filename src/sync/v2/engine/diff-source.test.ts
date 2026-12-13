@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
 import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath, RemoteObjectRef } from '../contracts.ts'
+import type { DomainHashRef } from '../security/integrity.ts'
 import { hashOf } from '../coordinator/test-fixtures.ts'
 import type { RemoteObservation } from '../providers/observe.ts'
 import { SyncV2SourceError } from './sources.ts'
@@ -264,4 +265,65 @@ test('observe：本机扫描 / 远端观测 / 基线 三份来源并发取（耗
   const elapsed = Date.now() - started
 
   assert.ok(elapsed < 90, `三份来源串行需要 ~120ms，实际 ${elapsed}ms ⇒ 说明仍有一处顺序 await`)
+})
+
+test('BUG-18a：仅本机单侧修改（远端仍等于基线）⇒ both，绝不误报 conflict', () => {
+  const baseline = manifestOf([entry('a.md', 1), entry('b.md', 2)])
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 9), entry('b.md', 2)],
+    unreadable: [],
+    remote: obsOk([entry('a.md', 1), entry('b.md', 7)]),
+    baseline,
+  })
+  assert.deepEqual(classesOf(entries), { 'a.md': 'both', 'b.md': 'both' })
+})
+
+test('BUG-18b：远端物理域 ref（chunked/ciphertext）优先取 manifest 明文逻辑 hash，绝不拿物理摘要比明文', () => {
+  const plainA = entry('a.md', 1)
+  const physA: RemoteObjectRef & DomainHashRef = {
+    key: 'a.md',
+    hash: hashOf(99), // 物理域（密文/分块指针）摘要，与明文 hashOf(1) 不同
+    physicalHash: hashOf(99),
+    hashDomain: 'chunked',
+    size: 128,
+  }
+  const entries = classifyRemoteDiff({
+    local: [plainA],
+    unreadable: [],
+    remote: { status: 'ok', manifest: manifestOf([plainA]), objects: [physA] },
+    baseline: manifestOf([plainA]),
+  })
+  assert.deepEqual(classesOf(entries), { 'a.md': 'both' })
+
+  // 物理域 ref 且 manifest 中无对应逻辑 hash ⇒ unknown，绝不拿物理摘要判 conflict
+  const unknownEntries = classifyRemoteDiff({
+    local: [plainA],
+    unreadable: [],
+    remote: { status: 'corrupt', objects: [physA], reason: 'sealed-unreadable' },
+    baseline: manifestOf([plainA]),
+  })
+  assert.deepEqual(classesOf(unknownEntries), { 'a.md': 'unknown' })
+})
+
+test('BUG-18c：基线存在时一删一改（delete-vs-modify）⇒ conflict，而非 local-only/remote-only', () => {
+  const baseline = manifestOf([entry('a.md', 1), entry('b.md', 2)])
+  // a.md：本机改(9)、远端删；b.md：本机删、远端改(7)
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 9)],
+    unreadable: [],
+    remote: obsOk([entry('b.md', 7)]),
+    baseline,
+  })
+  assert.deepEqual(classesOf(entries), { 'a.md': 'conflict', 'b.md': 'conflict' })
+})
+
+test('BUG-18d：status corrupt 时即使单侧等于基线也不采信基线（仍报 conflict）', () => {
+  const baseline = manifestOf([entry('a.md', 1)])
+  const entries = classifyRemoteDiff({
+    local: [entry('a.md', 9)],
+    unreadable: [],
+    remote: obsCorrupt([entry('a.md', 1)]),
+    baseline,
+  })
+  assert.deepEqual(classesOf(entries), { 'a.md': 'conflict' })
 })

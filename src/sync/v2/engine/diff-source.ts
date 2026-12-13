@@ -24,6 +24,7 @@
  *    因此本文件零 node 内置依赖，也不存在绕过写门的可能（R-12 的「单一写入者」）。
  */
 import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath, RemoteObjectRef } from '../contracts.ts'
+import type { DomainHashRef } from '../security/integrity.ts'
 import type { RemoteObservation } from '../providers/observe.ts'
 import type { SyncV2DiffSource, SyncV2RemoteView } from './port.ts'
 import type { SyncV2DiffEntry } from '../view-types.ts'
@@ -85,7 +86,10 @@ function indexEntries(entries: readonly ObjectEntry[], side: string): Map<Object
  * **没有 `hash` 的对象不进这张表**，而是登记成「判不了」：拿 `undefined` 参与比较会被
  * 静默算成「不同」或「相同」，两种都会产出一条可执行差异（R-04 的同类缺陷）。
  */
-function indexRemoteRefs(refs: readonly RemoteObjectRef[]): {
+function indexRemoteRefs(
+  refs: readonly RemoteObjectRef[],
+  manifest: ManifestV2 | undefined,
+): {
   readonly hashes: Map<ObjectPath, ContentHash>
   readonly undecidable: Set<ObjectPath>
 } {
@@ -96,16 +100,27 @@ function indexRemoteRefs(refs: readonly RemoteObjectRef[]): {
     if (typeof path !== 'string' || path === '') {
       throw new SyncV2SourceError('diff-undetermined', 'remote has an object without a key')
     }
-    if (ref.hash === undefined) {
+    // BUG-18：双域哈希隔离——物理域（ciphertext / chunked）摘要绝不与本机明文摘要直接比对。
+    // 优先取 logicalHash；物理域 ref 在 manifest.objects 有明文摘要时取之，否则判 unknown。
+    const domainRef: RemoteObjectRef & DomainHashRef = ref
+    let resolvedHash: ContentHash | undefined
+    if (domainRef.logicalHash !== undefined) {
+      resolvedHash = domainRef.logicalHash
+    } else if (domainRef.hashDomain === 'ciphertext' || domainRef.hashDomain === 'chunked') {
+      resolvedHash = manifest?.objects[path]?.hash
+    } else {
+      resolvedHash = ref.hash
+    }
+    if (resolvedHash === undefined) {
       undecidable.add(path)
       continue
     }
-    assertHash(ref.hash, `remote:${path}`)
+    assertHash(resolvedHash, `remote:${path}`)
     const seen = hashes.get(path)
-    if (seen !== undefined && seen !== ref.hash) {
+    if (seen !== undefined && seen !== resolvedHash) {
       throw new SyncV2SourceError('diff-duplicate-path', `${path} appears twice in remote`)
     }
-    hashes.set(path, ref.hash)
+    hashes.set(path, resolvedHash)
   }
   return { hashes, undecidable }
 }
@@ -143,13 +158,15 @@ export function classifyRemoteDiff(input: SyncV2DiffInputs): SyncV2DiffEntry[] {
   const remoteRefs = remoteRefsOf(input.remote)
   const remoteMissing = input.remote.status === 'missing'
   const remoteEmpty = remoteRefs.length === 0
-  const { hashes: remote, undecidable } = indexRemoteRefs(remoteRefs)
-
   const status = input.remote.status
   if (status === 'ok' && input.remote.manifest === undefined) {
     // `ok` 却给不出清单 = 观测层自相矛盾；按 `manifest` 算会得到「远端零对象」的空差异。
     throw new SyncV2SourceError('diff-undetermined', 'remote status is ok but manifest is missing')
   }
+  const { hashes: remote, undecidable } = indexRemoteRefs(
+    remoteRefs,
+    status === 'ok' ? input.remote.manifest : undefined,
+  )
 
   // 本机 `unreadable` 里的路径必须出行：它们确实在本机存在（只是读不出），
   // 不出现就等于「本机没有这个对象」—— 那正是 R-03 要禁止的结论。
@@ -193,9 +210,8 @@ export function classifyRemoteDiff(input: SyncV2DiffInputs): SyncV2DiffEntry[] {
         continue
       }
       const baselineHash = baseline.get(path)
-      // 「能定侧」= 本地没动（hash 等于基线）⇒ 变化只可能来自远端，两侧都持有、无冲突可收敛。
-      // 六类里没有「某一侧改动」这一类，落到 `both`（与 `classifyObjectFacts` 的既有口径一致）。
-      if (baselineHash !== undefined && localHash === baselineHash) {
+      // BUG-18：「能定侧」= 任一侧未动（本机等于基线 OR 远端等于基线）⇒ 单侧改动、无冲突可收敛。
+      if (baselineHash !== undefined && (localHash === baselineHash || remoteHash === baselineHash)) {
         entries.push({ path, class: 'both' })
         continue
       }
@@ -203,12 +219,21 @@ export function classifyRemoteDiff(input: SyncV2DiffInputs): SyncV2DiffEntry[] {
       continue
     }
 
+    const baselineHash = status === 'ok' ? baseline.get(path) : undefined
     if (localHash !== undefined) {
-      entries.push({ path, class: 'local-only' })
+      // BUG-18：基线存在且本机已改、远端消失 ⇒ delete-vs-modify 冲突，而非普通 local-only。
+      entries.push({
+        path,
+        class: baselineHash !== undefined && localHash !== baselineHash ? 'conflict' : 'local-only',
+      })
       continue
     }
     if (remoteHash !== undefined) {
-      entries.push({ path, class: 'remote-only' })
+      // BUG-18：基线存在且远端已改、本机消失 ⇒ delete-vs-modify 冲突，而非普通 remote-only。
+      entries.push({
+        path,
+        class: baselineHash !== undefined && remoteHash !== baselineHash ? 'conflict' : 'remote-only',
+      })
     }
     // 两侧都没有：基线里有也意味着双方都删了，没有可执行差异 ⇒ 不产条目。
   }
