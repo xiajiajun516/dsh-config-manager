@@ -180,6 +180,29 @@ interface HostErrorView {
 - `snippet` 只用于诊断，**不得直接渲染给用户**（它含原始结构、可能带路径；虽已脱敏但不保证全净）。
 - 不得把 `HostErrorView` 压成一个字符串再往上抛——那正是当前 bug 的形态。
 
+### 9.1 `detail` 的判据（`describeUnreadableDetail`）
+
+`detail` 会回浏览器，掺进绝对路径就等于泄露本机目录结构。判据顺序写死：
+
+1. **有 `code`** → 只认码。形状合法则原样返回，形如路径 / 整句 → `null`，**不回退 message**
+   （码本身就不干净时，message 只会更脏）。合法形状两支：
+   - errno 大写：`EACCES` / `EPERM` / `ENOENT` / `ENOTDIR`
+   - kebab 小写：`channel-unconfigured` / `diff-source-failed`
+2. **没有 `code`**（含空串）→ 才走 message 形状门：先过 `redact()`，再依次过三关——
+   单行（不含 `\r` / `\n`）、长度 ≤ 120 字符、按空白切 token 后**任一** token 命中下表即整条拒绝。
+
+| 拒绝形状 | 例 | 为什么 |
+|---|---|---|
+| 以 `/` 或 `~` 开头 | `/home/u/.dsh/x` | POSIX 绝对路径 / 家目录 |
+| 匹配 `^[A-Za-z]:[\\/]` | `C:\Users\me\a.json` | 盘符 |
+| 含 `\` | `..\dsh\x` | Windows 路径分隔符 |
+| 含 `..` | `../x` | 相对上跳 |
+| 含 `=` | `open failed?a=1&token=b` | `--dsn=…` / `?token=…` 这类把参数塞进 message 的形态 |
+
+**词内斜杠不算路径**：`I/O`、`sqlite: disk I/O error` 全部放行。路径的必现特征是 token 边界
+（空白前）或盘符 / 反斜杠，不是斜杠本身——按「含 `/` 就拒」会把真实的安全 message 一起拦掉。
+宁可丢 detail，也不带路径。
+
 ## 10. 禁止的压平行为
 
 1. 把四值锁码合并成一个（例如统一写 `mutation-locked`）。

@@ -16,6 +16,8 @@ import {
 } from '../../src/routes/sync-v2-reason.ts'
 import { WithTimeoutError, withTimeout } from '../../src/routes/route-support.ts'
 import { DEFAULT_SYNC_TIMEOUT_MS } from '../../src/sync/transport.ts'
+import { SyncV2EngineError } from '../../src/sync/v2/engine/port.ts'
+import { describeHostError } from '../../src/routes/sync-v2-error-map.ts'
 
 const PROVIDER_TIMEOUT_MESSAGE = 'sync-v2-provider-read-timeout'
 
@@ -127,14 +129,74 @@ test('SYNC-LOCK-05-09 detail 只取 code：EACCES → "EACCES"，绝不带 messa
   assert.ok(!String(detail).includes('permission denied'), 'detail 不许带出 message 原文')
 })
 
-test('SYNC-LOCK-05-10 detail 的兜底：无 code → null；形状不像码 → null', () => {
-  assert.equal(describeUnreadableDetail(new SyntaxError('bad json')), null)
-  assert.equal(describeUnreadableDetail('boom'), null)
+test('SYNC-LOCK-05-10 detail 的兜底：无 code 走 message 形状门；形状不像码 → null', () => {
+  // SYNC-DATA-02 A 案起：无 code 不再一律 null，而是过 message 形状门（安全文案保留）。
+  assert.equal(describeUnreadableDetail(new SyntaxError('bad json')), 'bad json')
+  assert.equal(describeUnreadableDetail('boom'), null, '非对象没有 message 可读')
   assert.equal(describeUnreadableDetail(null), null)
-  // 形状不合法（小写 / 带斜杠 / 带空格）一律拒绝，防止把路径或整句话当 detail 透出去。
-  for (const bad of ['eacces', '/home/u/x', 'EACCES: permission denied', 'E ACCES', '']) {
-    assert.equal(describeUnreadableDetail(Object.assign(new Error('x'), { code: bad })), null, `code=${bad} 不该被放行`)
+  // kebab 小写码是合法形状（`channel-unconfigured` 这类本仓 transport/engine 码）。
+  assert.equal(describeUnreadableDetail(Object.assign(new Error('x'), { code: 'channel-unconfigured' })), 'channel-unconfigured')
+  // 码本身不干净时**不回退 message**：返回 null，绝不拿 message 顶替。
+  for (const bad of ['/home/u/x', 'EACCES: permission denied', 'E ACCES', '..', 'a/b', 'C:\\Users\\x', 'sqlite: disk I/O error']) {
+    assert.equal(describeUnreadableDetail(Object.assign(new Error('safe looking message'), { code: bad })), null, `code=${bad} 不该被放行`)
   }
+  // 空字符串 code 语义上是「没有码」（不是「脏码」）→ 走 message 门，与无 code 同口径。
+  assert.equal(
+    describeUnreadableDetail(Object.assign(new Error('safe looking message'), { code: '' })),
+    'safe looking message',
+  )
+})
+
+/* -------------------------------------------------- SYNC-DATA-02 A 案：message 形状门 */
+
+test('SYNC-DATA-02-05 无 code + `sqlite: disk I/O error` → 原样保留（这就是既有 :435 那条的形状）', () => {
+  const detail = describeUnreadableDetail(new Error('sqlite: disk I/O error'))
+  assert.equal(detail, 'sqlite: disk I/O error', 'I/O 是词内斜杠，不得被当成路径')
+})
+
+test('SYNC-DATA-02-06 无 code 但 message 带 Windows 路径 → null', () => {
+  assert.equal(describeUnreadableDetail(new Error('EACCES: open C:\\Users\\me\\a.json')), null)
+})
+
+test('SYNC-DATA-02-07 无 code 但 message 是 POSIX 绝对路径 → null', () => {
+  assert.equal(describeUnreadableDetail(new Error('/home/u/.dsh/x')), null)
+})
+
+test('SYNC-DATA-02-08 无 code 但 message 带相对上跳 → null', () => {
+  assert.equal(describeUnreadableDetail(new Error('..\\dsh\\x')), null)
+})
+
+test('SYNC-DATA-02-09 无 code 但 message 把参数塞进来（含 `=`）→ null', () => {
+  assert.equal(describeUnreadableDetail(new Error('open failed?a=1&token=b')), null)
+})
+
+test('SYNC-DATA-02-10 无 code 但 message 是多行 → null', () => {
+  assert.equal(describeUnreadableDetail(new Error('first line\nsecond line')), null)
+})
+
+test('SYNC-DATA-02-11 无 code 但 message 超长（300 字符）→ null', () => {
+  assert.equal(describeUnreadableDetail(new Error('x'.repeat(300))), null)
+})
+
+test('SYNC-DATA-02-12 有 code 时只取码，完全不走 message 分支', () => {
+  // message 本身是路径形状也不影响：code 合法就直接返回码。
+  const err = Object.assign(new Error('/home/u/.dsh/x'), { code: 'ENOTDIR' })
+  assert.equal(describeUnreadableDetail(err), 'ENOTDIR')
+})
+
+test('SYNC-DATA-02-13 反向自检：三条路径用例的 message 都非空，返回 null 只可能是门在拦', () => {
+  const samples = [
+    'EACCES: open C:\\Users\\me\\a.json',
+    '/home/u/.dsh/x',
+    '..\\dsh\\x',
+  ]
+  for (const sample of samples) {
+    const err = new Error(sample)
+    assert.ok(err.message.length > 0, '样本必须有 message，否则 null 说明不了门在起作用')
+    assert.equal(describeUnreadableDetail(err), null, '有 message 却被拒 —— 这正是门的职责')
+  }
+  // 对照：同一批里「安全形状」的 message 能通过，证明不是「一律拒绝」的假门。
+  assert.equal(describeUnreadableDetail(new Error('sqlite: disk I/O error')), 'sqlite: disk I/O error')
 })
 
 /* -------------------------------------------------- 预算目标值 */
@@ -146,4 +208,45 @@ test('SYNC-LOCK-05-11 外层目标必须严格大于内层预算，且内层不�
     `外层 ${PROVIDER_READ_TIMEOUT_TARGET_MS} 必须大于内层 ${DEFAULT_SYNC_TIMEOUT_MS}，否则打不赢内层`,
   )
   assert.ok(DEFAULT_SYNC_TIMEOUT_MS >= 120_000, '内层预算不许被收紧（会误杀正常大包上传）')
+})
+
+/* -------------------------------------------------- SYNC-DATA-02：cause 链（/diff 的真实形状） */
+
+/**
+ * `port.ts` 的 `wrapSourceError` 会把 `SyncTransportError{kind:'timeout'}` 重写成
+ * `SyncV2EngineError('diff-source-failed')`，原错误只挂在 `cause` 上。
+ * 不看链，`/diff` 的 120 s 误报就永远修不掉 —— 这四例钉的就是这条链。
+ */
+test('SYNC-DATA-02-01 EngineError 的 cause 是 {kind:"timeout"} → 判 timeout', () => {
+  const transportError = Object.assign(new Error('provider read exceeded 120000ms'), { kind: 'timeout' })
+  const wrapped = new SyncV2EngineError('diff-source-failed', 'observe: timed out', { cause: transportError })
+  assert.equal(classifyUnavailableReason(wrapped), 'timeout', 'cause 里的 timeout 必须被认出来')
+})
+
+test('SYNC-DATA-02-02 cause 链两层（engine → provider → AbortError）→ 仍判 timeout', () => {
+  const domAbort = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })
+  const providerError = Object.assign(new Error('provider stage failed'), { cause: domAbort })
+  const wrapped = new SyncV2EngineError('diff-source-failed', 'observe: aborted', { cause: providerError })
+  assert.equal(classifyUnavailableReason(wrapped), 'timeout', '两层 cause 也要走到')
+})
+
+test('SYNC-DATA-02-03 cause 是 provider-aborted（取消）→ 非 timeout，且映射层判不可重试', () => {
+  const cancelled = Object.assign(new Error('provider aborted by caller'), { kind: 'provider-aborted' })
+  const wrapped = new SyncV2EngineError('diff-source-failed', 'observe: aborted', { cause: cancelled })
+  assert.notEqual(classifyUnavailableReason(wrapped), 'timeout', '取消不是超时，不许混')
+  // retryable 由映射层的 detail 判据决定（SYNC-LOCK-06-03 同一口径，这里组合确认一次）。
+  const view = describeHostError({
+    httpStatus: 503,
+    body: { available: false, reason: 'timeout', detail: 'provider-aborted' },
+  })
+  assert.equal(view.retryable, false, 'provider-aborted 永远不可重试')
+})
+
+test('SYNC-DATA-02-04 远端 423（transport 归 kind:"conflict"）→ 非 timeout，也不产 mutation-* 语义', () => {
+  const remote423 = Object.assign(new Error('remote repository rejected the request (423)'), { kind: 'conflict' })
+  assert.notEqual(classifyUnavailableReason(remote423), 'timeout', '远端 423 不是超时')
+  // 它也不该被当成本地写入门：没有 mutation-* code，映射层只会给通用 blocked。
+  const view = describeHostError({ httpStatus: 423, body: remote423 })
+  assert.notEqual(view.kind, 'retryable-now', '远端冲突不许被说成「等一会就好」')
+  assert.equal(view.code, null, 'classify 不产生 code，更不会伪造 mutation-*')
 })
