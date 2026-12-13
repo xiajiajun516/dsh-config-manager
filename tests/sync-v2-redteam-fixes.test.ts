@@ -128,7 +128,11 @@ function makeManifest(objects: Record<string, string>): ManifestV2 {
 }
 
 test('P0-01: push 方向两侧均有且无基线或远端已偏离基线时拒绝静默覆盖并记录冲突', async () => {
-  const remoteProvider = makeMemoryProvider({ 'skills/a.md': 'remote-newer' });
+  const remoteManifestSentinel = '{"schema":"remote-manifest-sentinel"}';
+  const remoteProvider = makeMemoryProvider({
+    'skills/a.md': 'remote-newer',
+    [SYNC_V2_MANIFEST_KEY]: remoteManifestSentinel,
+  });
   const localBytes = bytesOf('local-version');
   const local: LocalSectionSource = {
     async scan() {
@@ -150,15 +154,32 @@ test('P0-01: push 方向两侧均有且无基线或远端已偏离基线时拒�
     },
   });
 
-  await assert.rejects(
-    () =>
-      executor.execute(
-        { sectionId: 'skills', providerId: remoteProvider.id },
-        { groupId: 'default', mode: 'independent', direction: 'push', trigger: 'manual' },
-      ),
+  // 契约（54c54e54）：失败改用返回值表达（`status: 'failed'`），不再 throw；
+  // 但「绝不静默覆盖远端」这条不变量必须仍然成立，所以断言从「抛不抛」升级成「返回什么 + 远端字节有没有被动」。
+  const result = await executor.execute(
+    { sectionId: 'skills', providerId: remoteProvider.id },
+    { groupId: 'default', mode: 'independent', direction: 'push', trigger: 'manual' },
+  );
+  assert.ok(result.status === 'failed', '无基线却两侧都有，必须判失败');
+  assert.ok(result.error instanceof SyncTransportError, '必须是显式传输错误，不是普通 Error');
+  assert.match(
+    result.error.message,
     /ancestor-missing|refusing to overwrite/i,
+    '必须显式报「拒绝覆盖」，不得降级成普通写失败',
   );
   assert.equal(remoteProvider.writeCount, 0, '绝不能往远端写任何字节');
+
+  // 新增（原断言完全没有）：远端对象与远端清单必须逐字节原样 —— 这才是 P0-01 真正的不变量。
+  assert.equal(
+    new TextDecoder().decode(remoteProvider.store.get('skills/a.md')),
+    'remote-newer',
+    '远端对象字节不得被本机版本覆盖',
+  );
+  assert.equal(
+    new TextDecoder().decode(remoteProvider.store.get(SYNC_V2_MANIFEST_KEY)),
+    remoteManifestSentinel,
+    '远端清单字节不得被改写',
+  );
   assert.deepEqual(conflicts, ['skills/a.md:both-modified-same-region']);
 });
 
@@ -201,29 +222,87 @@ test('P0-03: makeSectionSurfaceOf 每次调用获取最新导出，不跨轮永�
   assert.equal(new TextDecoder().decode(await second.readBytes('a.md')), 'v2');
 });
 
-test('P0-04: 通道已配置加密密码时 makeSyncV2Runtime fail-closed 拒绝明文同步', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'dshcm-rt-p004-'));
+test('P0-04: 通道配了加密密码时同步真的加密（远端无明文、分区摘要 encrypted:true），无密码时不误加密', async () => {
+  const MARKER = 'PLAINTEXT-MARKER-P004';
+  const BODY_TEXT = JSON.stringify({ marker: MARKER });
+  const BODY = bytesOf(BODY_TEXT);
+
+  // 同一套装配跑两遍：一遍无密码（对照），一遍有密码（被测）。
+  const run = async (password: string | undefined) => {
+    const dir = await mkdtemp(join(tmpdir(), 'dshcm-rt-p004-'));
+    const provider = makeMemoryProvider({});
+    const adapter = {
+      id: 'skills',
+      displayName: 'Skills',
+      defaultIncluded: true,
+      portability: 'portable',
+      async export() {
+        return {
+          sectionId: 'skills',
+          data: { files: [] },
+          files: [{ relativePath: 'a.md', data: BODY }],
+          counts: { files: 1 },
+          warnings: [],
+        };
+      },
+    } as unknown as ConfigAdapter<unknown>;
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [adapter],
+      host: {} as HostContext,
+      // 加密判据是「ENCRYPT 槽位有值」；密码只在内存派生密钥，不落盘、不回显。
+      credentials: {
+        async resolve(ref: string) {
+          return password !== undefined && ref.includes('ENCRYPT') ? { value: password } : undefined;
+        },
+      },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => ({ capabilities: () => ['list', 'read'], observe: async () => ({ status: 'missing' as const }) }),
+    });
+    await runtime.enqueue({ sections: ['skills'], direction: 'push' });
+    const report = await runtime.runOnce();
+    const baseline = await runtime.baseline();
+    return { dir, provider, report, baseline };
+  };
+
+  // 对照组：没配密码 ⇒ 不得误加密，明文必须原样写出。
+  const plain = await run(undefined);
   try {
-    await assert.rejects(
-      () =>
-        makeSyncV2Runtime({
-          syncDir: dir,
-          adapters: [],
-          host: {} as HostContext,
-          // `SyncConfig` 的 `schemaVersion` 是必填的判别位（2 = channel v2）。补上真实值：
-          // 缺它时被测代码会先撞「配置形状不对」，测不到本用例要证的加密通道 fail-closed。
-          readConfig: async () => ({ schemaVersion: 2 as const, transport: 'webdav', webdav: { url: 'https://dav.example.com/sync/' } }),
-          credentials: {
-            async resolve(ref: string) {
-              if (ref.includes('ENCRYPT')) return { value: 'secret-pass' };
-              return undefined;
-            },
-          },
-        }),
-      (err: unknown) => err instanceof SyncTransportError && err.code === 'encrypted-channel-unsupported',
+    assert.equal(plain.report.succeeded, 1, '明文通道首推必须正常落地');
+    assert.equal(plain.baseline?.sections.skills?.encrypted, false, '没配密码不得被误判成加密通道');
+    assert.equal(
+      new TextDecoder().decode(plain.provider.store.get('skills/a.md')),
+      BODY_TEXT,
+      '对照组：明文通道必须逐字节原样写出明文（否则「加密」断言无从对照）',
     );
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rm(plain.dir, { recursive: true, force: true });
+  }
+
+  // 被测组：配了密码 ⇒ 原红线「拒绝明文」已由 BUG-14 的真实现取代，升级为「确实加密」。
+  const sealed = await run('secret-pass');
+  try {
+    assert.equal(sealed.report.succeeded, 1, '加密通道首推必须正常落地');
+    assert.equal(
+      sealed.baseline?.sections.skills?.encrypted,
+      true,
+      'BUG-12：加密通道的分区摘要必须说 encrypted:true（否则撤销账本按明文分区记账）',
+    );
+    assert.ok(sealed.provider.store.has('skills/a.md'), '加密通道仍必须把对象写出去（不是「什么都没写」的假绿）');
+    assert.notEqual(
+      new TextDecoder().decode(sealed.provider.store.get('skills/a.md')),
+      BODY_TEXT,
+      '对象字节不得等于明文',
+    );
+    // 核心加强：远端**任何**对象（含清单）里都不得出现明文 marker。
+    const leaked = [...sealed.provider.store.entries()].filter(([, bytes]) =>
+      new TextDecoder('utf-8', { fatal: false }).decode(bytes).includes(MARKER),
+    );
+    assert.deepEqual(leaked.map(([key]) => key), [], '加密通道不得把明文写进远端任何对象');
+  } finally {
+    await rm(sealed.dir, { recursive: true, force: true });
   }
 });
 
@@ -287,7 +366,11 @@ test('P1-02 / P1-03: createLazyHostDiffSource 不缓存未配置状态且调用 
 
   const diffSource = createLazyHostDiffSource({
     syncDir: join(tmpdir(), 'dshcm-rt-p102'),
-    credentials: { async resolve() { return { value: 'pw' }; } },
+    // 通道加密判据是「ENCRYPT 槽位有值」。这个 fixture 测的是**明文**通道：
+    // 凭据要给足 webdav 的 password 槽位（否则 specOf 直接报 credential-missing），
+    // 但绝不能给 ENCRYPT 槽位 —— 原来对任何 ref 都返回 'pw' 会把通道判成加密通道，
+    // 明文清单经加密层读回必然 corrupt，那是 fixture 语义错，不是断言要放宽。
+    credentials: { async resolve(ref: string) { return ref.includes('ENCRYPT') ? undefined : { value: 'pw' }; } },
     // `stats` 在 `LocalScanResult` 里只给日志/UI（scan.ts 明写「不参与任何判定」），
     // 本用例用的是 `makeManifest({})` 空清单，因此 0/0 是真实值而不是占位。
     scanLocal: async () => ({ manifest, unreadable: [], stats: { objects: 0, bytes: 0 } }),

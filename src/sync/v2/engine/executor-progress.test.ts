@@ -1,12 +1,13 @@
 /**
  * D4 逐对象进度（`SectionProgressEvent`）与任务队列回写的四条例用 + 分区身份。
  *
- * 口径（用户已定，与交接文档冲突时以代码为准）：失败对象**计入** `done` 并先留一行 `✗` 再抛，
- * 抛错后本轮不再有事件 —— 即「第 2 个对象失败」的真实序列是 `done=1` 成功 → `done=2` 带 `✗`，
- * **不是** `done=1,2,3`。
+ * 口径（用户已定，与交接文档冲突时以代码为准）：失败对象**计入** `done` 并先留一行 `✗`，
+ * 之后本轮不再有事件；失败用**返回值**（`status: 'failed'` + `landedObjects`）表达，不抛错
+ * （`54c54e54` / DD-03：抛错会让已落地对象失去基线推进资格）。即「第 2 个对象失败」的真实
+ * 序列是 `done=1` 成功 → `done=2` 带 `✗`，**不是** `done=1,2,3`。
  *
  * 四条：
- * a) 第 2 个对象写失败：事件恰好 2 条，第 3 个对象零事件，整轮抛错；
+ * a) 第 2 个对象写失败：事件恰好 2 条，第 3 个对象零事件，返回 `status: 'failed'` 且保留已落地对象；
  * b) 全部成功：最后一条事件 `done === total`（进度条能到 100%）；
  * c) 日志超过 `TASK_LOG_MAX_LINES`：只留最新 100 行，最旧的被丢（走任务队列的截断）；
  * d) in-sync 跳过的对象也计入 `done`，否则「远端已全齐」时进度永远停在 0。
@@ -30,7 +31,7 @@ import type {
   SyncProvider,
 } from '../contracts.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import type { SectionExecutionContext, SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts'
+import type { SectionExecutionContext, SectionExecution, SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts'
 import type { SectionPlanItem } from '../coordinator/types.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
@@ -149,7 +150,7 @@ function stubProvider(options: StubOptions = {}): StubProvider {
 async function collect(
   provider: SyncProvider,
   files: Record<string, string>,
-): Promise<{ events: SectionProgressEvent[]; error: unknown }> {
+): Promise<{ events: SectionProgressEvent[]; error: unknown; result: SectionExecution | undefined }> {
   const events: SectionProgressEvent[] = []
   const executor = createSectionExecutor({
     providers: [provider],
@@ -157,22 +158,42 @@ async function collect(
     onProgress: (event) => events.push(event),
   })
   try {
-    await executor.execute(ITEM, CONTEXT)
-    return { events, error: undefined }
+    const result = await executor.execute(ITEM, CONTEXT)
+    return { events, error: undefined, result }
   } catch (error) {
-    return { events, error }
+    return { events, error, result: undefined }
   }
 }
 
-test('a) 第 2 个对象失败：done=1 成功 → done=2 带 ✗ 再抛，第 3 个对象零事件', async () => {
+test('a) 第 2 个对象失败：done=1 成功 → done=2 带 ✗，返回 status=failed 且保留已落地对象，第 3 个对象零事件', async () => {
   const provider = stubProvider({ failWriteAt: 2 })
-  const { events, error } = await collect(provider, {
+  const { events, error, result } = await collect(provider, {
     'settings/f1.json': '{"a":1}',
     'settings/f2.json': '{"b":2}',
     'settings/f3.json': '{"c":3}',
   })
 
-  assert.ok(error instanceof SyncTransportError, '第 2 个对象写失败必须整轮抛错')
+  // 契约（54c54e54 / DD-03）：失败用**返回值**表达，不再抛。
+  // 抛错会让「已落地对象」失去基线推进资格（BUG-10 形态），所以这里钉死返回值形状。
+  assert.equal(error, undefined, '失败不得再抛错，否则已落地对象永远进不了基线')
+  assert.ok(result !== undefined, 'execute() 必须返回结果对象')
+  assert.ok(result.status === 'failed', '第 2 个对象写失败必须整轮判失败')
+  assert.ok(result.error instanceof SyncTransportError, '底层错误必须原样带出，不得折成通用失败')
+  assert.equal(result.error.kind, 'network', 'network 类错误不得被改写类别')
+
+  // 原断言完全没有的一段：已落地对象必须留下来，失败对象不得被记成落地。
+  assert.deepEqual(
+    result.landedObjects?.map((record) => record.path),
+    ['settings/f1.json'],
+    '只有第 1 个对象算落地；失败对象记成落地会让基线推进到远端没有的对象',
+  )
+  assert.equal(result.landedObjects?.[0]?.action, 'pushed', '落地动作必须是 pushed')
+  assert.equal(
+    result.landedObjects?.[0]?.remoteHash,
+    result.landedObjects?.[0]?.localHash,
+    '双侧收敛后 localHash 必须等于 remoteHash，否则基线推进判据失效',
+  )
+
   assert.equal(events.length, 2, `失败后不得再发事件，实际 ${events.length} 条`)
 
   const [first, second] = events
@@ -198,8 +219,9 @@ test('b) 全部成功：最后一条事件 done === total', async () => {
     'settings/b.json': '{"b":2}',
     'settings/c.json': '{"c":3}',
   }
-  const { events, error } = await collect(stubProvider(), files)
+  const { events, error, result } = await collect(stubProvider(), files)
   assert.equal(error, undefined, '全成功不该抛错')
+  assert.equal(result?.status, 'succeeded', '全成功必须返回 succeeded')
   assert.equal(events.length, 3)
   const last = events[events.length - 1]
   assert.equal(last?.done, 3)
@@ -212,9 +234,10 @@ test('d) in-sync 跳过的对象也计入 done', async () => {
   const store = new Map<string, Uint8Array>(Object.entries(inSync).map(([key, text]) => [key, enc(text)]))
   // 远端已齐的两个 + 本机多出的一个：`total` 仍是 3，两个跳过必须各 +1。
   const provider = stubProvider({ store })
-  const { events, error } = await collect(provider, { ...inSync, 'settings/f3.json': '{"c":3}' })
+  const { events, error, result } = await collect(provider, { ...inSync, 'settings/f3.json': '{"c":3}' })
 
   assert.equal(error, undefined)
+  assert.equal(result?.status, 'succeeded')
   assert.equal(events.length, 3, '跳过与写入各发一条事件')
   const skipped = events.filter((event) => event.line?.startsWith('\u2013 ') === true)
   assert.equal(skipped.length, 2, '两个 in-sync 对象各留一行 – path')
