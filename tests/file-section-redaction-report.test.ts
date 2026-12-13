@@ -1,5 +1,5 @@
 /**
- * #168 **诊断探针**（只证丢点，不断言修复后的行为）。
+ * #168 **不变量守卫**：探针 ①②④ 钉住「哪一跳不丢」；③⑤ 已随修复翻转成回归守卫。
  *
  * 要回答的问题：目标机为什么看不见 `manifest.fileSectionRedactions`？
  * 是散文件布局丢了、加密布局本来就没有、还是下游从来没人读？
@@ -7,9 +7,9 @@
  * 六个探针各钉一跳，任一失败只说明「该跳的结论变了」，不是功能回归：
  *  ① 散文件布局：layout.ts `writeSnapshotToDir` → `readSnapshotFromDir` 是否保留该字段（结论：保留）；
  *  ② 加密单文件布局：snapshot-json.ts `serializeSnapshot` → `deserializeSnapshot`（结论：保留）；
- *  ③ 同步通道契约：`ManifestSummary`（transport.ts:11-48）里根本没有这个字段；
+ *  ③ 同步通道契约：`ManifestSummary` 已声明该字段、`manifestSummaryFrom` 原样透传（修复后翻转）；
  *  ④ 生产闸门：单次 push 上传的明文快照带清单、加密快照不带 —— 而加密通道**同样做了脱敏**；
- *  ⑤ **本地副本丢点**：push 写好的散文件副本被 `recordBaseline` 用重建的 manifest 覆盖（清单 + 设备身份一起没）；
+ *  ⑤ 本地副本：`recordBaseline` 仍是整块重建（设备身份旁证仍在）；带清单时透传，不带时不补造；
  *  ⑥ 目标机下行：`SyncEngine.pull` 的差异报告里没有任何一条能说明「这个文件被剥空了」。
  */
 import test from 'node:test';
@@ -149,15 +149,14 @@ test('#168 ② 加密单文件布局：序列化/反序列化整块透传，字�
 
 /* ------------------------------------------------------------------ ③ */
 
-test('#168 ③ 契约投影：ManifestSummary 没有声明这个字段，manifestSummaryFrom 只挑 6 个键', () => {
-  // @ts-expect-error ManifestSummary 没有 fileSectionRedactions —— 这行是刻意留的类型守卫：
-  // 一旦有人把它补进契约，typecheck 会在这里失败，提醒把这条诊断一起更新。
-  type Declared = ManifestSummary['fileSectionRedactions'];
-  const probe = undefined as unknown as Declared;
-  assert.equal(probe, undefined);
+test('#168 ③ 契约投影：ManifestSummary 声明该字段，manifestSummaryFrom 原样透传', () => {
+  // 这条探针原先是「契约缺字段」的 @ts-expect-error 守卫。修复后契约已声明该字段，
+  // 守卫翻转成回归守卫：谁把清单从 ManifestSummary 或 manifestSummaryFrom 里拿掉，这里先红。
+  const declared: ManifestSummary['fileSectionRedactions'] = REDACTIONS;
+  assert.deepEqual(declared, REDACTIONS);
 
   const summary = manifestSummaryFrom(exportManifest());
-  assert.equal(own(summary, 'fileSectionRedactions'), false, '摘要投影丢字段（transport.ts:411-421）');
+  assert.deepEqual(summary.fileSectionRedactions, REDACTIONS, '摘要投影必须原样带上清单（transport.ts:429-437）');
   assert.deepEqual(summary.sectionIds, ['skills']);
 });
 
