@@ -48,7 +48,7 @@ import { SECTION_FILE_PREFIXES } from '../../schema/config.ts';
 import type { FilesSection, SectionData, SectionId } from '../../schema/types.ts';
 import { zhMsg } from '../../core/messages.ts';
 import type { MsgFunc } from '../../core/messages.ts';
-import { withWorkdirLock, WorkdirLockError } from '../../utils/workdir-lock.ts';
+import { withWorkdirLock, WorkdirLockError, type WorkdirLockHolder } from '../../utils/workdir-lock.ts';
 import { fastForwardFetchArgs, fastForwardMergeArgs, isMissingRemoteRefError, parseCurrentBranch } from '../../utils/git-fast-forward.ts';
 
 /** git 命令执行结果（code ≠ 0 = git 命令失败/退出非零） */
@@ -100,6 +100,26 @@ export interface GitWorkDirFacts {
    *  - `ahead === 0` → `[]`（确知为空）；非 detail 自检 → null（未查询，不是「没有」）。
    */
   commits: readonly GitWorkDirCommit[] | null;
+  /**
+   * 工作副本当前被谁占着（SYNC-LOCK-08 B）。**非 null 时上面的字段全部不可信** ——
+   * 这次自检根本没拿到锁，一条 git 命令都没跑，`exists:false` 只代表「没读到」。
+   *
+   * 为什么把它做成字段而不是抛错：忙是**状态**不是故障。状态接口拿它说「另一个实例正在同步，
+   * 档案 X、pid Y、已经干了 Z 秒」，比一句「git 命令失败」有用得多，也不会把首页拖成 503。
+   */
+  busy?: GitWorkDirBusy;
+}
+
+/** 工作副本 busy 的身份（只读自检遇到等锁超时时给出）。 */
+export interface GitWorkDirBusy {
+  readonly pid: number | null;
+  /** 档案标识：`scopeDir` 末段，`.../sync` → `web`，`.../sync-profiles/<name>` → `<name>` */
+  readonly profile: string | null;
+  readonly op: string | null;
+  /** 持锁开始时刻（毫秒时间戳）；旧格式锁文件读不出 → null */
+  readonly startedAtMs: number | null;
+  /** 本次自检等锁等了多久（毫秒） */
+  readonly waitedMs: number;
 }
 
 /** 一条未推提交：`sha` 是短 sha（`%h`），`subject` 是提交标题首行。 */
@@ -147,6 +167,67 @@ const COMMIT_FIELD_SEP = '\u001f';
  * 缺省的 300 s：一次自动同步持锁就能让同步页每次打开都白等 10 s（真机 2026-10-27）。
  */
 const INSPECT_WORKDIR_LOCK_TIMEOUT_MS = 1_500;
+
+/** 身份字段缺失时的占位（中英通用，不落任何一种语言的词）。 */
+const UNKNOWN_FIELD = '—';
+
+/** `scopeDir` 末段 → 档案标识：`.../sync` 是 web 档案，`.../sync-profiles/<name>` 就是 `<name>`。 */
+function profileOfScopeDir(scopeDir: string | null): string | null {
+  if (scopeDir === null) return null;
+  const base = path.basename(scopeDir);
+  return base === 'sync' ? 'web' : base;
+}
+
+/** 毫秒 → 人类可读时长（`420ms` / `3.2s` / `1m20s`）：超时文案要报「等了多久」，不是一句「超时」。 */
+function formatDuration(ms: number): string {
+  const clamped = Math.max(0, Math.round(ms));
+  if (clamped < 1_000) return `${String(clamped)}ms`;
+  const seconds = clamped / 1_000;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${String(minutes)}m${String(Math.round(seconds - minutes * 60))}s`;
+}
+
+/** `sync.git.workdirBusy` 的占位实参：把「谁在占、占哪个档案、等了多久、对方干了多久」都填上。
+ *  导出仅为单测（文案身份是 A 的验收点，必须能直接断言，不靠间接路径）。 */
+export function busyMessageParams(workDir: string, err: WorkdirLockError): Record<string, string> {
+  const holder: WorkdirLockHolder | null = err.holder;
+  const startedAtMs = holder?.startedAt == null ? Number.NaN : Date.parse(holder.startedAt);
+  const elapsedMs = Number.isNaN(startedAtMs) ? null : Date.now() - startedAtMs;
+  return {
+    dir: workDir,
+    profile: profileOfScopeDir(holder?.scopeDir ?? null) ?? UNKNOWN_FIELD,
+    pid: holder?.pid == null ? UNKNOWN_FIELD : String(holder.pid),
+    op: holder?.op ?? UNKNOWN_FIELD,
+    waited: formatDuration(err.waitedMs),
+    elapsed: elapsedMs === null ? UNKNOWN_FIELD : formatDuration(elapsedMs),
+  };
+}
+
+/** 等锁超时 → busy 形状的 facts（SYNC-LOCK-08 B）：忙是状态，不是故障。 */
+function busyWorkDirFacts(workDir: string, err: WorkdirLockError): GitWorkDirFacts {
+  const holder = err.holder;
+  const startedAtMs = holder?.startedAt == null ? Number.NaN : Date.parse(holder.startedAt);
+  return {
+    path: workDir,
+    // busy 时这些字段一条 git 命令都没跑过，一律取最保守值；界面必须优先看 `busy`。
+    exists: false,
+    origin: null,
+    pushUrl: null,
+    match: false,
+    ahead: null,
+    dirty: null,
+    remoteSnapshots: null,
+    commits: null,
+    busy: {
+      pid: holder?.pid ?? null,
+      profile: profileOfScopeDir(holder?.scopeDir ?? null),
+      op: holder?.op ?? null,
+      startedAtMs: Number.isNaN(startedAtMs) ? null : startedAtMs,
+      waitedMs: err.waitedMs,
+    },
+  };
+}
 
 /**
  * 工作副本布局身份的进程内缓存（key = workDir，值同 `readStoredSubdir()`，issue #131）。
@@ -807,7 +888,7 @@ export class GitTransport implements SyncTransport {
    *
    * 可重入：内层（ensureRepo/pullFromRemote/adoptRemoteHistory 等）不重复取锁。
    */
-  private async withWorkdir<T>(fn: () => Promise<T>, opts: { readonly?: boolean; lockTimeoutMs?: number } = {}): Promise<T> {
+  private async withWorkdir<T>(fn: () => Promise<T>, opts: { readonly?: boolean; lockTimeoutMs?: number; propagateBusy?: boolean } = {}): Promise<T> {
     try {
       if (this.workdirLockDepth > 0) {
         this.workdirLockDepth += 1;
@@ -832,7 +913,12 @@ export class GitTransport implements SyncTransport {
         // 等锁超时 = 别人正在同步（另一个 DSH 实例 / 另一个同步任务），不是通道故障：
         // 给可操作文案并标记 retryable，别让它伪装成「git 命令失败」。
         if (err instanceof WorkdirLockError) {
-          throw new GitTransportError(this.msg('sync.git.workdirBusy', { dir: this.o.workDir }), { kind: 'conflict', retryable: true });
+          // 只读自检要的是「状态」不是「错误」：原样交回去，由调用方转成 busy 结果（SYNC-LOCK-08 B）。
+          if (opts.propagateBusy === true) throw err;
+          throw new GitTransportError(
+            this.msg('sync.git.workdirBusy', busyMessageParams(this.o.workDir, err)),
+            { kind: 'conflict', retryable: true },
+          );
         }
         throw err;
       }
@@ -1103,10 +1189,20 @@ export class GitTransport implements SyncTransport {
     }
     // 只读命令也要排队：与并发的 fetch/checkout 交错会让 status/rev-list 读到半更新状态。
     // 但排队必须有界（短上限）：拿不到锁就报「工作副本忙」，绝不把状态接口拖进 300 s 的等待。
-    const facts = await this.withWorkdir(() => this.inspectWorkDirLocked(opts), {
-      readonly: true,
-      lockTimeoutMs: INSPECT_WORKDIR_LOCK_TIMEOUT_MS,
-    });
+    //
+    // SYNC-LOCK-08 B：拿不到锁**不再抛错** —— 忙是状态。`propagateBusy` 让锁错误原样冒上来，
+    // 在这里转成 `busy` 形状的 facts（含 holder 身份），状态接口据此说「谁在占」，而不是 503。
+    let facts: GitWorkDirFacts;
+    try {
+      facts = await this.withWorkdir(() => this.inspectWorkDirLocked(opts), {
+        readonly: true,
+        lockTimeoutMs: INSPECT_WORKDIR_LOCK_TIMEOUT_MS,
+        propagateBusy: true,
+      });
+    } catch (err) {
+      if (err instanceof WorkdirLockError) return busyWorkDirFacts(this.o.workDir, err);
+      throw err;
+    }
     const prev = inspectFactsCache.get(key);
     if (detail || prev === undefined || !prev.detail) {
       inspectFactsCache.set(key, { at: Date.now(), detail, facts });

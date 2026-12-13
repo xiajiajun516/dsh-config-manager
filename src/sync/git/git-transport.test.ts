@@ -11,8 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 
-import { clearInspectFactsCache, defaultGitExec, GitTransport, GitTransportError } from './git-transport.ts';
+import { busyMessageParams, clearInspectFactsCache, defaultGitExec, GitTransport, GitTransportError } from './git-transport.ts';
 import type { GitExecFn, GitExecResult, GitTransportOptions } from './git-transport.ts';
+import { zhMsg } from '../../core/messages.ts';
+import { WorkdirLockError } from '../../utils/workdir-lock.ts';
 import { encryptSectionsPayload } from '../snapshot-crypto.ts';
 import { computeSnapshotMeta, DEFAULT_SYNC_TIMEOUT_MS, isEncryptedSections, SyncTransportError } from '../transport.ts';
 import type { SyncSnapshot } from '../transport.ts';
@@ -1863,16 +1865,45 @@ test('只读自检有界：锁被活进程持有时报「工作副本忙」，�
   const transport = new GitTransport(makeOptions({ workDir: dir, exec: mockExec(calls) }));
 
   const t0 = Date.now();
-  await assert.rejects(transport.inspectWorkDir(), (err: unknown) => {
-    assert.ok(err instanceof GitTransportError, '必须是 GitTransportError');
-    assert.equal(err.kind, 'conflict', '等锁超时是「通道忙」，不是协议/网络故障');
-    assert.equal(err.retryable, true);
-    assert.match(err.message, /正被另一个同步任务占用/);
-    return true;
-  });
+  // SYNC-LOCK-08 B：忙是**状态**不是错误 —— 自检不再抛 GitTransportError，而是把 holder 带回来。
+  // 原断言（抛 conflict + 文案）属于写路径，已由下面 A4b 的文案用例覆盖。
+  const facts = await transport.inspectWorkDir();
   const elapsed = Date.now() - t0;
-  assert.ok(elapsed < 3_000, '自检必须在短上限内失败（实测 ' + String(elapsed) + 'ms），绝不能等缺省的 300 s');
+  assert.ok(elapsed < 3_000, '自检必须在短上限内返回（实测 ' + String(elapsed) + 'ms），绝不能等缺省的 300 s');
   assert.equal(calls.length, 0, '拿不到锁就不得 spawn 任何 git 命令');
+  assert.ok(facts.busy !== undefined, '忙必须作为状态返回');
+  assert.equal(facts.busy.pid, process.pid, '要能说出是谁在占（pid）');
+  assert.equal(facts.busy.op, null, '旧格式锁没有 op 字段 → null，不猜');
+  assert.equal(facts.busy.profile, null, '旧格式锁没有 scopeDir → null，不猜');
+  assert.ok(facts.busy.waitedMs >= 0, '要带上这次等了多久');
+  // 忙的时候一条 git 都没跑过，其余字段必须是最保守值（界面要优先看 busy）。
+  assert.equal(facts.exists, false);
+  assert.equal(facts.origin, null);
+});
+
+test('A4b 忙碌文案带身份：档案 / pid / 操作 / 等待时长全部落到位（SYNC-LOCK-08 A）', () => {
+  const lockErr = new WorkdirLockError('/data/sync/work', 1_500, {
+    pid: 1876,
+    workDir: '/data/sync/work',
+    scopeDir: '/data/sync', // 末段 sync → 档案 web
+    op: 'push',
+    startedAt: new Date(Date.now() - 12_000).toISOString(),
+  });
+  const text = zhMsg('sync.git.workdirBusy', busyMessageParams('/data/sync/work', lockErr));
+  assert.match(text, /正被另一个同步任务占用/, '原意必须保留');
+  assert.match(text, /\bweb\b/, '档案标识：scopeDir 末段 sync → web');
+  assert.match(text, /1876/, '要说出是哪个进程');
+  assert.match(text, /push/, '要说出在做什么操作');
+  assert.match(text, /1\.5s/, '要报这次等了多久');
+  assert.doesNotMatch(text, /\{profile\}|\{pid\}|\{op\}|\{waited\}|\{elapsed\}/, '占位不许漏填成原样');
+
+  // 旧格式锁（身份字段全缺）：占位填中性符号，不谎报 pid/op。
+  const legacy = new WorkdirLockError('/data/sync/work', 900, {
+    pid: null, workDir: '/data/sync/work', scopeDir: null, op: null, startedAt: null,
+  });
+  const legacyText = zhMsg('sync.git.workdirBusy', busyMessageParams('/data/sync/work', legacy));
+  assert.doesNotMatch(legacyText, /\{profile\}|\{pid\}|\{op\}/, '缺字段也要填中性占位');
+  assert.doesNotMatch(legacyText, /undefined|null/, '不许把 undefined/null 抛给用户');
 });
 
 

@@ -316,6 +316,10 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
         : { pendingMerge: { sections: [...state.pendingMerge.sections], since: state.pendingMerge.since } }),
       // 工作副本事实（仅 git 且配置了地址时返回；'facts' = 自检成功，'error' = 自检读不出来）
       ...(workDir === null ? {} : { workDir }),
+      // SYNC-LOCK-08 B：工作副本忙是**状态**不是错误。自检等锁超时时不再抛错，而是把
+      // 「哪个档案 / 哪个进程 / 什么操作 / 已等多久 / 对方已持锁多久」带回来；界面据此说
+      // 「另一个实例正在同步」，而不是把首页拖成 503。无锁 / 未配置地址 → null，绝不误报。
+      workdirLock: workDir !== null && 'facts' in workDir ? (workDir.facts.busy ?? null) : null,
     }
   }
   return [

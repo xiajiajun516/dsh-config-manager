@@ -16,6 +16,7 @@ import {
   DEFAULT_WORKDIR_LOCK_STALE_MS,
   WorkdirLockError,
   pruneDeadWorkdirLocksOnce,
+  readWorkdirLockHolder,
   resetWorkdirLockChainsForTest,
   withWorkdirLock,
   workdirLockHolderAlive,
@@ -314,4 +315,90 @@ test('锁按绝对路径归一：同一目录的不同写法共享一把锁', as
   const dotted = path.join(dir, '.', 'nested', '..');
   await Promise.all([run(dir), run(dotted)]);
   assert.equal(maxActive, 1, 'path.resolve 后同一目录必须共用一把锁');
+});
+
+/* ------------------------------------------------ SYNC-LOCK-08 A：锁文件带身份 */
+
+test('A1 锁文件写入后可读回身份三字段（scopeDir / op / startedAt）', async (t) => {
+  const dir = await makeDir(t);
+  const workDir = path.join(dir, 'work');
+  const seen = await withWorkdirLock(workDir, async () => readWorkdirLockHolder(workDir), { owner: { op: 'push' } });
+  assert.ok(seen !== null, '持锁期间必须能读到 holder');
+  assert.equal(seen.pid, process.pid);
+  assert.equal(seen.workDir, workDir);
+  assert.equal(seen.scopeDir, path.dirname(path.resolve(workDir)), 'scopeDir 由 workDir 父目录推导');
+  assert.equal(seen.op, 'push');
+  assert.ok(seen.startedAt !== null && Number.isFinite(Date.parse(seen.startedAt)), 'startedAt 必须是可解析的 ISO');
+});
+
+test('A2 旧格式锁（只有 pid + workDir）：缺字段读成 null，且不影响接手', async (t) => {
+  const dir = await makeDir(t);
+  const lockPath = workdirLockPath(dir);
+  const deadPid = 2 ** 22 + 7; // 必然不存在的 pid
+  await fs.writeFile(lockPath, JSON.stringify({ pid: deadPid, workDir: dir }));
+  const holder = await readWorkdirLockHolder(dir);
+  assert.ok(holder !== null);
+  assert.equal(holder.pid, deadPid);
+  assert.equal(holder.workDir, dir);
+  // 缺字段是 null，不是判死的理由
+  assert.equal(holder.scopeDir, null);
+  assert.equal(holder.op, null);
+  assert.equal(holder.startedAt, null);
+  // 旧格式照样能正常接手（pid 已死 ⇒ 立即回收）
+  assert.equal(await withWorkdirLock(dir, async () => 'ok', { owner: { op: 'pull' } }), 'ok');
+});
+
+test('A3 readWorkdirLockHolder 只读：不取锁、不改 mtime、不产生新文件', async (t) => {
+  const dir = await makeDir(t);
+  const lockPath = workdirLockPath(dir);
+  // 无锁时：查询不得建出锁文件
+  assert.equal(await readWorkdirLockHolder(dir), null);
+  assert.equal(await fs.stat(lockPath).then(() => true, () => false), false, '只读查询不得建锁文件');
+  // 有锁时：连调两次结果一致，且 mtime 不变
+  await withWorkdirLock(dir, async () => {
+    const before = (await fs.stat(lockPath)).mtimeMs;
+    const a = await readWorkdirLockHolder(dir);
+    const b = await readWorkdirLockHolder(dir);
+    const after = (await fs.stat(lockPath)).mtimeMs;
+    assert.deepEqual(a, b, '连调两次结果必须一致');
+    assert.equal(after, before, '只读查询不得改 mtime');
+  }, { owner: { op: 'fetch' } });
+});
+
+test('A4 等锁超时：WorkdirLockError.holder 带上「谁在占」（锁可读时）', async (t) => {
+  const dir = await makeDir(t);
+  const lockPath = workdirLockPath(dir);
+  await fs.writeFile(lockPath, JSON.stringify({
+    pid: process.pid,
+    workDir: dir,
+    scopeDir: path.dirname(path.resolve(dir)),
+    op: 'push',
+    startedAt: new Date(Date.now() - 5_000).toISOString(),
+    token: 'other-instance',
+  }));
+  let caught: unknown;
+  await withWorkdirLock(dir, async () => 'never', { timeoutMs: 30, sleep: fastSleep }).catch((e: unknown) => { caught = e; });
+  assert.ok(caught instanceof WorkdirLockError, '必须是 WorkdirLockError（code=workdir-busy）');
+  assert.equal(caught.code, 'workdir-busy');
+  assert.ok(caught.holder !== null, '锁可读时必须带上 holder');
+  assert.equal(caught.holder.op, 'push');
+  assert.equal(caught.holder.pid, process.pid);
+  assert.ok(caught.waitedMs >= 0, '要能报「等了多久」');
+});
+
+test('A5 新字段不得让抢锁提前：holder 存活 + 未过 stale → 仍然等', async (t) => {
+  const dir = await makeDir(t);
+  const lockPath = workdirLockPath(dir);
+  await fs.writeFile(lockPath, JSON.stringify({
+    pid: process.pid, // 自己（存活）
+    workDir: dir,
+    scopeDir: path.dirname(path.resolve(dir)),
+    op: 'push',
+    startedAt: new Date().toISOString(),
+    token: 'other-instance',
+  }));
+  let caught: unknown;
+  await withWorkdirLock(dir, async () => 'never', { timeoutMs: 40, sleep: fastSleep }).catch((e: unknown) => { caught = e; });
+  assert.ok(caught instanceof WorkdirLockError, '身份字段不得被当成「可以抢」的证据');
+  assert.equal(await fs.stat(lockPath).then(() => true, () => false), true, '锁没被抢走');
 });
