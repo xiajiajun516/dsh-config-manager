@@ -423,10 +423,13 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
     /* ------------------------------------------------ 1. 任务（列表 / 详情 / 动作） */
     /**
      * `GET  ?id=<taskId>`：单任务详情；不带 id：队列列表（`?state=` 可选过滤）。
-     * `POST { action: 'cancel' | 'pause' | 'resume', id }`：三个写动作（同一道写入门）。
+     * `POST { action: 'cancel' | 'pause' | 'resume', id }`：三个**控制**动作。
+     *
+     * 控制动作**不过写入门**（与其它写端点不同，理由见下面那段注释）：门保护的是
+     * 「destructive 配置写」，而这三个动作只改任务队列账本 —— runner 自己写那份账本时
+     * 也不经门。走门会让「取消」被它要取消的那一轮自己挡死（门是非阻塞的）。
      */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/tasks', methods: ['GET', 'POST'] }, async (req, res) => {
-      const engine = resolveSyncV2Engine(env)
       const state = await probeOrFail(res, env)
       if (state === undefined) return
 
@@ -454,37 +457,38 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         return
       }
 
-      // P1-11：先解析请求体，若为 cancel 则在入锁前无阻塞中止在途 sync-v2-run；
-      // 其余参数校验与写动作仍完整在 withMutationGate 内执行（保持既有写入门审计契约）。
+      // 先解析请求体：`cancel` 要在入锁/取数之前就把在飞那一轮**无阻塞**中止掉。
+      //
+      // P1-11 的真实缺陷（2026-12-12 实测）：取消曾经整条链路过写入门，而 `/sync/v2/run`
+      // 在整个一轮执行期间都持着 GLOBAL 环境锁、门的取锁是**非阻塞**的（拿不到就 423）。
+      // 于是「用户在同步页点取消」= 423 `mutation-locked` + 客户端把错误静默吞掉：
+      // 只有 abort 生效、`cancelTask` 永远没跑，队列里那条任务停在 `running`，
+      // 界面上看不出任何变化。控制动作（cancel/pause/resume）只写任务队列账本、
+      // 不写用户配置，因此与 runner 自己写账本同口径：**不占锁、不写审计条目**。
       const body = await requireJsonObject(req)
-      if (body['action'] === 'cancel' && isNonEmptyText(body['id'])) {
-        resolveSyncV2RunHost(env)?.abort?.()
+      const action = body['action']
+      const rawId = body['id']
+      if (!isTaskAction(action)) {
+        rejectInvalid(res, `unsupported task action: ${String(action)}`, state)
+        return
       }
+      if (!isNonEmptyText(rawId)) {
+        rejectInvalid(res, 'task id is required', state)
+        return
+      }
+      const taskId = rawId.trim()
+      if (action === 'cancel') resolveSyncV2RunHost(env)?.abort?.()
 
-      // 写动作：排队 / 暂停 / 恢复都改队列状态 → 过写入门；没有引擎就不该占锁，也不该留审计条目。
-      await withMutationGate('sync-v2-task-action', async (_gatedReq, gatedRes) => {
-        const action = body['action']
-        const id = body['id']
-        if (!isTaskAction(action)) {
-          rejectInvalid(gatedRes, `unsupported task action: ${String(action)}`, state)
-          return
-        }
-        if (!isNonEmptyText(id)) {
-          rejectInvalid(gatedRes, 'task id is required', state)
-          return
-        }
-        const taskId = id.trim()
-        const answer = await runDataPlane<{ id: string; action: TaskAction }>(env, {
-          timeoutMs: null,
-          state,
-          call: async (port) => {
-            if (action === 'cancel') await port.cancelTask(taskId)
-            else await port.setPaused(taskId, action === 'pause')
-            return { id: taskId, action }
-          },
-        })
-        writeJson(gatedRes, answer.status, answer.body)
-      }, { journaled: engine !== undefined })(req, res)
+      const answer = await runDataPlane<{ id: string; action: TaskAction }>(env, {
+        timeoutMs: null,
+        state,
+        call: async (port) => {
+          if (action === 'cancel') await port.cancelTask(taskId)
+          else await port.setPaused(taskId, action === 'pause')
+          return { id: taskId, action }
+        },
+      })
+      writeJson(res, answer.status, answer.body)
     }),
 
     /* ------------------------------------------------ 2. Dashboard 五计数 */

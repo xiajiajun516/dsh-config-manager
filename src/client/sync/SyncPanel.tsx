@@ -60,6 +60,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         githubBusy={githubBusy}
         progress={liveProgress.progress}
         onCancelSync={liveProgress.taskId === null ? undefined : liveProgress.cancel}
+        cancelPending={liveProgress.cancelling}
         pendingCount={pageTop.pendingOf(channel)}
         showUnlanded={channel === state.channel}
         expanded={isChannelExpanded(channel)}

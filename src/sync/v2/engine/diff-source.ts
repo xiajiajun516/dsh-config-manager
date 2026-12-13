@@ -254,9 +254,15 @@ export function createSyncV2DiffSource(deps: SyncV2DiffSourceDeps): SyncV2DiffSo
 
   return {
     async observe(groupId): Promise<SyncV2RemoteView> {
-      const local = await deps.scanLocal(groupId)
-      const remote = await deps.observeRemote(groupId)
-      const baseline = await deps.baseline.read(groupId)
+      // 三份来源**互不依赖**：本机扫描（读盘 + 哈希）、远端观测（网络往返）、基线（读盘）。
+      // 串行时「进同步页看四格计数」= 三者耗时之和；并发后 = 三者里最慢的那个
+      // （实测口径：本机扫描与远端 manifest 观测各占数百毫秒，扣掉较小那份即净收益）。
+      // 三份仍然**各自只取一次**：`preview` 复用这里缓存的那一份，不会读到两个瞬间的混排。
+      const [local, remote, baseline] = await Promise.all([
+        deps.scanLocal(groupId),
+        deps.observeRemote(groupId),
+        deps.baseline.read(groupId),
+      ])
       remember(keyOf(groupId), {
         local: Object.values(local.manifest.objects),
         unreadable: local.unreadable,

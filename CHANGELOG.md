@@ -62,6 +62,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **同步页首屏更快**：进页面只做必要的工作副本摘要检查，其余细节放到后台补齐后原位替换；概览的四格计数改为本机与远端同时取，同一瞬间的重复刷新合并成一次请求，不再各发一份。
+  **Sync page first paint is faster**: entering the page now runs only the essential working-copy summary check and fills the rest in the background in place; the overview's four counts fetch local and remote side by side, and rapid duplicate refreshes are coalesced into a single request.
+
 - **导入与向导步骤时间线与切步体验升级**：步骤条改版为横向时间线（已完成主色填充并描出白色对勾、当前节点主色描边加中心圆点与呼吸光环、待开始灰描边序号，并显式复位正圆轮廓避免宿主 `corner-shape` 压成方圆）；步骤推进或回退时连线以 `scaleX` 平滑伸缩并依次点亮/熄灭沿途节点，页面正文按前进/回退方向柔和滑入；导入向导各步骤统一改为「上一步」逐步回退（不再一律重置回选文件），减弱动效偏好下直接切换。
   **Import & wizard stepper timeline and step transitions upgraded**: redesigned as a horizontal timeline (completed nodes fill with accent and stroke-draw a white check, current node shows an accent ring with center dot and breathing halo, upcoming nodes show muted numbered circles with `corner-shape: round` so they stay true circles); connectors scale smoothly with `scaleX` while lighting or extinguishing intermediate nodes in sequence, step views glide in directionally on forward/back navigation, and all import steps now use "Back" to step back cleanly instead of resetting to file selection (immediate switching under reduced motion).
 
@@ -123,6 +126,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Single synced objects are capped at 64 MiB**: an oversized object is refused right away with the actual size instead of being loaded into memory, so one huge attachment cannot drag the whole backend down.
 
 ### 🐛 修复 · Fixed
+
+- **同步页「取消」真正能中止本轮同步**：点下去按钮立刻转为「正在取消…」并停用，不再被正在跑的那一轮挡住；中止后如实提示「已取消」（写出过几个分区会说数量、已写入的不回滚），取消请求没送达时给出明确错误而不是静默无反应。
+  **Sync page "Cancel" now actually stops the running round**: the button switches to "Cancelling…" and disables immediately instead of being blocked by the round it is meant to stop; cancellation reports "cancelled" honestly (with the number of sections already written, and no rollback), and a cancel that does not reach the host raises an explicit error instead of looking like nothing happened.
 
 - **同步合并逐项确认不再对非冲突警告误显示「三方内容读不出」，冲突项缺祖先时自动展示本机与远端两方对比**：MCP、设置、模型提供商、工作区、提示词及文本文件类（如全局指令 `AGENTS.md`、配置管理器设置、技能与预设）冲突项现在直接展示脱敏后的本机与远端内容（不再出现冗余的「对象级逐字段对比：暂无数据源」占位块），警告类提示不再被误套冲突对比框。
   **Sync merge review no longer shows "three-way content unreadable" on warnings and falls back to two-way local vs. remote comparison**: MCP, settings, provider, workspace, prompt, and text-file conflicts (such as `AGENTS.md`, config-manager settings, skills, and presets) now display redacted local and remote values directly without redundant placeholder blocks, and non-conflict warnings no longer render a conflict comparison box.

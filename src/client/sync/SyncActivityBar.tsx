@@ -25,9 +25,11 @@ export interface SyncActivityBarProps {
   progress?: { readonly done: number; readonly total: number } | null
   /** 取消在途任务（`null`/缺省 = 没有可取消的东西，不出按钮）。 */
   onCancel?: (() => void) | undefined
+  /** 取消请求已发出、还没落定：按钮转「正在取消…」并禁用（防连点成串请求）。 */
+  cancelling?: boolean
 }
 
-export function SyncActivityBar({ phase, t, progress, onCancel }: SyncActivityBarProps) {
+export function SyncActivityBar({ phase, t, progress, onCancel, cancelling = false }: SyncActivityBarProps) {
   const hasProgress = progress !== undefined && progress !== null && progress.total > 0
   const percent = phase === 'sync' && hasProgress
     ? progressPercentFromRatio(progress.done, progress.total)
@@ -52,7 +54,9 @@ export function SyncActivityBar({ phase, t, progress, onCancel }: SyncActivityBa
         {percent !== null && <span className={css.progressPercent}>{percent}%</span>}
       </div>
       {onCancel !== undefined && (
-        <Button size="sm" onClick={onCancel}>{t('syncflow.cancel')}</Button>
+        <Button size="sm" onClick={onCancel} disabled={cancelling} aria-busy={cancelling || undefined}>
+          {cancelling ? t('syncflow.cancelling') : t('syncflow.cancel')}
+        </Button>
       )}
     </div>
   )

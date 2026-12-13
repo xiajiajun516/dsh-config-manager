@@ -253,3 +253,102 @@ test('中止与上限：abort 后不再 claim 新任务；maxTasks 到顶即停'
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+/**
+ * 回归（2026-12-12）：「在飞期间被取消」必须是一次干净收尾。
+ *
+ * 队列在取消时立刻把任务落成 `cancelled`，之后 runner 再 `complete` / `fail` 会按契约抛
+ * `task-state`。修前那个异常整轮穿出去 —— 宿主 500、界面把「用户按了取消」显示成同步失败。
+ */
+test('取消在飞的任务：不抛错，也不把它记成成功或失败', async () => {
+  const { dir, queue } = await makeQueue()
+  try {
+    const [task] = await enqueueSyncTask(queue, { groupId: 'group-a', providerId: 'provider-a', sections: ['settings'] })
+    assert.ok(task !== undefined)
+    const { engine } = stubEngine(async (request) => {
+      // 模拟宿主侧 `cancelTask`：在这一条正跑的时候把它取消。
+      await queue.cancel(task.id)
+      return succeedResult(request.groupId)
+    })
+
+    const report = await runPending(queue, engine, { buildRequest })
+    assert.deepEqual(report, { claimed: 1, succeeded: 0, failed: 0, retried: 0, stopped: 'idle' })
+    assert.equal((await queue.get(task.id))?.state, 'cancelled', '终态是 cancelled，不被后到的 complete 覆盖')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('取消在飞的任务：跑成失败也不抛错（fail 同样会撞 task-state）', async () => {
+  const { dir, queue } = await makeQueue()
+  try {
+    const [task] = await enqueueSyncTask(queue, { groupId: 'group-a', providerId: 'provider-a', sections: ['settings'] })
+    assert.ok(task !== undefined)
+    const { engine } = stubEngine(async () => {
+      await queue.cancel(task.id)
+      throw new SyncTransportError('provider request failed', { kind: 'network', retryable: true })
+    })
+
+    const report = await runPending(queue, engine, { buildRequest })
+    assert.deepEqual(report, { claimed: 1, succeeded: 0, failed: 0, retried: 0, stopped: 'idle' })
+    assert.equal((await queue.get(task.id))?.state, 'cancelled')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+/**
+ * 中止信号打进执行器后，本轮会以「执行途中抛错」的形式收尾。
+ * 那不是失败：任务要落 `cancelled`，报告里 failed 必须是 0 —— 否则界面先弹「同步失败」、
+ * 紧接着再弹「已取消」。
+ */
+test('中止在飞的任务：落 cancelled 而不是 failed，报告里 failed=0', async () => {
+  const { dir, queue } = await makeQueue()
+  try {
+    const [task] = await enqueueSyncTask(queue, { groupId: 'group-a', providerId: 'provider-a', sections: ['settings'] })
+    assert.ok(task !== undefined)
+    const controller = new AbortController()
+    const { engine } = stubEngine(async () => {
+      controller.abort()
+      throw new SyncTransportError('execution cancelled before settings/ui.json', {
+        kind: 'timeout',
+        retryable: false,
+        code: 'provider-aborted',
+      })
+    })
+
+    const report = await runPending(queue, engine, { buildRequest, signal: controller.signal })
+    assert.deepEqual(report, { claimed: 1, succeeded: 0, failed: 0, retried: 0, stopped: 'aborted' })
+    assert.equal((await queue.get(task.id))?.state, 'cancelled')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('中止在飞的任务：中止被报成 verdict 失败时也落 cancelled（两种形状同一口径）', async () => {
+  const { dir, queue } = await makeQueue()
+  try {
+    const [task] = await enqueueSyncTask(queue, { groupId: 'group-a', providerId: 'provider-a', sections: ['settings'] })
+    assert.ok(task !== undefined)
+    const controller = new AbortController()
+    const { engine } = stubEngine(async (request) => {
+      controller.abort()
+      return {
+        ...succeedResult(request.groupId),
+        verdict: 'FAIL',
+        outcomes: [{
+          sectionId: 'settings',
+          providerId: 'provider-a',
+          status: 'failed',
+          failure: { kind: 'provider-aborted', message: 'execution cancelled', retryable: false },
+        }],
+      } as SyncRunResult
+    })
+
+    const report = await runPending(queue, engine, { buildRequest, signal: controller.signal })
+    assert.deepEqual(report, { claimed: 1, succeeded: 0, failed: 0, retried: 0, stopped: 'aborted' })
+    assert.equal((await queue.get(task.id))?.state, 'cancelled')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

@@ -48,7 +48,7 @@ interface Harness {
 }
 
 /** env 替身：`withMutationGate` 与生产同形（返回 handler，由调用方以 (req,res) 调用并记一笔）。 */
-async function makeHarness(engine?: SyncV2EnginePort, run?: unknown): Promise<Harness> {
+async function makeHarness(engine?: SyncV2EnginePort, run?: unknown, opts: { gateBlocked?: boolean } = {}): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-cm-sync-v2-'))
   const syncDir = join(root, 'sync')
   await mkdir(syncDir, { recursive: true })
@@ -58,6 +58,10 @@ async function makeHarness(engine?: SyncV2EnginePort, run?: unknown): Promise<Ha
     msg: (key: string) => key,
     withMutationGate: (op: string, handler: unknown, options?: { journaled?: boolean }) => {
       gates.push({ op, journaled: options?.journaled })
+      // gateBlocked：模拟生产里的非阻塞锁 —— 另一轮正持着 GLOBAL 环境锁时门立刻拒绝（423）。
+      if (opts.gateBlocked === true) {
+        return async () => { throw new Error('mutation-locked') }
+      }
       return handler
     },
     ...(engine === undefined ? {} : { syncV2Engine: engine }),
@@ -321,22 +325,22 @@ test('GET /tasks?state=：未知状态 400 invalid-request', async () => {
   }
 })
 
-/* ------------------------------------------------------- 1. 任务：写动作 */
+/* ------------------------------------------------------- 1. 任务：控制动作 */
 
-test('POST /tasks：非法 action 400，且请求确实过了写入门', async () => {
+test('POST /tasks：非法 action 400，且控制动作不过写入门（不占锁、不写审计条目）', async () => {
   const harness = await makeHarness(fakeEngine())
   try {
     const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
     const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'explode', id: 't-1' }) }))
     assert.equal(answer.status, 400)
     assert.equal(answer.body['reason'], 'invalid-request')
-    assert.deepEqual(harness.gates, [{ op: 'sync-v2-task-action', journaled: true }])
+    assert.deepEqual(harness.gates, [])
   } finally {
     await harness.cleanup()
   }
 })
 
-test('POST /tasks：cancel 落端口；没有引擎时 501 且写门不记审计条目', async () => {
+test('POST /tasks：cancel 落端口；没有引擎时 501，两种情况都不过写入门', async () => {
   const cancelled: string[] = []
   const withEngine = await makeHarness(fakeEngine({ cancelTask: async (id: string) => { cancelled.push(id) } }))
   try {
@@ -345,7 +349,7 @@ test('POST /tasks：cancel 落端口；没有引擎时 501 且写门不记审计
     assert.equal(answer.status, 200)
     assert.deepEqual(answer.body['data'], { id: 't-9', action: 'cancel' })
     assert.deepEqual(cancelled, ['t-9'])
-    assert.deepEqual(withEngine.gates, [{ op: 'sync-v2-task-action', journaled: true }])
+    assert.deepEqual(withEngine.gates, [], '取消不写门（run 持锁期间也要能取消）')
   } finally {
     await withEngine.cleanup()
   }
@@ -355,9 +359,36 @@ test('POST /tasks：cancel 落端口；没有引擎时 501 且写门不记审计
     const route = routeByPath(syncV2Routes(withoutEngine.env), PATH_TASKS)
     const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'pause', id: 't-9' }) }))
     assert.equal(answer.status, 501)
-    assert.deepEqual(withoutEngine.gates, [{ op: 'sync-v2-task-action', journaled: false }], '无引擎不写审计条目')
+    assert.deepEqual(withoutEngine.gates, [], '无引擎也不需要门')
   } finally {
     await withoutEngine.cleanup()
+  }
+})
+
+/**
+ * 回归（2026-12-12 用户实测「点取消没反应」）：
+ * `/sync/v2/run` 在整个一轮期间持有 GLOBAL 环境锁，而写门取锁是**非阻塞**的 ——
+ * 取消一旦过门就必然 423，「取消」被它自己要取消的那一轮挡死。
+ */
+test('POST /tasks：写门被占（423 场景）时取消仍然成功、且中止在飞那一轮', async () => {
+  const cancelled: string[] = []
+  let aborted = false
+  const run = {
+    enqueue: async () => [],
+    runOnce: async () => ({ kind: 'busy' as const }),
+    abort: () => { aborted = true },
+    isRunning: () => true,
+  }
+  const harness = await makeHarness(fakeEngine({ cancelTask: async (id: string) => { cancelled.push(id) } }), run, { gateBlocked: true })
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
+    const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'cancel', id: 't-7' }) }))
+    assert.equal(answer.status, 200, '门被占不该把取消挡回去')
+    assert.deepEqual(cancelled, ['t-7'], '队列里那条任务必须真的被取消')
+    assert.equal(aborted, true, '在飞的那一轮要先无阻塞中止')
+    assert.deepEqual(harness.gates, [])
+  } finally {
+    await harness.cleanup()
   }
 })
 

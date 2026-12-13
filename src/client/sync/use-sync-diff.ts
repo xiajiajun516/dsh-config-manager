@@ -40,22 +40,44 @@ export function useSyncDiff(api: SyncApi, enabled: boolean): SyncDiffSummary {
   /** api 走 ref：它只在重新挂载时换，但引用变化不该触发重新取数。 */
   const apiRef = useRef(api)
   apiRef.current = api
+  /**
+   * 在飞去重：这个端点一次要扫本机 + 拉远端清单（数百毫秒到数秒）。
+   * 同一瞬间的两条触发（挂载 + 保存勾选、切通道 + 刷新）会各发一份，后到的那份
+   * 把先到的结果盖掉 —— 同一屏出现两次远端读，且用户看到的是两次的中间值。
+   * 这里把并发请求收成一条：在飞期间到来的重取**记下来**，落定后再跑一次
+   * （丢包会让「刚同步完」的计数停在旧值上，所以是合并而不是丢弃）。
+   */
+  const inFlight = useRef(false)
+  const queued = useRef(false)
 
   useEffect(() => () => { alive.current = false }, [])
 
   const load = useCallback(async (): Promise<void> => {
+    if (inFlight.current) {
+      queued.current = true
+      return
+    }
+    inFlight.current = true
     setInput({ stage: 'loading' })
-    const result = await apiRef.current.previewDiff()
-    if (!alive.current) return
-    if (result.stage === 'answer') {
-      setInput({ stage: 'ready', answer: result.answer })
-      return
+    try {
+      const result = await apiRef.current.previewDiff()
+      if (!alive.current) return
+      if (result.stage === 'answer') {
+        setInput({ stage: 'ready', answer: result.answer })
+        return
+      }
+      if (result.stage === 'request-failed') {
+        setInput({ stage: 'request-failed', detail: result.detail })
+        return
+      }
+      setInput({ stage: 'shape-mismatch', status: result.status })
+    } finally {
+      inFlight.current = false
+      if (queued.current && alive.current) {
+        queued.current = false
+        void load()
+      }
     }
-    if (result.stage === 'request-failed') {
-      setInput({ stage: 'request-failed', detail: result.detail })
-      return
-    }
-    setInput({ stage: 'shape-mismatch', status: result.status })
   }, [])
 
   useEffect(() => {

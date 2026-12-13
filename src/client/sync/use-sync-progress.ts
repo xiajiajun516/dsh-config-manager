@@ -11,6 +11,13 @@
  *     分母为零时给百分比就是编数（与 `progress-view.ts` 同一条）；
  *  2. **只认 `state === 'running'` 的那条**：`queued` 的 `done` 恒 0，把它当进度就是假的；
  *  3. **取数失败静默**：进度是锦上添花的反馈，取不到不能影响同步本身。
+ *
+ * 取消（2026-12-12 修）：
+ *  - 点下去**立刻**进 `cancelling`（按钮转「正在取消…」并禁用）—— 修前那版点完毫无反馈，
+ *    用户只能反复点，读到的是「按钮坏了」；
+ *  - 请求失败**不静默**（`onCancelError` 交调用方 toast）：静默吞错正是那次「点取消没反应」
+ *    的另一半原因 —— 宿主 423 把请求挡了，界面却一个字都不说；
+ *  - `cancelling` 跟着 `active` 归零，不残留到下一轮（否则第二轮一进来就是「正在取消」）。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SyncApi } from './sync-api.ts'
@@ -23,31 +30,52 @@ export interface SyncLiveProgress {
   readonly progress: { readonly done: number; readonly total: number } | null
   /** 那条任务的 id（取消要用）；拿不到 `null`。 */
   readonly taskId: string | null
-  /** 取消那条任务（只发请求，不 toast；结果由调用方的 run 结论说）。 */
+  /** 取消请求已发出、还没落定：界面据此把按钮转成「正在取消…」并禁用。 */
+  readonly cancelling: boolean
+  /** 取消那条任务（只发请求，不 toast 成功；失败经 `onCancelError` 上报）。 */
   readonly cancel: () => void
 }
 
-const EMPTY: SyncLiveProgress = { progress: null, taskId: null, cancel: () => { /* 无任务可取消 */ } }
+export interface SyncLiveProgressOptions {
+  /** 取消请求失败的回调（**不要静默**：用户点了按钮就必须有回音）。 */
+  readonly onCancelError?: (error: unknown) => void
+}
+
+const EMPTY: SyncLiveProgress = {
+  progress: null,
+  taskId: null,
+  cancelling: false,
+  cancel: () => { /* 无任务可取消 */ },
+}
 
 /**
  * `active`（= `state.busy === 'sync'`）为真时开始跟，变假立刻停并清空。
  *
  * 清空而不是保留：一轮跑完后把最后的 `7 / 12` 留在屏幕上，会被读成「卡在 7」。
  */
-export function useSyncV2LiveProgress(api: SyncApi, active: boolean): SyncLiveProgress {
+export function useSyncV2LiveProgress(
+  api: SyncApi,
+  active: boolean,
+  options: SyncLiveProgressOptions = {},
+): SyncLiveProgress {
   const [state, setState] = useState<{ progress: SyncLiveProgress['progress']; taskId: string | null }>({
     progress: null,
     taskId: null,
   })
+  const [cancelling, setCancelling] = useState(false)
   /** 卸载 / 停止时置 false：await 回来不再落状态，也不再排下一次。 */
   const alive = useRef(true)
   const apiRef = useRef(api)
   apiRef.current = api
+  /** 错误回调走 ref：它每次渲染都是新箭头函数，不该因此重建 `cancel`。 */
+  const onCancelErrorRef = useRef(options.onCancelError)
+  onCancelErrorRef.current = options.onCancelError
 
   useEffect(() => {
     alive.current = true
     if (!active) {
       setState({ progress: null, taskId: null })
+      setCancelling(false)
       return () => { alive.current = false }
     }
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -87,9 +115,16 @@ export function useSyncV2LiveProgress(api: SyncApi, active: boolean): SyncLivePr
   const cancel = useCallback((): void => {
     const id = state.taskId
     if (id === null) return
-    void apiRef.current.postSyncV2TaskAction('cancel', id).catch(() => { /* 取消失败由 run 结论体现 */ })
+    setCancelling(true)
+    void apiRef.current.postSyncV2TaskAction('cancel', id).then(
+      () => { /* 已受理：保持 cancelling，等这一轮落定（active 变假）后归零 */ },
+      (error: unknown) => {
+        if (alive.current) setCancelling(false)
+        onCancelErrorRef.current?.(error)
+      },
+    )
   }, [state.taskId])
 
   if (!active) return EMPTY
-  return { progress: state.progress, taskId: state.taskId, cancel }
+  return { progress: state.progress, taskId: state.taskId, cancelling, cancel }
 }

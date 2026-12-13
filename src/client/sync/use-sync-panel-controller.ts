@@ -312,10 +312,18 @@ export function useSyncPanelController(
   }
   const loadingSnapshotsRef = useRef<Record<SyncChannel, boolean>>(channelMapOf(() => false))
 
+  /**
+   * 首屏状态：**只取摘要**（`detail=0`）。
+   *
+   * 为什么不再要全量：`/sync/status` 的完整自检要跑 5 条 git 子进程（仓库实测 585 ms、
+   * 端点 730 ms），而它多给出的只有 ahead / dirty / 远端快照数三项 —— 只喂 `WorkDirCard`
+   * 的告警判定，不在首屏关键路径上。摘要档实测 ~170 ms，省下的一次自检由
+   * `refreshWorkDirFacts()` 在后台补上，到货后原位替换 `statusInfo`。
+   */
   const loadStatus = async (): Promise<void> => {
     patch({ loading: true, loadError: null })
     try {
-      const info = await api.status()
+      const info = await api.status({ workDirDetail: false })
       const savedTransport = info.transport?.type
       const savedChannel: SyncChannel = isClientChannel(savedTransport) ? savedTransport : 'git'
       const remembered: SyncChannel | null = isClientChannel(info.lastSyncChannel) ? info.lastSyncChannel : readStoredChannel()
@@ -349,8 +357,35 @@ export function useSyncPanelController(
         void loadSnapshots(undefined, activeCh)
       }
       void validateGithub()
+      // 摘要已落地 → 后台补工作副本三项（不阻塞首屏，也不再单独接线：挂载 / 页头刷新 /
+      // 重建工作副本后都会走这里）。非 git 通道 / 未配置时该方法自己短路。
+      void refreshWorkDirFacts()
     } catch (err) {
       patch({ loading: false, loadError: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  /**
+   * 后台补全工作副本细节（ahead / dirty / 远端快照数），**只替换 `statusInfo`**。
+   *
+   * 只替换 `statusInfo` 而不重放表单回填：这一次回来得比用户慢，重放会把用户在等待期间
+   * 手动改过的地址/通道覆盖掉。失败静默 —— 摘要档已经把「配置了哪个通道」说清楚了，
+   * 缺那三项只会让 `WorkDirCard` 少一条积压提示，不该因此弹错误。
+   * 在飞去重：连点刷新不该把 5 条 git 子进程叠成两轮（那正是它被移出首屏关键路径的原因）。
+   */
+  const workDirFactsInFlight = useRef(false)
+  const refreshWorkDirFacts = async (): Promise<void> => {
+    const info = stateRef.current.statusInfo
+    if (info?.repoUrl === undefined || info.repoUrl === '') return
+    if (workDirFactsInFlight.current) return
+    workDirFactsInFlight.current = true
+    try {
+      const full = await api.status()
+      if (!mountedRef.current) return
+      // 期间用户可能断开了通道：地址已空就不再回填上一次的自检结果。
+      patch({ statusInfo: full })
+    } catch { /* 摘要档已给出可用状态，细节失败静默 */ } finally {
+      workDirFactsInFlight.current = false
     }
   }
 
@@ -902,7 +937,15 @@ export function useSyncPanelController(
   const channelContentId = (c: SyncChannel): string => 'sync-channel-' + c
 
   const pageTop = useSyncPageTopState(api, state.statusInfo, state.channel, state.busy === 'sync', saveTick)
-  const liveProgress = useSyncV2LiveProgress(api, state.busy === 'sync')
+  /**
+   * 取消的失败必须说出来：修前那条路径把错误静默吞了（宿主 423 把请求挡掉，界面一个字都不说），
+   * 用户看到的正是「点了取消没反应」。现在按失败细节给一条红条，并把按钮从「正在取消…」复位。
+   */
+  const liveProgress = useSyncV2LiveProgress(api, state.busy === 'sync', {
+    onCancelError: (err) => {
+      toast.error(t('toast.syncCancelFailed') + failureDetailSuffix(err, t('common.labelSeparator')))
+    },
+  })
   const channelSkeleton: SyncChannelSkeletonPlan | null =
     state.loading && state.statusInfo === null ? syncChannelSkeletonPlan({ form: formOfSyncUiState(state), channel: state.channel }) : null
 

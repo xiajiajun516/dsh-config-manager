@@ -76,6 +76,8 @@ export interface SyncChannelCardProps {
   progress: { readonly done: number; readonly total: number } | null
   /** 取消在途任务；`undefined` = 没有可取消的（不出按钮） */
   onCancelSync: (() => void) | undefined
+  /** 取消请求已发出、还没落定（活动条按钮转「正在取消…」并禁用） */
+  cancelPending?: boolean
   /** 本通道的待推数（只有当前生效通道有 diff 事实；`undefined` ≠ 0） */
   pendingCount: number | undefined
   /** 未落地分区是否属于这条卡（同一份清单，只挂当前通道） */
@@ -106,6 +108,7 @@ export function SyncChannelCard({
   githubBusy,
   progress,
   onCancelSync,
+  cancelPending = false,
   pendingCount,
   showUnlanded,
   expanded,
@@ -210,7 +213,7 @@ export function SyncChannelCard({
         </div>
         {/* 同步在途活动条（拿到 v2 真实 done/total 时显示计数与取消） */}
         {syncPhase !== null && (
-          <SyncActivityBar phase={syncPhase} t={t} progress={progress} onCancel={onCancelSync} />
+          <SyncActivityBar phase={syncPhase} t={t} progress={progress} onCancel={onCancelSync} cancelling={cancelPending} />
         )}
         {/* Git 工作副本：正常态由组件自隐，仅异常/刚重建时在动作行下方以单行提示/告警条出现 */}
         {channel === 'git' && (

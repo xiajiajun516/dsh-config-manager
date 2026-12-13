@@ -147,6 +147,29 @@ export interface RunPendingReport {
 export const DEFAULT_RUN_PENDING_LIMIT = 10;
 
 /**
+ * 队列的「状态已变」拒绝（`TaskQueueError('task-state', …)`）。
+ *
+ * 只按 `code` 判定，不 import 队列类：runner 只依赖 `TaskQueue` 的结构面，
+ * 引入具体实现会把「队列可替换」这条边界破掉。
+ */
+function isTaskStateRace(error: unknown): boolean {
+  return typeof error === 'object'
+    && error !== null
+    && (error as { code?: unknown }).code === 'task-state';
+}
+
+/**
+ * 本轮是否已被中止。
+ *
+ * 之所以是个函数而不是内联比较：循环顶部那次 `=== true` 已经早退过，TS 的控制流分析
+ * 会把它在**同一个块**里钉成 false —— 而信号恰恰是在 `await engine.runSync(...)` 期间
+ * 被翻真的。函数调用才能拿到此刻的真实值。
+ */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted === true;
+}
+
+/**
  * 把 `runSync` 的结果翻成「该记成功还是失败」。
  *
  * 单条任务只带一个分区，所以 `PARTIAL` 实际不会出现；仍按结果里的 `retryable` 判定，
@@ -199,10 +222,30 @@ export async function runPending(
   let failed = 0;
   let retried = 0;
 
-  const record = async (task: SyncTask, failure: NonNullable<SyncTask['error']>): Promise<void> => {
-    await queue.fail(task.id, failure);
+  /**
+   * 落定一条任务；**任务在飞期间被取消**时队列已把它落成 `cancelled`，
+   * `complete` / `fail` 会按契约抛 `task-state`。
+   *
+   * 那不是故障，是「用户按了取消」的正常收尾 —— 认它（返回 false），既不记成功也不记失败。
+   * 修前那一版让这个异常穿出去：`runOnce` 整轮 reject → 宿主 500、「取消」看起来像
+   * 同步失败，而且剩余分区再也不会被跑。
+   */
+  const settle = async (run: () => Promise<void>): Promise<boolean> => {
+    try {
+      await run();
+      return true;
+    } catch (error) {
+      if (isTaskStateRace(error)) return false;
+      throw error;
+    }
+  };
+
+  const record = async (task: SyncTask, failure: NonNullable<SyncTask['error']>): Promise<boolean> => {
+    const settled = await settle(() => queue.fail(task.id, failure));
+    if (!settled) return false;
     if (failure.retryable) retried += 1;
     else failed += 1;
+    return true;
   };
 
   for (;;) {
@@ -251,14 +294,25 @@ export async function runPending(
       const failure = verdictFailure(result);
       if (failure === null) {
         await options.onTaskSuccess?.(task, result);
-        await queue.complete(task.id);
-        succeeded += 1;
+        // 被取消的任务不记成功：队列已是 `cancelled`，这里只是不把异常抛出去。
+        if (await settle(() => queue.complete(task.id))) succeeded += 1;
+      } else if (isAborted(options.signal)) {
+        // 中止被报成 verdict 失败（执行器把剩下的对象记成 failed 而不是抛）：同样是取消，
+        // 不能记进 failed —— 否则界面先弹「同步失败」再弹「已取消」。
+        await settle(async () => { await queue.cancel(task.id); });
       } else {
         await record(task, failure);
       }
     } catch (error) {
       await flush();
-      await record(task, toTaskError(classifyError(error)));
+      // **中止不是失败**：用户按了取消（或宿主正在收摊），这一条剩下的对象不再跑。
+      // 队列里把它落成 `cancelled`（客户端若已先落，`settle` 认它的 `task-state`），
+      // 绝不记成 failed —— 那会先弹「同步失败」再弹「已取消」，两句话互相打脸。
+      if (isAborted(options.signal)) {
+        await settle(async () => { await queue.cancel(task.id); });
+      } else {
+        await record(task, toTaskError(classifyError(error)));
+      }
     } finally {
       detach?.();
     }

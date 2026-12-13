@@ -415,7 +415,10 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
             currentTaskLedger = undefined
             const req = await buildRequest(task)
             lastRemoteByTask.set(task.id, req.remote)
-            return req
+            // 把本轮的中止信号带进 `runSync`：执行器在**对象循环**里检查 `context.signal`
+            // （`executor.ts`），而 runner 只在任务之间检查。不带这一处，取消得等当前分区跑完
+            // —— 大分区（会话 / 插件数据）几十秒都不停，用户看到的就是「点了取消没反应」。
+            return runOptions.signal === undefined ? req : { ...req, signal: runOptions.signal }
           },
           onTaskSuccess: async (task, result) => {
             const finishedLedger = currentTaskLedger

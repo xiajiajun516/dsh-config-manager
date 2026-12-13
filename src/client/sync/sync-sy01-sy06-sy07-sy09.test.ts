@@ -27,6 +27,7 @@ const stripComments = (code: string): string =>
     .join('\n')
 
 const PROGRESS = stripComments(read('use-sync-progress.ts'))
+const ENTRY = stripComments(read('sync-entry.ts'))
 const CARD = stripComments(read('SyncChannelCard.tsx'))
 const BAR = stripComments(read('SyncActivityBar.tsx'))
 const PREVIEW = stripComments(read('PushPreviewCard.tsx'))
@@ -62,9 +63,30 @@ test('K-04 活动条与卡片把进度接上，且没有进度时只说「正在
   assert.match(BAR, /hasProgress\s*\?\s*t\('v2\.progress\.doneTotal'/)
   assert.match(BAR, /:\s*t\('syncflow\.syncing'\)/, '拿不到进度就只说正在同步，不报数字')
   assert.match(BAR, /progress\?: \{ readonly done: number; readonly total: number \} \| null/)
-  assert.match(CARD, /<SyncActivityBar phase=\{syncPhase\} t=\{t\} progress=\{progress\} onCancel=\{onCancelSync\} \/>/)
-  assert.match(PANEL, /useSyncV2LiveProgress\(api, state\.busy === 'sync'\)/)
+  assert.match(CARD, /<SyncActivityBar phase=\{syncPhase\} t=\{t\} progress=\{progress\} onCancel=\{onCancelSync\}/)
+  assert.match(CARD, /cancelling=\{cancelPending\}/, '取消在飞时按钮要转「正在取消…」')
+  assert.match(PANEL, /useSyncV2LiveProgress\(api, state\.busy === 'sync', ?\{/)
   assert.match(PANEL, /onCancelSync=\{liveProgress\.taskId === null \? undefined : liveProgress\.cancel\}/)
+  assert.match(PANEL, /cancelPending=\{liveProgress\.cancelling\}/)
+})
+
+test('K-11 取消点下去立刻有反馈，失败必须说出来（不许静默吞错）', () => {
+  // 立刻进 cancelling（修前点完毫无反应，用户只能反复点）
+  assert.match(PROGRESS, /setCancelling\(true\)/)
+  // 按钮文案/禁用跟着 cancelling
+  assert.match(BAR, /cancelling \? t\('syncflow\.cancelling'\) : t\('syncflow\.cancel'\)/)
+  assert.match(BAR, /disabled=\{cancelling\}/, '已发出就禁用，防连点成一串取消请求')
+  // 失败经回调上报，不在 hook 里吞掉
+  assert.match(PROGRESS, /onCancelErrorRef\.current\?\.\(error\)/)
+  assert.doesNotMatch(PROGRESS, /postSyncV2TaskAction\('cancel', id\)\.catch\(\(\) => \{/)
+  // active 落定后归零，不残留到下一轮
+  assert.match(PROGRESS, /setCancelling\(false\)/)
+})
+
+test('K-12 取消后的结论是「已取消」，不是成功也不是失败', () => {
+  assert.match(ENTRY, /report\.stopped === 'aborted'/)
+  assert.match(ENTRY, /kind: 'cancelled'/)
+  assert.match(ENTRY, /case 'cancelled':[\s\S]{0,160}t\('toast\.syncV2Cancelled'/)
 })
 
 /* ------------------------------------------------------------ SY-07 合计 */
@@ -132,6 +154,10 @@ test('K-10 新键 zh/en 都在且非空', () => {
     'workdir.commitsTitle',
     'workdir.commitsMore',
     'workdir.commitsUnreadable',
+    // 2026-12-12：取消的在途反馈与如实结论
+    'syncflow.cancelling',
+    'toast.syncV2Cancelled',
+    'toast.syncCancelFailed',
   ] as const
   const zhMissing = KEYS.filter((key) => typeof zh[key] !== 'string' || zh[key].trim() === '')
   const enMissing = KEYS.filter((key) => typeof en[key] !== 'string' || en[key].trim() === '')
