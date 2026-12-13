@@ -40,7 +40,11 @@ import { NAV_ITEMS, NAV_TAB_ID, PAGE_PANEL_ID, useNavOverflow } from './shell/us
 import { useShellPrompts } from './shell/use-shell-prompts.ts'
 import { ShellNavBar, ShellNavMeasure } from './shell/ShellNavBar.tsx'
 import { ShellStatusBar } from './shell/ShellStatusBar.tsx'
+import { checkHostClientVersionMismatch, type HostClientVersionMismatch } from '../ui/sync-v2/version-mismatch.ts'
 import css from './config-manager.module.css'
+
+/** 构建期由 tsdown define 注入；单测/未构建环境回落 undefined。 */
+declare const __DCM_CLIENT_VERSION__: string | undefined
 
 export type ConfigManagerSectionProps =
   & PropsRuntime<'settings.section'>
@@ -64,6 +68,20 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
   const [libraryTick, setLibraryTick] = useState(0)
   const [libraryPending, setLibraryPending] = useState<ArtifactPendingAction | null>(null)
   const [exitingTask, setExitingTask] = useState<TaskState | null>(null)
+  const [versionMismatch, setVersionMismatch] = useState<HostClientVersionMismatch | null>(null)
+
+  useEffect(() => {
+    const clientVer = typeof __DCM_CLIENT_VERSION__ === 'string' ? __DCM_CLIENT_VERSION__ : undefined
+    if (clientVer === undefined || clientVer === '') return
+    let cancelled = false
+    api.status().then(
+      (s) => {
+        if (!cancelled) setVersionMismatch(checkHostClientVersionMismatch(s.pluginVersion, clientVer))
+      },
+      () => { /* 拉取失败静默 */ },
+    )
+    return () => { cancelled = true }
+  }, [api])
 
   // 换页时把主滚动区归零，避免前一页的滚动位置残留到新页面
   useEffect(() => {
@@ -264,6 +282,17 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
         onOpenTask={(kind) => { openTask(kind) }}
         t={t}
       />
+
+      {versionMismatch !== null && (
+        <div className={css.bannerSlot}>
+          <Banner kind="warn">
+            {t('shell.versionMismatch', {
+              host: versionMismatch.hostVersion,
+              client: versionMismatch.clientVersion,
+            })}
+          </Banner>
+        </div>
+      )}
 
       {recoveryBanner !== null && (
         <div className={css.bannerSlot}>

@@ -201,8 +201,41 @@ test('P0-03: makeSectionSurfaceOf 每次调用获取最新导出，不跨轮永�
   assert.equal(new TextDecoder().decode(await second.readBytes('a.md')), 'v2');
 });
 
-test('P0-04: 通道已配置加密密码时 makeSyncV2Runtime fail-closed 拒绝明文同步', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'dshcm-rt-p004-'));
+test('P0-04a 加密能力就绪时**不**拒绝：走真加密通道（不抛 encrypted-channel-unsupported）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dshcm-rt-p004a-'));
+  const asked: string[] = [];
+  try {
+    // 不变量是「配了加密密码就绝不明文同步」，不是「配了就一律拒绝」：
+    // 密码可取、cipher 可建 ⇒ 必须走加密路径并且**成功返回**。
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      readConfig: async () => ({ schemaVersion: 2 as const, transport: 'webdav', webdav: { url: 'https://dav.example.com/sync/' } }),
+      credentials: {
+        async resolve(ref: string) {
+          asked.push(ref);
+          if (ref.includes('ENCRYPT')) return { value: 'secret-pass' };
+          return undefined;
+        },
+      },
+    });
+    assert.ok(runtime !== undefined, '加密能力就绪时不许 fail-closed');
+    // 「走了加密路径」的证据：密码槽位被真的问过（否则说明根本没进加密分支）。
+    assert.ok(
+      asked.some((ref) => ref.includes('ENCRYPT')),
+      `加密分支必须去取 ENCRYPT 槽位，实际问过: ${asked.join(',')}`,
+    );
+    // NOT VERIFIED：本轮没有断言「远端字节确为密文」（要驱动一整轮 putObject 并读回原始字节，
+    // 超出本用例范围）。验法：注入记录型 providerFactory，跑一轮推送，断言写入的 blob 不含明文标记。
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('P0-04b 加密能力不可用（密钥解析失败）⇒ 仍 fail-closed 拒绝明文，码=credential-missing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dshcm-rt-p004b-'));
+  let encryptProbes = 0;
   try {
     await assert.rejects(
       () =>
@@ -214,14 +247,25 @@ test('P0-04: 通道已配置加密密码时 makeSyncV2Runtime fail-closed 拒绝
           // 缺它时被测代码会先撞「配置形状不对」，测不到本用例要证的加密通道 fail-closed。
           readConfig: async () => ({ schemaVersion: 2 as const, transport: 'webdav', webdav: { url: 'https://dav.example.com/sync/' } }),
           credentials: {
+            // 意图加密在（第一次探测看得到密码），但**真正解析密钥时读不出来**（keyring 不可读 / key missing）。
+            // 这正是「加密通道不可用」的真实形态：不是用户没配密码，而是能力就绪不了。
             async resolve(ref: string) {
-              if (ref.includes('ENCRYPT')) return { value: 'secret-pass' };
-              return undefined;
+              if (!ref.includes('ENCRYPT')) return undefined;
+              encryptProbes += 1;
+              if (encryptProbes === 1) return { value: 'secret-pass' };
+              throw new Error('keyring unreadable: key missing');
             },
           },
         }),
-      (err: unknown) => err instanceof SyncTransportError && err.code === 'encrypted-channel-unsupported',
+      (err: unknown) => {
+        assert.ok(err instanceof SyncTransportError, '必须是带 code 的传输层错误，不许是普通失败');
+        // 错误码映射：原 `encrypted-channel-unsupported`（「v2 没有加密能力」）→ 现 `credential-missing`
+        // （「凭据槽位/密钥不可用」）。两个都是稳定机器码；这条断言钉住「换码后仍可判别」。
+        assert.equal(err.code, 'credential-missing');
+        return true;
+      },
     );
+    assert.ok(encryptProbes >= 2, '必须真的走到「解析密钥」那一步，而不是在探测阶段就返回 false');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

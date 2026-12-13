@@ -211,3 +211,42 @@ test('SYNC-BUSY-02-02 非锁错误原样抛：不许把所有失败都说成可�
     await rm(workdir, { recursive: true, force: true });
   }
 });
+
+test('Phase 1.1：isolatedBranch 创建孤立分支 dsh-sync-v2，不污染原 v1 分支根目录', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { writeFile } = await import('node:fs/promises');
+  const { GIT_V2_DEFAULT_BRANCH } = await import('./git-provider.ts');
+  const workdir = await mkdtemp(join(tmpdir(), 'dsh-v2-isolated-'));
+  try {
+    execFileSync('git', ['init', '-b', 'main'], { cwd: workdir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: workdir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: workdir, stdio: 'ignore' });
+    await writeFile(join(workdir, 'v1-snapshot.txt'), 'v1-data', 'utf8');
+    execFileSync('git', ['add', 'v1-snapshot.txt'], { cwd: workdir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'v1 commit'], { cwd: workdir, stdio: 'ignore' });
+
+    const p = new GitProvider({
+      workdir,
+      remote: '',
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      id: 'git:isolated',
+    });
+    await p.connect();
+    await p.write('manifest.json', new TextEncoder().encode('{"ok":true}'));
+
+    const currentBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    assert.equal(currentBranch, GIT_V2_DEFAULT_BRANCH);
+
+    const v2Files = execFileSync('git', ['ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH], { cwd: workdir, encoding: 'utf8' })
+      .trim().split('\n').filter(Boolean);
+    assert.deepEqual(v2Files, ['objects/manifest.json'], 'v2 孤立分支只含 objects/，不携带 v1 分支文件');
+
+    const mainFiles = execFileSync('git', ['ls-tree', '-r', '--name-only', 'main'], { cwd: workdir, encoding: 'utf8' })
+      .trim().split('\n').filter(Boolean);
+    assert.deepEqual(mainFiles, ['v1-snapshot.txt'], 'v1 main 分支完全未被 objects/ 污染');
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(workdir, { recursive: true, force: true });
+  }
+});

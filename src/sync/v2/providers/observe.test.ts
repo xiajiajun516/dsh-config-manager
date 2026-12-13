@@ -60,3 +60,32 @@ test('缺 list 能力：直接 unsupported，一个远端调用都不发', async
   assert.deepEqual(observation, { status: 'corrupt', reason: 'unsupported' });
   assert.deepEqual(calls, [], 'no capability means no remote work');
 });
+
+test('Phase 1.2：v2 空仓但同通道存在 v1 活跃快照 ⇒ 返回 v1-remote-active 而非 not-found', async () => {
+  const { SyncTransportError } = await import('../../transport.ts');
+  const source = {
+    id: 'fake:empty-v2',
+    async listDetailed(): Promise<ObjectListOutcome> {
+      return { kind: 'missing' };
+    },
+    async read(): Promise<Uint8Array> {
+      throw new SyncTransportError('missing', { kind: 'notfound', retryable: false });
+    },
+  };
+
+  const activeObs = await observeRemote({
+    source,
+    capabilities: ['list', 'read'],
+    hasActiveV1Remote: async () => true,
+  });
+  assert.deepEqual(activeObs, { status: 'missing', reason: 'v1-remote-active', objects: [] });
+
+  const fallbackObs = await observeRemote({
+    source,
+    capabilities: ['list', 'read'],
+    hasActiveV1Remote: async () => {
+      throw new Error('probe failed');
+    },
+  });
+  assert.deepEqual(fallbackObs, { status: 'missing', reason: 'not-found', objects: [] });
+});

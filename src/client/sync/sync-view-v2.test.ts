@@ -9,6 +9,7 @@ import type { ApplyItemsResponse, AutosyncStatusResponse, SyncConfirmItem } from
 import {
   applyItemsReportView, autosyncIntervalMs, autosyncLastCheckText, autosyncStatusText, buildAdoptions,
   confirmListSummary, computeAutosyncCountdown, GIST_LARGE_SECTION_HINT_KEY, gistSessionsRiskKey, hasBulkDecidable,
+  isSectionUnsupportedOnChannel,
   isBulkDecidable, isReviewItem, isToolchainChangeItem,
   keepLocalAll, needsGitToken, reviewItems, summarizeConfirmItems, useRemoteAll,
 } from './sync-view.ts'
@@ -351,4 +352,13 @@ test('G-34：通道=gist 且勾选 sessions → 风险提示键；其它组合 �
 
 test('G-34：gist 表单常驻提示键指向 sync 字典的专用文案', () => {
   assert.equal(GIST_LARGE_SECTION_HINT_KEY, 'cloud.gistLargeSectionHint')
+})
+
+test('Phase 1.4：isSectionUnsupportedOnChannel 仅在 gist 通道拦截 attachments', () => {
+  assert.equal(isSectionUnsupportedOnChannel('gist', 'attachments'), true)
+  assert.equal(isSectionUnsupportedOnChannel('gist', 'sessions'), false)
+  assert.equal(isSectionUnsupportedOnChannel('gist', 'settings'), false)
+  assert.equal(isSectionUnsupportedOnChannel('git', 'attachments'), false)
+  assert.equal(isSectionUnsupportedOnChannel('s3', 'attachments'), false)
+  assert.equal(isSectionUnsupportedOnChannel(undefined, 'attachments'), false)
 })

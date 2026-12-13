@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto'
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import type { ManifestV2, ObjectEntry, SyncProvider, SyncTask } from '../contracts.ts'
+import type { ManifestV2, ObjectEntry, SealedBlob, SyncProvider, SyncTask } from '../contracts.ts'
 import type { RemoteObservation as OrchestratorObservation } from '../coordinator/safety-gate.ts'
 import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync-group.ts'
 import type { SyncDirection, TriggerSource } from '../coordinator/types.ts'
@@ -40,7 +40,9 @@ import { createSyncV2Ledger } from '../state/ledger.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { writeGuarded } from '../providers/write-guard.ts'
 import type { ExpectedCurrent } from '../providers/write-guard.ts'
-import { isHostChannelEncrypted, resolveHostProviderSpec } from './host-diff.ts'
+import { isHostChannelEncrypted, resolveHostChannelCipher, resolveHostProviderSpec } from './host-diff.ts'
+import { wrapEncryptedProvider } from '../security/encrypted-provider.ts'
+import { wrapChunkedProvider } from '../providers/chunked-provider.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
 import { makeAdapterSectionSource, pathBelongsToSection } from './executor.ts'
@@ -106,17 +108,21 @@ export interface SyncV2Runtime {
 function observerFor(
   spec: ProviderSpec,
   objectsPrefix: string | undefined,
+  openSealed?: (blob: SealedBlob) => Promise<Uint8Array>,
 ): CapabilityAwareObserver | undefined {
-  const prefix = objectsPrefix === undefined ? {} : { objectsPrefix }
+  const extra = {
+    ...(objectsPrefix === undefined ? {} : { objectsPrefix }),
+    ...(openSealed === undefined ? {} : { openSealed }),
+  }
   switch (spec.kind) {
     case 'git':
-      return createGitObserver({ ...spec, ...prefix })
+      return createGitObserver({ ...spec, ...extra })
     case 'webdav':
-      return createWebDavObserver({ ...spec, ...prefix })
+      return createWebDavObserver({ ...spec, ...extra })
     case 's3':
-      return createS3Observer({ ...spec, ...prefix })
+      return createS3Observer({ ...spec, ...extra })
     case 'gist':
-      return createGistObserver({ ...spec })
+      return createGistObserver({ ...spec, ...(openSealed === undefined ? {} : { openSealed }) })
     default:
       return undefined
   }
@@ -160,27 +166,47 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       code: 'channel-unconfigured',
     })
   }
-  // P0-04 红线：v2 尚未接入端到端对象加密，检测到通道已配置加密密码时必须 fail-closed 拒绝，
-  // 绝不允许把用户期望加密的配置明文推送到远端或落盘明文账本。
+  // P0-04 红线（SYNC-BUSY-07）。**不变量是「配了加密密码就绝不明文同步」，不是「配了就一律拒绝」**：
+  //  · 加密能力**就绪**（密码可取 + cipher 可建）→ 走真加密通道（`wrapEncryptedProvider`），**不抛**；
+  //  · 加密能力**不可用**（密码槽位空 / cipher 初始化失败）→ **必须 fail-closed 拒绝**，绝不允许把
+  //    用户期望加密的内容明文推送到远端或落盘明文账本。
+  //
+  // 错误码映射（不许静默变普通失败）：接上真加密通道后，原 `encrypted-channel-unsupported`
+  // （含义是「v2 还没有加密能力」）已不成立；不可用分支改用更精确的 `credential-missing`
+  // —— 它指明「是凭据槽位的问题」，而不是「通道不支持加密」。两个都是 `SyncTransportError.code`
+  // 上的稳定机器码，调用方可判别。
   const encrypted = await isHostChannelEncrypted({
     syncDir: options.syncDir,
     credentials: options.credentials,
     ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
   })
-  if (encrypted) {
-    throw new SyncTransportError('sync v2 does not support encrypted channels yet; refusing plaintext sync', {
-      kind: 'config',
-      retryable: false,
-      code: 'encrypted-channel-unsupported',
-    })
-  }
-
   // 收窄一次、之后一律用 `spec`：闭包里对 `providerSpec` 的收窄不可靠（会被判 possibly null）。
   const spec = providerSpec
-  const provider = (options.providerFactory ?? createProvider)(spec)
+  let openSealed: ((blob: SealedBlob) => Promise<Uint8Array>) | undefined
+  let provider = (options.providerFactory ?? createProvider)(spec)
+  if (encrypted) {
+    const resolvedCipher = await resolveHostChannelCipher({
+      syncDir: options.syncDir,
+      credentials: options.credentials,
+      ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
+    })
+    if (resolvedCipher === null) {
+      // 加密能力不可用 ⇒ 拒绝明文（P0-04 红线）。`credential-missing` 是稳定机器码：
+      // 见上方映射说明，原码 `encrypted-channel-unsupported` 的语义（「没有加密能力」）已被真加密通道取代。
+      throw new SyncTransportError('encrypted sync channel requires password in credentials slot', {
+        kind: 'auth',
+        retryable: false,
+        code: 'credential-missing',
+      })
+    }
+    openSealed = (blob) => resolvedCipher.cipher.open(blob)
+    provider = wrapEncryptedProvider(provider, resolvedCipher.cipher, resolvedCipher.keyId)
+  }
+  // Phase 4：在加密层外侧叠加 16 MiB 分块（先分块、再加密），避免超大对象触发 64 MiB 内存峰值
+  provider = wrapChunkedProvider(provider)
   const observer =
     options.observerFactory === undefined
-      ? observerFor(spec, options.objectsPrefix)
+      ? observerFor(spec, options.objectsPrefix, openSealed)
       : options.observerFactory(spec, options.objectsPrefix ?? '')
   const groupId = options.groupId ?? DEFAULT_BASELINE_GROUP
   const store: BaselineStore = createBaselineStore({

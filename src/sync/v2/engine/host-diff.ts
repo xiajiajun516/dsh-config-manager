@@ -26,7 +26,9 @@ import type { RemoteObservation } from '../providers/observe.ts'
 import { observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
-import type { ContentHash, ObjectPath, SyncProvider } from '../contracts.ts'
+import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts'
+import type { ContentHash, ObjectPath, SealedBlob, SnapshotCipher, SyncProvider } from '../contracts.ts'
+import { CHANNEL_PASSWORD_KEY_ID, createPasswordSnapshotCipher, wrapEncryptedProvider } from '../security/encrypted-provider.ts'
 import { SyncV2SourceError } from './sources.ts'
 import { createLocalDiffDeps } from './local-diff-deps.ts'
 import type { SyncV2DiffSource } from './port.ts'
@@ -76,6 +78,42 @@ async function requiredSecret(credentials: HostCredentialPort, ref: string, chan
   return value
 }
 
+/** S3 默认前缀（与 v1 `DEFAULT_S3_PREFIX` 同源）。 */
+const DEFAULT_S3_PREFIX = 'dsh-config-manager'
+
+/**
+ * 为 WebDAV 派生 v2 隔离基地址：在原有路径下追加 `/v2`（幂等），
+ * 避免与 v1 的 `<base>/dsh-config-manager/` 快照/索引混写同一目录。
+ */
+export function deriveWebDavV2BaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '')
+  if (trimmed === '') return trimmed
+  try {
+    const parsed = new URL(trimmed)
+    const cleanPath = parsed.pathname.replace(/\/+$/, '')
+    if (cleanPath === '/v2' || cleanPath.endsWith('/v2')) {
+      parsed.pathname = cleanPath
+      return parsed.toString().replace(/\/+$/, '')
+    }
+    parsed.pathname = `${cleanPath}/v2`
+    return parsed.toString().replace(/\/+$/, '')
+  } catch {
+    if (trimmed.endsWith('/v2')) return trimmed
+    return `${trimmed}/v2`
+  }
+}
+
+/**
+ * 为 S3 派生 v2 隔离前缀：在原有 prefix 下追加 `/v2`（幂等），
+ * 避免 v2 对象列表扫出 v1 快照 JSON 或干扰 v1 `index.json`。
+ */
+export function deriveS3V2Prefix(rawPrefix?: string): string {
+  const cleaned = (rawPrefix ?? DEFAULT_S3_PREFIX).trim().replace(/^\/+/, '').replace(/\/+$/, '')
+  const base = cleaned === '' ? DEFAULT_S3_PREFIX : cleaned
+  if (base === 'v2' || base.endsWith('/v2')) return base
+  return `${base}/v2`
+}
+
 /** 通道配置 → provider spec。凭据 getter 现取，值不落任何持久结构。 */
 async function specOf(
   config: SyncConfig,
@@ -92,7 +130,7 @@ async function specOf(
       }
       return {
         kind: 'webdav',
-        baseUrl: webdav.url,
+        baseUrl: deriveWebDavV2BaseUrl(webdav.url),
         ...(webdav.username === undefined ? {} : { username: webdav.username }),
         credentials: {
           getPassword: async () => (await credentials.resolve(scope.webdavPasswordRef))?.value as string | undefined,
@@ -112,7 +150,7 @@ async function specOf(
         region: s3.region,
         bucket: s3.bucket,
         accessKeyId: s3.accessKeyId,
-        ...(s3.prefix === undefined ? {} : { prefix: s3.prefix }),
+        prefix: deriveS3V2Prefix(s3.prefix),
         ...(s3.pathStyle === undefined ? {} : { pathStyle: s3.pathStyle }),
         ...(s3.dialectId === undefined ? {} : { dialectId: s3.dialectId }),
         credentials: {
@@ -153,6 +191,7 @@ async function specOf(
       return {
         kind: 'git',
         workdir: options.gitWorkdir,
+        branch: GIT_V2_DEFAULT_BRANCH,
         ...(objectsRoot === undefined ? {} : { objectsRoot }),
       }
     }
@@ -172,6 +211,38 @@ export async function isHostChannelEncrypted(options: {
     syncDir: options.syncDir,
     credentials: options.credentials,
   })
+}
+
+/**
+ * 解析当前通道的加密密码并构造内存态 `SnapshotCipher`（Phase 2）。
+ * 密码仅在内存派生 AES-256 密钥，绝不落盘或进错误 detail。
+ */
+export async function resolveHostChannelCipher(options: {
+  readonly syncDir: string
+  readonly credentials: HostCredentialPort
+  readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
+}): Promise<{ readonly cipher: SnapshotCipher; readonly keyId: string } | null> {
+  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const config = await readConfig(options.syncDir)
+  if (config === null) return null
+  const profile = profileOfSyncDir(options.syncDir)
+  const encryptRef = syncPasswordRef('ENCRYPT', config.transport, profile)
+  const decryptRef = syncPasswordRef('DECRYPT', config.transport, profile)
+  const encVal = (await options.credentials.resolve(encryptRef).catch(() => undefined))?.value
+  const decVal = (await options.credentials.resolve(decryptRef).catch(() => undefined))?.value
+  const password =
+    typeof encVal === 'string' && encVal !== ''
+      ? encVal
+      : typeof decVal === 'string' && decVal !== ''
+        ? decVal
+        : undefined
+  if (password === undefined) return null
+  const cipher = createPasswordSnapshotCipher(
+    password,
+    `${config.transport}:${profile}`,
+    CHANNEL_PASSWORD_KEY_ID,
+  )
+  return { cipher, keyId: CHANNEL_PASSWORD_KEY_ID }
 }
 
 /** 通道是否加密：只看该通道加密密码槽位是否有值。 */
@@ -228,9 +299,18 @@ export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRe
   async function openProvider(): Promise<SyncProvider | null> {
     const config = await readConfig(options.syncDir)
     if (config === null) return null
-    if (await channelEncrypted(config, options.credentials, options)) return null
+    const encrypted = await channelEncrypted(config, options.credentials, options)
     const spec = await specOf(config, options.credentials, options)
-    const provider = factory(spec)
+    let provider = factory(spec)
+    if (encrypted) {
+      const resolvedCipher = await resolveHostChannelCipher({
+        syncDir: options.syncDir,
+        credentials: options.credentials,
+        ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
+      })
+      if (resolvedCipher === null) return null
+      provider = wrapEncryptedProvider(provider, resolvedCipher.cipher, resolvedCipher.keyId)
+    }
     if (typeof provider.connect === 'function') {
       await provider.connect()
     }
@@ -298,6 +378,15 @@ export async function makeHostDiffDeps(
       if (typeof source.connect === 'function') {
         await source.connect()
       }
+      const resolvedCipher = encrypted
+        ? await resolveHostChannelCipher({
+          syncDir: options.syncDir,
+          credentials: options.credentials,
+          ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
+        })
+        : null
+      const openSealed: ((blob: SealedBlob) => Promise<Uint8Array>) | undefined =
+        resolvedCipher === null ? undefined : (blob) => resolvedCipher.cipher.open(blob)
       remote = await observeRemote({
         source: {
           id: source.id,
@@ -305,6 +394,7 @@ export async function makeHostDiffDeps(
           read: source.read.bind(source),
         },
         capabilities: observerCapabilitiesOf(provider),
+        ...(openSealed === undefined ? {} : { openSealed }),
       })
     } catch (error) {
       // 绝不透传底层 message（可能夹带 URL/token）：只给 channel 与错误类别。

@@ -86,6 +86,7 @@ export const zh = {
   'runs.decisionTooLateToast': '来不及了：等待超时已按安全侧默认（回滚）继续',
   'runs.actionFailed': '操作失败：{message}',
   'runs.unsupported': '该任务不支持手动终止',
+  'shell.versionMismatch': '插件已更新（宿主 {host} / 界面 {client}），请重启 DSH 使新版本完全生效。',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -163,4 +164,5 @@ export const en: Record<keyof typeof zh, string> = {
   'runs.decisionTooLateToast': 'Too late: the wait timed out and the safe-side default (roll back) already continued',
   'runs.actionFailed': 'Action failed: {message}',
   'runs.unsupported': 'This task does not support manual termination',
+  'shell.versionMismatch': 'Plugin updated (host {host} / UI {client}). Restart DSH for the new version to take full effect.',
 };

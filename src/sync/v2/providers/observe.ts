@@ -40,7 +40,12 @@ import {
 export type RemoteObservationStatus = 'ok' | 'corrupt' | 'missing';
 
 /** 三态的稳定原因码；`ok` 时不存在。 */
-export type RemoteObservationReason = 'not-found' | 'unparsable' | 'sealed-unreadable' | 'unsupported';
+export type RemoteObservationReason =
+  | 'not-found'
+  | 'unparsable'
+  | 'sealed-unreadable'
+  | 'unsupported'
+  | 'v1-remote-active';
 
 export interface RemoteObservation {
   readonly status: RemoteObservationStatus;
@@ -97,6 +102,11 @@ export interface ObserveOptions {
   readonly capabilities?: readonly ProviderCapability[];
   /** 密文清单解密（Keyring / SnapshotCipher 注入）；缺省视为「没有解密能力」 */
   readonly openSealed?: (blob: SealedBlob) => Promise<Uint8Array>;
+  /**
+   * 可选交叉探测：当 v2 远端无清单且无对象时，检查同通道 v1 路径是否存在活跃快照。
+   * 返回 `true` 时 reason 落 `v1-remote-active`，避免把正在用 v1 的远端误判成全新空仓。
+   */
+  readonly hasActiveV1Remote?: () => Promise<boolean>;
   /** 单次远端调用的上限，缺省 `DEFAULT_SYNC_TIMEOUT_MS` */
   readonly timeoutMs?: number;
 }
@@ -238,12 +248,24 @@ export async function observeRemote(options: ObserveOptions): Promise<RemoteObse
   // 没有 `read` 就永远拿不到清单：仍是 corrupt，但对象清单照给（它来自 `list`，可信）。
   if (!capabilitySet.has('read')) return withObjects({ status: 'corrupt', reason: 'unsupported' }, objects);
 
+  async function resolveMissingReason(): Promise<RemoteObservationReason> {
+    if ((objects ?? []).length === 0 && options.hasActiveV1Remote !== undefined) {
+      try {
+        const active = await withDeadline(options.hasActiveV1Remote(), deadline, 'probe-v1-active');
+        if (active) return 'v1-remote-active';
+      } catch {
+        // 辅助探测失败不阻断观测，回落标准 not-found
+      }
+    }
+    return 'not-found';
+  }
+
   let raw: Uint8Array;
   try {
     raw = await withDeadline(options.source.read({ key: manifestKey }), deadline, 'read-manifest');
   } catch (error) {
     if (isSyncTransportError(error) && error.kind === 'notfound') {
-      return withObjects({ status: 'missing', reason: 'not-found' }, objects);
+      return withObjects({ status: 'missing', reason: await resolveMissingReason() }, objects);
     }
     return converge(error, objects);
   }
@@ -275,6 +297,8 @@ export async function observeRemote(options: ObserveOptions): Promise<RemoteObse
     });
     return { status: 'ok', manifest: parsed.manifest, objects: enriched };
   }
-  if (parsed.kind === 'missing') return withObjects({ status: 'missing', reason: 'not-found' }, objects);
+  if (parsed.kind === 'missing') {
+    return withObjects({ status: 'missing', reason: await resolveMissingReason() }, objects);
+  }
   return withObjects({ status: 'corrupt', reason: 'unparsable' }, objects);
 }
