@@ -38,7 +38,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     runPushPreview, runSync, runSyncSmart, retryUnlanded, switchChannel,
     remoteReadyOf, setDiffOpen, setRestoreOpen,
     isChannelExpanded, toggleChannelExpanded, channelContentId,
-    pageTop, liveProgress, channelSkeleton,
+    pageTop, liveProgress, channelSkeleton, baselineStaleOf,
   } = ctrl
 
   const renderChannelCard = (channel: SyncChannel): ReactNode => {
@@ -66,6 +66,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         cancelPending={liveProgress.cancelling}
         pendingCount={pageTop.pendingOf(channel)}
         showUnlanded={channel === state.channel}
+        baselineStale={baselineStaleOf(channel)}
         expanded={isChannelExpanded(channel)}
         contentId={channelContentId(channel)}
         probeBody={buildSyncChannelBody({ ...formOfSyncUiState(state), channel })}

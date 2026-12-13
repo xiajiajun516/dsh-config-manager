@@ -8,7 +8,7 @@ import { copyTextToClipboard } from '../common/infra/clipboard.ts'
 import { sectionLabeler } from '../common/data/section-labels.ts'
 import { runStore, toSyncStoreSlice, type SyncConfirmDecisions, type SyncStoreSlice } from '../run-store.ts'
 import type {
-  AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, SyncApi,
+  AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, AutosyncStatusResponse, SyncApi,
   SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
 } from './sync-api.ts'
 import { isWorkdirBusyError } from './sync-api.ts'
@@ -41,6 +41,8 @@ import type { SelectionSection } from '../../ui/selection-model.ts'
 import type { ExportPreviewResponse } from '../api.ts'
 import { useSyncPageTopState } from './use-sync-diff.ts'
 import { useSyncV2LiveProgress } from './use-sync-progress.ts'
+import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts'
+import type { BaselineStaleNotice } from './SyncChannelCard.tsx'
 
 /** P0-②：push 前预览弹窗的视图数据（持久化切片；非敏感，刷新后可恢复确认态） */
 export interface PushPreviewSlice {
@@ -217,6 +219,38 @@ export function formOfSyncUiState(s: SyncUiState): SyncFormSnapshot {
     gistApiBaseUrl: s.gistApiBaseUrl,
     gistFilePrefix: s.gistFilePrefix,
     gistToken: s.gistToken,
+  }
+}
+
+/**
+ * issue 178：把判定层的结论翻成卡片要的两行文案（`src/sync/baseline/staleness.ts` 只给事实）。
+ *
+ * 数据只走真实链路：`autosync.unlandedSections` 由宿主读 `sync-state.json` 回传
+ * （`route-support.ts:558` 读盘 → `:570` 回包）。本函数**不**自己数轮、不补字段。
+ *
+ * 三条纪律（与判定层同一口径）：
+ *  1. `stale !== true` ⇒ `undefined`：未知与新鲜都不出提示 —— 绝不把「说不准」画成「正常」；
+ *  2. 文案一律取字典键（`channel.baselineStale*`），分区名走 `sectionName`，不渲染裸 `SectionId`；
+ *  3. 列表分隔符取 `common.listSeparator`，与「未落地分区」那条既有文案同一套标点。
+ */
+export function baselineStaleNoticeOf(
+  auto: AutosyncStatusResponse | null | undefined,
+  t: TranslateNS<'config-manager-sync'>,
+  sectionName: (id: SectionId) => string,
+): BaselineStaleNotice | undefined {
+  if (auto === undefined || auto === null) return undefined
+  const verdict = evaluateBaselineStaleness({ state: { unlandedSections: auto.unlandedSections } })
+  if (verdict.stale !== true) return undefined
+  return {
+    message: t('channel.baselineStale', { n: String(verdict.sections.length) }),
+    detail: t('channel.baselineStaleDetail', {
+      sections: verdict.sections
+        .map((section) => t('channel.baselineStaleItem', {
+          section: sectionName(section.id),
+          rounds: String(section.rounds),
+        }))
+        .join(t('common.listSeparator')),
+    }),
   }
 }
 
@@ -975,11 +1009,19 @@ export function useSyncPanelController(
   const channelSkeleton: SyncChannelSkeletonPlan | null =
     state.loading && state.statusInfo === null ? syncChannelSkeletonPlan({ form: formOfSyncUiState(state), channel: state.channel }) : null
 
+  /**
+   * issue 178：这条通道的基线过期提示（`undefined` = 未过期 / 未知，都不渲染）。
+   * 只读该通道真实回传的 autosync 状态，不碰别的通道、不自行累计轮次。
+   */
+  const baselineStaleOf = (channel: SyncChannel = state.channel): BaselineStaleNotice | undefined =>
+    baselineStaleNoticeOf(channelStateOf(channel).autosync, t, sectionName)
+
   return {
     state,
     uiT,
     sectionName,
     chState,
+    baselineStaleOf,
     channelStateOf,
     patchChannelOf,
     channelOpen,
