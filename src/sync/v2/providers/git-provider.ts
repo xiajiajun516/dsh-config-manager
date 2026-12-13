@@ -40,7 +40,7 @@ import { hashBytes } from '../core/handlers/conflict.ts';
 import { classifyNetworkErrorText, isSyncTransportError, SyncTransportError } from '../../transport.ts';
 import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitAuthor, GitExecFn } from '../../git/git-transport.ts';
-import { withWorkdirLock } from '../../../utils/workdir-lock.ts';
+import { withWorkdirLock, WorkdirLockError } from '../../../utils/workdir-lock.ts';
 import { listCorrupt, listOk } from './listing.ts';
 import type { DetailedListing, ObjectListOutcome } from './listing.ts';
 
@@ -138,8 +138,33 @@ export class GitProvider implements SyncProvider, DetailedListing {
     this.signal = signal;
   }
 
+  /**
+   * 所有工作副本操作都过这把锁（`connect` / `observe` / `preview` / 上传读取全走这里）。
+   *
+   * **等锁超时必须转成可重试形状**（SYNC-BUSY-02）：裸抛 `WorkdirLockError` 会让
+   * `coordinator/errors.ts` 的 `classifyError` 把它归成 `permanent` —— `/run` 连一次重试机会
+   * 都没有，`/diff` 也会折成 `state-unreadable`（「读不出」而不是「等一会儿」）。
+   *
+   * 映射到既有档位而不新造 kind：
+   *  - `kind: 'timeout'` —— `classifyError` 对 `timeout` 直接判 `transient`（可重试）：
+   *    等锁超时本来就是「过一会儿再试就好」的时间问题，不是配置错误；
+   *  - `code: 'workdir-busy'` 原样保留 —— 客户端 `isWorkdirBusyError` 与 `/diff` 的 detail 靠它识别；
+   *  - message 里也写明 `workdir-busy`，因为 `/diff` 折错误时可能只保留 message。
+   *
+   * 不改 `WorkdirLockError` 本身、不改 provider 的其它错误分类：非锁错误原样抛。
+   */
   private async withLock<T>(fn: () => Promise<T>): Promise<T> {
-    return await withWorkdirLock(this.workdir, fn, { timeoutMs: this.timeoutMs });
+    try {
+      return await withWorkdirLock(this.workdir, fn, { timeoutMs: this.timeoutMs });
+    } catch (error) {
+      if (error instanceof WorkdirLockError) {
+        throw new SyncTransportError(
+          'sync workdir is busy (code: workdir-busy): another sync task holds the lock',
+          { kind: 'timeout', retryable: true, code: 'workdir-busy' },
+        );
+      }
+      throw error;
+    }
   }
 
   /** 建立会话：确认工作副本是 git 仓库并解析分支；若存在远端则按需补齐 sparse cone 并快进同步。 */

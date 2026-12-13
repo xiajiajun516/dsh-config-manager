@@ -18,6 +18,8 @@ import { isSyncTransportError } from '../../transport.ts';
 import { defaultGitExec } from '../../git/git-transport.ts';
 import { GitProvider } from './git-provider.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
+import { classifyError } from '../coordinator/errors.ts';
+import { resetWorkdirLockChainsForTest, workdirLockPath } from '../../../utils/workdir-lock.ts';
 
 /** 建一个空的 git 工作副本。 */
 async function makeRepo(): Promise<string> {
@@ -148,6 +150,63 @@ test('自检与取消：test() 在真仓库返回 ok；已取消的 signal 立�
       assert.equal(err.code, 'provider-aborted');
       return true;
     });
+  } finally {
+    await rm(workdir, { recursive: true, force: true });
+  }
+});
+
+/* -------------------------------------------------- SYNC-BUSY-02：等锁超时不许落 permanent */
+
+/** 写一把「活进程持有」的新鲜锁，让 provider 的短超时立刻失败。 */
+async function holdLockForTest(workdir: string): Promise<string> {
+  const lockPath = workdirLockPath(workdir);
+  await writeFile(lockPath, JSON.stringify({ pid: process.pid, workDir: workdir }));
+  return lockPath;
+}
+
+test('SYNC-BUSY-02-01 锁超时 → 可重试 + code=workdir-busy（classifyError 判 transient，不是 permanent）', async () => {
+  const workdir = await mkdtemp(join(tmpdir(), 'dsh-v2-busy-'));
+  let lockPath = '';
+  try {
+    lockPath = await holdLockForTest(workdir);
+    // timeoutMs 压到 30ms：等待语义不变，只是别让单测等满 120s。
+    const p = new GitProvider({ workdir, remote: '', id: 'git:test', timeoutMs: 30 });
+    const error = await p.connect().then(() => null, (e: unknown) => e);
+
+    assert.ok(error !== null, '持锁时必须失败，不能悄悄跑起来');
+    assert.ok(isSyncTransportError(error), '必须转成 v2 传输层错误，而不是裸抛 WorkdirLockError');
+    assert.equal(error.code, 'workdir-busy', 'code 必须保留：客户端 isWorkdirBusyError 与 /diff detail 靠它');
+    assert.equal(error.kind, 'timeout', '映射到既有档位 timeout（不新造 kind）');
+    assert.equal(error.retryable, true);
+    assert.match(error.message, /workdir-busy/, 'message 也写明：/diff 折错误时可能只留 message');
+
+    const failure = classifyError(error);
+    assert.equal(failure.class, 'transient', '等锁超时是可重试的时间问题，不是配置错误');
+    assert.equal(failure.retryable, true, '必须给 /run 重试机会');
+    assert.notEqual(failure.class, 'permanent', '绝不能被归成永久失败');
+  } finally {
+    if (lockPath !== '') await rm(lockPath, { force: true });
+    resetWorkdirLockChainsForTest();
+    await rm(workdir, { recursive: true, force: true });
+  }
+});
+
+test('SYNC-BUSY-02-02 非锁错误原样抛：不许把所有失败都说成可重试', async () => {
+  const workdir = await mkdtemp(join(tmpdir(), 'dsh-v2-busy-'));
+  try {
+    // 假 exec 第一条 git 命令就抛普通错误：withLock 只拦 WorkdirLockError，其余必须原样上行。
+    const p = new GitProvider({
+      workdir,
+      remote: '',
+      id: 'git:test',
+      exec: async () => { throw new Error('boom-not-a-lock'); },
+    });
+    const error = await p.connect().then(() => null, (e: unknown) => e);
+    assert.ok(error !== null);
+    assert.equal((error as { code?: unknown }).code, undefined, '不许被包成 workdir-busy');
+    assert.match(String((error as Error).message), /boom-not-a-lock/);
+    // 对照：同一条普通错误仍按既有分类走（不因为本卡把未知错误洗成可重试）。
+    assert.equal(classifyError(error).class, 'permanent', '未知错误照旧 permanent');
   } finally {
     await rm(workdir, { recursive: true, force: true });
   }
