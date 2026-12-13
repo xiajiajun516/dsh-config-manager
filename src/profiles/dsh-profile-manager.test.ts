@@ -98,8 +98,17 @@ test('copy：整份拷贝（含 node_modules）+ package.json 的 name 跟随新
     mkdirSync(join(srcDir, 'node_modules', 'dsh-fake'), { recursive: true })
     writeFileSync(join(srcDir, 'node_modules', 'dsh-fake', 'index.js'), 'export const x = 1\n')
 
-    const { meta, warnings, durationMs } = await mgr.copy('origin', 'origin-copy')
+    const events: Array<{ done: number; total: number; detail: string }> = []
+    const { meta, warnings, durationMs } = await mgr.copy('origin', 'origin-copy', {
+      onProgress: (info) => { events.push(info) },
+    })
     assert.deepEqual(warnings, [], '带 node_modules 的副本没有告警')
+    assert.ok(events.length >= 2, 'copy 必须上报首末进度事件')
+    assert.equal(events[0]?.done, 0)
+    assert.equal(events[events.length - 1]?.done, events[events.length - 1]?.total, '收尾必须 done === total')
+    for (let i = 1; i < events.length; i += 1) {
+      assert.ok((events[i]?.done ?? 0) >= (events[i - 1]?.done ?? 0), 'done 必须单调不减')
+    }
     assert.ok(durationMs >= 0)
     assert.equal(meta.name, 'origin-copy')
     assert.equal(meta.hasNodeModules, true)

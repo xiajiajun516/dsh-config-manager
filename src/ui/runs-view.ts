@@ -21,6 +21,7 @@ import type { ImportLogCounts } from './import-log.ts'
 export const KNOWN_RUN_OPS = new Set<string>([
   'backup-schedule-put',
   'disk-usage-cleanup',
+  'foreign-import',
   'backup-file-delete',
   'history-retention',
   'plugin-update',
@@ -69,7 +70,7 @@ export function runKindLabelKey(run: Pick<RunState, 'kind' | 'op'>): string {
  *  - `panel`：关闭运行中心并切到对应主页面（环境页支持直达子视图）。
  */
 export type RunCardTarget =
-  | { type: 'task'; kind: 'import' | 'export' | 'history' }
+  | { type: 'task'; kind: 'import' | 'export' | 'history'; payload?: unknown }
   | { type: 'panel'; panel: 'home' | 'library' | 'sync' | 'environment'; envSubView?: 'maintenance' | 'list' | 'space' }
 
 /** 会写入「迁移历史」的专用 run kind（已结束卡片据此决定能否跳迁移历史）。 */
@@ -98,6 +99,7 @@ const HISTORY_OPS = new Set<string>([
 const RUNNING_OP_TARGETS: Readonly<Record<string, RunCardTarget>> = {
   'backup-schedule-put': { type: 'panel', panel: 'home' },
   'disk-usage-cleanup': { type: 'panel', panel: 'environment', envSubView: 'space' },
+  'foreign-import': { type: 'task', kind: 'import', payload: { foreign: true } },
   'backup-file-delete': { type: 'panel', panel: 'library' },
   'snapshot-delete': { type: 'panel', panel: 'library' },
   'profile-create': { type: 'panel', panel: 'environment', envSubView: 'list' },

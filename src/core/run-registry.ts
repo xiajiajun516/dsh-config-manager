@@ -18,6 +18,7 @@
  * 并发纪律：同一 kind 已有 running 的 run 时，register 抛 RunConflictError
  * （宿主路由以 409 拒绝新任务，防止重复导出/导入）。
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes } from 'node:crypto'
 import { zhMsg } from './messages.ts'
 import { engineMsg } from './messages-core.ts'
@@ -345,6 +346,37 @@ export class RunRegistry {
  * - `fn` 抛错 → run 记失败（只记错误类名，不记 message：message 可能带路径等用户数据）并原样 rethrow；
  * - `failureOf` 返回非 null → run 记失败（用于「不抛错、但结果是失败」的入口，如 HTTP 4xx/5xx）。
  */
+/** 当前异步上下文里正在执行的 `trackOperation` 对应 runId。 */
+const operationRunStorage = new AsyncLocalStorage<string>()
+
+/** 读取当前上下文里的 `operation` runId（不在 `trackOperation` 内时为 `undefined`）。 */
+export function currentOperationRunId(): string | undefined {
+  return operationRunStorage.getStore()
+}
+
+/**
+ * 向当前正在执行的 `trackOperation` 上报真实进度。
+ * 不在 `trackOperation` 内或未注入 `runs` 时为安全空操作。
+ */
+export function updateCurrentOperation(
+  runs: RunRegistry | undefined,
+  patch: Parameters<RunRegistry['update']>[1],
+): void {
+  if (runs === undefined) return
+  const runId = operationRunStorage.getStore()
+  if (runId !== undefined) runs.update(runId, patch)
+}
+
+/** 向当前正在执行的 `trackOperation` 追加一行非敏感执行日志（不在上下文内时安全空操作）。 */
+export function appendCurrentOperationLog(
+  runs: RunRegistry | undefined,
+  line: string,
+): void {
+  if (runs === undefined) return
+  const runId = operationRunStorage.getStore()
+  if (runId !== undefined) runs.appendLog(runId, line)
+}
+
 export async function trackOperation<T>(
   runs: RunRegistry | undefined,
   op: string,
@@ -355,7 +387,7 @@ export async function trackOperation<T>(
   const { runId } = runs.register('operation', { op })
   let result: T
   try {
-    result = await fn()
+    result = await operationRunStorage.run(runId, fn)
   } catch (error) {
     runs.fail(runId, error instanceof Error ? error.name : 'Error')
     throw error

@@ -41,6 +41,7 @@ import type { SelectionSection } from '../../ui/selection-model.ts'
 import type { ExportPreviewResponse } from '../api.ts'
 import { useSyncPageTopState } from './use-sync-diff.ts'
 import { useSyncV2LiveProgress } from './use-sync-progress.ts'
+import type { SyncActivityPhase } from './SyncActivityBar.tsx'
 import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts'
 import type { BaselineStaleNotice } from './SyncChannelCard.tsx'
 
@@ -274,7 +275,7 @@ export function useSyncPanelController(
   const [channelOpen, setChannelOpen] = useState(false)
   const [saveTick, setSaveTick] = useState(0)
   const [clearTarget, setClearTarget] = useState<SyncChannel | null>(null)
-  const [syncPhase, setSyncPhase] = useState<'preview' | 'sync' | null>(null)
+  const [syncPhase, setSyncPhase] = useState<SyncActivityPhase | null>(null)
   const [forcePush, setForcePush] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<'content' | 'settings'>('content')
@@ -727,6 +728,7 @@ export function useSyncPanelController(
     const ch = channelOverride ?? stateRef.current.channel
     if (ch !== stateRef.current.channel) switchChannel(ch)
     patch({ busy: 'push', pushReport: null })
+    setSyncPhase('preview')
     try {
       await persistEncryptPassword(ch)
       const preview = await api.pushPreview(buildPushPayload(ch))
@@ -734,6 +736,8 @@ export function useSyncPanelController(
     } catch (err) {
       patch({ busy: null })
       toast.error(t('toast.pushPreviewFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    } finally {
+      setSyncPhase(null)
     }
   }
 
@@ -741,6 +745,7 @@ export function useSyncPanelController(
     const ch = stateRef.current.channel
     const pushSectionCounts = sectionCountsOf(stateRef.current.pushPreview.preview?.sections)
     patch({ busy: 'push', pushReport: null, pushSectionCounts })
+    setSyncPhase('push')
     try {
       await persistEncryptPassword(ch)
       const report = await api.push({ ...buildPushPayload(ch), ...(forcePush ? { force: true } : {}) })
@@ -780,6 +785,7 @@ export function useSyncPanelController(
       toast.error(t('toast.pushFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
     } finally {
       // P1-09：等 v1 与 v2 全链路收尾后再解锁 busy，防止并发重复点击。
+      setSyncPhase(null)
       patch({ busy: null })
     }
   }
@@ -853,6 +859,7 @@ export function useSyncPanelController(
       try { await api.cancel(state.confirmSession.syncSessionId) } catch { /* 尽力清理 */ }
     }
     patch({ busy: 'sync', confirmSession: null, confirmDecisions: null, lastRestoreId: null })
+    setSyncPhase('sync')
     try {
       await persistDecryptPassword()
       const decrypt = chState.decryptPassword !== '' ? { decryptPassword: chState.decryptPassword } : {}
@@ -874,6 +881,8 @@ export function useSyncPanelController(
     } catch (err) {
       patch({ busy: null })
       toast.error(t('toast.syncStartFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
+    } finally {
+      setSyncPhase(null)
     }
   }
 
@@ -905,7 +914,9 @@ export function useSyncPanelController(
   }
 
   const retryUnlanded = async (channel: SyncChannel): Promise<void> => {
+    switchChannel(channel)
     patch({ busy: 'retry' })
+    setSyncPhase('retry')
     try {
       const res = await api.autosyncRun(channel)
       if (res.status === 'failed' || res.status === 'partial') toast.error(t(res.status === 'partial' ? 'channel.autosyncPartial' : 'channel.autosyncFailed') + failureDetailSuffix(res.error, t('common.labelSeparator')))
@@ -915,6 +926,7 @@ export function useSyncPanelController(
       const missing = isAutosyncUnavailable(err)
       toast.error(t(missing ? 'toast.autosyncRunUnavailable' : 'toast.autosyncRunFailed') + failureDetailSuffix(missing ? '' : err, t('common.labelSeparator')))
     } finally {
+      setSyncPhase(null)
       patch({ busy: null })
     }
   }
@@ -1028,7 +1040,7 @@ export function useSyncPanelController(
    * 取消的失败必须说出来：修前那条路径把错误静默吞了（宿主 423 把请求挡掉，界面一个字都不说），
    * 用户看到的正是「点了取消没反应」。现在按失败细节给一条红条，并把按钮从「正在取消…」复位。
    */
-  const liveProgress = useSyncV2LiveProgress(api, state.busy === 'sync', {
+  const liveProgress = useSyncV2LiveProgress(api, state.busy === 'sync' || state.busy === 'push', {
     onCancelError: (err) => {
       toast.error(t('toast.syncCancelFailed') + failureDetailSuffix(err, t('common.labelSeparator')))
     },

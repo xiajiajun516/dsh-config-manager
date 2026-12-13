@@ -20,7 +20,7 @@ import {
   computeEncryptInvalid, hasSelectedSections, pickSyncPrimary,
 } from '../../ui/sync-settings-view.ts'
 import { SyncChannelEntryCard } from './SyncChannelEntryCard.tsx'
-import { SyncActivityBar } from './SyncActivityBar.tsx'
+import { SyncActivityBar, type SyncActivityPhase } from './SyncActivityBar.tsx'
 import { SyncProbeRow } from './SyncProbeRow.tsx'
 import { WorkDirCard } from './WorkDirCard.tsx'
 import { UnreadableSnapshotsBanner } from './UnreadableSnapshotsBanner.tsx'
@@ -82,7 +82,7 @@ export interface SyncChannelCardProps {
   catalogCount: number
   loadError: string | null
   busy: 'sync' | 'push' | 'pull' | 'rollback' | 'retry' | null
-  syncPhase: 'preview' | 'sync' | null
+  syncPhase: SyncActivityPhase | null
   /** GitHub 流程进行中：无凭据操作一律禁用 */
   githubBusy: boolean
   /** 一键同步在飞时 v2 任务的真实 `done / total`（拿不到就是 `null`，界面只说「正在同步…」） */

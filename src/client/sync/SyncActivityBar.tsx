@@ -17,11 +17,13 @@ import { Button } from '../common/primitives/ui.tsx'
 import { progressPercentFromRatio } from '../common/feedback/progress-view.ts'
 import css from '../config-manager.module.css'
 
+export type SyncActivityPhase = 'preview' | 'sync' | 'push' | 'retry'
+
 export interface SyncActivityBarProps {
-  /** 'preview' = 正在拉远端快照做合并预览（最慢）；'sync' = 正在导入/同步。 */
-  phase: 'preview' | 'sync'
+  /** 'preview' = 正在拉远端快照做预览；'sync' = 正在同步；'push' = 正在推送；'retry' = 正在重试未落地分区。 */
+  phase: SyncActivityPhase
   t: TranslateNS<'config-manager-sync'>
-  /** 真实进度（拿不到就是 `null`/缺省）：有它才显示数字，没有就只说「正在同步…」。 */
+  /** 真实进度（拿不到就是 `null`/缺省）：有它才显示数字，没有就只说对应阶段文案。 */
   progress?: { readonly done: number; readonly total: number } | null
   /** 取消在途任务（`null`/缺省 = 没有可取消的东西，不出按钮）。 */
   onCancel?: (() => void) | undefined
@@ -31,14 +33,19 @@ export interface SyncActivityBarProps {
 
 export function SyncActivityBar({ phase, t, progress, onCancel, cancelling = false }: SyncActivityBarProps) {
   const hasProgress = progress !== undefined && progress !== null && progress.total > 0
-  const percent = phase === 'sync' && hasProgress
+  const supportsDeterminate = phase === 'sync' || phase === 'push'
+  const percent = supportsDeterminate && hasProgress
     ? progressPercentFromRatio(progress.done, progress.total)
     : null
   const label = phase === 'preview'
     ? t('syncflow.checkingRemote')
-    : hasProgress
-      ? t('v2.progress.doneTotal', { done: String(progress.done), total: String(progress.total) })
-      : t('syncflow.syncing')
+    : phase === 'retry'
+      ? t('syncflow.retrying')
+      : hasProgress
+        ? t('v2.progress.doneTotal', { done: String(progress.done), total: String(progress.total) })
+        : phase === 'push'
+          ? t('syncflow.pushing')
+          : t('syncflow.syncing')
 
   return (
     <div className={css.syncActivity} role="status" aria-live="polite">

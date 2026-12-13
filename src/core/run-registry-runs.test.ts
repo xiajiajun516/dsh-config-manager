@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { RunRegistry, isIdleAutosyncRun, trackOperation } from './run-registry.ts';
+import { RunRegistry, appendCurrentOperationLog, currentOperationRunId, isIdleAutosyncRun, trackOperation, updateCurrentOperation } from './run-registry.ts';
 import { failureOfOkResult, runTrackedMutation } from './env-lock-lifecycle.ts';
 import { EnvironmentLockUnavailableError } from '../utils/env-lock.ts';
 import type { MutationLockContext, MutationLockPort, MutationLockToken } from '../utils/env-lock.ts';
@@ -147,13 +147,29 @@ test('RunRegistry.register(operation)：保留 op 且不做同 kind 防重', () 
 test('trackOperation：成功记 done，抛错只记错误类名并原样 rethrow', async () => {
   const runs = new RunRegistry();
   let seenActiveOp: string | undefined;
+  let seenRunId: string | undefined;
   const ok = await trackOperation(runs, 'sync-push', async () => {
     seenActiveOp = runs.listActive()[0]?.op;
+    seenRunId = currentOperationRunId();
+    updateCurrentOperation(runs, { item: 2, itemTotal: 5, detail: 'settings' });
+    appendCurrentOperationLog(runs, '✓ settings/a.json');
     return 42;
   });
   assert.equal(ok, 42);
   assert.equal(seenActiveOp, 'sync-push', '执行中必须在 listActive 可见');
-  assert.equal(runs.listRecent()[0]?.status, 'done');
+  assert.ok(seenRunId !== undefined, 'trackOperation 内必须能读到当前 runId');
+  assert.equal(currentOperationRunId(), undefined, '退出 trackOperation 后不得残留 runId');
+  const finished = runs.listRecent()[0];
+  assert.equal(finished?.status, 'done');
+  assert.equal(finished?.item, 2);
+  assert.equal(finished?.itemTotal, 5);
+  assert.equal(finished?.detail, 'settings');
+  assert.deepEqual(finished?.log, ['✓ settings/a.json']);
+  // 在 trackOperation 外调用 updateCurrentOperation / appendCurrentOperationLog 必须安全无副作用
+  updateCurrentOperation(runs, { item: 99, itemTotal: 99 });
+  appendCurrentOperationLog(runs, 'outside');
+  assert.equal(runs.listRecent()[0]?.item, 2);
+  assert.deepEqual(runs.listRecent()[0]?.log, ['✓ settings/a.json']);
 
   await assert.rejects(
     () => trackOperation(runs, 'profile-delete', async () => {

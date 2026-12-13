@@ -29,6 +29,8 @@ import { sessionIssuesText } from '../../ui/session-issue-labels.ts'
 import { redact } from '../../security/redaction.ts'
 import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
+import { liveUiT } from '../../ui/i18n.ts'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
 import css from '../config-manager.module.css'
 
 /**
@@ -241,6 +243,7 @@ export function SessionLayoutSection({ recoveryApi, t, response, onScan, inline 
               </Button>
             </div>
           )}
+          {(previewing || applying) && <ProgressBar event={null} active t={liveUiT} />}
         </div>
       )}
       {applied !== null && (

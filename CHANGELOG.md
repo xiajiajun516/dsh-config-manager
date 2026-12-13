@@ -30,6 +30,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- **同步、档案、外部导入与环境维护操作全面补齐在途进度条**：Sync v2 同步与推送在对象数较少时也会按时间节流实时推进确定态进度条，推送与重试未落地分区现均展示统一活动条与取消入口；配置档案复制、从其它 Agent 打包导入、磁盘空间清理与批量会话修复均接入真实确定态进度条并同步至「运行中」面板，档案启停/改名/删除、布局归位与回滚操作在执行期间均展示清晰的在途进度反馈。
+  **Progress bars across Sync, Profiles, Foreign Import, and Environment operations**: Sync v2 pulls and pushes now time-throttle progress flushes so determinate progress updates even on small sections, while pushes and unlanded retries display the unified activity bar with cancellation; profile duplication, foreign-agent bundle packing, disk space cleanup, and batch session repair now report real determinate progress both inline and in the Running panel, and profile lifecycle, layout repair, and rollback actions display clear in-flight progress feedback.
+
 - **「运行中」页面的任务卡片支持点击直达详情页或迁移历史**：点击运行中的任务卡片（如导入、导出、同步、快照恢复、档案或健康修复等）会直接跳转到对应的执行/详情页查看完整进度，点击已结束且留有迁移历史记录的卡片会跳转到「迁移历史」；无专属详情页或无迁移历史的操作不可点击，点击卡片内的操作按钮（展开日志、跳过插件、去选择、终止）不会误触发整卡跳转。
   **Clickable task cards in the Running panel**: clicking an in-progress task card (such as import, export, sync, snapshot restore, profile, or health repair) now jumps straight to its detail/progress view, and clicking a finished card with a migration history entry opens Migration History; tasks without a dedicated detail view or history entry remain non-clickable, and clicking card buttons (toggle log, skip plugin, decide, terminate) does not trigger card navigation.
 

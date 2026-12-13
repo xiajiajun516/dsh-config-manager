@@ -353,3 +353,81 @@ test('e) runner 把事件里的 sectionId 一起写回任务进度（不拿 payl
     await fs.rm(dir, { recursive: true, force: true })
   }
 })
+
+test('f) 小分区（<25 对象）首条立即刷盘、达到时间节流阈值再次刷盘，任务运行中即可读到中间进度', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-runner-throttle-'))
+  try {
+    const queue = new PersistentTaskQueue({ dir, now: () => Date.parse('2026-12-05T00:00:00.000Z') })
+    const enqueued = await queue.enqueue({
+      kind: 'sync',
+      groupId: 'g1',
+      priority: 1,
+      idempotencyKey: 'k-runner-throttle',
+      payload: { sectionId: 'settings', trigger: 'manual' },
+    })
+
+    let report: ((event: SectionProgressEvent) => void) | undefined
+    let nowMs = 10_000
+    const midSnapshots: Array<number | undefined> = []
+    const result: SyncRunResult = {
+      groupId: 'g1',
+      mode: 'independent',
+      trigger: 'manual',
+      direction: 'push',
+      phase: 'completed',
+      verdict: 'PASS',
+      outcomes: [{ sectionId: 'settings', providerId: 'provider-p', status: 'succeeded' }],
+      landed: [{ sectionId: 'settings', providerId: 'provider-p' }],
+      notLanded: [],
+      baselineAdvance: [{ sectionId: 'settings', providerId: 'provider-p' }],
+      baselineComplete: true,
+      landedObjects: [],
+      retries: [],
+      diagnostics: [],
+    }
+    const engine = {
+      async runSync(): Promise<SyncRunResult> {
+        // 第 1 条：首次事件立即刷盘（即使只有 1 条 < 25）
+        report?.({ sectionId: 'settings', done: 1, total: 3, line: '\u2713 a' })
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        midSnapshots.push((await queue.get(enqueued.id))?.progress?.done)
+        // 第 2 条：未达 400 ms 节流点，不刷盘
+        nowMs += 100
+        report?.({ sectionId: 'settings', done: 2, total: 3, line: '\u2713 b' })
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        midSnapshots.push((await queue.get(enqueued.id))?.progress?.done)
+        // 第 3 条：跨过 400 ms 节流点，再次刷盘
+        nowMs += 350
+        report?.({ sectionId: 'settings', done: 3, total: 3, line: '\u2713 c' })
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        midSnapshots.push((await queue.get(enqueued.id))?.progress?.done)
+        return result
+      },
+    }
+
+    await runPending(queue, engine, {
+      maxTasks: 1,
+      progressFlushIntervalMs: 400,
+      now: () => nowMs,
+      buildRequest: () => ({
+        groupId: 'g1',
+        runKey: enqueued.id,
+        trigger: 'manual',
+        direction: 'push',
+        baseline: null,
+        remote: { status: 'missing' },
+        plan: [{ sectionId: 'settings', providerId: 'provider-p' }],
+      }),
+      attachProgress: (_task, callback) => {
+        report = callback
+        return () => {
+          report = undefined
+        }
+      },
+    })
+
+    assert.deepEqual(midSnapshots, [1, 1, 3], '首条立即刷盘、节流窗口内合并、跨窗口后再次刷盘')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})

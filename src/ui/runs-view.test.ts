@@ -256,8 +256,10 @@ test('runCardTarget：已结束卡片仅在有迁移历史时跳迁移历史，�
   // runCards 透出 target
   const cards = runCards([
     run({ runId: 'imp-running', kind: 'import', status: 'running' }),
+    run({ runId: 'foreign-running', kind: 'operation', op: 'foreign-import', status: 'running' }),
     run({ runId: 'exp-done', kind: 'export', status: 'done' }),
   ]);
   assert.deepEqual(cards.find((c) => c.runId === 'imp-running')?.target, { type: 'task', kind: 'import' });
+  assert.deepEqual(cards.find((c) => c.runId === 'foreign-running')?.target, { type: 'task', kind: 'import', payload: { foreign: true } });
   assert.equal(cards.find((c) => c.runId === 'exp-done')?.target, null);
 });

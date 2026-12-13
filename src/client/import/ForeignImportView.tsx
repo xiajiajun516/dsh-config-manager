@@ -44,6 +44,7 @@ import { importStepperModel, type ImportStageKey } from '../../ui/import-stepper
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
 import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
+import { useOperationProgress } from '../common/feedback/use-operation-progress.ts'
 import { CopyButton } from '../common/primitives/CopyButton.tsx'
 import { SkeletonList } from '../common/feedback/Skeleton.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
@@ -177,6 +178,7 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
   const detectedRows = rows.filter((r) => r.found && !r.empty)
   const undetectedRows = rows.filter((r) => !r.found || r.empty)
   const selectedRow = rows.find((r) => r.id === selected) ?? null
+  const packProgress = useOperationProgress(api, 'foreign-import', importing)
   const stepperModel = importStepperModel(importing ? 'analyzing' : 'select')
   const stageLabelMap = foreignStageLabels(t)
   const currentStage = stepperModel.steps[stepperModel.index]!
@@ -493,7 +495,7 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
               <span>{selectedRow?.label ?? ''}</span>
             </span>
           </div>
-          <ProgressBar event={null} active t={uiT} />
+          <ProgressBar event={packProgress} active t={uiT} />
           <div className={css.hint}>{t('foreign.packing.hint')}</div>
         </SectionCard>
       )}

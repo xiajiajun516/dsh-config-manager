@@ -135,6 +135,10 @@ export interface RunPendingOptions {
     task: SyncTask,
     report: (event: SectionProgressEvent) => void,
   ) => (() => void) | undefined;
+  /** 时间节流刷盘间隔（毫秒），缺省 `PROGRESS_FLUSH_INTERVAL_MS`（400 ms）。 */
+  readonly progressFlushIntervalMs?: number;
+  /** 可注入时钟（测试控制节流窗口，缺省 `Date.now`）。 */
+  readonly now?: () => number;
 }
 
 export interface RunPendingReport {
@@ -208,6 +212,9 @@ interface ProgressReporter {
 /** 每次 flush 最多带多少行（与队列的 `TASK_LOG_MAX_LINES` 同量级，避免一次写太大）。 */
 export const PROGRESS_FLUSH_LINES = 25;
 
+/** 时间节流刷盘间隔：小分区（<25 对象）在首条之后按此间隔把最新 `done/total` 刷进队列，前端才能看到真实进度推进。 */
+export const PROGRESS_FLUSH_INTERVAL_MS = 400;
+
 function progressReporterOf(queue: TaskQueue): ProgressReporter | undefined {
   const candidate = queue as Partial<ProgressReporter>;
   if (typeof candidate.reportProgress !== 'function') return undefined;
@@ -277,7 +284,11 @@ export async function runPending(
     // 本任务的进度缓冲：只留「最近一次 done/total」+「尚未 flush 的新行」。
     let progress: SyncTask['progress'];
     const pendingLines: string[] = [];
-    const flush = async (): Promise<void> => {
+    const clock = options.now ?? Date.now;
+    const flushIntervalMs = options.progressFlushIntervalMs ?? PROGRESS_FLUSH_INTERVAL_MS;
+    let lastFlushAt = -Infinity;
+    let flushChain: Promise<void> = Promise.resolve();
+    const flushNow = async (): Promise<void> => {
       if (reporter === undefined) return;
       if (progress === undefined && pendingLines.length === 0) return;
       const lines = pendingLines.splice(0, pendingLines.length);
@@ -287,14 +298,22 @@ export async function runPending(
         ...(lines.length === 0 ? {} : { log: lines }),
       });
     };
+    const flush = (): Promise<void> => {
+      flushChain = flushChain.then(flushNow, flushNow);
+      return flushChain;
+    };
 
     const detach = options.attachProgress?.(task, (event) => {
       // `sectionId` 必须一起写回：分区粒度的 `done/total` 各自从 0 起算，丢了分区身份，
       // 界面只能把多个分区的计数当成一条进度条（会回跳），也画不出分区 badge。
       progress = { done: event.done, total: event.total, sectionId: event.sectionId };
       if (event.line !== undefined) pendingLines.push(event.line);
-      // 到量就 flush 一次（不在这里 await：回调是同步签名；下一次 await 点会把它排空）。
-      if (pendingLines.length >= PROGRESS_FLUSH_LINES) void flush();
+      // 首条立即刷盘、到量或到时间节流点再刷一次（不在这里 await，靠 flushChain 串行排空）。
+      const nowMs = clock();
+      if (pendingLines.length >= PROGRESS_FLUSH_LINES || nowMs - lastFlushAt >= flushIntervalMs) {
+        lastFlushAt = nowMs;
+        void flush();
+      }
     });
 
     try {

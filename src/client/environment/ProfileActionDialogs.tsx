@@ -1,7 +1,10 @@
 import type { ChangeEvent } from 'react'
 import { redact } from '../../security/redaction.ts'
+import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { Badge, Banner, Button, Checkbox } from '../common/primitives/ui.tsx'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
+import { useOperationProgress } from '../common/feedback/use-operation-progress.ts'
 import { Skeleton } from '../common/feedback/Skeleton.tsx'
 import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
 import { Modal } from '../common/primitives/Modal.tsx'
@@ -13,16 +16,18 @@ import { copyText, type EnvironmentProfilesController } from './use-environment-
 import css from '../config-manager.module.css'
 
 export interface ProfileActionDialogsProps {
+  api: ConfigManagerApi
   ctrl: EnvironmentProfilesController
   t: TranslateNS<'config-manager'>
 }
 
-export function ProfileActionDialogs({ ctrl, t }: ProfileActionDialogsProps) {
+export function ProfileActionDialogs({ api, ctrl, t }: ProfileActionDialogsProps) {
   const {
     state, detail, detailLoading, detailError, patch, closeDetail,
     renameTarget, deleteTarget, stopTarget, copyTarget,
     doDuplicate, doRename, doStop, doDelete,
   } = ctrl
+  const copyProgress = useOperationProgress(api, 'profile-copy', state.copying)
 
   return (
     <>
@@ -133,6 +138,7 @@ export function ProfileActionDialogs({ ctrl, t }: ProfileActionDialogsProps) {
         {copyTarget !== null && !copyTarget.hasNodeModules && (
           <div className={css.cellMeta}>{t('profiles.duplicate.onlyManifest')}</div>
         )}
+        {state.copying && <ProgressBar event={copyProgress} active t={api.t} />}
         {state.error !== null && <span className={css.formError}>{state.error}</span>}
       </ConfirmDialog>
 
@@ -154,6 +160,7 @@ export function ProfileActionDialogs({ ctrl, t }: ProfileActionDialogsProps) {
             aria-label={t('profiles.renameTitle')}
             onChange={(e: ChangeEvent<HTMLInputElement>) => { patch({ renameValue: e.target.value }) }}
           />
+          {state.renaming && <ProgressBar event={null} active t={api.t} />}
           {state.error !== null && <span className={css.formError}>{state.error}</span>}
         </ConfirmDialog>
       )}
@@ -170,7 +177,9 @@ export function ProfileActionDialogs({ ctrl, t }: ProfileActionDialogsProps) {
         busy={state.stopping !== null}
         onConfirm={() => { if (stopTarget !== null) doStop(stopTarget) }}
         onCancel={() => { patch({ stopTargetName: null, error: null }) }}
-      />
+      >
+        {state.stopping !== null && <ProgressBar event={null} active t={api.t} />}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={deleteTarget !== null}
@@ -192,6 +201,7 @@ export function ProfileActionDialogs({ ctrl, t }: ProfileActionDialogsProps) {
             label={t('profiles.deleteCurrentConfirm')}
           />
         )}
+        {state.deleting && <ProgressBar event={null} active t={api.t} />}
         {state.error !== null && <span className={css.formError}>{state.error}</span>}
       </ConfirmDialog>
     </>

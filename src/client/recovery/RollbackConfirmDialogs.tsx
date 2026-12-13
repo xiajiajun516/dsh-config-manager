@@ -1,5 +1,7 @@
 import type { TranslateNS } from '../client-types.ts'
+import { liveUiT } from '../../ui/i18n.ts'
 import { Checkbox } from '../common/primitives/ui.tsx'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
 import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
 import type { RollbackLedgerController } from './use-rollback-ledger.ts'
 
@@ -27,7 +29,9 @@ export function RollbackConfirmDialogs({ ctrl, t }: RollbackConfirmDialogsProps)
         busy={busy}
         onConfirm={rewind}
         onCancel={() => { setConfirmOpen(false) }}
-      />
+      >
+        {busy && <ProgressBar event={null} active t={liveUiT} />}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={cleanupOpen}
@@ -46,6 +50,7 @@ export function RollbackConfirmDialogs({ ctrl, t }: RollbackConfirmDialogsProps)
           onChange={setCleanupGuards}
           label={t('rollback.cleanup.includeGuards')}
         />
+        {cleanupBusy && <ProgressBar event={null} active t={liveUiT} />}
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -58,7 +63,9 @@ export function RollbackConfirmDialogs({ ctrl, t }: RollbackConfirmDialogsProps)
         busy={busy}
         onConfirm={remove}
         onCancel={() => { setDeleteTarget(null) }}
-      />
+      >
+        {busy && <ProgressBar event={null} active t={liveUiT} />}
+      </ConfirmDialog>
     </>
   )
 }

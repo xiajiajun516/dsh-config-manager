@@ -13,6 +13,7 @@ import { Badge, Banner, Button, Empty, IconButton, StatusDot } from '../common/p
 import { SectionCard } from '../common/layout/index.ts'
 import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
 import { MoreMenu } from '../common/primitives/MoreMenu.tsx'
 import { SkeletonList } from '../common/feedback/Skeleton.tsx'
 import { Select } from '../common/primitives/Select.tsx'
@@ -108,6 +109,11 @@ export function EnvironmentProfilesView({ api, t, ctrl }: EnvironmentProfilesVie
               </div>
             </>
           )}
+        </Banner>
+      )}
+      {state.launching !== null && (
+        <Banner kind="info">
+          <ProgressBar event={{ stage: 'switching-profile', detail: state.launching }} active t={api.t} />
         </Banner>
       )}
       {launch !== null && launchState(launch) !== 'ready' && (
@@ -302,7 +308,7 @@ export function EnvironmentProfilesView({ api, t, ctrl }: EnvironmentProfilesVie
         </>
       )}
 
-      <ProfileActionDialogs ctrl={ctrl} t={t} />
+      <ProfileActionDialogs api={api} ctrl={ctrl} t={t} />
 
       {state.error !== null && renameTarget === null && deleteTarget === null && copyTarget === null && (
         <Banner kind="error">{state.error}</Banner>

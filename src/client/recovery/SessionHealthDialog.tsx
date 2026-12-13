@@ -47,6 +47,7 @@ import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recove
 import { formatRecoveryTime } from './recovery-view.ts'
 import { SessionLayoutSection } from './SessionLayoutSection.tsx'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
 import css from '../config-manager.module.css'
 
 /**
@@ -130,6 +131,7 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
    * 没有任何反馈会被当成「点了没反应」而反复点击。
    */
   const [zipBusy, setZipBusy] = useState<string | null>(null)
+  const [batchProgress, setBatchProgress] = useState<{ step: number; total: number; detail: string } | null>(null)
   /** 触发一次 ZIP 下载；**失败必须显式报告**（绝不静默）。 */
   const downloadZip = (sessionId: string): void => {
     if (zipBusy !== null) return
@@ -195,59 +197,68 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
     const results: SessionRepairBatchEntryView[] = []
     const done: string[] = []
     const outcome = await withRecoveryWrite(WRITE_KEY.sessionRepairAll, async () => {
-      for (const unitId of targets) {
-        try {
-          const plan = await recoveryApi.repairSession(unitId, false)
-          if (!plan.ok) {
+      let processed = 0
+      setBatchProgress({ step: 0, total: targets.length, detail: targets[0] ?? '' })
+      try {
+        for (const unitId of targets) {
+          try {
+            const plan = await recoveryApi.repairSession(unitId, false)
+            if (!plan.ok) {
+              failed += 1
+              results.push(sessionRepairBatchEntry({
+                unitId,
+                sessionId: plan.sessionId ?? unitId,
+                ok: false,
+                ...(plan.reason !== undefined ? { reason: plan.reason } : {}),
+              }))
+              continue
+            }
+            if (plan.lossy === true) {
+              // 有损（截断）绝不批量代做 —— 逐条确认是硬约束，这里如实说明「需要你逐条确认」
+              failed += 1
+              results.push(sessionRepairBatchEntry({ unitId, sessionId: plan.sessionId ?? unitId, ok: false, reason: 'lossy-required', lossy: true }))
+              continue
+            }
+            const applied = await recoveryApi.repairSession(unitId, true, plan.expect)
+            if (applied.ok) {
+              ok += 1
+              done.push(unitId)
+              results.push(sessionRepairBatchEntry({
+                unitId,
+                sessionId: applied.sessionId ?? unitId,
+                ok: true,
+                droppedRows: applied.droppedRows ?? 0,
+                ...(applied.verify !== undefined ? { verify: applied.verify } : {}),
+                ...(applied.rolledBack !== undefined ? { rolledBack: applied.rolledBack } : {}),
+              }))
+            } else {
+              failed += 1
+              // A2-F1：失败分支与成功分支**同源**搬运 —— verify-failed 必带 verify，
+              // rolledBack===false（自动回滚未成功）是危险态，必须在批量视图里可见。
+              results.push(sessionRepairBatchEntry({
+                unitId,
+                sessionId: applied.sessionId ?? unitId,
+                ok: false,
+                ...(applied.reason !== undefined ? { reason: applied.reason } : {}),
+                ...(applied.verify !== undefined ? { verify: applied.verify } : {}),
+                ...(applied.rolledBack !== undefined ? { rolledBack: applied.rolledBack } : {}),
+              }))
+            }
+          } catch (err) {
             failed += 1
             results.push(sessionRepairBatchEntry({
               unitId,
-              sessionId: plan.sessionId ?? unitId,
+              sessionId: unitId,
               ok: false,
-              ...(plan.reason !== undefined ? { reason: plan.reason } : {}),
+              transportError: err instanceof Error ? err.message : String(err),
             }))
-            continue
+          } finally {
+            processed += 1
+            setBatchProgress({ step: processed, total: targets.length, detail: unitId })
           }
-          if (plan.lossy === true) {
-            // 有损（截断）绝不批量代做 —— 逐条确认是硬约束，这里如实说明「需要你逐条确认」
-            failed += 1
-            results.push(sessionRepairBatchEntry({ unitId, sessionId: plan.sessionId ?? unitId, ok: false, reason: 'lossy-required', lossy: true }))
-            continue
-          }
-          const applied = await recoveryApi.repairSession(unitId, true, plan.expect)
-          if (applied.ok) {
-            ok += 1
-            done.push(unitId)
-            results.push(sessionRepairBatchEntry({
-              unitId,
-              sessionId: applied.sessionId ?? unitId,
-              ok: true,
-              droppedRows: applied.droppedRows ?? 0,
-              ...(applied.verify !== undefined ? { verify: applied.verify } : {}),
-              ...(applied.rolledBack !== undefined ? { rolledBack: applied.rolledBack } : {}),
-            }))
-          } else {
-            failed += 1
-            // A2-F1：失败分支与成功分支**同源**搬运 —— verify-failed 必带 verify，
-            // rolledBack===false（自动回滚未成功）是危险态，必须在批量视图里可见。
-            results.push(sessionRepairBatchEntry({
-              unitId,
-              sessionId: applied.sessionId ?? unitId,
-              ok: false,
-              ...(applied.reason !== undefined ? { reason: applied.reason } : {}),
-              ...(applied.verify !== undefined ? { verify: applied.verify } : {}),
-              ...(applied.rolledBack !== undefined ? { rolledBack: applied.rolledBack } : {}),
-            }))
-          }
-        } catch (err) {
-          failed += 1
-          results.push(sessionRepairBatchEntry({
-            unitId,
-            sessionId: unitId,
-            ok: false,
-            transportError: err instanceof Error ? err.message : String(err),
-          }))
         }
+      } finally {
+        setBatchProgress(null)
       }
     })
     // 被全局互斥拒绝（另一个写盘动作在飞）：任务体没跑，绝不把「零结果」当成「跑完了零失败」。
@@ -305,6 +316,13 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
   const bodyContent = (
     <>
           {zipHint !== null && <Banner kind="warn">{zipHint}</Banner>}
+          {anyWrite && (
+            <ProgressBar
+              event={batchProgress !== null ? { stage: 'recovering', ...batchProgress } : null}
+              active
+              t={api.t}
+            />
+          )}
 
           {phase === 'error' && <Banner kind="error">{error ?? t('common.unknownError')}</Banner>}
 

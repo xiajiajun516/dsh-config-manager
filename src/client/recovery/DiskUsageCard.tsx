@@ -24,6 +24,8 @@ import { redact } from '../../security/redaction.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { DiskUsageReport } from '../../core/disk-usage.ts'
 import { Badge, Banner, Button, Card, Checkbox, IconButton } from '../common/primitives/ui.tsx'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
+import { useOperationProgress } from '../common/feedback/use-operation-progress.ts'
 import { SkeletonRows } from '../common/feedback/Skeleton.tsx'
 import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
 import { RefreshIcon } from '../common/primitives/Icon.tsx'
@@ -46,6 +48,7 @@ export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false }: D
   const [report, setReport] = useState<DiskUsageReport | null>(null)
   const writeKeys = useRecoveryWriteKeys()
   const cleanupBusy = writeKeys.includes(WRITE_KEY.diskCleanup)
+  const cleanupProgress = useOperationProgress(api, 'disk-usage-cleanup', cleanupBusy)
   /** 族级互斥（env-I11）：只有本族（`disk`）在飞才挡刷新与清理；别的族写的是别的持久态，不挡这张卡。 */
   const busy = cleanupBusy
   const [includeExpired, setIncludeExpired] = useState(false)
@@ -186,6 +189,7 @@ export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false }: D
           {cleanupBusy ? t('diskUsage.clean.cleaning') : t('diskUsage.clean.now')}
         </Button>
       </div>
+      {cleanupBusy && <ProgressBar event={cleanupProgress} active t={t} />}
     </>
   )
 

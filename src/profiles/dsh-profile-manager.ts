@@ -298,7 +298,10 @@ export class DshProfileManager {
   async copy(
     name: string,
     newName: string,
-    opts: { includeNodeModules?: boolean } = {},
+    opts: {
+      includeNodeModules?: boolean
+      onProgress?: (info: { done: number; total: number; detail: string }) => void
+    } = {},
   ): Promise<{ meta: DshProfileMeta; warnings: DshProfileCopyWarning[]; durationMs: number }> {
     const reason = checkProfileName(newName)
     if (reason !== null) throw new DshProfileError(reason)
@@ -322,12 +325,19 @@ export class DshProfileManager {
       // 档案列表 / 恢复面板辨识并物理删除；不留标记的话它既不在列表里、删除又报 notFound。
       this.writeCopyMarker(destDir, marker)
       const entries = await readdir(srcDir, { withFileTypes: true })
-      for (const entry of entries) {
-        // node_modules 与 DSH 投影出来的 .dsh-module-fallback 同进同出（后者的链接都指向前者）
-        if (!includeNodeModules && (entry.name === NODE_MODULES_DIR || entry.name === MODULE_FALLBACK_DIR)) continue
+      // node_modules 与 DSH 投影出来的 .dsh-module-fallback 同进同出（后者的链接都指向前者）
+      const toCopy = entries.filter(
+        (entry) => includeNodeModules || (entry.name !== NODE_MODULES_DIR && entry.name !== MODULE_FALLBACK_DIR),
+      )
+      const total = toCopy.length + 1
+      let done = 0
+      opts.onProgress?.({ done: 0, total, detail: toCopy[0]?.name ?? 'package.json' })
+      for (const entry of toCopy) {
         await cp(join(srcDir, entry.name), join(destDir, entry.name), {
           recursive: true, verbatimSymlinks: true, force: false, errorOnExist: false,
         })
+        done += 1
+        opts.onProgress?.({ done, total, detail: entry.name })
       }
       await this.relinkCopiedTree(srcDir, destDir)
       const manifest = this.readManifestObject(destDir)
@@ -335,6 +345,7 @@ export class DshProfileManager {
         manifest['name'] = `dsh-profile-${newName}`
         atomicWriteFileSync(join(destDir, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o644 })
       }
+      opts.onProgress?.({ done: total, total, detail: 'package.json' })
     } catch (error) {
       // 回滚失败 ≠ 放任孤儿：rollbackCopiedProfileDir 把标记留到最后，并在「目录还在、标记没了」时补写标记
       // —— 残留目录因此仍能被 listIncompleteCopies() 扫到，并能经 remove()（UI 的「删除残留副本」）删掉。

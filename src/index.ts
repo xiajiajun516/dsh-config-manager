@@ -84,7 +84,7 @@ import { enterRescueMode, exitRescueMode, rescueAppliedInThisProcess, rescueMode
 import { auditBootSafety, type BootSafetyReport } from './core/boot-safety.ts'
 import { createRecoveryOrchestrator, type RecoveryExecutorFns } from './core/recovery-orchestrator.ts'
 import { JournalStore } from './core/journal.ts'
-import { RunRegistry } from './core/run-registry.ts'
+import { RunRegistry, appendCurrentOperationLog, updateCurrentOperation } from './core/run-registry.ts'
 import { registerModelTools } from './core/model-tools.ts'
 import { msgOf, zhMsg, type MsgFunc } from './core/messages.ts'
 import { readService } from './core/host-service.ts'
@@ -1621,7 +1621,24 @@ function makeRoutes(deps: RoutesDeps): {
       syncRootDir,
       syncScope,
       syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work') }) }),
-      syncV2Run: createSyncV2RunHost({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }), onV2Active: () => scheduler.stop() }),
+      syncV2Run: createSyncV2RunHost({
+        syncDir,
+        adapters,
+        host,
+        credentials,
+        gitWorkdir: join(syncDir, 'v2', 'work'),
+        scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }),
+        onV2Active: () => scheduler.stop(),
+        onProgress: (event) => {
+          updateCurrentOperation(runs, {
+            section: event.sectionId,
+            item: event.done,
+            itemTotal: event.total,
+            detail: event.line ?? event.sectionId,
+          })
+          if (event.line !== undefined) appendCurrentOperationLog(runs, event.line)
+        },
+      }),
       // issue #79：工作副本自检（只读，挂在 /sync/status）与显式重建（写动作，走 mutation gate）。
       // 路由只传 repoUrl/mode —— 路径、凭据与 git 调用口径都留在宿主这一处。
       syncWorkDir: {

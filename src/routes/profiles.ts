@@ -11,6 +11,7 @@ import { engineMsg } from './messages.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { writeProfileError } from './route-support.ts'
+import { updateCurrentOperation } from '../core/run-registry.ts'
 import { DSH_PROFILE_TEMPLATES, DshProfileError } from '../profiles/index.ts'
 import type { DshProfileCopyResult, DshProfileRunningView, DshProfilesSnapshot } from '../profiles/index.ts'
 
@@ -20,6 +21,7 @@ export function profileRoutes(env: RoutesEnv): WebRoute[] {
     profileLauncher,
     profileRuntime,
     profiles,
+    runs,
     tryAppendHistory,
     withMutationGate,
   } = env
@@ -164,6 +166,9 @@ export function profileRoutes(env: RoutesEnv): WebRoute[] {
       try {
         const { meta, warnings, durationMs } = await profiles.copy(name, newName, {
           includeNodeModules: body['includeNodeModules'] !== false,
+          onProgress: ({ done, total, detail }) => {
+            updateCurrentOperation(runs, { item: done, itemTotal: total, detail })
+          },
         })
         const copy: DshProfileCopyResult = {
           name: meta.name,

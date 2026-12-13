@@ -164,6 +164,8 @@ export const zh = {
   // 失败条的「看详情」：滚到操作日志（受控 scrollTop，不是 scrollIntoView）
   'syncflow.alertShowLog': '看详情',
   'syncflow.syncing': '正在同步…',
+  'syncflow.pushing': '正在推送…',
+  'syncflow.retrying': '正在重试未落地分区…',
   // 阶段文案：一键同步先拉远端快照做只读合并预览（最慢的一步），必须有可见反馈
   'syncflow.checkingRemote': '正在检查远端变更…',
   // 冲突项的三方对比标签（2026-12-05 用户要求恢复：整文件级冲突只看「修改」二字判不出该选哪边）
@@ -1032,6 +1034,8 @@ export const en: Record<keyof typeof zh, string> = {
   // "Details" on the failure banner: scrolls to the operation log (controlled scrollTop)
   'syncflow.alertShowLog': 'Details',
   'syncflow.syncing': 'Syncing…',
+  'syncflow.pushing': 'Pushing…',
+  'syncflow.retrying': 'Retrying unlanded sections…',
   'syncflow.checkingRemote': 'Checking remote changes…',
   // Three-way labels for conflict items (restored 2026-12-05)
   'syncflow.conflictLocal': 'Local',

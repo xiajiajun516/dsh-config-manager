@@ -92,6 +92,8 @@ export interface SyncV2RuntimeOptions {
   readonly observerFactory?: (spec: ProviderSpec, objectsPrefix: string) => CapabilityAwareObserver | undefined
   /** 测试注入：本机分区面（缺省由 v1 适配器构造）。 */
   readonly local?: LocalSectionSource
+  /** 可选实时进度回调（供宿主 `RunRegistry` 同步刷新「运行中」页面进度条与日志）。 */
+  readonly onProgress?: (event: SectionProgressEvent) => void
 }
 
 /** 一次同步意图（通道由运行时决定，调用方只说「哪些分区」）。 */
@@ -367,7 +369,10 @@ const groups = makeSyncV2Groups({
     onPathConverged: async (path) => {
       await conflictStore.resolve(path)
     },
-    onProgress: (event) => activeProgress?.(event),
+    onProgress: (event) => {
+      activeProgress?.(event)
+      options.onProgress?.(event)
+    },
     onNotice: (notice) => activeNotices?.add(notice),
     // BUG-04：删除判定的事实来源只能是「执行前捕获的已提交远端清单」（DD-05）。
     // 用 getter 而不是值：组/执行器在装配期就建好，而事实是**每轮**才有的。

@@ -37,6 +37,7 @@ import {
   detectForeignSources,
 } from '../foreign/registry.ts'
 import { redact } from '../security/redaction.ts'
+import { trackOperation, updateCurrentOperation } from '../core/run-registry.ts'
 import type { Platform } from '../schema/types.ts'
 import { endpoint, requireJsonObject, writeJson } from './kit.ts'
 import type { WebRoute } from './kit.ts'
@@ -82,7 +83,7 @@ const PLUGIN_VERSION = resolvePluginVersion()
  * 不同：CLI 拿不到版本，只能如实报码。
  */
 export function foreignRoutes(env: RoutesEnv): WebRoute[] {
-  const { host, roots, tmpDir } = env
+  const { host, roots, runs, tmpDir } = env
   return [
     // ---------------------------------------------------- foreign-sources
     // 六个来源的本机检测结果（found / 命中的相对位置 / 机器码）；未安装是正常状态，不是错误。
@@ -148,86 +149,92 @@ export function foreignRoutes(env: RoutesEnv): WebRoute[] {
         targetSessionFormatVersion: host.sessionFormatVersion,
       })
 
-      let result
-      let detection
-      try {
-        detection = await source.detect(ctx)
-        result = await source.build(ctx)
-      } catch (error) {
-        writeJson(res, 500, { error: redact(error instanceof Error ? error.message : String(error)) })
-        return
-      }
+      await trackOperation(runs, 'foreign-import', async () => {
+        let result
+        let detection
+        try {
+          updateCurrentOperation(runs, { item: 0, itemTotal: 3, detail: source.id })
+          detection = await source.detect(ctx)
+          updateCurrentOperation(runs, { item: 1, itemTotal: 3, detail: source.id })
+          result = await source.build(ctx)
+        } catch (error) {
+          writeJson(res, 500, { error: redact(error instanceof Error ? error.message : String(error)) })
+          return
+        }
 
-      // 空结果**绝不静默成功**：自检能过，但用户拿到的是一个什么都没有的包（与 CLI 同口径）。
-      if (result.sections.length === 0) {
-        writeJson(res, 400, {
-          error: 'nothing to import: the source has no convertible configuration on this machine',
-          code: FOREIGN_IMPORT_EMPTY_CODE,
-          skipped: result.skipped,
-        })
-        return
-      }
+        // 空结果**绝不静默成功**：自检能过，但用户拿到的是一个什么都没有的包（与 CLI 同口径）。
+        if (result.sections.length === 0) {
+          writeJson(res, 400, {
+            error: 'nothing to import: the source has no convertible configuration on this machine',
+            code: FOREIGN_IMPORT_EMPTY_CODE,
+            skipped: result.skipped,
+          })
+          return
+        }
 
-      const outPath = path.join(tmpDir, `foreign-${source.id}-${randomBytes(6).toString('hex')}.zip`)
-      try {
-        await fs.mkdir(tmpDir, { recursive: true })
-        await writeForeignBundle({
-          result,
-          outPath,
-          exporterVersion: PLUGIN_VERSION,
-          // 包是为「现在导入到本机」合成的 → 目标机 DSH 版本；读不到就如实标注，绝不谎报
-          dshVersion: host.dshVersion ?? 'unknown',
-          platform: process.platform as Platform,
-          arch: process.arch,
-        })
-      } catch (error) {
-        // 失败即清理半成品（不留孤儿 ZIP 占着 tmp）
-        await fs.rm(outPath, { force: true }).catch(() => undefined)
-        writeJson(res, 500, { error: redact(error instanceof Error ? error.message : String(error)) })
-        return
-      }
+        const outPath = path.join(tmpDir, `foreign-${source.id}-${randomBytes(6).toString('hex')}.zip`)
+        try {
+          updateCurrentOperation(runs, { item: 2, itemTotal: 3, detail: source.id })
+          await fs.mkdir(tmpDir, { recursive: true })
+          await writeForeignBundle({
+            result,
+            outPath,
+            exporterVersion: PLUGIN_VERSION,
+            // 包是为「现在导入到本机」合成的 → 目标机 DSH 版本；读不到就如实标注，绝不谎报
+            dshVersion: host.dshVersion ?? 'unknown',
+            platform: process.platform as Platform,
+            arch: process.arch,
+          })
+          updateCurrentOperation(runs, { item: 3, itemTotal: 3, detail: source.id })
+        } catch (error) {
+          // 失败即清理半成品（不留孤儿 ZIP 占着 tmp）
+          await fs.rm(outPath, { force: true }).catch(() => undefined)
+          writeJson(res, 500, { error: redact(error instanceof Error ? error.message : String(error)) })
+          return
+        }
 
-      /**
-       * 自检：产物必须落在受控暂存根内。**写出去之前就多一道判定** ——
-       * 这条断言的价值不是「防注入」（tmpDir 是我们自己拼的），而是把
-       * 「受控目录约定」变成**运行期不变量**：将来有人改成别的目录，这里立刻红。
-       */
-      if (!isInsideStaging(outPath, roots)) {
-        await fs.rm(outPath, { force: true }).catch(() => undefined)
-        writeJson(res, 500, { error: 'bundle path escaped the controlled staging area' })
-        return
-      }
-
-      let sizeBytes = 0
-      try {
-        sizeBytes = (await fs.stat(outPath)).size
-      } catch {
-        // 体积只是展示信息，读不到不影响导入（不谎报 0：留给客户端按「未知」处理）
-      }
-
-      writeJson(res, 200, {
-        zipPath: outPath,
-        name: path.basename(outPath),
-        source: source.id,
-        labelKey: source.labelKey,
-        sizeBytes,
-        // 分区与计数：GUI 据此显示「将导入什么」（全部是机器可读的计数，不含任何配置值）
-        sections: result.sections.map((s) => s.sectionId),
-        counts: result.counts,
-        // 未迁移项：只有机器码 + 位置名 + 条数（**没有任何配置值**）
-        skipped: result.skipped,
-        // 凭据只给**引用名**（形如 mcp:gitnexus:GITHUB_TOKEN）：导入后由用户在 DSH 里补录
-        credentialRefs: result.credentialRefs,
         /**
-         * 溯源块（**additive**）：来源标识 / 读取位置 / 项目根 / 插件元数据 / 跳过聚合 /
-         * 凭据引用名 —— 界面据此让用户核对「这包从哪来」（同一位也写进 manifest.foreign）。
-         * 翻译层没给 origin 时该键**不出现**（JSON.stringify 丢弃 undefined）⇒ 旧响应逐字不变。
+         * 自检：产物必须落在受控暂存根内。**写出去之前就多一道判定** ——
+         * 这条断言的价值不是「防注入」（tmpDir 是我们自己拼的），而是把
+         * 「受控目录约定」变成**运行期不变量**：将来有人改成别的目录，这里立刻红。
          */
-        origin: result.origin,
-        /** 检测到的本机位置（相对 home），供界面显示「从哪儿读的」 */
-        detectedPaths: detection.paths,
-        conflictPolicy: FOREIGN_CONFLICT_POLICY,
-      })
+        if (!isInsideStaging(outPath, roots)) {
+          await fs.rm(outPath, { force: true }).catch(() => undefined)
+          writeJson(res, 500, { error: 'bundle path escaped the controlled staging area' })
+          return
+        }
+
+        let sizeBytes = 0
+        try {
+          sizeBytes = (await fs.stat(outPath)).size
+        } catch {
+          // 体积只是展示信息，读不到不影响导入（不谎报 0：留给客户端按「未知」处理）
+        }
+
+        writeJson(res, 200, {
+          zipPath: outPath,
+          name: path.basename(outPath),
+          source: source.id,
+          labelKey: source.labelKey,
+          sizeBytes,
+          // 分区与计数：GUI 据此显示「将导入什么」（全部是机器可读的计数，不含任何配置值）
+          sections: result.sections.map((s) => s.sectionId),
+          counts: result.counts,
+          // 未迁移项：只有机器码 + 位置名 + 条数（**没有任何配置值**）
+          skipped: result.skipped,
+          // 凭据只给**引用名**（形如 mcp:gitnexus:GITHUB_TOKEN）：导入后由用户在 DSH 里补录
+          credentialRefs: result.credentialRefs,
+          /**
+           * 溯源块（**additive**）：来源标识 / 读取位置 / 项目根 / 插件元数据 / 跳过聚合 /
+           * 凭据引用名 —— 界面据此让用户核对「这包从哪来」（同一位也写进 manifest.foreign）。
+           * 翻译层没给 origin 时该键**不出现**（JSON.stringify 丢弃 undefined）⇒ 旧响应逐字不变。
+           */
+          origin: result.origin,
+          /** 检测到的本机位置（相对 home），供界面显示「从哪儿读的」 */
+          detectedPaths: detection.paths,
+          conflictPolicy: FOREIGN_CONFLICT_POLICY,
+        })
+      }, () => (res.statusCode >= 400 ? `HTTP ${res.statusCode}` : null))
     }),
   ]
 }

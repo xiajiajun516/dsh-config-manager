@@ -61,7 +61,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         loadError={state.loadError}
         busy={state.busy}
         workdirBusy={workdirWaiting}
-        syncPhase={syncPhase}
+        syncPhase={channel === state.channel ? syncPhase : null}
         githubBusy={githubBusy}
         progress={liveProgress.progress}
         onCancelSync={liveProgress.taskId === null ? undefined : liveProgress.cancel}

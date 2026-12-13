@@ -6,6 +6,7 @@
  */
 
 import { endpoint, queryParam, readJsonBody, writeJson } from './kit.ts'
+import { updateCurrentOperation } from '../core/run-registry.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { deleteBackupFile, isValidBackupFileName, listBackupFiles } from '../sync/backup-files.ts'
@@ -162,6 +163,7 @@ export function clearDiskUsageCache(): void {
 async function runDiskUsageCleanup(env: RoutesEnv, categories: readonly DiskUsageCleanCategory[]): Promise<Record<string, unknown>> {
   const dirs = diskUsageDirsOf(env)
   const { policy } = await diskUsagePolicyOf(env)
+  updateCurrentOperation(env.runs, { item: 0, itemTotal: 3, detail: 'scan' })
   const before = await scanDiskUsage({ dirs, policy })
   const wantsTmpMarket = categories.includes('tmp')
   const wantsExpiredExports = categories.includes('expired-exports')
@@ -170,6 +172,7 @@ async function runDiskUsageCleanup(env: RoutesEnv, categories: readonly DiskUsag
   //（即使有过期项 —— 否则界面写着「只清缓存」却删掉用户的备份）
   const sections: CacheCleanupSection[] = wantsTmpMarket ? ['tmp', 'marketCache', 'marketWork'] : []
   if (wantsExpiredExports) sections.push('exports')
+  updateCurrentOperation(env.runs, { item: 1, itemTotal: 3, detail: categories.join(',') })
   const result = await cleanupCaches({
     tmpDir: dirs.tmpDir,
     exportsDir: dirs.exportsDir,
@@ -192,7 +195,9 @@ async function runDiskUsageCleanup(env: RoutesEnv, categories: readonly DiskUsag
   }
   // 分区级释放量 = 清理前后该子区体积之差（比 result 的计数更贴用户看到的数字）；
   // 目录删空时 freedBytes（旧语义）恒为 0，所以界面/回执一律用这个差值。
+  updateCurrentOperation(env.runs, { item: 2, itemTotal: 3, detail: 'rescan' })
   const after = await scanDiskUsage({ dirs, policy })
+  updateCurrentOperation(env.runs, { item: 3, itemTotal: 3, detail: 'done' })
   const freedByArea: Partial<Record<DiskUsageArea, number>> = {}
   for (const section of result.sections) {
     const area = sectionToArea[section]

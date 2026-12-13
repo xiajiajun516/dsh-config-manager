@@ -132,7 +132,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
 
   const navigateRunCard = (target: RunCardTarget): void => {
     if (target.type === 'task') {
-      openTask(target.kind)
+      openTask(target.kind, target.payload)
       return
     }
     runStore.patch({

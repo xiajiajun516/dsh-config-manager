@@ -65,7 +65,7 @@ test('K-04 活动条与卡片把进度接上，且没有进度时只说「正在
   assert.match(BAR, /progress\?: \{ readonly done: number; readonly total: number \} \| null/)
   assert.match(CARD, /<SyncActivityBar phase=\{syncPhase\} t=\{t\} progress=\{progress\} onCancel=\{onCancelSync\}/)
   assert.match(CARD, /cancelling=\{cancelPending\}/, '取消在飞时按钮要转「正在取消…」')
-  assert.match(PANEL, /useSyncV2LiveProgress\(api, state\.busy === 'sync', ?\{/)
+  assert.match(PANEL, /useSyncV2LiveProgress\(api, state\.busy === 'sync' \|\| state\.busy === 'push', ?\{/)
   assert.match(PANEL, /onCancelSync=\{liveProgress\.taskId === null \? undefined : liveProgress\.cancel\}/)
   assert.match(PANEL, /cancelPending=\{liveProgress\.cancelling\}/)
 })
@@ -156,6 +156,8 @@ test('K-10 新键 zh/en 都在且非空', () => {
     'workdir.commitsUnreadable',
     // 2026-12-12：取消的在途反馈与如实结论
     'syncflow.cancelling',
+    'syncflow.pushing',
+    'syncflow.retrying',
     'toast.syncV2Cancelled',
     'toast.syncCancelFailed',
   ] as const
