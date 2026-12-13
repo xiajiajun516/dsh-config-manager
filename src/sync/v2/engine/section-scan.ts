@@ -12,7 +12,7 @@
  * 同步组落地后再补。
  */
 import type { ConfigAdapter, ExportOptions, ExportSection, HostContext } from '../../../core/types.ts'
-import type { SectionId } from '../../../schema/types.ts'
+import type { FilesSection, SectionId } from '../../../schema/types.ts'
 import { isFileSection, jsonPathOf } from '../../../schema/section-registry.ts'
 import { assertPluginDataSectionBytes, PLUGIN_DATA_SYNC_MAX_BYTES } from '../../plugin-data-limit.ts'
 import { resolveHomeBase } from '../migrate/home-base.ts'
@@ -127,6 +127,27 @@ export function canonicalJsonBytes(value: unknown): Uint8Array {
   return UTF8_ENCODER.encode(`${JSON.stringify(canonicalizeJsonValue(value), null, 2)}\n`)
 }
 
+/**
+ * 一次 `ExportSection` 里真正的文件条目（BUG-01）。
+ *
+ * 事实源是 `data.files`：`FileCollectionAdapter.export()` 返回
+ * `{ sectionId, data: { version: 1, files: [...] }, counts, warnings }`，ZIP 打包侧
+ * （`core/exporter.ts`）也是从 `section.data.files` 取的。顶层可选字段 `ExportSection.files`
+ * 在生产里**没有任何生产者**：只读它等于把所有文件类分区扫成 0 文件 —— 有基线时还会被 diff
+ * 判成「本机把这些文件都删了」，进而批量删除远端对象。因此以 `data.files` 为准，
+ * 顶层字段只作旧调用方 / 手工构造载荷的兼容回退（两者都缺 = 真的没有文件）。
+ */
+function fileEntriesOf(exported: ExportSection<unknown>): readonly { relativePath: string; data: Uint8Array }[] {
+  const data = exported.data as Partial<FilesSection> | null | undefined
+  const fromPayload = data !== null && typeof data === 'object' && Array.isArray(data.files) ? data.files : undefined
+  const legacy = exported.files
+  if (fromPayload === undefined) return legacy ?? []
+  if (legacy === undefined || legacy.length === 0) return fromPayload
+  // 两个位置都有条目（手工构造的载荷）：载荷是事实源，顶层只补载荷里没有的路径。
+  const seen = new Set(fromPayload.map((entry) => entry.relativePath))
+  return [...fromPayload, ...legacy.filter((entry) => !seen.has(entry.relativePath))]
+}
+
 /** 从一次 `adapter.export()` 提取该分区的全部 v2 对象（文件类 + JSON 类统一口径）。 */
 export function extractSectionObjects(
   sectionId: SectionId,
@@ -134,14 +155,14 @@ export function extractSectionObjects(
 ): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>()
   if (isFileSection(sectionId)) {
-    for (const entry of exported.files ?? []) files.set(entry.relativePath, entry.data)
+    for (const entry of fileEntriesOf(exported)) files.set(entry.relativePath, entry.data)
     return files
   }
   const jsonPath = jsonPathOf(sectionId)
   if (jsonPath !== null && exported.data !== undefined) {
     files.set(jsonPath, canonicalJsonBytes(exported.data))
   }
-  for (const entry of exported.files ?? []) {
+  for (const entry of fileEntriesOf(exported)) {
     if (!files.has(entry.relativePath)) files.set(entry.relativePath, entry.data)
   }
   return files
