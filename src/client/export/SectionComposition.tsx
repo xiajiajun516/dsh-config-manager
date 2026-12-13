@@ -10,6 +10,7 @@
 import type { SectionId } from '../../schema/types.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { formatBytes } from '../../ui/report.ts'
+import { PLUGIN_SECTION, pluginCountView } from '../../ui/plugin-count-view.ts'
 import css from '../config-manager.module.css'
 
 /**
@@ -53,6 +54,12 @@ export function SectionComposition({ sections, t, sectionLabel }: SectionComposi
            app-screens §13：零值不给状态色，用灰 —— 有内容但 0 条目的行（如 Prompts 0 条 / 26 B）
            保持正常色，因为它确实带着配置。 */
         const isEmptyRow = state === 'ready' && s.count === 0 && s.sizeBytes === 0
+        /* issue #177：「已安装(N)」含本插件自身，而本分区的 N 不含（适配器跳过 selfName，
+           见 src/adapters/plugins.ts:507）—— 差 1 不是丢插件。只给插件分区挂这句口径说明：
+           其它分区没有「排除自身」这回事，跟着加就是给每行都贴一句噪音。 */
+        const pluginNote = s.section === PLUGIN_SECTION && state === 'ready'
+          ? pluginCountView({ backupCount: s.count })
+          : null
         return (
           <div key={s.section} className={isEmptyRow ? `${css.sectionRow} ${css.sectionRowEmpty}` : css.sectionRow}>
             <span className={css.sectionName}>{sectionLabel?.(s.section) ?? s.section}</span>
@@ -61,6 +68,9 @@ export function SectionComposition({ sections, t, sectionLabel }: SectionComposi
                 <>
                   <span className={css.sectionCount}>{t('overview.sections.entries', { count: String(s.count) })}</span>
                   <span className={`${css.sectionSize} ${css.mono}`}>{formatBytes(s.sizeBytes)}</span>
+                  {pluginNote !== null && pluginNote.noteKey !== null
+                    ? <span className={css.hint}>{t(pluginNote.noteKey, pluginNote.noteParams)}</span>
+                    : null}
                 </>
               )
               : (

@@ -14,6 +14,8 @@ export const zh = {
   'overview.activity.copy': '复制',
   'overview.activity.redacted': '（文件名已脱敏）',
   'overview.sections.entries': '{count} 项',
+  // issue #177：备份的插件分区不含本插件自身（src/adapters/plugins.ts:507），市场「已安装」含它
+  'overview.sections.pluginsExcludesSelf': '插件数不含备份插件自身（{self}）：市场「已安装」的计数里包含它',
   'overview.nav.activity': '运行中',
   'overview.nav.about': '关于',
 } as const;
@@ -27,6 +29,8 @@ export const en: Record<keyof typeof zh, string> = {
   'overview.activity.copy': 'Copy',
   'overview.activity.redacted': '(filename redacted)',
   'overview.sections.entries': '{count} {count, plural, item|items}',
+  // issue #177: the backup plugin section excludes the backup plugin itself (src/adapters/plugins.ts:507)
+  'overview.sections.pluginsExcludesSelf': 'Excludes the backup plugin itself ({self}); the Market installed count includes it',
   'overview.nav.activity': 'Running',
   'overview.nav.about': 'About',
 };
