@@ -128,6 +128,26 @@ function parseDeletePluginsInput(raw: unknown): PluginSwitchInput {
   return { ok: false }
 }
 
+/**
+ * 档案名的来源（SYNC-SCOPE-01）。
+ *
+ * `'default'` 与其它三者语义完全不同：前三级是「有人告诉我们档案名」，`'default'` 是
+ * 「谁都没说，兜底成 web」。只有后者会让不同档案静默落到同一个 `.../sync` 作用域。
+ */
+export type ProfileNameSource = 'config' | 'profileContext' | 'env' | 'default'
+
+/**
+ * 从 `SyncScope` 上读出来源。
+ *
+ * 来源由宿主入口在构造 scope 时附加（`SyncScope` 的接口定义在只读文件，不为它改形状）。
+ * 读不到 / 值不合法 ⇒ `null`：**宁可不说，也不猜** —— 猜错会让界面误报「宿主没提供档案名」。
+ */
+export function profileSourceOf(scope: unknown): ProfileNameSource | null {
+  if (typeof scope !== 'object' || scope === null) return null
+  const raw = (scope as { profileSource?: unknown }).profileSource
+  return raw === 'config' || raw === 'profileContext' || raw === 'env' || raw === 'default' ? raw : null
+}
+
 export function syncRoutes(env: RoutesEnv): WebRoute[] {
   const {
     adapters,
@@ -320,6 +340,15 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
       // 「哪个档案 / 哪个进程 / 什么操作 / 已等多久 / 对方已持锁多久」带回来；界面据此说
       // 「另一个实例正在同步」，而不是把首页拖成 503。无锁 / 未配置地址 → null，绝不误报。
       workdirLock: workDir !== null && 'facts' in workDir ? (workDir.facts.busy ?? null) : null,
+      // SYNC-SCOPE-01：当前同步作用域（只读事实，无 IO）。
+      //  `profile` 是**归一后**的档案名，`syncDir` 原样透出（web → `.../sync`，其它 → `.../sync-profiles/<name>`）；
+      //  `source` 说明这个名字是「谁给的」—— 只有 `'default'` 是「谁都没说、兜底成 web」，
+      //  界面只该在这个值上提示「宿主未提供档案名」，profile 恰好叫 web 不算证据。
+      scope: {
+        profile: syncScope.profile,
+        syncDir,
+        source: profileSourceOf(syncScope),
+      },
     }
   }
   return [

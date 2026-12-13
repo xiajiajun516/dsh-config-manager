@@ -21,9 +21,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 
-import { syncRoutes } from './sync.ts';
+import { syncRoutes, profileSourceOf } from './sync.ts';
 import { routeSpecOf, type WebRoute } from './kit.ts';
 import { readSyncSelection, SYNC_SELECTION_FILE } from '../sync/sync-selection.ts';
+import { zhMsg } from '../core/messages.ts';
 
 const BASE = '/api/dsh-config-manager/sync/selection';
 
@@ -413,4 +414,44 @@ test('autosync-run-route：非法 transport 静默落 git（与 POST /sync/autos
       assert.deepEqual(calls, [{ channel: 'git', reason: 'unlanded-retry' }], '非法值必须落 git，不是别的通道');
     });
   });
+});
+
+/* ------------------------------------------------ SYNC-SCOPE-01：作用域来源 */
+
+/** 读 `GET /sync/status` 的返回体构造段（只做形状守卫：该端点需要完整 env，运行期取值另测）。 */
+function statusSource(): string {
+  return readFileSync(new URL('./sync.ts', import.meta.url), 'utf8');
+}
+
+test('SYNC-SCOPE-01 profileSourceOf：四种来源各认各的，非法/缺失一律 null（宁可不说也不猜）', () => {
+  for (const source of ['config', 'profileContext', 'env', 'default'] as const) {
+    assert.equal(profileSourceOf({ profileSource: source }), source, `${source} 必须被认出来`);
+  }
+  // 缺失 / 非法 / 非对象：一律 null —— 猜错会让界面误报「宿主没提供档案名」。
+  for (const bad of [{}, { profileSource: 'unknown' }, { profileSource: '' }, null, undefined, 'config', 42]) {
+    assert.equal(profileSourceOf(bad), null, `${JSON.stringify(bad)} 不该被放行`);
+  }
+});
+
+test('SYNC-SCOPE-01 status.scope 形状：profile / syncDir / source 三件齐全且取值有据', () => {
+  const src = statusSource();
+  // 三件必须同处一个 scope 对象里（缺任何一个，客户端就无法区分「真 web」与「兜底 web」）。
+  assert.match(src, /scope:\s*\{[\s\S]{0,300}?profile:\s*syncScope\.profile/);
+  assert.match(src, /scope:\s*\{[\s\S]{0,300}?syncDir,/);
+  assert.match(src, /scope:\s*\{[\s\S]{0,300}?source:\s*profileSourceOf\(syncScope\)/);
+  // 来源只能来自附加字段的读取，不许从路径/名字反推。
+  assert.doesNotMatch(src, /scope:\s*\{[\s\S]{0,300}?source:\s*['"]/, 'source 不许写死成字面量');
+});
+
+test('SYNC-SCOPE-01 兜底告警文案：含档案名 / 来源 / 作用域目录（不阻断启动，只留痕）', () => {
+  const text = zhMsg('sync.scope.profileFallback', {
+    profile: 'web',
+    source: 'default',
+    syncDir: '/home/u/.dsh/dsh-config-manager/sync',
+  });
+  assert.match(text, /未提供/, '要说清「宿主没提供档案名」');
+  assert.match(text, /web/, '要报兜底成了哪个档案');
+  assert.match(text, /default/, '要报来源，便于对照四级判定');
+  assert.match(text, /\/home\/u\/\.dsh\/dsh-config-manager\/sync/, '要报当前作用域目录');
+  assert.doesNotMatch(text, /\{profile\}|\{source\}|\{syncDir\}/, '占位不许漏填');
 });
