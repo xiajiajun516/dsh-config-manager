@@ -28,6 +28,23 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🔧 变更 · Changed
+
+- **内容选择树半选状态优化**：导出/导入等分区选择弹窗中，当仅选中部分子项时，父级复选框现在显示居中品牌色正方形点（对齐树选择器半选视觉），全选、部分选中与未选中三态一目了然。
+  **Improved indeterminate state in the content picker tree**: when only part of a subtree is selected in the export/import content picker modal, parent checkboxes now display a centered brand-colored square dot so checked, partially selected, and unchecked states are immediately distinguishable.
+
+- **环境页「健康」4 个下钻详情页布局统一优化**：布局归位、覆盖面体检、会话体检与工作区+会话回滚统一顶栏分隔线与右侧刷新/操作入口，消除重复标题与多层卡片嵌套；覆盖面体检升级为顶部指标摘要与单行翻页工具条，会话体检清理双倍留白并收起次级离线命令，明细表格与回滚分栏自适应填满画布剩余高度，消灭底部空洞。
+  **Unified layout across all four Environment Health drill-down pages**: standardized the header divider and top-right actions across Layout Repair, Coverage Audit, Session Health, and Workspace + Session Rollback, removed duplicate headings and nested card wrappers, upgraded Coverage Audit to a top metrics summary with a single-line pagination bar, eliminated double spacing and folded secondary offline commands in Session Health, and made tables and the rollback split pane fill remaining canvas height to eliminate bottom dead space.
+
+- **环境页布局归位与会话体检大幅提速**：消除重复读盘、重复解码与串行扫描瓶颈，并引入按文件变更自动失效的增量缓存与请求级缓存，切回环境页可秒开，手动刷新只重扫发生变动的会话。
+  **Dramatically faster layout repair and session health loading on the Environment page**: eliminated duplicate file reads, redundant JSON decoding, and serial scanning bottlenecks, and added incremental file-level caching (auto-invalidated on change) plus request-level caching so revisiting the Environment page opens near-instantly and manual refreshes only rescan modified sessions.
+
+- **全量页面与流程面板样式布局统一**：首页、产物库、同步、环境及导出/导入/外部导入/远端合并/市场等全部面板统一收口到同一套页面骨架（紧凑顶栏/工具栏、统一区块卡片、共享搜索框与筛选器、固定底栏），并消除环境子视图的双层容器嵌套与重复标题行。
+  **Unified layout and visual structure across all pages and task panels**: Home, Library, Sync, Environment, and all task panels (Export, Import, Foreign Import, Remote Merge, Market) now share one consistent page skeleton (unified toolbars, section cards, search inputs, filters, and fixed footers), removing nested page containers and duplicate page titles.
+
+- **环境页重构为「健康 / 档案 / 空间」三子视图**：默认进入「健康」总览，顶部提供精简状态条与上次体检时刻，主体以 2×2 卡片直览布局归位、覆盖面体检、会话体检与工作区+会话回滚摘要并支持页内下钻；异常与救援态自动置顶展示；「空间」子视图拆分为「磁盘占用」自适应明细卡（按体积降序、三列对齐、精简策略标签、遗留数据独立分隔）与底部「释放空间」独立操作卡，档案页同步收紧布局。
+  **Redesigned Environment page into Health / Profiles / Space**: opens on a clean Health dashboard with a top status bar (last check time, refresh, and low-profile rescue entry) and a 2×2 diagnostic summary grid (layout repair, coverage audit, session health, and workspace + session rollback) with in-page drill-down views; incidents and active rescue states surface at the top; the Space tab separates disk usage (size-descending, three-column aligned rows, concise policy labels, and a visually separated legacy block) from a dedicated bottom reclaim card, and Profiles is visually aligned.
+
 ### 🆕 新增 · Added
 
 - **插件数据目录声明（v1）**：插件作者可以给每个数据目录起名、给一个稳定编号、只挑几个子目录备份、标成「必须有」；子目录可以嵌套，也可以用配置文件或环境变量搬到父目录之外甚至另一块盘，系统目录、符号链接根与跨机器路径不匹配一律拒绝。
@@ -61,6 +78,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **A restore that fails midway no longer leaves half-new, half-old state (off by default)**: once enabled, payloads are staged and verified before commit and any mid-area failure rolls that area back cleanly, at the cost of temporarily using up to double disk space for the restored files.
 
 ### 🔧 变更 · Changed
+
+- **同步差异预览弹窗样式优化**：移除嵌套滚动框导致的双层边框与底部露底暗条，改由弹窗正文统一滚动；按类别分组呈现带语义状态点与浅底标题栏的紧凑文件列表，弱化目录前缀突出文件名，并将冲突对象详情收拢为带边框的键值卡片。
+  **Sync diff preview modal polish**: removed the nested scroll box that caused double borders and a dark bottom strip so the modal body scrolls cleanly; grouped entries into bordered cards with semantic status dots, subtle headers, directory/filename visual hierarchy, and a framed key-value card for object-level conflict details.
+
+- **前端页面与面板切换过渡更流畅**：切换顶栏主页面时内容区按页签左右顺序方向感知轻滑淡入，与顶栏弹簧滑块方向一致且自动回顶；打开/关闭侧滑任务面板补齐右滑退场动画并在面板内切换视图时柔和过渡；环境页与市场页的分段子视图也接入方向感知切换动画，减弱动效偏好下自动退化为瞬时切换。
+  **Smoother frontend page and panel transitions**: switching top-level pages now glides content in directionally to match the sliding tab indicator and resets scroll position; task slide-over panels gain a smooth slide-out exit animation and gentle body transitions when switching views in place; segmented subviews in Environment and Market adopt directional transitions as well, all degrading to instant switches under reduced motion.
 
 - **同步页首屏更快**：进页面只做必要的工作副本摘要检查，其余细节放到后台补齐后原位替换；概览的四格计数改为本机与远端同时取，同一瞬间的重复刷新合并成一次请求，不再各发一份。
   **Sync page first paint is faster**: entering the page now runs only the essential working-copy summary check and fills the rest in the background in place; the overview's four counts fetch local and remote side by side, and rapid duplicate refreshes are coalesced into a single request.
