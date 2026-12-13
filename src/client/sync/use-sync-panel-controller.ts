@@ -11,6 +11,7 @@ import type {
   AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, SyncApi,
   SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
 } from './sync-api.ts'
+import { isWorkdirBusyError } from './sync-api.ts'
 import { describeSyncV2Run, runV2SyncAndClassify } from './sync-entry.ts'
 import { skipReasonKey } from './history-model.ts'
 import { consumeMergeDecision } from './merge-request.ts'
@@ -65,6 +66,14 @@ export interface SyncUiState {
   loading: boolean
   loadError: string | null
   statusInfo: SyncStatusResponse | null
+  /**
+   * 「工作副本忙」兜底标记（SYNC-UI-01）：某次 `/sync/status` 以 busy 错误码失败时置真。
+   *
+   * 为什么单独一个布尔：错误包里**不带** `workdirLock`（那是成功响应才有的只读字段），
+   * 于是只能知道「忙」、不知道占用者 —— 界面据此说「工作副本正在同步中」+ 一句「会自己恢复」，
+   * 而不是弹一条错误横幅让用户去点重试。取消标记的唯一途径是下一次成功响应。
+   */
+  workdirBusy: boolean
   channel: SyncChannel
   repoUrl: string
   gitSubdir: string
@@ -118,6 +127,7 @@ const initial: SyncUiState = {
   loading: true,
   loadError: null,
   statusInfo: null,
+  workdirBusy: false,
   channel: readStoredChannel() ?? 'git',
   repoUrl: '',
   gitSubdir: '',
@@ -231,6 +241,8 @@ export function useSyncPanelController(
   const [sessionInvPending, setSessionInvPending] = useState(false)
   const sessionInvFailedRef = useRef(false)
   const sessionInvInFlightRef = useRef(false)
+  /** 「工作副本忙」已经排过几次后台重探（上限 3 次：不排成无限定时器）。 */
+  const busyRetryRef = useRef(0)
 
   const fetchSessionInventory = async (): Promise<void> => {
     if (sessionInv !== undefined || sessionInvInFlightRef.current || sessionInvFailedRef.current) return
@@ -344,6 +356,8 @@ export function useSyncPanelController(
       patch({
         loading: false,
         statusInfo: info,
+        // 成功响应 = 锁已经释放：清掉「忙」兜底标记与重探计数
+        workdirBusy: false,
         channel: remembered ?? savedChannel,
         catalog,
         byChannel: channelMapOf((ch) => ({ ...stateRef.current.byChannel[ch], ...backfill(ch) })),
@@ -361,6 +375,18 @@ export function useSyncPanelController(
       // 重建工作副本后都会走这里）。非 git 通道 / 未配置时该方法自己短路。
       void refreshWorkDirFacts()
     } catch (err) {
+      // 工作副本忙 = **状态**，不是失败（SYNC-UI-01）：不落 `loadError`（那会弹错误横幅 + 重试按钮，
+      // 让用户去点一个注定失败的动作），只置忙标记并**有限次**后台重探 —— 锁一释放就自己恢复。
+      if (isWorkdirBusyError(err)) {
+        patch({ loading: false, loadError: null, workdirBusy: true })
+        const attempts = busyRetryRef.current
+        if (attempts < 3) {
+          busyRetryRef.current = attempts + 1
+          globalThis.setTimeout(() => { void loadStatus() }, 1500 * (attempts + 1))
+        }
+        return
+      }
+      busyRetryRef.current = 0
       patch({ loading: false, loadError: err instanceof Error ? err.message : String(err) })
     }
   }

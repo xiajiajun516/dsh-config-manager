@@ -12,6 +12,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { syncStatusNotices } from './sync-api.ts'
 
 /* ------------------------------- 结构守卫：SyncPanel.tsx 的分层边界（t42） */
 
@@ -360,3 +361,92 @@ test('审计 AC-1：未落地展开区先给「本轮原因」行，空原因不
     '原因行必须在分区名那一行之前',
   )
 })
+
+/* ------------------------------- SYNC-UI-01：顶部「忙 / 作用域」两行 ------------------------------- */
+
+/**
+ * 这两行都是**状态**而不是错误（忙）或装点（作用域），所以判定放在纯函数 `syncStatusNotices` 里：
+ * 本文件直接调它断言「哪几行出现」，再用源码守卫钉住 `SyncPanel` 真的把这几行画出来、且忙块里没有重试按钮。
+ */
+const LOCK_HELD = { pid: 7, profile: 'desktop', op: 'sync-push', startedAtMs: 1_766_000_000_000, waitedMs: 0 }
+
+function statusOf(over: Partial<Record<'workdirLock' | 'scope', unknown>> = {}) {
+  return {
+    workdirLock: null,
+    scope: { profile: 'desktop', syncDir: '/home/u/.dsh/sync', source: 'config' as const },
+    ...over,
+  } as Parameters<typeof syncStatusNotices>[0]
+}
+
+test('SYNC-UI-01：waitedMs=0 → busy(holding) + busyHint 两行；workdirLock=null → 忙两行都不出现', () => {
+  const busy = syncStatusNotices(statusOf({ workdirLock: LOCK_HELD }))
+  const busyRow = busy.find((notice) => notice.id === 'busy')
+  assert.ok(busyRow !== undefined, '有锁必须出现忙那一行');
+  assert.equal(busyRow.key, 'sync.busy.holding');
+  assert.deepEqual(busyRow.params, { profile: 'desktop' });
+  assert.equal(busyRow.severity, 'warn', '忙是 warn 级提醒，不是 error');
+  const hint = busy.find((notice) => notice.id === 'busyHint');
+  assert.ok(hint !== undefined, '忙行后面必须紧跟「会自己恢复」那句');
+  assert.equal(hint.key, 'sync.busy.hint');
+
+  const idle = syncStatusNotices(statusOf({ workdirLock: null }));
+  assert.deepEqual(idle.map((notice) => notice.id), ['scope'], '没锁时只剩作用域一行，忙那两行不得占位');
+});
+
+test('SYNC-UI-01：waitedMs>0 → busy(waiting) 带 seconds（排队秒数说清楚）', () => {
+  const busyRow = syncStatusNotices(statusOf({ workdirLock: { ...LOCK_HELD, waitedMs: 4200 } }))
+    .find((notice) => notice.id === 'busy');
+  assert.ok(busyRow !== undefined);
+  assert.equal(busyRow.key, 'sync.busy.waiting');
+  assert.deepEqual(busyRow.params, { profile: 'desktop', seconds: '4' });
+});
+
+test('SYNC-UI-01：source=default → 出现 scopeFallback；source=config → 不出现（反误报）', () => {
+  const fallback = syncStatusNotices(statusOf({
+    scope: { profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'default' as const },
+  }))
+  assert.deepEqual(fallback.map((notice) => notice.id), ['scope', 'scopeFallback']);
+  assert.equal(fallback.find((notice) => notice.id === 'scopeFallback')?.severity, 'warn');
+
+  const explicit = syncStatusNotices(statusOf({
+    scope: { profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'config' as const },
+  }))
+  assert.deepEqual(explicit.map((notice) => notice.id), ['scope'], '宿主确实给了档案名 ⇒ 不得弹「没提供」');
+});
+
+test('SYNC-UI-01：status 未到 → 空数组（不提前说「作用域未知」）；到了但没 scope → unknown 行', () => {
+  assert.deepEqual(syncStatusNotices(null), []);
+  assert.deepEqual(syncStatusNotices(undefined), []);
+  const unknown = syncStatusNotices(statusOf({ scope: null }));
+  assert.equal(unknown.find((notice) => notice.id === 'scope')?.key, 'sync.scope.unknown');
+  assert.equal(unknown.some((notice) => notice.id === 'scopeFallback'), false, '不知道来源时不提示兜底');
+});
+
+test('SYNC-UI-01：忙错误降级 —— 没有 workdirLock 也能说「忙」（unknown 档 + hint），且不进错误态', () => {
+  const notices = syncStatusNotices(statusOf({ workdirLock: null }), { workdirBusy: true });
+  const busyRow = notices.find((notice) => notice.id === 'busy');
+  assert.ok(busyRow !== undefined, '错误码已判明是忙 ⇒ 仍要给忙那一行');
+  assert.equal(busyRow.key, 'sync.busy.unknown', '错误包里没有锁信息 ⇒ 只说「同步中」');
+  assert.deepEqual(busyRow.params, {}, '不得凭空造占用者');
+  assert.ok(notices.some((notice) => notice.id === 'busyHint'));
+});
+
+test('SYNC-UI-01：SyncPanel 渲染守卫 —— 四个 data-sync-notice 锚点、忙块无重试按钮、控制器不把忙当 loadError', () => {
+  const panel = readSource(VIEW_PATH);
+  for (const id of ['busy', 'busyHint', 'scope', 'scopeFallback'] as const) {
+    assert.match(panel, new RegExp(`data-sync-notice="${id}"`), '缺少锚点: ' + id);
+  }
+  assert.match(panel, /syncStatusNotices\(state\.statusInfo, \{ workdirBusy: state\.workdirBusy \}\)/,
+    '判定必须走纯函数，并把「忙错误降级」标记传进去');
+  assert.match(panel, /<Banner kind="warn">/, '忙与兜底提示用现成 Banner（warn 级），不新造组件');
+  // 忙块内不得出现重试/错误横幅：忙不是失败（用户点了也还是忙）
+  const busyBlock = panel.slice(panel.indexOf('data-sync-notice="busy"'), panel.indexOf('data-sync-notice="scope"'));
+  assert.doesNotMatch(busyBlock, /onRetry|ErrorBanner|<Button/, '忙块里不得有重试按钮或错误横幅');
+  assert.ok(busyBlock.includes("t('sync.busy.hint')"), '忙行必须紧跟 hint 那句');
+
+  // 控制器：忙错误不落 loadError，且重探次数有上限（不排无限定时器）
+  assert.match(viewSource, /if \(isWorkdirBusyError\(err\)\) \{\s*patch\(\{ loading: false, loadError: null, workdirBusy: true \}\)/,
+    '忙错误必须降级成状态，不得写成 loadError');
+  assert.match(viewSource, /if \(attempts < 3\)/, '后台重探必须有限次');
+  assert.match(viewSource, /workdirBusy: false,/, '成功响应必须清掉忙标记');
+});

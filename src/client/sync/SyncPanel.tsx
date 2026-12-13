@@ -7,8 +7,10 @@
 import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { Banner } from '../common/primitives/ui.tsx'
 import { redact } from '../../security/redaction.ts'
 import type { SyncApi } from './sync-api.ts'
+import { syncStatusNotices } from './sync-api.ts'
 import { SYNC_CHANNEL_ORDER, type SyncChannel } from './sync-view.ts'
 import { buildSyncChannelBody } from '../../ui/sync-settings-view.ts'
 import { SyncChannelCard } from './SyncChannelCard.tsx'
@@ -91,6 +93,16 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     )
   }
 
+  /**
+   * 顶部状态行（SYNC-UI-01）：工作副本忙 → 一行「正在同步 / 已排队 Ns」+ 一句「会自己恢复」；
+   * 作用域 → 一行小字（`unknown` 档也显示，说明宿主没返回）；`source === 'default'` 再多一条兜底提示。
+   * 判定全在 `syncStatusNotices`（纯函数，可单测），这里只画。
+   */
+  const statusNotices = syncStatusNotices(state.statusInfo, { workdirBusy: state.workdirBusy })
+  const busyNotice = statusNotices.find((notice) => notice.id === 'busy')
+  const scopeNotice = statusNotices.find((notice) => notice.id === 'scope')
+  const scopeFallbackNotice = statusNotices.find((notice) => notice.id === 'scopeFallback')
+
   return (
     <div className={css.viewBody}>
       <SyncPageTop
@@ -103,6 +115,25 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         refreshing={state.loading || pageTop.refreshing}
         configured={state.statusInfo?.configured === true}
       />
+
+      {/* 忙是**状态**不是失败：warn 级 + 一句「会自己恢复」，不给重试按钮、不设失败态 */}
+      {busyNotice !== undefined && (
+        <Banner kind="warn">
+          <span data-sync-notice="busy">{t(busyNotice.key, busyNotice.params)}</span>
+          <span data-sync-notice="busyHint">{t('sync.busy.hint')}</span>
+        </Banner>
+      )}
+
+      {scopeNotice !== undefined && (
+        <div className={css.hint} data-sync-notice="scope">{t(scopeNotice.key, scopeNotice.params)}</div>
+      )}
+
+      {/* 只在宿主明确回 source='default' 时出现（来源判定，不猜路径） */}
+      {scopeFallbackNotice !== undefined && (
+        <Banner kind="warn">
+          <span data-sync-notice="scopeFallback">{t('sync.scope.fallbackHint')}</span>
+        </Banner>
+      )}
 
       {state.loadError !== null && (
         <ErrorBanner

@@ -240,6 +240,53 @@ export function describeSyncScope(scope: SyncScopeInfo | null | undefined): Sync
   return { key: 'sync.scope.current', params: { profile }, fallbackHint };
 }
 
+/**
+ * 同步页顶部「状态行」的一条（忙 / 作用域 / 兜底提示）。
+ *
+ * 为什么要一个纯函数产出**行列表**：这两类信息都是「状态」而不是错误，界面要做到
+ * 「有就说、没有就一行都不占」。把「哪几行该出现」放在纯函数里，渲染层只负责画，
+ * 于是这几条判定可以在 node:test 里逐条断言，不用起浏览器。
+ */
+export interface SyncStatusNotice {
+  /** 稳定标识（渲染层写成 `data-sync-notice`，测试与排障都按它定位，不靠中文全文）。 */
+  readonly id: 'busy' | 'busyHint' | 'scope' | 'scopeFallback';
+  /** 级别：忙与兜底提示都是 warn（提醒），作用域本身是 info（说明性小字）。 */
+  readonly severity: 'warn' | 'info';
+  readonly key: SyncKey;
+  readonly params: Record<string, string>;
+}
+
+/**
+ * `GET /sync/status` → 顶部状态行列表（纯函数，无 React、不读时钟）。
+ *
+ * 规则：
+ * - `status` 本身没到（首屏前 / 加载中）→ 空数组：不提前占位，也不在不知道时瞎说「作用域未知」；
+ * - 有 `workdirLock` → `busy`（按 `waitedMs` 分 holding / waiting）+ `busyHint`；
+ * - `status` 到了但没锁 → 不出现忙那两行；
+ * - 作用域永远出现一行（`unknown` 档也显示，说明宿主没返回），`source === 'default'` 再多一行兜底提示；
+ * - `options.workdirBusy`：某次请求以「工作副本忙」的错误码失败时，由控制器置真 —— 此时即使没有
+ *   `workdirLock`（错误包里不带锁信息），也要说「忙」而不是报错。
+ */
+export function syncStatusNotices(
+  status: Pick<SyncStatusResponse, 'workdirLock' | 'scope'> | null | undefined,
+  options: { readonly workdirBusy?: boolean } = {},
+): SyncStatusNotice[] {
+  const notices: SyncStatusNotice[] = [];
+  const busy = workdirBusyFromStatus(status);
+  const busyDescription = busy ?? (options.workdirBusy === true ? describeWorkdirBusy(null) : null);
+  if (busyDescription !== null) {
+    notices.push({ id: 'busy', severity: 'warn', key: busyDescription.key, params: { ...busyDescription.params } });
+    notices.push({ id: 'busyHint', severity: 'warn', key: 'sync.busy.hint', params: {} });
+  }
+  if (status === null || status === undefined) return notices;
+  const scope = describeSyncScope(status.scope ?? null);
+  notices.push({ id: 'scope', severity: 'info', key: scope.key, params: { ...scope.params } });
+  if (scope.fallbackHint) {
+    notices.push({ id: 'scopeFallback', severity: 'warn', key: 'sync.scope.fallbackHint', params: {} });
+  }
+  return notices;
+}
+
 export interface SyncStatusResponse {
   ok: boolean;
   /**
