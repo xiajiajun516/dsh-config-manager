@@ -115,7 +115,14 @@ function makeManifest(objects: Record<string, string>): ManifestV2 {
     providerId: 'mem:test',
     objects: entries,
     tombstones: {},
-    sections: { skills: { hash: 'sha256:' + '0'.repeat(64), objectCount: Object.keys(entries).length, encrypted: false } },
+    // `sections` 的类型是全量 `Record<SectionId, …>`（22 个分区），但运行时解析器只认
+    // 「实际出现的 key」：`src/sync/v2/model/manifest.ts` 的 `readManifestV2` 同样是先
+    // `{} as ManifestV2['sections']` 再逐键填（见该文件 sections 解析段）。
+    // 本 fixture 只扫了 skills，补全另外 21 个空分区等于向被测代码谎称「这些分区也带了」，
+    // 所以按运行时真实口径收窄；断言仍走真实解析与 diff 路径，不是假绿。
+    sections: {
+      skills: { hash: 'sha256:' + '0'.repeat(64), objectCount: Object.keys(entries).length, encrypted: false },
+    } as unknown as ManifestV2['sections'],
     capabilitiesUsed: ['list', 'read', 'write', 'delete'],
   };
 }
@@ -203,7 +210,9 @@ test('P0-04: 通道已配置加密密码时 makeSyncV2Runtime fail-closed 拒绝
           syncDir: dir,
           adapters: [],
           host: {} as HostContext,
-          readConfig: async () => ({ transport: 'webdav', webdav: { url: 'https://dav.example.com/sync/' } }),
+          // `SyncConfig` 的 `schemaVersion` 是必填的判别位（2 = channel v2）。补上真实值：
+          // 缺它时被测代码会先撞「配置形状不对」，测不到本用例要证的加密通道 fail-closed。
+          readConfig: async () => ({ schemaVersion: 2 as const, transport: 'webdav', webdav: { url: 'https://dav.example.com/sync/' } }),
           credentials: {
             async resolve(ref: string) {
               if (ref.includes('ENCRYPT')) return { value: 'secret-pass' };
@@ -279,8 +288,10 @@ test('P1-02 / P1-03: createLazyHostDiffSource 不缓存未配置状态且调用 
   const diffSource = createLazyHostDiffSource({
     syncDir: join(tmpdir(), 'dshcm-rt-p102'),
     credentials: { async resolve() { return { value: 'pw' }; } },
-    scanLocal: async () => ({ manifest, unreadable: [] }),
-    readConfig: async () => (configured ? { transport: 'webdav', webdav: { url: 'https://dav.example.com/', username: 'u' } } : null),
+    // `stats` 在 `LocalScanResult` 里只给日志/UI（scan.ts 明写「不参与任何判定」），
+    // 本用例用的是 `makeManifest({})` 空清单，因此 0/0 是真实值而不是占位。
+    scanLocal: async () => ({ manifest, unreadable: [], stats: { objects: 0, bytes: 0 } }),
+    readConfig: async () => (configured ? { schemaVersion: 2 as const, transport: 'webdav', webdav: { url: 'https://dav.example.com/', username: 'u' } } : null),
     providerFactory: () => {
       const mem = makeMemoryProvider({ [SYNC_V2_MANIFEST_KEY]: manifestText });
       mem.connect = async () => { connectCalls += 1; };

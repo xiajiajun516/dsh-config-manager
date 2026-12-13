@@ -109,8 +109,20 @@ test('P1-3b：按 selectedUnits 只导出单个插件时，manifest.areas[] 不�
     const adapters = createAdapters({ namespaces: [] });
     const dataAdapter = adapters.find((a) => a.id === 'pluginData')!;
     const assetAdapter = adapters.find((a) => a.id === 'pluginAssets')!;
-    const dataPreview = await dataAdapter.preview(ctx, { includeSecrets: false, defaultSelection: false });
-    const assetPreview = await assetAdapter.preview(ctx, { includeSecrets: false, defaultSelection: false });
+    // `preview` 在适配器接口上是可选方法（「能不能只读预览」是能力，不是义务）。
+    // pluginData / pluginAssets 两个适配器在 `createAdapters()` 里都是完整实现，缺失只可能是
+    // 注册表被改坏 —— 所以用运行时断言把它收窄成必选，而不是用 `!` 把这一层保护抹掉。
+    // 必须 `bind(adapter)`：`preview` 内部用 `this.scope`（AsyncLocalStorage）登记本次收集的
+    // 区域表，裸取出方法会让 `this` 变 undefined（实测 TypeError）。
+    const dataPreviewFn = dataAdapter.preview?.bind(dataAdapter);
+    const assetPreviewFn = assetAdapter.preview?.bind(assetAdapter);
+    if (dataPreviewFn === undefined) assert.fail('pluginData 适配器未实现 preview');
+    if (assetPreviewFn === undefined) assert.fail('pluginAssets 适配器未实现 preview');
+    // 不再传 `defaultSelection`：那是 `selection-model.ts` 的函数名，不是 `ExportOptions` 的字段。
+    // 旧写法多塞的未知键运行时被忽略（`ExportOptions` 只认 includeSecrets / only / includeItems /
+    // sessions / compressSessions），删掉不改变任何行为。
+    const dataPreview = await dataPreviewFn(ctx, { includeSecrets: false });
+    const assetPreview = await assetPreviewFn(ctx, { includeSecrets: false });
     const dshADataIds = dataAdapter.listUnits!(dataPreview.section)
       .filter((u) => u.id.includes('dsh-a'))
       .map((u) => u.id);

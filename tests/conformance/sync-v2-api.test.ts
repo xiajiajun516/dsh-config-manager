@@ -17,6 +17,7 @@ import test from 'node:test';
 
 import { SYNC_V2_API } from '../../src/client/common/infra/routes.ts';
 import { SYNC_V2_ROUTE_PATHS, syncV2Routes } from '../../src/routes/sync-v2.ts';
+import type { SyncV2MutationGate, SyncV2RunHostPort } from '../../src/routes/sync-v2.ts';
 import { makeSyncV2Engine } from '../../src/sync/v2/engine/assemble.ts';
 import { createSyncV2ConflictStore } from '../../src/sync/v2/state/conflict-store.ts';
 import { createSyncV2Ledger } from '../../src/sync/v2/state/ledger.ts';
@@ -71,9 +72,12 @@ test('conformance: POST /sync/v2/run 校验 direction 白名单并透传合法�
     const seen: unknown[] = [];
     const routes = syncV2Routes({
       syncDir: dir,
-      withMutationGate: (_op, handler) => handler,
+      // 显式标注形参类型：整个 env 外层是 `as never`（测试只喂最小面），
+      // 不给参数类型就丢掉上下文类型推断（TS7006）。这里取真实签名，不写 any。
+      withMutationGate: (_op: string, handler: Parameters<SyncV2MutationGate>[1]) => handler,
       syncV2Run: {
-        enqueue: async (intent) => {
+        // 同上：enqueue 的形参取端口契约的真实入参类型（`sections` / `trigger` / `direction`）。
+        enqueue: async (intent: Parameters<SyncV2RunHostPort['enqueue']>[0]) => {
           seen.push(intent);
           return [{ id: 'task-1' }];
         },
@@ -153,7 +157,9 @@ test('conformance: /sync/v2/undo（.done 门槛）与 /sync/v2/conflict（对象
     const engine = makeSyncV2Engine(dir);
     const routes = syncV2Routes({
       syncDir: dir,
-      withMutationGate: (_op, handler) => handler,
+      // 显式标注形参类型：整个 env 外层是 `as never`（测试只喂最小面），
+      // 不给参数类型就丢掉上下文类型推断（TS7006）。这里取真实签名，不写 any。
+      withMutationGate: (_op: string, handler: Parameters<SyncV2MutationGate>[1]) => handler,
       syncV2Engine: engine,
     } as never);
     const undoRoute = routes.find((r) => r.path === '/api/dsh-config-manager/sync/v2/undo')!;
