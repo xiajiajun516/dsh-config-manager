@@ -1,4 +1,4 @@
-<!-- repo: xiajiajun516/dsh-config-manager —— 本文件的 gh 命令统一带 --repo 这段 -->
+﻿<!-- repo: xiajiajun516/dsh-config-manager —— 本文件的 gh 命令统一带 --repo 这段 -->
 # Issue 回复队列
 
 > 只记**还欠一条回复**的 issue；回完就删行 —— 历史在 issue 评论与 `git log -p -- .dsh/issue-ledger.md`。
@@ -6,13 +6,13 @@
 
 | issue | 症状 | 状态 | 修复提交 | 更新 |
 |---|---|---|---|---|
-| 164 | 文件类分区只 warning 不脱敏，ZIP 内含可用 OAuth token | awaiting-release | 54559bf5 | 2026-12-02 |
-| 163 | 记忆数据默认不随自动备份导出（memory role 缺失） | awaiting-release | 58434b60 | 2026-12-02 |
-| 162 | boot-state 恒 ok:false，空原因误给 restore-last-good | awaiting-release | 76c46310 | 2026-12-02 |
-| 165 | 同步通道文件类分区仍上游明文（与 164 同根因另一半） | awaiting-release | e87552ee | 2026-12-02 |
-| 166 | ADV-15：加密远端清单不可见时 push 未整轮拒绝（预先存在红） | awaiting-release | 842d7218 | 2026-12-02 |
-| 169 | 自动同步 push 纯传输失败每次新造 NEEDS_ATTENTION 事故并在重启后升 SAFE MODE；未阻断时横幅误报「配置修改已被保护」 | awaiting-release（代码已修：可重试外部失败不占 active、成功即结案） | 96aae436 | 2026-12-13 |
-| 174 | 面板「立即备份」失败一次整库锁进 SAFE MODE（0.13.0 仍复现，与 #76 不同成因） | awaiting-release（代码已修：只读导出豁免 + 手动/定时 operationType 分开） | 96aae436 | 2026-12-13 |
+| 164 | 文件类分区只 warning 不脱敏，ZIP 内含可用 OAuth token | awaiting-release（已回「已修待发版」）| 54559bf5 | 2026-12-13 |
+| 163 | 记忆数据默认不随自动备份导出（memory role 缺失） | awaiting-release（已回「已修待发版」）| 58434b60 | 2026-12-13 |
+| 162 | boot-state 恒 ok:false，空原因误给 restore-last-good | awaiting-release（已回「已修待发版」）| 76c46310 | 2026-12-13 |
+| 165 | 同步通道文件类分区仍上游明文（与 164 同根因另一半） | awaiting-release（已回「已修待发版」）| e87552ee | 2026-12-13 |
+| 166 | ADV-15：加密远端清单不可见时 push 未整轮拒绝（预先存在红） | awaiting-release（已回「已修待发版」）| 842d7218 | 2026-12-13 |
+| 169 | 自动同步 push 纯传输失败每次新造 NEEDS_ATTENTION 事故并在重启后升 SAFE MODE；未阻断时横幅误报「配置修改已被保护」 | awaiting-release（已回「已修待发版」）| 96aae436 | 2026-12-13 |
+| 174 | 面板「立即备份」失败一次整库锁进 SAFE MODE（0.13.0 仍复现，与 #76 不同成因） | awaiting-release（已回「已修待发版」）| 96aae436 | 2026-12-13 |
 | 178 | 基线过旧时「跟随远端删除」静默失效 | needs-triage（欠分类回复） | — | 2026-12-13 |
 | 180 | workspaces 分区三方合并丢 `archivedSessionIds` / `pinnedSessionIds` | needs-triage（欠分类回复） | — | 2026-12-13 |
 
