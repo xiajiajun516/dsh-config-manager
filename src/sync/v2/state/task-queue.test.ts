@@ -888,11 +888,14 @@ test('A3：任务入队后立刻可 claim（行为断言：queued 可见 / 无�
  * 假 lock 端口：替代「锁宿主」，门本身仍是真 `runWithMutationLock`（由 registry 自己进）。
  * `held` 断言防止「自愈在锁内再抢一次锁」——那在生产上就是自己把自己挡死。
  */
-function fakeLockPort() {
+function fakeLockPort(options: { readonly holding?: boolean } = {}) {
   const ops: string[] = [];
   let held = false;
   const token = { tokenId: 'tok-registry', managerId: 'test-manager', instanceId: 'test-instance', acquiredAt: 1 };
-  const port: MutationLockPort = {
+  const port: MutationLockPort & { readonly isHolding?: boolean } = {
+    // `isHolding = true` 模拟「本进程已经在 sync-v2-run 的写入门内」：
+    // registry 必须直通执行，不许再 acquire（再 acquire 会被自己挡成 LOCKED）。
+    ...(options.holding === true ? { isHolding: true } : {}),
     async acquire(opts) {
       assert.equal(held, false, '不得重复 acquire（自愈不许在锁内再抢一次锁）');
       held = true;
@@ -928,6 +931,50 @@ test('BUG-09 queue-registry 集成：生产唯一构造点首次打开即回收�
   assert.equal(tasks[0]?.state, 'queued', 'getSyncV2Queue 首次打开必须自己把僵尸 running 回收');
   assert.deepEqual(ops, [SYNC_V2_QUEUE_RECOVER_OP], '自愈必须在跨进程写入门内做一次');
   assert.equal(getSyncV2Queue(syncDir), queue, '同一 syncDir 必须复用同一个实例（单写者）');
+
+  await fs.rm(syncDir, { recursive: true, force: true });
+});
+
+test('BUG-09 journal 尾行完整但缺换行 ⇒ 补换行而不是截断（合法事件不得凭「缺换行」被丢）', async () => {
+  const { dir, open } = await makeQueue();
+  const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+
+  const first = open();
+  const enqueued = await first.enqueue(taskInput('k-tail-newline'));
+  await first.claim(); // 最后一条事件是 claim
+
+  // 崩溃现场：JSON 完整，只有结尾 `\n` 没落盘；同时删掉快照，让账本成为唯一真源。
+  const text = await fs.readFile(journalPath, 'utf8');
+  assert.ok(text.endsWith('\n'));
+  await fs.writeFile(journalPath, text.slice(0, -1));
+  await fs.rm(path.join(dir, TASK_SNAPSHOT_FILE), { force: true });
+
+  const second = open();
+  // 载入即自愈：尾行被保留 ⇒ 回放出 running ⇒ 再被首开回收成 queued。
+  // attempts=1 就是「这一行真的被回放了」的行为判据 —— 截断派会读到 0。
+  const anchor = await second.get(enqueued.id);
+  assert.equal(anchor?.attempts, 1, '尾行的 claim 事件必须被回放（不许凭「缺换行」丢掉合法状态变更）');
+  assert.equal(anchor?.state, 'queued', '回放到 running 后由首开自愈归位');
+  assert.ok((await fs.readFile(journalPath, 'utf8')).endsWith('\n'), '修复方式是补一个换行');
+
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('BUG-09 queue-registry：本进程已持锁（isHolding）时直通执行、不再 acquire —— 否则 sync-v2-run 门内自锁', async () => {
+  const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-queue-registry-held-'));
+  const queueDir = path.join(syncDir, 'v2');
+
+  const crashed = new PersistentTaskQueue({ dir: queueDir, now: () => BASE_MS });
+  const enqueued = await crashed.enqueue(taskInput('registry-held'));
+  await crashed.claim();
+
+  const { port, ops } = fakeLockPort({ holding: true });
+  const queue = getSyncV2Queue(syncDir, { mutationLock: port });
+  const tasks = await queue.list();
+
+  assert.equal(tasks[0]?.id, enqueued.id);
+  assert.equal(tasks[0]?.state, 'queued', '已经在写入门内时也必须回收（门内的写仍在锁内）');
+  assert.deepEqual(ops, [], '已在锁内不许再 acquire：再抢会把自己挡成 LOCKED，僵尸永久回收不了');
 
   await fs.rm(syncDir, { recursive: true, force: true });
 });
