@@ -30,6 +30,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- **Sync v2 新增对象级冲突三段式裁决入口，并补齐三方合并祖先仓、重命名对齐与恢复/撤销前置条件校验**：同步页现会直接列出未裁决的对象级冲突，支持在预览核对后选择「保留本机」「采用远端」或「删除本机」（盘面变化时自动拦截并刷新）；双向同步在收敛后自动保留共同祖先副本（加密通道仅落密文）以支持后续自动三方合并，文件单侧重命名叠加对侧编辑时不再误报冲突；同步任务中途失败或取消后仍可撤销已落地改动，差异预览、单对象恢复与精确撤销均严格核验当前文件状态，避免误报冲突或覆盖中途修改。
+  **Sync v2 adds three-phase object-level conflict resolution, ancestor storage for 3-way merges, rename alignment, and restore/undo precondition checks**: the Sync page now lists unresolved object conflicts with preview-verified actions ("Keep local", "Use remote", or "Delete local", automatically blocking and refreshing if state changes); converged syncs persist common-ancestor copies (ciphertext-only on encrypted channels) so subsequent non-overlapping edits auto-merge, and one-sided renames paired with edits on the other side no longer raise false conflicts; partial writes from failed or cancelled runs remain undoable, and diff preview, single-object restore, and precise undo now verify current file state to avoid false conflicts or overwriting concurrent edits.
+
 - **同步设置支持按插件与目录细选「插件数据」与「插件资产」**：在「同步内容」弹窗中可直接分别展开「插件数据」与「插件资产」行，按插件与数据目录逐项勾选要手动同步的范围（首次启用时自动沿用定时备份的勾选，后续与备份互不影响；自动同步仍不带插件数据与资产），并移除底部重复的旧占位入口。
   **Per-plugin and per-directory selection for Plugin Data and Plugin Assets in Sync settings**: the "Sync content" dialog now expands the "Plugin data" and "Plugin assets" rows inline into separate plugin-to-directory trees for manual sync (seeding once from scheduled backup selections on first enable while evolving independently thereafter, and staying excluded from auto-sync), replacing the old bottom placeholder entry.
 - **Sync v1 → v2 升级隔离与全套兼容性护栏落地**：Sync v2 远端默认启用独立命名空间（Git 独立分支 `dsh-sync-v2`、WebDAV/S3 `/v2` 隔离前缀、Gist `-v2` 前缀），防止老版本采纳拒收与双数据面分裂；v2 通道现已支持密码加密同步与 16 MiB 大对象自动分块，突破 64 MiB 单对象上限；同时新增前后端版本不一致重启提醒、Gist 通道附件分区前置禁选、三段式迁移受控重建出口与多设备旧版兼容过滤。
