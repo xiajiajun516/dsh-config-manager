@@ -20,9 +20,9 @@ import type { ChangeEvent } from 'react'
 
 import type { TranslateNS } from '../client-types.ts'
 import { redact } from '../../security/redaction.ts'
-import { Button } from '../common/ui.tsx'
-import { Select } from '../common/Select.tsx'
-import { toast } from '../common/toast-store.ts'
+import { Button } from '../common/primitives/ui.tsx'
+import { Select } from '../common/primitives/Select.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import type { SyncApi } from './sync-api.ts'
 import {
   formatRepoUpdatedAt, repoCreateBody, repoNameError, repoPickerOptions, repoPickerRepos,

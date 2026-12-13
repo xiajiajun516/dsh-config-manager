@@ -25,8 +25,8 @@ import {
   buildSelectedPlan, defaultSelectionFromPlan, effectiveImportPlan, effectiveImportSelection, excludedPlanItems,
   planWriteSections, sectionsFromPlan, selectionHasItems, type Selection,
 } from '../../ui/selection-model.ts'
-import { applyPickedFile, cancelSelection, fileSelectModel } from './import-file-select.ts'
-import { ConfigManagerApiError } from '../common/http.ts'
+import { applyPickedFile, cancelSelection, fileSelectModel, isAbortError } from './import-file-select.ts'
+import { ConfigManagerApiError } from '../common/infra/http.ts'
 // 只 import 零依赖常量模块（utils/shared-constants）：这里若 import security/container-kind.ts，
 // 会把 security 桶 → encryption.ts（node:crypto/node:util）打进 lib/client.js，DSH 的 client loader
 // 直接报 "missed the module table"，整个插件不加载（仓库既有铁律 + 本轮实测）。
@@ -148,6 +148,11 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
    * 防止「取消后旧请求仍把向导推进/写错误」的竞态。
    */
   const pickGeneration = useRef(0)
+  /** 当前上传请求的取消句柄（取消选择 / 重选 / 重置向导时主动中止 XHR） */
+  const uploadAbortRef = useRef<AbortController | null>(null)
+  /** 真实上传进度（0..100，瞬态不持久化）与 100% 完成态 */
+  const [uploadPercent, setUploadPercent] = useState(0)
+  const [uploadDone, setUploadDone] = useState(false)
   /**
    * decrypt-archive 阶段（解锁加密容器）：一次「解密整套备份 + 接着分析」的宿主请求。
    * 用 `in-flight`（跨挂载保留）而不是本地 state —— 切页会以 `key={panel}` 重建整棵页面，
@@ -157,10 +162,14 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
   const [archiveUnlockError, setArchiveUnlockError] = useState<string | null>(null)
   /** 解锁阶段密码输入（本地 state，不上报 store 的敏感持久化键） */
   const [archivePassword, setArchivePassword] = useState('')
-  /** Phase 7 迁移前咨询：预览步的咨询报告（本地 state，非敏感） */
+  /** Phase 7 迁移前咨询：预览步的咨询报告（本地 state，非敏感；按 zipPath 缓存避免来回切步重复闪烁） */
   const [consultReport, setConsultReport] = useState<ConsultReport | null>(null)
+  /** 已完成咨询拉取的 zipPath（同包从分析↔预览来回切步时直接复用，不再插入骨架抖动） */
+  const [consultedZipPath, setConsultedZipPath] = useState<string | null>(null)
   /** 咨询请求本身可能跑几十秒（要读快照内容打分）：跨挂载保留，理由同 `unlocking` */
   const consultLoading = useFlight('import.consult')
+  /** 预览步首帧尚未进入 effect 前也按加载态展示骨架，避免先闪 1 帧「不支持咨询」横幅再跳成骨架 */
+  const consultPending = consultLoading || (imp.zipPath !== null && consultedZipPath !== imp.zipPath && consultReport === null)
   /**
    * 预览步的两页：先「迁移前咨询」（只读结论 + 依据），点下一步才是「选择要导入的内容」。
    * 本地 state（不持久化）：换备份或重走流程时回到咨询页（见下方 zipPath effect）。
@@ -250,7 +259,13 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
    * 先进入「解锁加密备份」（decrypt-archive）阶段，解锁成功后再走 selectZip。 */
   const onPickFile = async (file: File | undefined): Promise<void> => {
     if (file === undefined) return
+    uploadAbortRef.current?.abort()
+    pickGeneration.current += 1
     const generation = pickGeneration.current
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+    setUploadPercent(0)
+    setUploadDone(false)
     const next = applyPickedFile(fileSelectModel(imp.selectedFileName, uploading), file)
     // 换文件 = 上一份备份的一切作废（含 plan/analysis）：先清内存态并 mirror 到 store，
     // 再开始上传。否则上传这几十秒里界面还挂着上一份备份的计划，而实例已经指向新文件
@@ -263,6 +278,9 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
         uploading: next.busy,
         error: null,
         selectedFileName: next.selectedName,
+        // 体积的**唯一来源**：浏览器给我们的 File 对象（`File.size`）。只用于显示，
+        // 不进任何校验/限额判断（见 run-store 的 PersistedImportState.selectedSize 注释）。
+        selectedSize: file.size,
         decryptPassword: '',
         decryptRefs: [],
         archiveUnlocked: false,
@@ -270,8 +288,18 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
       },
     })
     try {
-      const uploaded: UploadResponse = await api.upload(file)
+      const uploaded: UploadResponse = await api.upload(file, {
+        signal: controller.signal,
+        onProgress: (pct) => {
+          if (generation === pickGeneration.current) setUploadPercent(pct)
+        },
+      })
       if (generation !== pickGeneration.current) return // 用户已取消本次选择
+      setUploadPercent(100)
+      setUploadDone(true)
+      // 短暂展示「已完成 ✓」100% 状态后再切入解锁/分析，避免进度条瞬间跳走
+      await new Promise<void>((resolve) => { setTimeout(resolve, 260) })
+      if (generation !== pickGeneration.current) return
       if (uploaded.containerType === 'encrypted') {
         // 加密容器：告知向导（含容器路径，syncWizard 不会把 zipPath 覆盖回 null）
         // + 进入解锁阶段；analysis 留待解锁后
@@ -292,10 +320,12 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
       if (generation !== pickGeneration.current) return
       runStore.syncWizard()
     } catch (err) {
-      if (generation !== pickGeneration.current) return
+      if (generation !== pickGeneration.current || isAbortError(err)) return
+      setUploadDone(false)
       runStore.patch({ import: { error: err instanceof Error ? err.message : String(err) } })
       runStore.syncWizard()
     } finally {
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null
       if (generation === pickGeneration.current) {
         runStore.patch({ import: { uploading: false } })
       }
@@ -304,9 +334,15 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
 
   /** 取消当前选择：回 idle 并清空 input value（同一文件可再次选择触发 onChange）。 */
   const cancelPick = (): void => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
     pickGeneration.current += 1
+    setUploadPercent(0)
+    setUploadDone(false)
     const idle = cancelSelection(fileSelectModel(imp.selectedFileName, uploading))
-    runStore.patch({ import: { selectedFileName: idle.selectedName, uploading: idle.busy, error: null } })
+    runStore.patch({
+      import: { selectedFileName: idle.selectedName, selectedSize: null, uploading: idle.busy, error: null },
+    })
     if (fileInput.current !== null) fileInput.current.value = ''
   }
 
@@ -348,6 +384,9 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
         runId: null,
         error: null,
         selectedFileName: req.name,
+        // 这条入口直接对宿主磁盘上的 zipPath 分析，**没有 File 对象** ⇒ 体积未知 → null
+        // （明确写出来，免得上一份浏览器选择留下的字节数被当成这一份的体积）
+        selectedSize: null,
         conflictCollector: null,
         conflictStrategy: 'merge',
         conflictResolutions: {},
@@ -407,13 +446,21 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
    *  用户看到的是「咨询失败」而不是「没有结论」。咨询本身是建议性的，不阻断导入。 */
   useEffect(() => {
     if (step !== 'preview' || imp.zipPath === null) return
+    if (consultedZipPath === imp.zipPath) return
+    const targetZip = imp.zipPath
     let cancelled = false
     const endConsult = beginFlight('import.consult')
-    api.consult({ type: 'export-zip', id: imp.zipPath })
-      .then((report) => { if (!cancelled) setConsultReport(report) })
+    api.consult({ type: 'export-zip', id: targetZip })
+      .then((report) => {
+        if (!cancelled) {
+          setConsultReport(report)
+          setConsultedZipPath(targetZip)
+        }
+      })
       .catch((err: unknown) => {
         if (cancelled) return
         setConsultReport(null)
+        setConsultedZipPath(targetZip)
         const message = consultFailureError(err)
         if (message !== null) {
           runStore.patch({ import: { error: message } })
@@ -424,10 +471,12 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
       // 否则切回来的按钮永远停在「咨询中」
       .finally(() => { endConsult() })
     return () => { cancelled = true }
-  }, [step, imp.zipPath, api])
+  }, [step, imp.zipPath, consultedZipPath, api])
 
-  /** 换了一份备份（或重新开始）→ 回到「迁移前咨询」这一页，而不是直接落到内容选择 */
+  /** 换了一份备份（或重新开始）→ 清空上一份咨询缓存并回到「迁移前咨询」这一页 */
   useEffect(() => {
+    setConsultReport(null)
+    setConsultedZipPath(null)
     setPreviewStage((current) => importPreviewStageAfter('new-zip', current))
   }, [imp.zipPath])
 
@@ -478,6 +527,14 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     } finally {
       endPlan()
     }
+  }
+
+  /** 从预览步退回兼容性分析步（保留当前已上传与已分析的备份，不重新上传）。 */
+  const backToCompatibility = (): void => {
+    wizard.adopt({ zipPath: imp.zipPath, analysis: imp.analysis, plan: imp.plan })
+    wizard.backToCompatibility()
+    runStore.syncWizard()
+    runStore.patch({ import: { phase: 'preview', error: null } })
   }
 
   /** 进入 conflicts 阶段（先创建 collector） */
@@ -634,7 +691,11 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
 
   /** 重置向导（重新导入） */
   const resetWizard = (): void => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
     pickGeneration.current += 1
+    setUploadPercent(0)
+    setUploadDone(false)
     wizard.reset()
     runStore.syncWizard()
     runStore.patch({
@@ -673,6 +734,8 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     progress,
     error,
     uploading,
+    uploadPercent,
+    uploadDone,
     /** 「生成导入计划」的 in-flight（兼容性页按钮的 loading 源，见 goPreview） */
     planning,
     running,
@@ -699,6 +762,7 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     onPickFile,
     cancelPick,
     goPreview,
+    backToCompatibility,
     enterConflicts,
     finishConflicts,
     finishPathMapping,
@@ -714,7 +778,7 @@ export function useImportWizardController(api: ConfigManagerApi, t: TranslateNS<
     setArchivePassword,
     consultReport,
     setConsultReport,
-    consultLoading,
+    consultLoading: consultPending,
     previewStage,
     setPreviewStage,
     /** T1：会话格式处置（当前值 / setter / 事实 / 阻断态） */

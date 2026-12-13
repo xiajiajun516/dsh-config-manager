@@ -219,17 +219,34 @@ test('T-EL-6 Q16-A 硬上限兜底：后台永不落定时到 hardCapMs 告警�
   if (after.token !== null) await env.lockHolder.release(after.token)
 })
 
-test('T-EL-7 /export-preview 保持只读不进 GLOBAL 锁', async (t) => {
+test('T-EL-7 /export-preview 保持只读不进 GLOBAL 锁，允许并发预览与导出共存，仅在导入/恢复期 409', async (t) => {
   const env = await makeTempEnv(t)
   const held = await env.lockHolder.acquire({ op: 'restore', target: 'snap-1' })
   assert.equal(held.state, 'ACQUIRED')
   try {
-    const fake = makeFakeRes()
-    const releasePreview = beginExportRead(fake.res, zhMsg)
-    assert.ok(releasePreview !== null, 'GLOBAL 锁被占用时 /export-preview 仍保持只读放行')
-    releasePreview()
+    const fake1 = makeFakeRes()
+    const fake2 = makeFakeRes()
+    const releasePreview1 = beginExportRead(fake1.res, zhMsg)
+    const releasePreview2 = beginExportRead(fake2.res, zhMsg)
+    assert.ok(releasePreview1 !== null, 'GLOBAL 锁被占用时 /export-preview 仍保持只读放行')
+    assert.ok(releasePreview2 !== null, '并发 /export-preview 不得互相 409')
+    releasePreview1()
+    releasePreview2()
   } finally {
     if (held.token !== null) await env.lockHolder.release(held.token).catch(() => undefined)
+  }
+
+  // 导入持 L1 期间 /export-preview 必须回 409，并提示导入正在进行
+  const imp = tryAcquireExportLock('import')
+  assert.equal(imp.ok, true)
+  try {
+    const blocked = makeFakeRes()
+    assert.equal(beginExportRead(blocked.res, zhMsg), null)
+    assert.equal(blocked.status, 409)
+    assert.equal(blocked.body?.['code'], EXPORT_IMPORT_BUSY_CODE)
+    assert.match(String(blocked.body?.['error'] ?? ''), /导入正在进行/)
+  } finally {
+    if (imp.ok) imp.release()
   }
 })
 

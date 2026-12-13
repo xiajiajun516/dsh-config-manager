@@ -14,7 +14,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const panel = readFileSync(new URL('./SyncPanel.tsx', import.meta.url), 'utf8');
+const panel = ['./SyncPanel.tsx', './SyncDialogsHost.tsx', './use-sync-panel-controller.ts']
+  .map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const dialog = readFileSync(new URL('./SyncSettingsDialog.tsx', import.meta.url), 'utf8');
 
 test('plugin-switch-source-guard: 两个插件开关按 key 分档，值不得写进另一档', () => {

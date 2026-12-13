@@ -51,7 +51,7 @@
 | **B9** | **计划/审查的数字与代码不符**（`移动审计` 只读对账，队长抽验 5/5 成立）：① 计划里**查无**「8 adapter」「13 处写点」这两串，审查却引用了它们并指责不可对账；② 「7 个分区」计划出现 4 处，代码实测 9（基类家族）或 10（全部文件类分区）；③ 审查的「基类 + 6 子类」漏 `extras.ts` 与 `plugin-data.ts`，实为**基类 + 8 子类**，且计划基线 `ce80ca8b` 上就已是 8；④ `plan:152` 把 `settings` 算进「受影响面」，但 settings/ui 走 `settings.replace`（`settings.ts:163`），**永不经过 `writeThroughFacade`** | **未解除** | **不给 1b 用计划数字**：以本台账 §10 为权威覆盖清单。计划/审查正文属前序产物，订正需授权，本批不改 |
 | **B10** | **围栏在单测里恒放行 = 假覆盖**：`createTargetSafetyChecker` 用 `fssync.lstatSync` / `realpathSync.native` 直读真实磁盘，不走 `ctx.target.fs`。实测 6 个假 home 全返回 `null`（放行），因为假 home 不存在 → `ENOENT` → 父级投影落在 `rootReal` 内。**计划 §4.1 说的「桩不支持 → 全部导入被拒」不成立；相反，27 个 `makeContext` 适配器测试里围栏永远走放行分支，等于没测** | **未解除** | 1b 必须新增至少一个「真实临时目录 + 真 symlink 目标」的导入用例，且证明未打补丁时红。仅 6 个用 `mkdtemp` 的测试（attachments / external-entries / plugin-data / roundtrip / sessions / units）会真走围栏 |
 | **B11** | **`writeThroughFacade` 手上没有分区的根**：`pluginData` / `pluginAssets` 的根是 **osHome**（`core/backup.ts:197` 的 `OS_HOME_FILE_SECTIONS`），`plugin-data.ts` 在调 `super.applyItem` 前把 `fs` 与 `osHomeDir` 一起换掉；而 `writeThroughFacade`（`file-collection.ts:768`）只有 `ctx` 与 relPath。围栏若统一用 `ctx.target.homeDir`，这两个分区会**假越界或假放行** | **未解除** | 1b 在加围栏前必须把 `sectionFileRoot(this.id)` 的根传进写路径；`file-collection.ts:726` 已有二选一的正确示范 |
-| **B12** | **`symlink:'reject'` 抛的是无 `code` 的普通 `Error`**（`utils/atomic-write.ts:204`）。任何按 `err.code` 分类的调用方接不住，会退化成「未知错误」文案；且 `resolveTarget` **只 lstat 最终目标**（`:201`），不查中间目录——home 内某目录是 junction 时目标本身不是链接，`reject` 照放行 | **未解除** | RV-06 是**补丁不是修复**：1b 必须同时接父级 realpath 投影（`target-safety` 的 `projectedParentReal`），否则「改 reject」不解决 INV-FS-008；并决定 `reject` 是否给 errno code |
+| **B12** | **`symlink:'reject'` 抛的是无 `code` 的普通 `Error`**（`utils/atomic-write.ts:204`）。任何按 `err.code` 分类的调用方接不住，会退化成「未知错误」文案；且 `resolveTarget` **只 lstat 最终目标**（`:201`），不查中间目录——home 内某目录是 junction 时目标本身不是链接，`reject` 照放行 | **已解除**（2026-12-08 复验；导入写路径这条） | 两个「必须」都落地：① errno code → `atomic-write.ts:211` 定义 `SYMLINK_REJECTED_CODE`、`:219` 赋给 `err.code`；② 父级 realpath 投影 → `file-collection.ts:217-219` 的 `importWriteDenial` 直接走 `createTargetSafetyChecker`（`utils/target-safety.ts` 单一实现），且 `:188` 写入时 `symlink:'reject'`、`:214-215` 明确「祖先缓存不跨条目复用」以合上 TOCTOU。原判依据的 `resolveTarget` 只 lstat 最终目标这一形状仍存在于 `atomic-write` 自身，但导入写路径已不靠它 |
 
 ## 5. 提交链（只本地，绝不 push）
 
@@ -128,7 +128,7 @@
 
 ### E5 · 2026-12-05 · 波 1 交付与验收（W1 Q14 收紧 / W2 reject 错误码）
 
-**提交**：`ed6aa3c3`（W1，2 文件）/ `ea118bbc`（W2，2 文件）。各自只含自己的写集，其余 7 条为他人未提交的在飞改动（`src/client/sync/*` + `src/client/common/routes.ts`），未被带入。
+**提交**：`ed6aa3c3`（W1，2 文件）/ `ea118bbc`（W2，2 文件）。各自只含自己的写集，其余 7 条为他人未提交的在飞改动（`src/client/sync/*` + `src/client/common/infra/routes.ts`），未被带入。
 
 **队长自跑（不采信回执）**：`target-safety.test.ts` 9/9、`atomic-write.test.ts` 22/22、`restore-target-symlink.test.ts` 5/5、`tests/core/restore.test.ts` 18/18，全 exit 0；`typecheck` exit 0；`check:all` exit 0。
 
@@ -277,8 +277,8 @@
 
 | 文件 | 归属 | 状态 |
 |---|---|---|
-| `src/adapters/file-collection.ts`（M） | T6 | 错误码保留（`busyErr.code = code`），未提交 |
-| `tests/host/import-write-fence.test.ts`（M） | T6 | +36 行，未提交 |
+| `src/adapters/file-collection.ts`（M） | T6 | 错误码保留（`busyErr.code = code`），**已提交 `0d098f82`（+7/−1）**｜2026-12-08 回填，原写「未提交」 |
+| `tests/host/import-write-fence.test.ts`（M） | T6 | +36 行，**已提交 `0d098f82`**；该文件现 318 行｜2026-12-08 回填 |
 | `docs/architecture/data-dirs-v3-migration-plan.md`（M） | v3 队 | MD040 一处（`check:all` 唯一红），已 note v3队长 |
 
 **验证（队长自跑）**：typecheck 0、`import-write-wiring.test.ts` 10/10、`import-write-fence.test.ts` 5/5、6 个适配器测试 160/160、`check:all` 唯一红 = v3 文档 MD040。
@@ -320,12 +320,12 @@
 | 检查项 | 命令 | 结果 | 归因说明 |
 |---|---|---|---|
 | 主源码类型检查 | `npm run typecheck` | exit 0（0 errors） | 全仓通过 |
-| 测试源码类型检查 | `npm run typecheck:tests` | exit 1（3 errors） | 3 错全在 `tests/sync-v2-engine-wiring.test.ts:37,44,45`（`SyncV2RouteEnv` 与旧桩不匹配，属 sync-v2 团队 `237f931f` / `a6f075e4`）；P0 测试文件 0 错 |
+| 测试源码类型检查 | `npm run typecheck:tests` | exit 1（3 errors）→ **2026-12-08 实测 exit 1（15 errors）** | 3 错全在 `tests/sync-v2-engine-wiring.test.ts:37,44,45`（`SyncV2RouteEnv` 与旧桩不匹配，属 sync-v2 团队 `237f931f` / `a6f075e4`）；P0 测试文件 0 错。**恶化 12 条归因**：`tests/core/restore.test.ts:601-604` 4 条（`SnapshotEntry` 缺 `before`，引入者 `091ea1fc`/E12 W2，非 P0 1a/1b/Phase 1–4）；其余 11 条在非 P0 文件（`plugin-data-areas-manifest` 5、`w4-small-writes-lock` 3、`sync-v2-engine-wiring` 3）。**未计入 P0 缺口，但基线数字已订正** |
 | 依赖架构护栏 | `npm run arch:check` | exit 0（757 modules / 4610 deps / 0 violations） | 忽略 227 条既定 known 规则 |
 | 未使用导出探测 | `npm run arch:unused` | exit 0（既定列表 191 exports / 70 types） | 核对全部条目，零 P0 新增导出或文件上榜 |
 | AGENTS 预算守卫 | `node scripts/check-agents-budget.mjs` | exit 0（28626 B / 28672 B 上限，OK） | 通过（已在警戒线附近） |
-| 文档 lint 护栏 | `npm run docs:lint` | exit 1（68 files 检出 43 issues in 1 file） | 全部 43 条均在他队未提交文档 `docs/architecture/data-dirs-v3-migration-plan.md`；其余 67 份文档（含全部 P0 文档）0 违规 |
-| 文档路径与索引 | `node scripts/check-doc-paths.mjs` | exit 1（48 files / 3585 refs / missing=14 / unlisted=0） | 全部 14 条 missing 均在 `docs/architecture/data-dirs-v3-migration-plan.md`；P0 文档 0 违规，分区索引 7/7 完整 |
+| 文档 lint 护栏 | `npm run docs:lint` | exit 1（68 files 检出 43 issues in 1 file）→ **2026-12-08 实测 exit 0（85 files / 0 issues）** | 原 43 条已由 `a310161b` 修掉（该 commit 同时修 15 条失效路径引用）。本行保留原判便于追溯，**当前已无红** |
+| 文档路径与索引 | `node scripts/check-doc-paths.mjs` | exit 1（48 files / 3585 refs / missing=14 / unlisted=0）→ **2026-12-08 实测 exit 1（49 files / 3654 refs / missing=0 / unlisted=1）** | 原 14 条 missing 已由 `a310161b` 修净；现唯一红是当时新增的那份 UI 一致性修复清单未登记进证据区索引（他队新增文档，非 P0、非本次回填范围）；**该红已于 2026-12-09 了结**——那份清单对外的是 `.tmp/design/` Mockup 层（0 处 `src/` 引用），已归档到 `docs/archive/2026-12-08-ui-consistency-fixlist.md`，现 `missing=0 / unlisted=0` |
 | 文档版本一致性 | `node scripts/check-doc-versions.mjs` | exit 0（`current=0.14.0` / 3 处声明 / 不一致 0） | 全仓一致 |
 | 源码守卫三件套 | `i18n-hardcoded-guard` + `file-size-ratchet` + `route-parity` | 23 tests / 23 pass / 0 fail / exit 0 | `DCM_I18N_GUARD` 710 files 0 hits；路由 92/92 一致；`src/index.ts` 与 `src/cli/index.ts` 守住棘轮上限 |
 
@@ -534,7 +534,7 @@
 | `roundtrip.test.ts` | 驱动全引擎 | `executeImportPlan` 真调；dst 亦 `MemFs` |
 | `sessions.test.ts` | 驱动 | `executeImportPlan` / `applyItem` 真调；dst 亦 `MemFs` |
 
-⇒ **必测用例必须新建在** tests/host/import-write-fence.test.ts（1b 待建），并用真实门面（`ctx.fs = new DshFileSystemFacade(home)`，先例 `tests/host/fs-exists-port-semantics.test.ts`）。
+⇒ **必测用例已建在** tests/host/import-write-fence.test.ts（318 行，8/8 零 skip，真实门面 `ctx.fs = new DshFileSystemFacade(home)`，先例 `tests/host/fs-exists-port-semantics.test.ts`）。**2026-12-08 回填：原写「1b 待建」，文件已存在。**
 
 **一处口径更正**：`移动审计` 说「`new MemFs(` 全仓只有 1 处」不准确，实测 **10 处**（`test-helpers.ts:332` + `smoke.test.ts` / `security.test.ts` / `vault.test.ts`）。不影响结论——adapters 面确实只有 `test-helpers` 一处。
 

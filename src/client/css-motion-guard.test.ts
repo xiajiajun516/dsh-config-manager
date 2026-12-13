@@ -20,14 +20,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { stripJsComments } from '../utils/bundle-scan.ts';
+import { loadBundledCss } from '../../scripts/css-bundle.mjs';
 
 /** 仓库根（本文件位于 <root>/src/client/）。 */
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const STYLE_FILE = 'src/client/config-manager.module.css';
-const UI_FILE = 'src/client/common/ui.tsx';
+const UI_FILE = 'src/client/common/primitives/ui.tsx';
 
-/** 读取即折 LF（issue #70 同口径：锚点全是含 \n 的源码字面量）。 */
-const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n');
+/** 读取即折 LF（issue #70 同口径：锚点全是含 \n 的源码字面量）；样式入口按 @import 展开。 */
+const read = (rel: string): string =>
+  rel === STYLE_FILE
+    ? loadBundledCss(path.join(ROOT, rel))
+    : fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n?/g, '\n');
 
 /** 负向自检的改写：锚点必须命中（源码改了要同步守卫，而不是静默绿灯）。 */
 function mutate(text: string, from: string, to: string): string {
@@ -125,11 +129,11 @@ test('t13-1 按压回弹：按到 96%、松手弹簧过冲（CSS 侧的曲线与
 
   const noScale = mutate(css, '  transform: scale(0.96);', '  transform: none;');
   assert.ok(findPressCssViolations(noScale).length >= 1, '去掉 96% 缩放必须报红');
-  const noSpring = mutate(css, 'transition-timing-function: ease, ease, ease, var(--cm-press-spring);', 'transition-timing-function: ease;');
+  const noSpring = mutate(css, 'transition-timing-function: var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-press-spring);', 'transition-timing-function: var(--cm-motion-ease);');
   assert.ok(findPressCssViolations(noSpring).length >= 1, '松手不用弹簧曲线必须报红');
   const shorthand = mutate(
     css,
-    '  transition-property: background-color, border-color, color, transform;\n  transition-duration: var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-base);\n  transition-timing-function: ease, ease, ease, var(--cm-press-spring);',
+    '  transition-property: background-color, border-color, color, transform;\n  transition-duration: var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-base);\n  transition-timing-function: var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-press-spring);',
     '  transition: transform var(--cm-motion-base) var(--cm-press-spring);',
   );
   assert.ok(findPressCssViolations(shorthand).length >= 1, '退回 transition 简写（会顶掉 hover 变色）必须报红');
@@ -227,4 +231,77 @@ test('t13-4 reduced-motion：关动画必须补终态（否则勾形永远看不
   assert.ok(findReducedMotionViolations(broken).length >= 1, '负向自检：去掉勾形终态必须报红');
   const noPress = mutate(css, '    transform: none;\n  }', '  }');
   assert.ok(findReducedMotionViolations(noPress).length >= 1, '负向自检：reduced-motion 下留着按压缩放必须报红');
+});
+
+/** 剥掉 CSS 块注释（保留换行，便于逐条扫描声明）。 */
+const stripCssComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+/** 缓动曲线与界面过渡时长违规扫描。 */
+function findEasingAndDurationViolations(css: string): string[] {
+  const clean = stripCssComments(css);
+  const violations: string[] = [];
+
+  if (!/--cm-motion-ease:\s*cubic-bezier\(\s*0?\.4\s*,\s*0\s*,\s*0?\.2\s*,\s*1\s*\);/.test(clean)) {
+    violations.push('缺少 --cm-motion-ease: cubic-bezier(0.4, 0, 0.2, 1)（UI 位移/状态过渡统一曲线）');
+  }
+  if (!/--cm-motion-ease-in:\s*cubic-bezier\(/.test(clean)) {
+    violations.push('缺少 --cm-motion-ease-in: cubic-bezier(…)（退场动画曲线）');
+  }
+
+  for (const token of ['--cm-motion-fast', '--cm-motion-base', '--cm-motion-slow']) {
+    const m = new RegExp(`${token}:\\s*(\\d+)ms;`).exec(clean);
+    if (m === null) {
+      violations.push(`缺少 ${token} 定义`);
+    } else {
+      const ms = Number(m[1]);
+      if (ms < 150 || ms > 300) {
+        violations.push(`${token} 为 ${ms}ms，超出界面过渡 150–300ms 范围`);
+      }
+    }
+  }
+
+  // 逐条扫描 transition / transition-timing-function / animation 声明
+  const declRe = /(?:^|[;\s{])(transition|transition-timing-function|animation)\s*:\s*([^;{}]+);/gm;
+  for (const m of clean.matchAll(declRe)) {
+    const prop = m[1]!;
+    const value = m[2]!.trim();
+    if (value === 'none') continue;
+    // 裸关键词（非 var(--cm-motion-*)、非 linear(...) 弹簧函数、非 infinite 连续循环）
+    const withoutVarsAndSpring = value.replace(/var\([^)]+\)/g, '').replace(/linear\([^)]+\)/g, '');
+    if (/\b(?:ease|ease-in|ease-out|ease-in-out)\b/.test(withoutVarsAndSpring)) {
+      violations.push(`禁止裸缓动关键词（应走 --cm-motion-ease* 显式曲线）：${prop}: ${value}`);
+    }
+    const isInfiniteLoop = prop === 'animation' && /\binfinite\b/.test(value);
+    if (!isInfiniteLoop && /\blinear\b/.test(withoutVarsAndSpring)) {
+      violations.push(`非连续循环动效禁止 linear：${prop}: ${value}`);
+    }
+  }
+
+  // 退场动画必须使用 --cm-motion-ease-in
+  for (const animName of ['maskOut', 'dialogOut', 'dialogOutTop', 'drawerOut', 'taskPanelOut']) {
+    const re = new RegExp(`animation:\\s*${animName}\\s+([^;]+);`);
+    const m = re.exec(clean);
+    if (m === null) {
+      violations.push(`找不到退场动画 ${animName}`);
+    } else if (!m[1]!.includes('--cm-motion-ease-in')) {
+      violations.push(`退场动画 ${animName} 必须使用 --cm-motion-ease-in：${m[0]}`);
+    }
+  }
+
+  return violations;
+}
+
+test('t13-5 动效曲线与时长：显式曲线（禁裸 ease / 非循环 linear）、退场走 ease-in、界面过渡 150–300ms', () => {
+  const css = read(STYLE_FILE);
+  const violations = findEasingAndDurationViolations(css);
+  assert.deepEqual(violations, [], '动效曲线/时长不合规：\n' + violations.join('\n'));
+
+  const bareEase = mutate(css, '  transition-timing-function: var(--cm-motion-ease);', '  transition-timing-function: ease;');
+  assert.ok(findEasingAndDurationViolations(bareEase).length >= 1, '负向自检：退回裸 ease 必须报红');
+  const nonLoopLinear = mutate(css, 'transition: color var(--cm-motion-fast) var(--cm-motion-ease);', 'transition: color var(--cm-motion-fast) linear;');
+  assert.ok(findEasingAndDurationViolations(nonLoopLinear).length >= 1, '负向自检：非循环过渡使用 linear 必须报红');
+  const exitEaseOut = mutate(css, 'animation: dialogOut var(--cm-motion-fast) var(--cm-motion-ease-in);', 'animation: dialogOut var(--cm-motion-fast) var(--cm-motion-ease-out);');
+  assert.ok(findEasingAndDurationViolations(exitEaseOut).length >= 1, '负向自检：退场动画用 ease-out 必须报红');
+  const tooShort = mutate(css, '  --cm-motion-fast: 150ms;', '  --cm-motion-fast: 100ms;');
+  assert.ok(findEasingAndDurationViolations(tooShort).length >= 1, '负向自检：界面过渡低于 150ms 必须报红');
 });

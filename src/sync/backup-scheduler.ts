@@ -27,7 +27,7 @@ import type { Logger } from '../utils/logger.ts';
 import { engineMsg } from './messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import type { RunRegistry } from '../core/run-registry.ts';
-import type { ConfigAdapter, HostContext, SecretScanner } from '../core/types.ts';
+import type { ConfigAdapter, ExportOptions, HostContext, SecretScanner } from '../core/types.ts';
 import type { MutationLockPort } from '../utils/env-lock.ts';
 import type { LockBlockReason } from '../utils/env-lock.ts';
 import { runWithMutationLock, EnvironmentLockUnavailableError, LOCK_BLOCK_MESSAGE, LOCK_BLOCK_BRIEF, lockSkipToken } from '../utils/env-lock.ts';
@@ -282,10 +282,17 @@ export class BackupScheduler {
         // 显式落 exportsDir（与 host 路由同构；Exporter 缺省 outPath 是相对文件名，不落目录）
         // auto 前缀 = 定时备份产物标识：列表来源 Badge + cache-cleaner 豁免 + 保留策略清理依据
         const outPath = join(this.exportsDir, `${AUTO_BACKUP_PREFIX}${formatDateStamp(this.now())}-${randomBytes(3).toString('hex')}.zip`);
-        const { report } = await exporter.export({
+        const hasCustomSections = cfg.sections !== undefined && cfg.sections.length > 0;
+        const exportOpts: ExportOptions = {
           includeSecrets: false, // 恒不含 secret（与自动同步同语义）
           outPath,
-        });
+          ...(hasCustomSections ? { only: cfg.sections } : {}),
+          ...(hasCustomSections && cfg.includeItems !== undefined ? { includeItems: cfg.includeItems } : {}),
+          ...(hasCustomSections && cfg.sections?.includes('sessions') && cfg.sessionsLimit !== undefined
+            ? { sessions: { limit: cfg.sessionsLimit } }
+            : {}),
+        };
+        const { report } = await exporter.export(exportOpts);
         const backupResult: BackupRunResult = {
           status: 'success',
           zip: report.file.name,
@@ -300,6 +307,10 @@ export class BackupScheduler {
           ...(cfg.customSchedule !== undefined ? { customSchedule: cfg.customSchedule } : {}),
           // m-retention：保留用户配置的 GFS 保留策略（同理，不能被运行结果覆盖丢失）
           ...(cfg.retention !== undefined ? { retention: cfg.retention } : {}),
+          // 保留用户自定义的备份分区、区域白名单与会话上限（同理，不能被运行结果覆盖丢失）
+          ...(cfg.sections !== undefined ? { sections: cfg.sections } : {}),
+          ...(cfg.sessionsLimit !== undefined ? { sessionsLimit: cfg.sessionsLimit } : {}),
+          ...(cfg.includeItems !== undefined ? { includeItems: cfg.includeItems } : {}),
           startupMinIntervalMs: cfg.startupMinIntervalMs,
           consecutiveFailures: 0,
           lastRunAt: this.now().toISOString(),
@@ -327,7 +338,10 @@ export class BackupScheduler {
         // Phase 3 P0-A：backup export 记 intent journal（声明已接线，关闭 P1 gap）
         if (this.phase3Recovery !== undefined && lockCtx !== null) {
           return (await this.phase3Recovery.runExternalIntent({
-            operationType: 'backup-schedule', lockCtx,
+            // 手动与定时分开记（issue #174）：两者的失败档位相同（都是只读导出、都不阻断写入），
+            // 但 incident 要能看出是谁触发的 —— 用户在「立即备份」上点出来的失败，
+            // 不该和凌晨三点的定时任务混成同一条。
+            operationType: manual ? 'backup-manual' : 'backup-schedule', lockCtx,
             intent: { adapter: 'backup', ref: 'exports', kind: 'Backup' }, fn: doExport,
           })).result as BackupRunResult;
         }

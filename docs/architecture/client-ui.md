@@ -6,7 +6,8 @@
 ## 1. 职责与边界
 
 - 三层分工：`src/client/**` 是 React 装配壳；`src/ui/**` 是与框架无关的纯逻辑（可单测）；`src/core/**` 是宿主引擎。
-- 规则出处：业务逻辑放 `src/ui/`、React 壳只装配；这条规则的守门方式是代码评审，不是自动守卫。
+- 通用层与壳层边界：`src/client/common/**`（`primitives` / `controls` / `layout` / `data` / `feedback` / `infra`）禁止反向依赖任何业务域目录或壳层目录（由 `.dependency-cruiser.cjs` 的 `client-common-no-feature` 自动拦截）；壳层专属组件归入 `src/client/shell/`（`TaskShell`、`RunsCenter`、`ShellNavBar`、`ShellStatusBar` 等）；聊天与维护共用的回滚展示层归入 `src/client/rollback/`。
+- 纯视图逻辑落位口径：跨组件/跨域复用或需独立单测的纯逻辑放 `src/ui/`；单组件私有的轻量映射放同目录 `*-view.ts`（超过 400 行须拆或下沉 `src/ui/`）。
 - 客户端入口 `src/client/index.ts:123`（`apply(ctx)`）。
 - 页面枚举 `src/client/run-store.ts:86`：`'home' | 'library' | 'sync' | 'environment'`。
 - 页面分派唯一位置 `src/client/ConfigManagerSection.tsx:464`；`panel` 读自 store `src/client/ConfigManagerSection.tsx:92`。
@@ -31,7 +32,7 @@
 ### 2.3 api 注入
 
 - api 实例：`ConfigManagerApi` `src/client/api.ts:344`、`SyncApi`、`MarketApi`、`RecoveryApi` 等，在壳层构造后经 props 交给页面。
-- **组件禁止直接 fetch**；请求封装收敛由 `src/client/common/http-usage-guard.test.ts:28` 的源码级清单锁住。
+- **组件禁止直接 fetch**；请求封装收敛由 `src/client/common/infra/http-usage-guard.test.ts` 的源码级清单锁住。
 - 其它插槽：聊天节点 `src/client/index.ts:279`、回滚 diff `src/client/index.ts:331`。
 
 ## 3. 页面与状态
@@ -67,46 +68,46 @@
 
 ## 4. 原语与复用规则
 
-`src/client/common/ui.tsx` 的 14 个原语：
+`src/client/common/primitives/ui.tsx` 的 14 个原语：
 
 | 原语 | 定义 | 用途 / 约束 |
 |---|---|---|
-| Button | `src/client/common/ui.tsx:45` | 三变体 primary/ghost/danger；`loading` 自动 disabled + aria-busy |
-| IconButton | `src/client/common/ui.tsx:111` | 仅图标动作，必须有 `label` |
-| FoldToggle | `src/client/common/ui.tsx:148` | 展开/收起，带 `aria-expanded`/`aria-controls` |
-| StatusDot | `src/client/common/ui.tsx:177` | 五态 idle/ok/info/warn/error，`pulse` 表进行中 |
-| Badge | `src/client/common/ui.tsx:207` | 四态 info/ok/warn/error；优先宿主 Tag，缺能力回落 `.badge` |
-| Banner | `src/client/common/ui.tsx:226` | 四态说明横幅 ok/error/info/warn |
-| Card | `src/client/common/ui.tsx:240` | 卡片容器（bg-layer-2 + 细边框） |
-| Spinner | `src/client/common/ui.tsx:276` | 加载指示 |
-| Field | `src/client/common/ui.tsx:308` | 标签 + hint + ⓘ |
-| SectionTitle | `src/client/common/ui.tsx:336` | 区块标题 + 副标题 |
-| Empty | `src/client/common/ui.tsx:355` | 空态文案 |
-| Checkbox | `src/client/common/ui.tsx:369` | 受控勾选 |
-| Segmented | `src/client/common/ui.tsx:407` | 按钮组（role=group + aria-pressed），**不是 tabs** |
-| Stepper | `src/client/common/ui.tsx:448` | 只读步骤指示器，不推断状态 |
+| Button | `src/client/common/primitives/ui.tsx` | 三变体 primary/ghost/danger；`loading` 自动 disabled + aria-busy |
+| IconButton | `src/client/common/primitives/ui.tsx` | 仅图标动作，必须有 `label` |
+| FoldToggle | `src/client/common/primitives/ui.tsx` | 展开/收起，带 `aria-expanded`/`aria-controls` |
+| StatusDot | `src/client/common/primitives/ui.tsx` | 五态 idle/ok/info/warn/error，`pulse` 表进行中 |
+| Badge | `src/client/common/primitives/ui.tsx` | 四态 info/ok/warn/error；优先宿主 Tag，缺能力回落 `.badge` |
+| Banner | `src/client/common/primitives/ui.tsx` | 四态说明横幅 ok/error/info/warn |
+| Card | `src/client/common/primitives/ui.tsx` | 卡片容器（bg-layer-2 + 细边框） |
+| Spinner | `src/client/common/primitives/ui.tsx` | 加载指示 |
+| Field | `src/client/common/primitives/ui.tsx` | 标签 + hint + ⓘ |
+| SectionTitle | `src/client/common/primitives/ui.tsx` | 区块标题 + 副标题 |
+| Empty | `src/client/common/primitives/ui.tsx` | 空态文案 |
+| Checkbox | `src/client/common/primitives/ui.tsx` | 受控勾选 |
+| Segmented | `src/client/common/primitives/ui.tsx` | 按钮组（role=group + aria-pressed），**不是 tabs** |
+| Stepper | `src/client/common/primitives/ui.tsx` | 只读步骤指示器，不推断状态 |
 
 共用层：
 
 | 组件 | 位置 | 职责 |
 |---|---|---|
-| ErrorBanner | `src/client/common/ErrorBanner.tsx:32` | 错误 → 可操作文案，渲染前 redact |
-| ProgressBar | `src/client/common/ProgressBar.tsx:41` | 运行事件 → 进度视图 |
-| ReportView | `src/client/common/ReportView.tsx:233` | 导出/导入报告体，正文全部 redact |
-| Modal | `src/client/common/Modal.tsx:83` | Radix Dialog；根容器 `:42`（Portal 到 body 才拿得到 token） |
-| Icon | `src/client/common/Icon.tsx:103` | lucide 深导入；形变仅 `ExpandChevron` `:177` 与 `CopyStateIcon` `:213` |
-| Skeleton | `src/client/common/Skeleton.tsx:64`（另有 `SkeletonList` `:87`/`SkeletonTable` `:114`/`SkeletonRows` `:143`） | 加载骨架，替代 spinner 撑布局 |
-| ConfirmDialog | `src/client/common/ConfirmDialog.tsx:54` | 二次确认；危险操作走 `kind` 而非 primary |
-| toast | `src/client/common/toast-store.ts:174`（store `:164`，宿主 `ToastViewport.tsx`） | 轻提示；不进 run-store，不进 sessionStorage |
+| ErrorBanner | `src/client/common/feedback/ErrorBanner.tsx` | 错误 → 可操作文案，渲染前 redact |
+| ProgressBar | `src/client/common/feedback/ProgressBar.tsx` | 运行事件 → 进度视图 |
+| ReportView | `src/client/common/data/ReportView.tsx` | 导出/导入报告体，正文全部 redact |
+| Modal | `src/client/common/primitives/Modal.tsx` | Radix Dialog；根容器（Portal 到 body 才拿得到 token） |
+| Icon | `src/client/common/primitives/Icon.tsx` | lucide 深导入；形变仅 `ExpandChevron` 与 `CopyStateIcon` |
+| Skeleton | `src/client/common/feedback/Skeleton.tsx`（含 `SkeletonList`/`SkeletonTable`/`SkeletonRows`） | 加载骨架，替代 spinner 撑布局 |
+| ConfirmDialog | `src/client/common/primitives/ConfirmDialog.tsx` | 二次确认；危险操作走 `kind` 而非 primary |
+| toast | `src/client/common/feedback/toast-store.ts`（宿主 `ToastViewport.tsx`） | 轻提示；不进 run-store，不进 sessionStorage |
 
-- 形变硬约定：`reducedMotion="user"` `src/client/common/Icon.tsx:160` + `spring={MORPH_SPRING}` `:159`；不得扩大形变范围。
-- 下拉唯一出口 `src/client/common/Select.tsx:2`；现存违规见 §8。
+- 形变硬约定：`reducedMotion="user"` + `spring={MORPH_SPRING}`（`src/client/common/primitives/Icon.tsx`）；不得扩大形变范围。
+- 下拉唯一出口 `src/client/common/primitives/Select.tsx`；现存违规见 §8。
 - 复用顺序：`src/client/common/*` → `src/ui/*` → `src/core/*` → `src/utils/*` → `src/security/*` → `DESIGN.md`；已有原语能解决即禁止重建。
 
 ## 5. 样式与 token
 
 - 唯一样式文件 `src/client/config-manager.module.css`；CSS Modules，类名以 `css.xxx` 引用。
-- token 必须定义在 `body`：DSH 的 `--dsw-*` 定义在 body，`var()` 只在**声明它的元素**上替换 ⇒ 挂 `:root` 断链。挂 `.section` 看似可行（Modal 的 Portal 根正是 `.section` 本身：`src/client/common/Modal.tsx:42`、`src/client/ConfigManagerSection.tsx:523`），但本插件还有 `.section` 之外的挂载面（聊天节点 `src/client/index.ts:279`、回滚 diff `:331`），它们拿不到 token。
+- token 必须定义在 `body`：DSH 的 `--dsw-*` 定义在 body，`var()` 只在**声明它的元素**上替换 ⇒ 挂 `:root` 断链。挂 `.section` 看似可行（Modal 的 Portal 根正是 `.section` 本身：`src/client/common/primitives/Modal.tsx`、`src/client/ConfigManagerSection.tsx`），但本插件还有 `.section` 之外的挂载面（聊天节点 `src/client/index.ts:279`、回滚 diff `:331`），它们拿不到 token。
 - 三层单向：组件只写 `--cm-*`；`--dsw-*` 只允许出现在 `--cm-*` 定义行；tint 用 `color-mix(in srgb, var(--cm-*) N%, transparent)`。
 - 守卫（均源码级、跑在 `node --test`）：
   - `src/client/css-token-guard.test.ts:24` 受约束的 `--dsw-*`（清单 6 条，`:24-38`；2026-10-17 起 `--cm-info` 接 `--cm-accent`，`--dsw-alias-state-info-primary` 已不在清单）、`:39` 必备 `--cm-*`。**新 token 不登记进清单就不受约束**。
@@ -122,7 +123,7 @@
 - 翻译器：`makeLiveUiT` `src/ui/i18n.ts:1185`、`liveUiT` 单例 `:1213`；`makeUiT` 是**加载期快照** `:1156`，不得在 `apply()` 里用（会把语言钉死）。
 - 非 zh 语言一律回落 en（英文界面不回落中文），由 `makeLiveUiT` 的取值决定 `src/ui/i18n.ts:1185`。
 - 缺键回退链 `src/ui/i18n.ts:1161`：en → zh → 键名，绝不抛错。故「缺 key」不会报错，只能靠类型与守卫预防。
-- 动态键目前只有映射表路径一处：`src/client/common/section-labels.ts:43`。
+- 动态键目前只有映射表路径一处：`src/client/common/data/section-labels.ts:43`。
 - 硬编码守卫：`node --test tests/i18n-hardcoded-guard.test.ts`。
 - 作用域自检：`DCM_I18N_GUARD_SCOPE` `tests/i18n-hardcoded-guard.test.ts:6`；用例 A0 `:67`、A1 `:74`、A5 `:85`。
 - 扫描集与 `.css` 排除见 `tests/helpers/i18n-scan.ts:43`：`.css` 当前不在扫描面，将来 `content:'中文'` 会漏。
@@ -131,9 +132,9 @@
 
 ## 7. 测试口径
 
-- 浏览器侧**没有组件测试框架**（自述 `src/client/common/http-usage-guard.test.ts:4`），因此：逻辑下沉 `src/ui/` 做单测，UI 规则用源码级断言兜。
+- 浏览器侧**没有组件测试框架**（自述 `src/client/common/infra/http-usage-guard.test.ts`），因此：逻辑下沉 `src/ui/` 做单测，UI 规则用源码级断言兜。
 - 规则类守卫：
-  - `src/client/common/http-usage-guard.test.ts:28`：api 文件清单，禁裸 fetch / 本地 readJson。
+  - `src/client/common/infra/http-usage-guard.test.ts`：api 文件清单，禁裸 fetch / 本地 readJson。
   - `src/client/css-token-guard.test.ts`、`src/client/css-scale-guard.test.ts`：样式。
   - `tests/i18n-hardcoded-guard.test.ts`：文案。
   - `.dependency-cruiser.cjs` 的 `client-no-node`：对 client 只禁 node 内置模块。
@@ -143,10 +144,9 @@
 
 ## 8. 已知限制（已确认，勿当设计意图）
 
-- `src/client/recovery/RecoveryPanel.tsx` 1946 行，已登记全局行数棘轮（`tests/file-size-ratchet.test.ts:28`，只许降不许升）：单文件承载维护页与约 600 行的会话健康对话框。
-- `src/client/sync/SyncPanel.tsx` 1591 行，已登记全局行数棘轮 1591（`tests/file-size-ratchet.test.ts:31`，只许降不许升）。
+- 2026-12-11 前端组件治理与拆分已完成：`SyncPanel.tsx`（1426 → 125 行，已从 `tests/file-size-ratchet.test.ts` 退场至 `DEMOTED`）、`ContentPicker.tsx`（1067 → 283 行）、`RecoveryPanel.tsx`、`RollbackDetailView.tsx`、`EnvironmentPanel.tsx`、`ConfigManagerSection.tsx`（815 → 347 行）、`ImportWizardView.tsx`（801 → 529 行）、`LibraryActions.tsx`（789 → 249 行）均已拆分为控制器 Hook + 子组件/弹窗宿主。
 - 第二套徽章族 `.kindTag` 仍在 `src/client/config-manager.module.css:4401`，消费点如 `src/client/library/RestorePlanView.tsx:59`；与「已收敛」的说法不一致。
-- 原生 `<select>` 违反 Select 唯一出口：`src/client/recovery/RollbackCard.tsx:767`。
+- 原生 `<select>` 违反 Select 唯一出口：历史位于回滚卡片（现已拆分为 `src/client/recovery/RollbackDetailView.tsx` / `RollbackPreviewModal.tsx`）。
 - inline style 绕过样式守卫：`src/client/market/MarketPanel.tsx:524` 裸用 `--dsw-alias-state-warn-primary`。
 - 同理 `src/client/about/ReleaseNotesDialog.tsx:264` 内联 `padding: '20px 0'` 不在间距档位内。
 - client/ui → core 的**值** import 无自动拦截：`client-no-node` 对 client 只禁 node 内置模块。

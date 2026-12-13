@@ -58,8 +58,8 @@ test('L-02 同步段有独立三态与失败文案，骨架按段判定', () => 
   );
   assert.equal(
     src.split('segLoading(seg.key)').length - 1,
-    2,
-    '骨架判断（值与注两处）都必须走 segLoading(seg.key)',
+    3,
+    '骨架判断（值、注、以及「不加载时才渲染真实内容」那一处）都必须走 segLoading(seg.key)',
   );
 });
 
@@ -107,7 +107,13 @@ test('L-04 workDir detail 开关贯通四层：默认完整、按需降级', () 
     api.includes("workDirDetail === false ? SYNC_API.status + '?detail=0' : SYNC_API.status"),
     '客户端只在显式 workDirDetail:false 时降级',
   );
+  // 只对**真的在读 /sync/status** 的调用点要求降级：不再调用它的文件（例如把通道解析
+  // 整体并进别处的库页装配）不适用这条 —— 给不存在的调用挂参数是无意义的断言。
   for (const rel of ['src/client/home/HomePanel.tsx', 'src/client/library/LibraryActions.tsx', 'src/client/library/LibraryPanel.tsx']) {
-    assert.ok(read(rel).includes('workDirDetail: false'), rel + ' 不渲染 WorkDirCard → 必须关掉 detail');
+    const src = read(rel);
+    if (!/\bstatus\(/.test(src)) continue;
+    assert.ok(src.includes('workDirDetail: false'), rel + ' 不渲染 WorkDirCard → 必须关掉 detail');
   }
+  // 正向自检：这三个文件里至少有一处真的降级（否则上面的 skip 会把整条规则放空）。
+  assert.ok(read('src/client/home/HomePanel.tsx').includes('workDirDetail: false'));
 });

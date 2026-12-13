@@ -36,10 +36,28 @@ import type { SectionId } from '../../schema/types.ts';
 // 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
 import type { SectionRiskTier } from '../../schema/section-registry.ts';
 import type { ConsultReport } from '../../core/migration-consult.ts';
-import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/http.ts';
-import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/routes.ts';
-import type { SyncV2Result } from '../../ui/sync-v2/availability.ts';
-import type { SyncV2DashboardView, SyncV2DevicesView, SyncV2TaskRow } from '../../ui/sync-v2/read-models.ts';
+import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
+import { redact } from '../../security/redaction.ts';
+import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
+// 唯一解析口径（SYNC-LOCK-02）：宿主错误应答 → 可判别形状。纯函数、零 runtime 依赖、无 node 内置，
+// 所以浏览器半可以直接引用，不会把宿主侧实现拖进产物。
+import { describeHostError, type HostErrorView } from '../../routes/sync-v2-error-map.ts';
+// sync 域字典（SYNC-LOCK-03）：只用来判断「这个键是否真的存在」，不拿来做语言探测。
+// 运行时它早就在包里了（`client/index.ts` 为了注册 SYNC_NS 已经 import 同一份 zh/en）。
+import { zh as syncZh, type SyncKey } from './sync-locales.ts';
+import type { SyncV2Result, SyncV2UnavailableReason } from '../../ui/sync-v2/availability.ts';
+import type {
+  SyncV2ConflictView,
+  SyncV2DashboardView,
+  SyncV2DevicesView,
+  SyncV2DiffView,
+  SyncV2RestoreResult,
+  SyncV2TaskRow,
+  SyncV2UndoView,
+} from '../../ui/sync-v2/read-models.ts'
+// 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
+// type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
+import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts';
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
@@ -94,6 +112,251 @@ export type SyncPushPreviewSectionView = SyncPushPreview['sections'][number];
 export type { SyncPullReport, SyncPushReport };
 
 /** GET /sync/status 响应：配置/凭据/上次同步的只读事实（无任何 secret 值） */
+/**
+ * 工作副本锁的占用者（`GET /sync/status` 的只读字段，宿主 #W220 提供）。
+ *
+ * 为什么值得单独成类型：这一支在界面上的形状是**状态**（「正在同步 / 已排队」），不是错误 ——
+ * 用户不需要「重试」按钮，只需要知道有人在用、用完会自己恢复。
+ * `pid` 只作排障线索，**不进文案**（文案只吃 `profile` 与秒数，见 `describeWorkdirBusy`）。
+ */
+export interface WorkdirLockInfo {
+  pid: number;
+  profile: string;
+  op: string;
+  startedAtMs: number;
+  waitedMs: number;
+}
+
+/** 工作副本「忙」的三档文案键（互不相同：holding = 正在跑，waiting = 已排队，unknown = 只知道在忙）。 */
+export type SyncBusyKey = 'sync.busy.holding' | 'sync.busy.waiting' | 'sync.busy.unknown';
+
+/**
+ * 文案参数：**只允许** `profile` 与 `seconds`。
+ *
+ * 纪律：`pid` / `op` / `startedAtMs` 是排障字段，不进用户可见文本（把 pid 抄进文案既无意义又泄露进程号）；
+ * 需要看它们时看日志。
+ */
+export interface SyncBusyParams {
+  profile?: string;
+  seconds?: string;
+}
+
+export interface SyncBusyDescription {
+  key: SyncBusyKey;
+  params: SyncBusyParams;
+}
+
+/**
+ * 工作副本锁 → 「忙」的文案键与参数（纯函数，不读时钟、不碰 DOM）。
+ *
+ * - `waitedMs === 0` → `holding`：本轮正持有锁（另一实例正在写，或上一轮还没结束）；
+ * - `waitedMs > 0` → `waiting`：已经在排队等锁，把等待秒数说清楚（用户据此判断要不要等）；
+ * - `null` / 缺省 → `unknown`：旧宿主不返回锁信息时只说「同步进行中」，**不猜**「持有 / 排队」。
+ *
+ * `profile` 缺空时用 `—` 占位（与 `formatSyncStatusTimestamp` 的缺省占位一致），避免界面露出 `{profile}`。
+ */
+export function describeWorkdirBusy(lock: WorkdirLockInfo | null | undefined): SyncBusyDescription {
+  if (lock === null || lock === undefined || typeof lock !== 'object') {
+    return { key: 'sync.busy.unknown', params: {} };
+  }
+  const rawProfile = typeof lock.profile === 'string' ? lock.profile.trim() : '';
+  const profile = rawProfile === '' ? '—' : rawProfile;
+  const rawWaited = typeof lock.waitedMs === 'number' && Number.isFinite(lock.waitedMs) ? lock.waitedMs : 0;
+  if (rawWaited <= 0) return { key: 'sync.busy.holding', params: { profile } };
+  // 0.4s 显示成「0s」会让用户以为没在等；向上取整到至少 1 秒
+  const seconds = String(Math.max(1, Math.round(rawWaited / 1000)));
+  return { key: 'sync.busy.waiting', params: { profile, seconds } };
+}
+
+/**
+ * 状态响应 → 「忙」的描述；`null` = 没人在占用（也包含旧宿主不返回该字段）。
+ *
+ * 接线用：`SyncActivityBar` / `use-sync-progress` 用它区分「忙（状态）」与「失败（错误）」，
+ * 于是工作副本忙不再走错误横幅 + 重试按钮。
+ */
+export function workdirBusyFromStatus(
+  status: Pick<SyncStatusResponse, 'workdirLock'> | null | undefined,
+): SyncBusyDescription | null {
+  if (status === null || status === undefined) return null;
+  const lock = status.workdirLock ?? null;
+  return lock === null ? null : describeWorkdirBusy(lock);
+}
+
+/**
+ * 这次同步落在哪个作用域（`GET /sync/status` 的只读字段，宿主 #W224 提供）。
+ *
+ * 为什么客户端要显示它：两个不同 profile 若都兜底到同一个 `<home>/sync`，用户会以为「分档了」——
+ * 实际两条通道写的是同一份数据。把 profile 与 syncDir 摊开，才不会误判。
+ */
+export interface SyncScopeInfo {
+  profile: string;
+  syncDir: string;
+  /**
+   * 档案名的**来源**（宿主 #W224 提供；旧宿主不返回 → undefined）。
+   *
+   * - `config` / `profileContext` / `env` = 宿主真的拿到了档案名（谁给的）；
+   * - `default` = **谁都没提供**，宿主兜底成默认档案 `web`。
+   *
+   * 客户端拿不到来源时就只能猜路径 —— 那正是本字段存在的理由（见 `describeSyncScope`）。
+   */
+  source?: 'config' | 'profileContext' | 'env' | 'default';
+}
+
+/** 作用域行两档（有 scope / 宿主没给）。 */
+export type SyncScopeKey = 'sync.scope.current' | 'sync.scope.unknown';
+
+export interface SyncScopeDescription {
+  key: SyncScopeKey;
+  /** 文案参数：**只允许 profile**（syncDir 是路径，可能含用户名，不拼进文案）。 */
+  params: { profile?: string };
+  /**
+   * 是否要额外给一句「用的是默认档案」的提示。
+   *
+   * 判据（**只认来源**）：`source === 'default'` —— 宿主明确说「谁都没提供档案名，兜底 web」。
+   *
+   * 为什么不再猜路径（SYNC-DIAG-07）：旧判据是「`profile === 'web'` 且 `syncDir` 以 `sync` 结尾」，
+   * 它把两种相反的情况混成一类 —— 宿主**确实**提供了 `web`（`source: 'config'`）而目录叫
+   * `<home>/my-sync` 时也会弹「宿主没有提供档案名」，纯属误报。客户端没有来源就不可能判准，
+   * 所以现在：**source 缺失一律保守为 false**（宁可少说一句，不可误报），也不设「不确定」第三档。
+   */
+  fallbackHint: boolean;
+}
+
+/**
+ * 作用域 → 文案键与参数（纯函数）。
+ *
+ * - 有 scope → `sync.scope.current` + profile 原文；
+ * - `null` / 缺省 / 脏值 → `sync.scope.unknown`（旧宿主不返回该字段时**不猜**档案名）；
+ * - `fallbackHint` 只看 `source === 'default'`（来源判定，不猜路径；缺失即 false）。
+ */
+export function describeSyncScope(scope: SyncScopeInfo | null | undefined): SyncScopeDescription {
+  if (scope === null || scope === undefined || typeof scope !== 'object') {
+    return { key: 'sync.scope.unknown', params: {}, fallbackHint: false };
+  }
+  const rawProfile = typeof scope.profile === 'string' ? scope.profile.trim() : '';
+  const profile = rawProfile === '' ? '—' : rawProfile;
+  // 只认来源：`default` = 宿主明确兜底；source 缺失（旧宿主）保守为 false，不拿路径猜。
+  const fallbackHint = scope.source === 'default';
+  return { key: 'sync.scope.current', params: { profile }, fallbackHint };
+}
+
+/**
+ * 同步页顶部「状态行」的一条（忙 / 作用域 / 兜底提示）。
+ *
+ * 为什么要一个纯函数产出**行列表**：这两类信息都是「状态」而不是错误，界面要做到
+ * 「有就说、没有就一行都不占」。把「哪几行该出现」放在纯函数里，渲染层只负责画，
+ * 于是这几条判定可以在 node:test 里逐条断言，不用起浏览器。
+ */
+export interface SyncStatusNotice {
+  /** 稳定标识（渲染层写成 `data-sync-notice`，测试与排障都按它定位，不靠中文全文）。 */
+  readonly id: 'busy' | 'busyHint' | 'scopeFallback';
+  /** 级别：忙与兜底提示都是 warn（提醒）。 */
+  readonly severity: 'warn' | 'info';
+  readonly key: SyncKey;
+  readonly params: Record<string, string>;
+}
+
+/** 非空字符串才算「有值」（空白串按缺失处理）。 */
+function nonEmptyText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+/**
+ * `GET /sync/status` → 顶部状态行列表（纯函数，无 React、不读时钟）。
+ *
+ * 2026-12-13 用户真机反馈后的两条修正（SYNC-UI-02）：
+ * - **常驻的「当前同步作用域」那行删掉**：它是状态噪音，用户不需要；`sync.scope.current/unknown`
+ *   两个键仍留在字典里（别的界面可能用），但这里不再产出 `scope` notice。
+ * - **只有「另一个实例」才警示**：占用者就是当前档案自己（同 profile 多窗口 / 上一轮没结束）属于
+ *   正常等待，不该弹横幅。判据 = `workdirLock.profile` 与 `status.scope.profile` **都存在且不等**。
+ *   任一方缺失（旧宿主没返回 scope / 锁信息里档案名为空）→ 无法证明是「另一个实例」→ **不产出**
+ *   （宁可不说，也不误报）。
+ *
+ * `options.workdirBusy`（某次请求以 busy 错误码失败时的降级标记）没有锁信息、比不出档案，
+ * 因此只在「当前档案名已知」时才说一句中性的「工作副本正在同步中」；按钮等待态由
+ * `workdirWaitActive()` 另行提供，避免静默。
+ */
+export function syncStatusNotices(
+  status: Pick<SyncStatusResponse, 'workdirLock' | 'scope'> | null | undefined,
+  options: { readonly workdirBusy?: boolean } = {},
+): SyncStatusNotice[] {
+  // `status` 没到时连当前档案名都没有：不提前占位，也不在不知道时瞎说
+  if (status === null || status === undefined) return [];
+  const notices: SyncStatusNotice[] = [];
+  const lock = status.workdirLock ?? null;
+  const selfProfile = nonEmptyText(status.scope?.profile);
+  const lockProfile = lock === null ? null : nonEmptyText(lock.profile);
+  const anotherInstance = lock !== null && lockProfile !== null && selfProfile !== null && lockProfile !== selfProfile;
+  const errorBusy = options.workdirBusy === true && selfProfile !== null;
+  const busyDescription = anotherInstance ? describeWorkdirBusy(lock) : errorBusy ? describeWorkdirBusy(null) : null;
+  if (busyDescription !== null) {
+    notices.push({ id: 'busy', severity: 'warn', key: busyDescription.key, params: { ...busyDescription.params } });
+    notices.push({ id: 'busyHint', severity: 'warn', key: 'sync.busy.hint', params: {} });
+  }
+  const scope = describeSyncScope(status.scope ?? null);
+  if (scope.fallbackHint) {
+    notices.push({ id: 'scopeFallback', severity: 'warn', key: 'sync.scope.fallbackHint', params: {} });
+  }
+  return notices;
+}
+
+/**
+ * 是否该把写动作按钮置成「排队等占用」态（SYNC-UI-02 C）。
+ *
+ * 与 `syncStatusNotices` 的分工：横幅只在**跨档案**时出现（噪声控制），但按钮必须诚实 ——
+ * 只要工作副本被任何一方锁着（含本档案自己的另一窗口 / 错误码降级），现在点下去都会失败，
+ * 所以按钮进入等待态（disabled + `aria-busy` + 「同步中…（等占用结束）」）。
+ */
+export function workdirWaitActive(
+  status: Pick<SyncStatusResponse, 'workdirLock'> | null | undefined,
+  options: { readonly workdirBusy?: boolean } = {},
+): boolean {
+  if (options.workdirBusy === true) return true;
+  return (status?.workdirLock ?? null) !== null;
+}
+
+/**
+ * issue #178：把「连续未落地轮数」还原成判定层直接吃的逐轮观测。
+ *
+ * 映射只有一条规则（多说一条就是第二套口径）：**轮数 c 的分区出现在最后 c 轮里**。于是最近一轮
+ * 恒含全部计数分区，往前每退一轮少一批 —— 判定层的「尾部连续段」数的正是这个。
+ * 阈值不在这里复制：过期与否仍由 `evaluateBaselineStaleness` 判。
+ *
+ * 一律返回 `undefined`（= 未知）的情形：计数表缺席 / 空表 / 全是坏值。**不返回 `[]`** ——
+ * 空数组在判定层是「没有历史」，但调用方容易顺手当「干净」，那就又变成谎报「新鲜」。
+ *
+ * 只信 `unlandedSections` 里仍在场的 id：轮数表比集合旧的每一对都是崩溃窗口的残留，拿它数
+ * 只会虚增轮数。宁可少报「说不准」，也不虚报「基线过期」（后者会让用户去查一个不存在的故障）。
+ */
+export function unlandedRoundsOf(
+  counts: Record<string, number> | null | undefined,
+  sections: readonly SectionId[] | null | undefined,
+): { unlandedSections: SectionId[] }[] | undefined {
+  if (counts === null || counts === undefined || typeof counts !== 'object') return undefined;
+  const live = new Set<string>(sections ?? []);
+  const valid: [SectionId, number][] = [];
+  for (const [id, rounds] of Object.entries(counts)) {
+    if (!live.has(id)) continue;
+    if (typeof rounds !== 'number' || !Number.isInteger(rounds) || rounds < 1) continue;
+    valid.push([id as SectionId, rounds]);
+  }
+  if (valid.length === 0) return undefined;
+  const max = Math.max(...valid.map(([, rounds]) => rounds));
+  const out: { unlandedSections: SectionId[] }[] = [];
+  // 从最旧的一轮（还剩 max 轮）到最近一轮（还剩 1 轮）：升序 = 判定层要求的「按时间升序」
+  for (let remaining = max; remaining >= 1; remaining--) {
+    out.push({
+      unlandedSections: valid
+        .filter(([, rounds]) => rounds >= remaining)
+        .map(([id]) => id)
+        .sort() as SectionId[],
+    });
+  }
+  return out;
+}
+
 export interface SyncStatusResponse {
   ok: boolean;
   /**
@@ -156,6 +419,20 @@ export interface SyncStatusResponse {
    *  - `{ error }` = 自检读不出来（git 不可用 / 工作副本异常）——**如实回传**，不伪装成「不存在」
    */
   workDir?: { facts: SyncWorkDirFacts } | { error: string };
+  /**
+   * 工作副本锁的占用者（只读；#W220 起宿主在自检撞上锁时回这个字段，而不是把「忙」混成 `error`）。
+   *
+   * **缺省 / null 一律按「没有锁在挡着」处理**：旧宿主不返回该字段时不得误报「忙」，
+   * 界面据此把「忙」渲染成状态（`describeWorkdirBusy`），而不是错误横幅 + 重试按钮。
+   */
+  workdirLock?: WorkdirLockInfo | null;
+  /**
+   * 本次同步的作用域（只读；#W224 起宿主回 `{ profile, syncDir }`）。
+   *
+   * **缺省 / null 一律按「宿主未返回」处理**：旧宿主不返回该字段时界面说「作用域未知」，
+   * 不得把空档案名说成某个具体 profile。`fallbackHint` 见 `describeSyncScope`。
+   */
+  scope?: SyncScopeInfo | null;
 }
 
 /** git 工作副本自检事实（与宿主 GitWorkDirFacts 同形；无任何敏感值）。 */
@@ -176,6 +453,13 @@ export interface SyncWorkDirFacts {
   dirty: boolean | null;
   /** 远端分支上的快照数（仅 detail 自检时给出，否则 null；issue #104 建议 3） */
   remoteSnapshots: number | null;
+  /**
+   * 未上行的本地提交清单（F-2，2026-12-11；最多 5 条）：
+   *  - `ahead > 0` 且读得到 → 数组（可能被截断，差额由 `ahead - length` 得）；
+   *  - `ahead === 0` → `[]`（确知为空）；
+   *  - 读不出 / 非 detail 自检 → null（**不是**「没有」）。
+   */
+  commits: { sha: string; subject: string }[] | null;
 }
 
 /** 同步密码的保存状态（只回布尔；密码值永不回传浏览器）。 */
@@ -717,7 +1001,14 @@ export interface MergeResolution {
   action: MergeResolutionActionWire;
 }
 
-/** POST /sync/apply-merge 请求体（写动作；过 mutation gate）。 */
+/**
+ * POST /sync/apply-merge 请求 / 响应形状（写动作；过 mutation gate）。
+ *
+ * 客户端方法 `SyncApi.applyMerge` 已随死代码清理删除（全仓零调用），**宿主端点仍在**
+ * （`src/routes/sync.ts` 的 apply-merge）。类型保留：`tests/sync-merge/contract.test.ts`
+ * 用它们钉住宿主字段形状，删类型等于连这份契约守卫一起删掉。
+ * knip 会把这两个 interface 列为 unused export —— 是为契约保留，不是遗漏。
+ */
 export interface MergeApplyPayload extends MergePreviewPayload {
   resolutions: MergeResolution[];
 }
@@ -790,6 +1081,13 @@ export interface AutosyncStatusResponse {
   rollbackOnError?: boolean;
   /** 尚未落地到本机的分区（host 读 sync-state.json；读不到 = 空数组） */
   unlandedSections?: SectionId[];
+  /**
+   * issue #178：各分区**连续未落地轮数**（host 读 `sync-state.json` 的 `unlandedRounds`）。
+   *
+   * **缺省 = 未知**（老 state / 状态读不到）：面板必须按「说不准」处理，绝不回落成 0 ——
+   * 0 会被读成「本轮干净」，也就是「跟随远端删除可信」这句谎话。
+   */
+  unlandedRounds?: Record<string, number>;
   lastRunAt?: string;
   lastCheckStatus?: 'upToDate' | AutosyncRunStatus;
   lastSyncAt?: string;
@@ -982,17 +1280,147 @@ export interface GithubCreateRepositoryResponse {
 const SYNC_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS, timeoutKey: 'error.syncTimeout' };
 
 /**
+ * 写入门家族的出口指引键（**白名单**，不是映射表）。
+ *
+ * `code → hint` 的映射只有一份，在 `routes/sync-v2-error-map.ts` 的描述符表里；
+ * 这里只把它的 `hintKey`（string）收窄成 `t()` 能接受的键联合类型，并挡住
+ * 「模块加了新键但文案还没落地」的情况（否则 `t()` 会渲染空串）。
+ */
+const REJECTION_HINT_KEYS = ['error.mutationLockedHint', 'error.transactionRecoveryHint'] as const
+type RejectionHintKey = typeof REJECTION_HINT_KEYS[number]
+
+function asRejectionHintKey(value: string | null): RejectionHintKey | null {
+  if (value === null) return null
+  return (REJECTION_HINT_KEYS as readonly string[]).includes(value) ? value as RejectionHintKey : null
+}
+
+/**
+ * 这个键**是否真的在 sync 字典里**。
+ *
+ * 为什么不拿翻译结果判断：`makeUiT` 缺键会回退成键名本身（`ui/i18n.ts:1252`），而 `syncT` 是
+ * DSH 命名空间翻译器，缺键时的回退策略不归我们控制（可能回退 en、可能回退键名、可能抛）。
+ * 用「渲染出来像不像一个键」当判据，就是拿状态标签当数据 —— 中英文案哪天写成一样会静默误判。
+ * 判据只认字典本身。后来者别改成字符串比较。
+ */
+function isSyncKey(value: string | null): value is SyncKey {
+  return value !== null && Object.hasOwn(syncZh, value);
+}
+
+/**
+ * 出口指引取词。**顺序是契约**（SYNC-LOCK-03），改动即改变用户看到的话：
+ *
+ *  1. `suggestedActionKey` —— 映射层的唯一意图来源。前提：`syncT` 已注入 **且** 键确实存在。
+ *     这条把「SAFE MODE」和「等一会就好」真的分开（两档各有自己的文案）。
+ *  2. 回退 `hintKey` 白名单 —— **过渡期的降级通道**：`SyncApi` 没拿到 sync 翻译器时
+ *     （测试、老装配点）仍给一句可用的出口指引，而不是裸键或空。
+ *  3. 都没有 → 空串，调用方只显示宿主给的 reason。
+ *
+ * 返回空串的判空只决定「拼不拼这一段」，与「键是否存在」是两回事，不许混用。
+ */
+function hostActionText(view: HostErrorView, t: UiT, syncT: ((key: SyncKey) => string) | undefined): string {
+  const actionKey = view.suggestedActionKey;
+  if (syncT !== undefined && isSyncKey(actionKey)) return syncT(actionKey).trim();
+  const hintKey = asRejectionHintKey(view.hintKey);
+  return hintKey === null ? '' : t(hintKey);
+}
+
+/**
+ * 数据面「说不出」的拒绝：在通用 API 错误上附带**机器原因**与诊断碎片。
+ *
+ * 为什么要子类：`ConfigManagerApiError`（`client/common/infra/http.ts`）只有 `status` / `code`，
+ * 而数据面 503 的 body 里根本没有 `code` —— 它给的是 `{available:false, reason, detail?}`。
+ * 把 reason 丢掉，界面就只剩「服务器错误」，`unavailableReasonKey(reason, detail)` 无从下手。
+ *
+ * `message` 只是 `Error` 构造要求：**界面必须用 `unavailableReasonKey(reason, detail)` 渲染文案**，
+ * 不要读这里的 message（那是机器码占位，不是人话）。
+ */
+export class SyncV2UnavailableError extends ConfigManagerApiError {
+  readonly unavailableReason: SyncV2UnavailableReason
+  readonly detail?: string
+
+  constructor(status: number | undefined, unavailableReason: SyncV2UnavailableReason, detail?: string) {
+    super(unavailableReason, status)
+    this.name = 'SyncV2UnavailableError'
+    this.unavailableReason = unavailableReason
+    if (detail !== undefined) this.detail = detail
+  }
+}
+
+/**
+ * 这个错误是不是「工作副本忙」（而不是一次失败）？
+ *
+ * 判据只看 `code`：同时含 `workdir` 与 `busy|lock`（例如 `workdir-busy` / `workdir-locked`）。
+ * 为什么不用 HTTP 状态判：忙在服务端可能以 409 / 423 表达（#W220 定），而 423 同时也是环境锁与
+ * SAFE MODE 的门 —— 只按状态码归类会把三道完全不同的门合并成同一句「失败」。
+ * 命中后调用方**不要**弹通用失败 + 重试：改读 `status.workdirLock` 用 `describeWorkdirBusy` 说「忙」。
+ */
+export function isWorkdirBusyError(error: unknown): error is ConfigManagerApiError {
+  if (!(error instanceof ConfigManagerApiError)) return false;
+  const code = (error.code ?? '').toLowerCase();
+  if (code === '') return false;
+  return code.includes('workdir') && (code.includes('busy') || code.includes('lock'));
+}
+
+/**
+ * 结构化拒绝 → 带**原因与出口**的错误（永远经 `redact`，凭据值不上行）。
+ *
+ * 解析交给 `routes/sync-v2-error-map.ts` 的 `describeHostError()`：分类判据只在那里维护一份，
+ * 客户端不再自己拼「什么算宿主错误包」的条件（此前两处各拼一次，必然漂移）。
+ *
+ * 分流规则：
+ *  - `kind === 'unknown'` —— HTML 兜底页 / 纯文本 / 空 body / 2xx 陌生形状 / 423 无业务包
+ *    → **不是**业务拒绝，返回 null 让调用方判 `httpInvalidJson`（反代页不能说成「另一个写操作在跑」）；
+ *  - 带 `unavailableReason`（数据面 `{available:false, reason}`）→ 抛 `SyncV2UnavailableError`，
+ *    原因与 detail 原样上行，由界面按 `unavailableReasonKey` 说话（这里不拼人话文案）；
+ *  - 其余 → 原因逐字取宿主文案（它已按锁分类本地化过，客户端再猜只会更差），再补出口指引。
+ */
+function hostRejectionError(
+  t: UiT,
+  answer: JsonAnswer<unknown>,
+  syncT?: (key: SyncKey) => string,
+): ConfigManagerApiError | null {
+  const view = describeHostError({ httpStatus: answer.status, body: answer.body });
+  if (view.kind === 'unknown') return null;
+  if (view.unavailableReason !== undefined) {
+    return new SyncV2UnavailableError(answer.status, view.unavailableReason, view.detail);
+  }
+  if (view.serverMessage === null) return null;
+  const reason = redact(view.serverMessage);
+  const action = hostActionText(view, t, syncT);
+  return new ConfigManagerApiError(
+    action === '' ? reason : reason + ' ' + action,
+    answer.status,
+    view.code ?? undefined,
+  );
+}
+
+/**
  * 把「状态码 + 应答体」收成 `SyncV2Result`（Sync 2.0 数据面专用）。
  *
  * 形状判据只有一条：`available` 必须是布尔 —— 判别联合的其余部分由服务端与界面双方的类型钉住。
  * 形状不符说明这不是数据面的答案（反代兜底页、老宿主、路径被别人占了），此时**不猜**：
  * 抛带状态码的错误，让装配层如实报错，而不是把陌生 JSON 冒充成「读不出」。
+ *
+ * **结构化拒绝优先于形状不符**（2026-12-12 真机，用户实测）：首次进同步页点「从远端合并到本机」，
+ * `/sync/v2/run` 被写入门以 `423 {error, code:'mutation-locked'}` 挡回（宿主日志
+ * `mutation lock blocked: op=sync-v2-run reason=locked detail=owner op=…`）；修前这里只认
+ * `available` 布尔，于是**有原因、有机器码**的应答被降级成 `error.httpInvalidJson`
+ * 「HTTP 423: 无效的 JSON 响应」—— 真因（锁被谁占 / 保护中）当场丢失，用户只能反复点。
+ * 现在非 2xx 且体是宿主错误包 → 按码说原因；**非 JSON 兜底页与陌生 JSON 仍判 httpInvalidJson**
+ * （真·反代/网关页不是业务拒绝，不能被说成「另一个写操作在跑」）。
  */
-function syncV2Answer<R>(answer: JsonAnswer<unknown>, t: UiT): SyncV2Result<R> {
+function syncV2Answer<R>(
+  answer: JsonAnswer<unknown>,
+  t: UiT,
+  syncT?: (key: SyncKey) => string,
+): SyncV2Result<R> {
   const body = answer.body;
   if (typeof body === 'object' && body !== null && typeof (body as { available?: unknown }).available === 'boolean') {
     return body as SyncV2Result<R>;
   }
+  // 只有「非 2xx + 可读的宿主错误包」才算结构化拒绝：2xx 里的 `{error}` 是陌生形状，走下面的兜底。
+  const rejection = answer.status >= 400 ? hostRejectionError(t, answer, syncT) : null;
+  if (rejection !== null) throw rejection;
   throw new ConfigManagerApiError(t('error.httpInvalidJson', { status: String(answer.status) }), answer.status);
 }
 
@@ -1008,6 +1436,7 @@ export interface SyncV2RunReport {
   readonly failed: number
   readonly retried: number
   readonly stopped: 'idle' | 'limit' | 'aborted'
+  readonly remoteMissing?: boolean
 }
 
 /**
@@ -1022,10 +1451,31 @@ export interface SyncV2RunResponse {
   readonly report: SyncV2RunReport | null
 }
 
+/**
+ * `previewDiff()` 的返回：**三段互斥**，对应失败真正发生的那一层。
+ *
+ * 为什么不用一个 `Result` 包住异常：同步域里「没拿到应答」「拿到的不是数据面答案」「数据面说读不出」
+ * 的下一步处置完全不同（重试网络 / 升级宿主 / 看原因码），压成一句话用户无从下手。
+ */
+export type SyncDiffFetch =
+  | { readonly stage: 'answer'; readonly answer: SyncV2Result<SyncV2DiffView> }
+  | { readonly stage: 'request-failed'; readonly detail: string }
+  | { readonly stage: 'shape-mismatch'; readonly status: number }
+
 /** 远程同步浏览器半数据入口（备份与迁移页第 4 个 tab 的注入业务面） */
 export class SyncApi {  readonly t: UiT
-  constructor(t: UiT) {
+  /**
+   * sync 命名空间的翻译器（SYNC-LOCK-03）。**可选**：未注入时 `suggestedActionKey` 取不到，
+   * 出口指引回退到 `hintKey` 白名单（与接线前行为一致；不抛、不渲染裸键）。
+   *
+   * 为什么不在这里自己构造：`sync.lock.*` / `sync.error.*Hint` 注册在 `SYNC_NS`
+   * （`client/index.ts` 的 `ctx.locale.register`），只有 `ctx.locale.bind(SYNC_NS)` 能按当前
+   * 语言取到；用 ui 字典反推语言是拿状态标签当数据，已明确否决。
+   */
+  readonly syncT?: (key: SyncKey) => string
+  constructor(t: UiT, syncT?: (key: SyncKey) => string) {
     this.t = t
+    this.syncT = syncT
   }
 
   /** 读取同步状态（配置 / 凭据 / 上次同步时间 / 分区数 / 工作副本自检）。
@@ -1055,7 +1505,7 @@ export class SyncApi {  readonly t: UiT
     const path = state === undefined
       ? SYNC_V2_API.tasks
       : SYNC_V2_API.tasks + '?state=' + encodeURIComponent(state);
-    return syncV2Answer<SyncV2TaskRow[]>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t);
+    return syncV2Answer<SyncV2TaskRow[]>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t, this.syncT);
   }
 
   /** Sync 2.0：概览计数（本机独有 / 远端独有 / 冲突 / 失败任务 / 活跃设备）。缺数据源 → `available:false`。 */
@@ -1063,14 +1513,102 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<SyncV2DashboardView>(
       await getJsonAnswer<unknown>(SYNC_V2_API.dashboard, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 
-  /** Sync 2.0：设备表（本机优先；`current` 由引擎指明，客户端不拿主机名猜）。缺数据源 → `available:false`。 */
+  /**
+   * Sync 2.0：设备表（本机优先；`current` 由引擎指明，客户端不拿主机名猜）。缺数据源 → `available:false`。
+   */
   async getSyncV2Devices(): Promise<SyncV2Result<SyncV2DevicesView>> {
     return syncV2Answer<SyncV2DevicesView>(
       await getJsonAnswer<unknown>(SYNC_V2_API.devices, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
+    );
+  }
+
+  /**
+   * Sync 2.0：**差异预览**（六类对象差异，只读）。
+   *
+   * 为什么返回值比另外三个读端点多一层：这一屏要回答「**哪一步**没说成话」，而失败发生在
+   * 三个互不相同的地方，混成一个布尔就没法给用户可执行的下一步 ——
+   * - `request-failed`：连应答都没拿到（网络 / 超时 / 应答不是 JSON / 网关兜底页）；
+   * - `shape-mismatch`：拿到了应答，但它不是数据面的信封（反代页 / 老宿主 / 路径被占）——
+   *   这一档**不许**冒充「读不出」，否则界面会把陌生 JSON 说成「引擎未实现」；
+   * - `answer`：真正的数据面答案（`available:false` 是**正常答案**，原因码原样往上传）。
+   *
+   * 三段由**控制流**分开（每一段各自 try/catch），不靠字符串匹配错误消息。
+   * `groupId` 不传：v2 尚无 group 注册表，`scanLocal` / `observeRemote` 一律按「当前生效通道」语义忽略它
+   * （见 `src/sync/v2/engine/section-scan.ts` 文件头）。
+   */
+  async previewDiff(): Promise<SyncDiffFetch> {
+    let raw: JsonAnswer<unknown>;
+    try {
+      raw = await postJsonAnswer<unknown>(SYNC_V2_API.diff, {}, this.t, SYNC_OPTS);
+    } catch (error) {
+      return { stage: 'request-failed', detail: error instanceof Error ? error.message : String(error) };
+    }
+    try {
+      // 与其余 9 处同口径注入 `syncT`（SYNC-LOCK-04）：差异预览撞 SAFE MODE 时也要给出分档建议。
+      return { stage: 'answer', answer: syncV2Answer<SyncV2DiffView>(raw, this.t, this.syncT) };
+    } catch (error) {
+      // 宿主结构化拒绝（423 写入门家族等）不是「形状不对」：把它混进 shape-mismatch，
+      // 弹窗就会说「应答不像数据面」，而真因（锁被占 / 保护中）明明就在 body 里。
+      if (error instanceof ConfigManagerApiError && error.status !== undefined && error.status >= 400
+        && error.code !== undefined) {
+        return { stage: 'request-failed', detail: error.message };
+      }
+      return { stage: 'shape-mismatch', status: raw.status };
+    }
+  }
+
+  /**
+   * Sync 2.0：一份历史快照里的**对象清单**（`GET ?snapshotId=` → `path` / `hash` / `size`）。
+   *
+   * 这是「挑对象逐个恢复」的唯一数据源：`restoreObject` 的入参就是 `(path, hash)`，
+   * 没有这份清单就没法知道一份快照里有什么、能恢复什么。
+   * 读不出时 `available:false`：`nonObjectSections` 非空还意味「objects 不是全部内容」，
+   * 界面不许把空清单说成「这份快照没有东西」。
+   */
+  async snapshotObjects(snapshotId: string): Promise<SyncV2Result<SyncV2SnapshotObjects>> {
+    const path = SYNC_V2_API.snapshotObjects + '?snapshotId=' + encodeURIComponent(snapshotId);
+    return syncV2Answer<SyncV2SnapshotObjects>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t, this.syncT);
+  }
+
+  /**
+   * Sync 2.0：恢复**单个对象**到指定版本（写路径，过宿主写入门）。
+   *
+   * 为什么一次只一个：宿主端口的入参就是 `(path, hash)`，没有批量端点。批量语义由调用方
+   * **串行**套（`ui/sync-restore.ts` 的 `runRestoreSerially`）—— 逐项结果各自回来，
+   * 已成功的项**不因后面的失败而回滚**（每项都是独立的一次写 + 它自己的安全副本）。
+   *
+   * 返回 `available:true` 时 `action` 区分 `restored`（真写了盘）与 `noop`（目标内容已经是这一版，
+   * 没写盘 → 也就没有安全副本）。失败是 `available:false` + 原因码，不是异常。
+   */
+  async restoreObject(path: string, hash: string): Promise<SyncV2Result<SyncV2RestoreResult>> {
+    return syncV2Answer<SyncV2RestoreResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.restore, { path, hash }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：读取单条对象路径的三侧冲突摘要（`POST /sync/v2/conflict`，只读）。 */
+  async getSyncV2Conflict(path: string): Promise<SyncV2Result<SyncV2ConflictView>> {
+    return syncV2Answer<SyncV2ConflictView>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.conflict, { path }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：生成指定事务的精确撤销计划（`POST /sync/v2/undo`，只算不做）。 */
+  async planSyncV2Undo(txId: string): Promise<SyncV2Result<SyncV2UndoView>> {
+    return syncV2Answer<SyncV2UndoView>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.undo, { txId }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
     );
   }
 
@@ -1092,6 +1630,7 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<{ id: string; action: SyncV2TaskAction }>(
       await postJsonAnswer<unknown>(SYNC_V2_API.tasks, { action, id }, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 
@@ -1105,10 +1644,17 @@ export class SyncApi {  readonly t: UiT
    * **`sections` 为空不发请求**：由调用方（`runV2SyncAndClassify`）先拦，宿主侧也会 400 ——
    * 两侧都不猜「全部」，因为猜了就是替用户决定动哪些分区。
    */
-  async runSyncV2(sections: readonly SectionId[]): Promise<SyncV2Result<SyncV2RunResponse>> {
+  async runSyncV2(
+    sections: readonly SectionId[],
+    options?: { readonly direction?: 'pull' | 'push' | 'bidirectional' },
+  ): Promise<SyncV2Result<SyncV2RunResponse>> {
+    const payload = options?.direction === undefined
+      ? { action: 'run', sections }
+      : { action: 'run', sections, direction: options.direction };
     return syncV2Answer<SyncV2RunResponse>(
-      await postJsonAnswer<unknown>(SYNC_V2_API.run, { action: 'run', sections }, this.t, SYNC_OPTS),
+      await postJsonAnswer<unknown>(SYNC_V2_API.run, payload, this.t, SYNC_OPTS),
       this.t,
+      this.syncT,
     );
   }
 
@@ -1160,11 +1706,6 @@ export class SyncApi {  readonly t: UiT
    */
   async pushPreview(payload: SyncPushPayload): Promise<SyncPushPreviewView> {
     return postJson<SyncPushPreviewView>(SYNC_API.push, { ...payload, preview: true }, this.t, SYNC_OPTS);
-  }
-
-  /** 拉取差异预览：拉取远端最新快照 → 只读分析（绝不执行导入） */
-  async pull(payload: SyncPullPayload): Promise<SyncPullReport> {
-    return postJson<SyncPullReport>(SYNC_API.pull, payload, this.t, SYNC_OPTS);
   }
 
   /**
@@ -1325,16 +1866,6 @@ export class SyncApi {  readonly t: UiT
    */
   async mergePreview(payload: MergePreviewPayload = {}): Promise<MergePreviewResponse> {
     return postJson<MergePreviewResponse>(SYNC_API.mergePreview, payload, this.t, SYNC_OPTS);
-  }
-
-  /**
-   * T-ui-merge：按逐项裁决执行合并（写动作，宿主侧过 mutation gate）。
-   *
-   * 返回 pendingConflicts = 执行后**仍**待裁决的分区：界面据此告诉用户
-   * 「跳过 ≠ 已解决，下次同步仍会出现」，而不是把一次带 skip 的执行报成「已解决」。
-   */
-  async applyMerge(payload: MergeApplyPayload): Promise<MergeApplyResponse> {
-    return postJson<MergeApplyResponse>(SYNC_API.applyMerge, payload, this.t, SYNC_OPTS);
   }
 
   /** Phase 7 迁移前咨询（只读健康评分 + 建议）：对远端快照生成咨询报告。 */

@@ -47,6 +47,7 @@ import type {
 import type { PathMappingRule } from '../core/path-mapping.ts';
 import { PROJECT_KEY_RE, readLogFileCwd, rewriteSessionLogDir, sessionLogNames } from './session-log.ts';
 import { SESSION_REPAIR_QUIESCENT_MS } from './session-repair-service.ts';
+import { mapLimit } from './map-limit.ts';
 
 /* ------------------------------------------------------------------ 类型 */
 
@@ -162,9 +163,48 @@ async function exists(p: string): Promise<boolean> {
   }
 }
 
-/** 扫描 `<home>/sessions`：projectKey 段 → 会话目录 → 首帧 cwd（与 CLI `scanSessions` 同款判据）。 */
+const LAYOUT_SCAN_CONCURRENCY = 16;
+
+/** 首帧 cwd 增量缓存：按 `(mtimeNs, ctimeNs, size, ino)` 命中，未改动日志免开文件/免解压首帧。 */
+interface CwdCacheEntry {
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  size: bigint;
+  ino: bigint;
+  cwd: string | undefined;
+}
+const CWD_CACHE_MAX = 4096;
+const cwdCache = new Map<string, CwdCacheEntry>();
+
+async function readLogFileCwdCached(absPath: string): Promise<string | undefined> {
+  let st: import('node:fs').BigIntStats;
+  try {
+    st = await fs.stat(absPath, { bigint: true });
+  } catch {
+    return undefined;
+  }
+  const cached = cwdCache.get(absPath);
+  if (
+    cached !== undefined
+    && cached.mtimeNs === st.mtimeNs
+    && cached.ctimeNs === st.ctimeNs
+    && cached.size === st.size
+    && cached.ino === st.ino
+  ) {
+    return cached.cwd;
+  }
+  const cwd = await readLogFileCwd(absPath);
+  if (cwdCache.has(absPath)) cwdCache.delete(absPath);
+  else if (cwdCache.size >= CWD_CACHE_MAX) {
+    const oldest = cwdCache.keys().next().value;
+    if (oldest !== undefined) cwdCache.delete(oldest);
+  }
+  cwdCache.set(absPath, { mtimeNs: st.mtimeNs, ctimeNs: st.ctimeNs, size: st.size, ino: st.ino, cwd });
+  return cwd;
+}
+
+/** 扫描 `<home>/sessions`：projectKey 段 → 会话目录 → 首帧 cwd（与 CLI `scanSessions` 同款判据，有界并发 + cwd 增量缓存）。 */
 async function scanSessions(sessionsRoot: string): Promise<RepairSessionInput[] | undefined> {
-  const out: RepairSessionInput[] = [];
   let projectDirs: import('node:fs').Dirent[];
   try {
     projectDirs = await fs.readdir(sessionsRoot, { withFileTypes: true });
@@ -172,44 +212,46 @@ async function scanSessions(sessionsRoot: string): Promise<RepairSessionInput[] 
     // 读不出来（不存在 / 不是目录 / EACCES）→ 调用方按「无法判定」处理，绝不猜
     return undefined;
   }
-  for (const entry of projectDirs) {
-    if (!entry.isDirectory()) continue;
-    const projectKey = entry.name;
-    if (!PROJECT_KEY_RE.test(projectKey)) continue; // 隔离目录等非 projectKey 形状一律跳过
+  const projectKeys = projectDirs
+    .filter((entry) => entry.isDirectory() && PROJECT_KEY_RE.test(entry.name))
+    .map((entry) => entry.name);
+  const projectSessions = await mapLimit(projectKeys, LAYOUT_SCAN_CONCURRENCY, async (projectKey) => {
     const projectDir = join(sessionsRoot, projectKey);
-    let sessionDirs: import('node:fs').Dirent[];
     try {
-      sessionDirs = await fs.readdir(projectDir, { withFileTypes: true });
+      const sessionDirs = await fs.readdir(projectDir, { withFileTypes: true });
+      return sessionDirs
+        .filter((e) => e.isDirectory())
+        .map((e) => ({ projectKey, sessionId: e.name, dir: join(projectDir, e.name) }));
     } catch {
-      continue;
+      return [];
     }
-    for (const sessionEntry of sessionDirs) {
-      if (!sessionEntry.isDirectory()) continue;
-      const dir = join(projectDir, sessionEntry.name);
-      let names: string[];
-      try {
-        names = sessionLogNames(await fs.readdir(dir));
-      } catch {
-        continue;
-      }
-      if (names.length === 0) continue;
-      const cwds: string[] = [];
-      for (const name of names) {
-        const cwd = await readLogFileCwd(join(dir, name));
-        if (cwd !== undefined && !cwds.includes(cwd)) cwds.push(cwd);
-      }
-      const locked = await exists(join(dir, 'session.lock'));
-      out.push({
-        sessionId: sessionEntry.name,
-        fromProjectKey: projectKey,
-        dir,
-        ...(cwds.length > 0 ? { cwd: cwds[0] } : {}),
-        consistent: cwds.length <= 1,
-        ...(locked ? { locked: true } : {}),
-      });
+  });
+  const candidates = projectSessions.flat();
+  const scanned = await mapLimit(candidates, LAYOUT_SCAN_CONCURRENCY, async ({ projectKey, sessionId, dir }): Promise<RepairSessionInput | undefined> => {
+    let entries: string[];
+    try {
+      entries = await fs.readdir(dir);
+    } catch {
+      return undefined;
     }
-  }
-  return out;
+    const names = sessionLogNames(entries);
+    if (names.length === 0) return undefined;
+    const cwds: string[] = [];
+    for (const name of names) {
+      const cwd = await readLogFileCwdCached(join(dir, name));
+      if (cwd !== undefined && !cwds.includes(cwd)) cwds.push(cwd);
+    }
+    const locked = entries.includes('session.lock');
+    return {
+      sessionId,
+      fromProjectKey: projectKey,
+      dir,
+      ...(cwds.length > 0 ? { cwd: cwds[0] } : {}),
+      consistent: cwds.length <= 1,
+      ...(locked ? { locked: true } : {}),
+    };
+  });
+  return scanned.filter((item): item is RepairSessionInput => item !== undefined);
 }
 
 function zeroSummary(): SessionRepairSummary {

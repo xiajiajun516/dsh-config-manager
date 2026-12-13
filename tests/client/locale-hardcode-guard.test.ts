@@ -50,7 +50,7 @@ const SITES: Site[] = [
   },
   {
     id: 'profiles-patch-entries',
-    file: 'src/client/environment/EnvironmentPanel.tsx',
+    file: 'src/client/environment/ProfileActionDialogs.tsx',
     forbidden: /（\{formatBytes\(detail\.patchBytes\)\}）/,
     required: /t\('common\.parens', \{ text: formatBytes\(detail\.patchBytes\) \}\)/,
     why: '档案 patch 条目的字节数括号',

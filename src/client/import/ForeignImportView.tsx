@@ -38,13 +38,18 @@ import {
   type ForeignImportFailure,
   type ForeignSourceRow,
 } from '../../ui/foreign-view.ts'
-import { Badge, Banner, Button, Card, SectionTitle } from '../common/ui.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
-import { SkeletonList } from '../common/Skeleton.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { Badge, Banner, Button, Card, SectionTitle, Spinner, StatusDot, Stepper } from '../common/primitives/ui.tsx'
+import { PageFooter, SectionCard } from '../common/layout/index.ts'
+import { importStepperModel, type ImportStageKey } from '../../ui/import-stepper.ts'
+import { ExpandChevron } from '../common/primitives/Icon.tsx'
+import { Collapse } from '../common/primitives/Motion.tsx'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
+import { SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { redact } from '../../security/redaction.ts'
 import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
-import { sectionLabeler } from '../common/section-labels.ts'
+import { sectionLabeler } from '../common/data/section-labels.ts'
 import css from '../config-manager.module.css'
 
 export interface ForeignImportViewProps {
@@ -62,7 +67,19 @@ export interface ForeignImportViewProps {
   onReady: (result: ForeignImportResponse) => void
 }
 
-/** 来源卡的一行（装配件：只渲染，判定全在 view model） */
+/** 阶段标签映射（复用导入向导 6 阶段标签，确保视觉连贯）。 */
+function foreignStageLabels(t: TranslateNS<'config-manager'>): Record<ImportStageKey, string> {
+  return {
+    select: t('import.stage.select'),
+    analyze: t('import.stage.analyze'),
+    decide: t('import.stage.decide'),
+    confirm: t('import.stage.confirm'),
+    execute: t('import.stage.execute'),
+    done: t('import.stage.done'),
+  }
+}
+
+/** 来源表的一行：左勾选框 + 来源名，右主路径（完整命中路径放 title 悬停可见）。 */
 function SourceRow(props: {
   row: ForeignSourceRow
   selected: boolean
@@ -71,6 +88,8 @@ function SourceRow(props: {
   onSelect: (id: string) => void
 }) {
   const { row, selected, disabled, uiT, onSelect } = props
+  const allPaths = foreignPathsText(row, uiT)
+  const primaryPath = row.paths.length > 0 ? redact(row.paths[0] as string) : allPaths
   return (
     <button
       type="button"
@@ -79,17 +98,14 @@ function SourceRow(props: {
       data-disabled={disabled ? '' : undefined}
       disabled={disabled}
       aria-pressed={selected}
+      title={allPaths}
       onClick={() => { onSelect(row.id) }}
     >
-      <span className={css.sourceRowMain}>
-        <span className={css.sourceRowHead}>
-          <span className={css.sourceRowName}>{row.label}</span>
-          {/* 状态徽章语义由 view model 给定（未检测到 = info，不是 error） */}
-          <Badge kind={row.badge}>{row.statusText}</Badge>
-        </span>
-        {/* 命中路径：等宽 + 任意位置换行（长 Windows 路径不撑宽行，见 §16 的 .sourcePaths） */}
-        <span className={css.sourcePaths}>{foreignPathsText(row, uiT)}</span>
+      <span className={css.sourceRowHead}>
+        <span className={css.sourceCheck} data-checked={selected ? '' : undefined} aria-hidden="true" />
+        <span className={css.sourceRowName}>{row.label}</span>
       </span>
+      <span className={css.sourcePaths}>{primaryPath}</span>
     </button>
   )
 }
@@ -134,6 +150,8 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
   const [produced, setProduced] = useState<ForeignImportResponse | null>(null)
   /** F-3：上一次的产包结果因输入变化被作废 —— 重置必须在 UI 上有反馈（绝不静默） */
   const [previewReset, setPreviewReset] = useState(false)
+  const [showUndetected, setShowUndetected] = useState(false)
+  const [lossyOpen, setLossyOpen] = useState(false)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
@@ -156,7 +174,12 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
   }, [api, uiT, tick])
 
   const rows = vm?.rows ?? []
+  const detectedRows = rows.filter((r) => r.found && !r.empty)
+  const undetectedRows = rows.filter((r) => !r.found || r.empty)
   const selectedRow = rows.find((r) => r.id === selected) ?? null
+  const stepperModel = importStepperModel(importing ? 'analyzing' : 'select')
+  const stageLabelMap = foreignStageLabels(t)
+  const currentStage = stepperModel.steps[stepperModel.index]!
   const producedSkips = foreignProducedSkips(produced?.skipped, uiT)
   /**
    * 三类已知有损的展示行（F-5）：尚未产包时 applicable=null（界面不渲染适用性徽章），
@@ -212,7 +235,21 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
   if (loading) {
     return (
       <div className={css.viewBody}>
+        <div className={css.wizardStepperRow}>
+          <Stepper
+            steps={stepperModel.steps.map((s) => ({ key: s.key, label: stageLabelMap[s.key], state: s.state }))}
+            ariaLabel={t('import.stepper.label', {
+              current: stepperModel.index + 1,
+              total: stepperModel.steps.length,
+              label: stageLabelMap[currentStage.key],
+            })}
+          />
+        </div>
         <SectionTitle title={t('foreign.source.title')} />
+        <div className={css.foreignSubtitle}>
+          <StatusDot kind="ok" />
+          <span>{t('foreign.source.subtitle')}</span>
+        </div>
         <div className={css.marketReviewPage}>
           {/* 来源卡还没到货：按来源卡（卡片列表）的形状铺骨架，不再只给一个居中转圈 */}
           <SkeletonList count={4} label={t('foreign.source.loading')} />
@@ -223,7 +260,23 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
 
   return (
     <div className={css.viewBody}>
+      <div className={css.wizardStepperRow}>
+        <Stepper
+          steps={stepperModel.steps.map((s) => ({ key: s.key, label: stageLabelMap[s.key], state: s.state }))}
+          ariaLabel={t('import.stepper.label', {
+            current: stepperModel.index + 1,
+            total: stepperModel.steps.length,
+            label: stageLabelMap[currentStage.key],
+          })}
+        />
+      </div>
+
       <SectionTitle title={t('foreign.source.title')} tooltip={t('foreign.source.hint')} />
+
+      <div className={css.foreignSubtitle}>
+        <StatusDot kind="ok" />
+        <span>{t('foreign.source.subtitle')}</span>
+      </div>
 
       {loadError !== null && (
         <ErrorBanner
@@ -238,71 +291,107 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
       )}
 
       <div className={css.marketReviewPage}>
-        <div className={css.marketReviewScroll}>
-          <div className={css.sourceList}>
-            {rows.map((row) => (
-              <SourceRow
-                key={row.id}
-                row={row}
-                selected={selected === row.id}
-                // 未检测到 / 读到空 → 不可选（点进去必然空手）
-                disabled={!row.found || row.empty}
-                uiT={uiT}
-                onSelect={handleSelect}
-              />
-            ))}
+        <div className={css.sourceCard}>
+          <div className={css.sourceCardHead}>
+            <span className={css.sourceCardTitle}>{t('foreign.source.detectedTitle')}</span>
+            <span className={css.sourceCardCount}>
+              {t('foreign.source.detectedCount', { count: String(detectedRows.length) })}
+            </span>
           </div>
+          {detectedRows.length > 0 && (
+            <div className={css.sourceList}>
+              {detectedRows.map((row) => (
+                <SourceRow
+                  key={row.id}
+                  row={row}
+                  selected={selected === row.id}
+                  disabled={false}
+                  uiT={uiT}
+                  onSelect={handleSelect}
+                />
+              ))}
+            </div>
+          )}
+          {undetectedRows.length > 0 && (
+            <div className={css.sourceUndetected}>
+              <button
+                type="button"
+                className={css.sourceDisclosureBtn}
+                aria-expanded={showUndetected}
+                onClick={() => { setShowUndetected((prev) => !prev) }}
+              >
+                <ExpandChevron open={showUndetected} />
+                <span>{t('foreign.source.undetectedToggle', { count: String(undetectedRows.length) })}</span>
+              </button>
+              <Collapse open={showUndetected}>
+                <div className={css.sourceList}>
+                  {undetectedRows.map((row) => (
+                    <SourceRow
+                      key={row.id}
+                      row={row}
+                      selected={false}
+                      disabled={true}
+                      uiT={uiT}
+                      onSelect={handleSelect}
+                    />
+                  ))}
+                </div>
+              </Collapse>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* 冲突规则紧贴来源列表：它约束的是「选中来源之后会发生什么」，属于列表的脚注，
-          不再作为页面开场白横在列表之前（开场白会被读成页面介绍，而不是决策依据）。 */}
-      {vm !== null && vm.conflictPolicy !== null && (
-        <div className={css.hint}>{t('foreign.conflict.policy')}</div>
-      )}
-
-      {/* 三类已知有损（F-5）：不阻断导入，也不会出现在兼容性评分里（评分对它们零原因）。
-          三条文案与判定都在纯函数 foreignLossyRows 里，这里只摆放；产包后逐条标注本包是否
-          适用（未产包时不给徽章，绝不写「不适用」）。
-          **位置**：来源列表之后、动作行（含「开始导入」）之前 —— 既保证「导入前必读」，
-          又不把六个来源挤出首屏（t10 的 T10-F2 真机体验反馈）。 */}
-      <Card>
-        <div className={css.groupLabel} title={t('foreign.lossy.hint')}>{t('foreign.lossy.title')}</div>
-        <ul className={css.skipList}>
-          {lossyRows.map((row) => (
-            <li key={row.kind} className={css.skipRow}>
-              {row.applicable !== null && (
-                <Badge kind={row.applicable ? row.severity : 'info'}>
-                  {row.applicable ? t('foreign.lossy.applies') : t('foreign.lossy.notApplies')}
-                </Badge>
-              )}
-              {/* detail 在窄画布上会被折行截断（T-03 剩余缺陷）：title 兜住完整原文，不加布局、不加 CSS。 */}
-              <span className={css.skipText} title={redact(row.detail)}>
-                <strong>{redact(row.title)}</strong>{' '}
-                {redact(row.detail)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      {/* 三类已知有损（F-5）：默认收折成一行紧凑披露条，不把「重新检测 / 开始导入」挤出首屏；
+          点开查看三条逐项说明，产包后逐条标注是否适用。 */}
+      <div className={css.sourceDisclosure}>
+        <button
+          type="button"
+          className={css.sourceDisclosureBtn}
+          aria-expanded={lossyOpen}
+          title={t('foreign.lossy.hint')}
+          onClick={() => { setLossyOpen((prev) => !prev) }}
+        >
+          <ExpandChevron open={lossyOpen} />
+          <span>{t('foreign.lossy.title')}</span>
+        </button>
+        <Collapse open={lossyOpen}>
+          <ul className={css.skipList}>
+            {lossyRows.map((row) => (
+              <li key={row.kind} className={css.skipRow}>
+                {row.applicable !== null && (
+                  <Badge kind={row.applicable ? row.severity : 'info'}>
+                    {row.applicable ? t('foreign.lossy.applies') : t('foreign.lossy.notApplies')}
+                  </Badge>
+                )}
+                <span className={css.skipText} title={redact(row.detail)}>
+                  <strong>{redact(row.title)}</strong>{' '}
+                  {redact(row.detail)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {vm !== null && vm.conflictPolicy !== null && (
+            <div className={css.hint}>{t('foreign.conflict.policy')}</div>
+          )}
+        </Collapse>
+      </div>
 
       {/* 选中来源的未迁移项：**在选它之后**才展开，避免六来源的码堆在一起淹没有效信息 */}
       {(() => {
         const row = selectedRow
         if (row === null || row.skips.length === 0) return null
         return (
-          <Card>
-            <div className={css.headRow}>
-              <div className={css.groupLabel}>
-                {t('foreign.skipped', { count: String(row.skips.length) })}
-              </div>
-              <span className={css.statusSpacer} />
+          <SectionCard
+            title={t('foreign.skipped', { count: String(row.skips.length) })}
+            actions={(
               <CopyButton
                 text={foreignAgentPrompt({ label: row.label, paths: row.paths, skips: row.skips }, uiT)}
                 label={t('foreign.copyAgentPrompt')}
                 t={t}
               />
-            </div>
+            )}
+          >
             <ul className={css.skipList}>
               {row.skips.map((s, i) => (
                 <SkipLine
@@ -314,7 +403,7 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
                 />
               ))}
             </ul>
-          </Card>
+          </SectionCard>
         )
       })()}
 
@@ -388,14 +477,38 @@ export function ForeignImportView({ api, t, uiT, onReady }: ForeignImportViewPro
         </Banner>
       )}
 
-      <div className={css.actionRow}>
-        <Button onClick={handleRefresh} disabled={importing}>
-          {t('foreign.action.refresh')}
-        </Button>
+      {/* 打包中（稿 D 的 `packing` 态）：产包是**宿主写**，可能跑几十秒。
+          此前除了按钮转圈没有任何页面级反馈，用户看不出「正在生成包」这件事发生过。
+          与 library-pull 同一口径：宿主不回报打包进度（一次 RPC），所以只表达「在动」，
+          **不编百分比**；包名也要等产包返回才知道（`result.name`），产包前不写占位文件名。
+          不给「取消」——宿主没有中止能力，画一颗点了没用的按钮是假承诺。 */}
+      {importing && (
+        <SectionCard
+          title={t('foreign.packing.title')}
+          badge={<Badge kind="info">{t('foreign.packing.badge')}</Badge>}
+        >
+          <div className={css.pullMeta}>
+            <span className={css.pullStatus}>
+              <Spinner label={t('foreign.packing.title')} />
+              <span>{selectedRow?.label ?? ''}</span>
+            </span>
+          </div>
+          <ProgressBar event={null} active t={uiT} />
+          <div className={css.hint}>{t('foreign.packing.hint')}</div>
+        </SectionCard>
+      )}
+
+      <PageFooter
+        leading={(
+          <Button onClick={handleRefresh} disabled={importing}>
+            {t('foreign.action.refresh')}
+          </Button>
+        )}
+      >
         <Button variant="primary" loading={importing} onClick={() => { void runImport() }} disabled={selected === null}>
           {t('foreign.action.import')}
         </Button>
-      </div>
+      </PageFooter>
     </div>
   )
 }

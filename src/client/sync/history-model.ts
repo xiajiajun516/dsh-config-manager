@@ -8,8 +8,8 @@
 import type { AutosyncHistoryEntry, SyncHistoryEntry } from './sync-api.ts'
 // 跳过原因码 → 字典键的映射键类型（**type-only**：不把 zh/en 目录按值带进本条 import）
 import type { SyncKey } from './sync-locales.ts'
-import { formatMinuteStamp, parseDateInput } from '../../utils/time.ts'
 import type { TranslateNS } from '../client-types.ts'
+export { formatDateTime, formatDateTimeFull } from '../common/infra/date-format.ts'
 
 /** 同步命名空间翻译器（本文件的标签一律走它 —— 硬编码中文在英文界面下会原样透出）。 */
 export type SyncTranslate = TranslateNS<'config-manager-sync'>;
@@ -36,24 +36,6 @@ export function projectSyncHistoryEntries(entries: readonly SyncHistoryEntry[]):
 
 function byCreatedAtDesc(a: { createdAt: string }, b: { createdAt: string }): number {
   return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
-}
-
-/** ISO 时间 → 本地可读字符串（短格式）；空串显示占位符、非法输入原样回显。 */
-export function formatDateTime(iso: string): string {
-  if (!iso) return '—';
-  const d = parseDateInput(iso);
-  return d === null ? iso : formatMinuteStamp(d);
-}
-
-/**
- * ISO 时间 → 完整本地时间字符串（含秒，用于 td 的 title 悬停提示）。
- * 非法/空输入回退 ''（不渲染 title，避免出现无意义的提示）。
- */
-export function formatDateTimeFull(iso: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
-  return d.toLocaleString();
 }
 
 /* ---------------------------------------------------------------- 自动同步记录投影 */

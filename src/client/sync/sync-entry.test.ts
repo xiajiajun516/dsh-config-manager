@@ -193,6 +193,31 @@ test('v2 归类：读不到任务卡 → 降级 failed（拿不到证据就不�
   })
 })
 
+test('v2 归类：用户取消（stopped=aborted）→ cancelled，不报成功也不报失败', async () => {
+  const { api, taskCalls } = fakeRunApi(
+    ranAnswer({ report: ranReport({ claimed: 2, succeeded: 1, failed: 0, stopped: 'aborted' }) }),
+    { available: true, data: [taskRow('task-1')] },
+  )
+  assert.deepEqual((await runV2SyncAndClassify(api, [...SECTIONS])).summary, { kind: 'cancelled', succeeded: 1 })
+  assert.equal(taskCalls(), 1, '取消的结论仍要读一次任务卡（分清冲突/取消不能靠猜）')
+})
+
+test('v2 归类：取消前已经有真失败 → 仍按失败报（一句「已取消」不许盖掉失败）', async () => {
+  const { api } = fakeRunApi(
+    ranAnswer({ report: ranReport({ claimed: 2, succeeded: 0, failed: 1, stopped: 'aborted' }) }),
+    { available: true, data: [taskRow('task-1', 'conflict')] },
+  )
+  assert.deepEqual((await runV2SyncAndClassify(api, [...SECTIONS])).summary, { kind: 'conflict', failed: 1 })
+})
+
+test('v2 归类：取消 + 远端还没有 v2 清单 → 仍是 cancelled（不许顺手拉起 v1 合并向导）', async () => {
+  const { api } = fakeRunApi(
+    ranAnswer({ report: ranReport({ claimed: 1, succeeded: 0, stopped: 'aborted', remoteMissing: true }) }),
+    { available: true, data: [taskRow('task-1')] },
+  )
+  assert.deepEqual((await runV2SyncAndClassify(api, [...SECTIONS])).summary, { kind: 'cancelled', succeeded: 0 })
+})
+
 test('v2 归类：有成功又有失败 → partial；只有可重试失败 → failed 但带 retried', async () => {
   const partial = fakeRunApi(ranAnswer({ report: ranReport({ claimed: 3, succeeded: 2, failed: 1 }) }), {
     available: true,

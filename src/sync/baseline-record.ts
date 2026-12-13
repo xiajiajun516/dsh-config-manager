@@ -18,7 +18,7 @@
  * 触发下方指针变更分支清掉 `lastRemoteSections` 导致退化回 id 比较）。
  * 早先的事故正是「一参两用」：拿本机 hash 当远端现状，判定就永远自洽、永远看不出远端真的变了。
  */
-import type { Platform, SectionData, SectionId } from '../schema/types.ts';
+import type { FileSectionSecretManifestEntry, Platform, SectionData, SectionId } from '../schema/types.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { CURRENT_SCHEMA_VERSION } from '../schema/versions.ts';
 import { DEFAULT_ANCESTOR_KEEP, pruneAncestors, writeAncestor, writeEncryptedAncestor } from './ancestor.ts';
@@ -58,6 +58,14 @@ export interface RecordBaselineOptions {
    * 分区的共同祖先内容，后续预览/三方合并才不会退化成「无祖先」。
    */
   ancestorSections?: Partial<Record<SectionId, SectionData>>;
+  /**
+   * issue #168：本地祖先副本 manifest 里的凭据处理清单（缺省 = **未知**，不写该字段）。
+   *
+   * 为什么必须由调用方传入而不是这里现算：这份清单描述的是**快照源机**在文件类分区里做了什么，
+   * 本机算不出来（字节已经被剥过，痕迹只剩清单本身）。缺省不写 = 加密快照 / 旧快照 / 未知，
+   * 绝不写空数组冒充「源机没脱敏过任何文件」。
+   */
+  fileSectionRedactions?: FileSectionSecretManifestEntry[];
 }
 
 /** 落盘所需的环境（引擎逐字段透传；此处不持有引擎实例）。 */
@@ -127,6 +135,13 @@ export async function recordBaseline(input: RecordBaselineInput): Promise<void> 
       // 记录触发通道（git/webdav），供同步历史展示「由哪个通道触发」
       transport: env.transport.type,
       ...(encryptedAncestor ? { encrypted: true } : {}),
+      // issue #168：源机清单原样跟着祖先副本走（缺省不写 = 未知）。这里此前整份重建 manifest，
+      // 于是「为什么这个文件是空的」这条唯一线索在本机副本上被抹掉。
+      // 密文祖先副本**不写**（与 `docs/contracts/bundle-format-v1.md` 同一口径：manifest 是明文，
+      // 列出文件名本身就等于泄露「哪些文件带凭据」）—— 宁可未知，也不做一个会泄密的注释。
+      ...(!encryptedAncestor && opts.fileSectionRedactions !== undefined
+        ? { fileSectionRedactions: opts.fileSectionRedactions }
+        : {}),
     };
     if (encryptedAncestor) {
       const encryptedSections = await encryptSectionsPayload(ancestorSections, ancestorPassword);

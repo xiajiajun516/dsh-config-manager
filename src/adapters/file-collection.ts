@@ -38,6 +38,38 @@ import { validateJsonSection } from './json-section.ts';
 import { osHomeDirOf, sectionFileRoot } from '../core/backup.ts';
 import { homedir } from 'node:os';
 
+/** 冲突文本预览单侧最大读取字节数：UI 单侧截断在 600 字符，2 KiB 足以覆盖且不把大文件塞进响应。 */
+const TEXT_PREVIEW_SLICE_BYTES = 2048;
+
+/**
+ * 尝试把文件前段字节解码为可读 UTF-8 文本预览（纯展示用）。
+ * 含 NUL 字节或非法 UTF-8（二进制 / 压缩文件）返回 undefined；超过 2 KiB 时回退掉末尾可能被截断的
+ * 多字节 UTF-8 序列并加省略号，保证有效解码且不拖大计划响应。
+ */
+export function decodeTextPreview(bytes: Uint8Array): string | undefined {
+  const truncated = bytes.byteLength > TEXT_PREVIEW_SLICE_BYTES;
+  let end = truncated ? TEXT_PREVIEW_SLICE_BYTES : bytes.byteLength;
+  for (let i = 0; i < end; i++) {
+    if (bytes[i] === 0) return undefined;
+  }
+  if (truncated) {
+    let back = 0;
+    while (end > 0 && back < 3 && (bytes[end - 1]! & 0xc0) === 0x80) {
+      end -= 1;
+      back += 1;
+    }
+    if (end > 0 && (bytes[end - 1]! & 0x80) !== 0) {
+      end -= 1;
+    }
+  }
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, end));
+    return truncated ? text + '…' : text;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * 文件类分区导出的**单分区累计字节闸门**：分区内文件内容合计放不下的单元整块剔除（见 export()）。
  *
@@ -143,16 +175,6 @@ export interface DroppedUnit {
 function withDroppedUnits<T extends object>(section: T, dropped: readonly DroppedUnit[]): T {
   if (dropped.length === 0) return section;
   return { ...section, droppedUnits: [...dropped] } as T;
-}
-
-/**
- * 清单枚举的作用域（只传 adapter 真正需要的那一位，不把整份 ExportOptions 泄进钩子）。
- *
- * #163：`defaultSelection = true` 表示本次是「默认选择」（用户没点名该分区）——
- * 需要按内容收窄默认收集面的分区（`pluginData`）据此只收记忆类区域。
- */
-export interface ListRelPathsScope {
-  readonly defaultSelection: boolean;
 }
 
 /**
@@ -408,8 +430,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     // 枚举走 listRelPaths 钩子（单文件分区覆写它，避免对 home 根整目录递归）。
     let listing: RecursiveListing = { paths: [], skippedLinks: [], skippedDepDirs: [], followedLinks: 0, unreadableDirs: [] };
     try {
-      // #163：只有显式 `true` 才算「默认选择」；缺省/未给 = 调用方自己点名了该分区（收集面不因默认口径收窄）
-      listing = await this.listRelPaths(ctx, { defaultSelection: options.defaultSelection === true });
+      listing = await this.listRelPaths(ctx);
     } catch (err) {
       // ADV-2：**只有 ENOENT 才是「空目录」**（目录真的不存在 = 本机没有该分区的数据）。
       // 其余 errno（EACCES / EPERM / EIO …）意味着「存在但读不出」——把它当空列表的后果是
@@ -462,7 +483,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     //      顺序、剔除集合、告警文案与串行版逐项相同，差别只是「② 里一次次等待的 stat」提前做完了。
     //      内容模式（真实导出）**不**预取：那会把整个分区的字节同时驻留内存，正是字节闸门要防的。
     type StatPrefetch = { sizeBytes: number; mtimeMs: number | null };
-    const prefetched = mode === 'size' && considered.length > 1
+    const prefetched = mode === 'size' && considered.length > 1 && this.shouldPrefetchPreviewStat()
       ? new Map<string, StatPrefetch | null>(await mapLimit(considered, this.previewStatConcurrency, async (rel) => {
           try {
             const info = ctx.fs.statInfo !== undefined ? await ctx.fs.statInfo(rel) : null;
@@ -573,7 +594,7 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
    * `$DSH_HOME` 根），走缺省实现会递归**整个 home** —— 实测 4016 个文件 / 242 MB / 4.8 s，而且
    * 选择器会把 `profiles/`、`sessions/`、`attachments/` 这些无关目录当成该分区的「单元」。
    */
-  protected async listRelPaths(ctx: HostContext, _scope?: ListRelPathsScope): Promise<RecursiveListing> {
+  protected async listRelPaths(ctx: HostContext): Promise<RecursiveListing> {
     return listFilesDetailed(ctx.fs, this.baseDir);
   }
 
@@ -857,9 +878,20 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
         if (sha256Hex(this.comparableContent(file.relativePath, current)) === importedHash) {
           items.push({ id, unitId, kind: 'Skip', adapter: this.id, description: msg('adapter.fileSame', { path: file.relativePath }), severity: 'info' });
         } else {
+          const allowPreview = !isSensitiveFileName(file.relativePath) && !isSensitiveHomeRel(file.relativePath);
+          const localText = allowPreview ? decodeTextPreview(current) : undefined;
+          const remoteText = allowPreview ? decodeTextPreview(file.data) : undefined;
           items.push({
             id, unitId, kind: 'Conflict', adapter: this.id,
             description: msg('adapter.fileDiff', { path: file.relativePath }), severity: 'warning',
+            ...(localText !== undefined || remoteText !== undefined
+              ? {
+                  conflictPreview: {
+                    ...(localText !== undefined ? { local: localText } : {}),
+                    ...(remoteText !== undefined ? { remote: remoteText } : {}),
+                  },
+                }
+              : {}),
             target: { adapter: this.id, ref: file.relativePath },
           });
         }
@@ -868,13 +900,29 @@ export abstract class FileCollectionAdapter implements ConfigAdapter<FilesSectio
     return items;
   }
 
+  /**
+   * 写入前是否拦截 `$DSH_HOME` 保留内部路径（profiles/、sessions/ 等）。
+   * 缺省 true；`PluginDataAdapter` 对 `osHome` / `absolute` 根由自身按根精确拦截，避免误杀 `~/sessions` 等合法目录。
+   */
+  /**
+   * 预览（size 模式）是否允许按 `ctx.fs` 预取 stat（P2-05：多根适配器如 `PluginDataAdapter`
+   * 的 relPath 含 osHome / dshHome / absolute 三根，需覆写为 false 以走按根切换的 `readMember`）。
+   */
+  protected shouldPrefetchPreviewStat(): boolean {
+    return true;
+  }
+
+  protected enforceReservedInternalRel(_item: PlanItem, _ctx: ImportContext): boolean {
+    return true;
+  }
+
   async applyItem(item: PlanItem, ctx: ImportContext): Promise<ApplyResult> {
     const msg = ctx.msg;
     const ref = item.target?.ref;
     if (!ref) return { ok: false, message: msg('adapter.missingTargetRef') };
     // F23 修复：apply 前拒绝写内部 control-plane namespace（纵深防御，analyzeImport 已标 Error）
     const resolvedRel = normalizePath(path.join(this.baseDir, ref));
-    if (isReservedInternalRel(resolvedRel)) {
+    if (this.enforceReservedInternalRel(item, ctx) && isReservedInternalRel(resolvedRel)) {
       return { ok: false, message: msg('adapter.fileReserved', { path: ref }) };
     }
     // INV-FS-008 写入期围栏（执行前复查）：目标所在的目录段被换成链接、或目标本身是链接 ⇒ 整项拒绝。

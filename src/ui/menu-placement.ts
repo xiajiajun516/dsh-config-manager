@@ -87,3 +87,125 @@ export function placeMenu(anchor: Rect, bounds: Rect, menu: Size): MenuPlacement
     maxHeight: Math.max(MENU_MIN_HEIGHT, Math.min(MENU_MAX_HEIGHT, available)),
   }
 }
+
+/* ---------------- 统一浮层锚定与三类关闭语义（Popover / Menu / Tooltip） ---------------- */
+
+export type OverlayPattern = 'popover' | 'menu' | 'tooltip'
+export type OverlaySide = 'top' | 'bottom'
+export type OverlayAlign = 'start' | 'center' | 'end'
+
+export interface OverlayPlacementOptions {
+  /** 优先展开方向：menu/popover 缺省 'bottom'，tooltip 缺省 'top'。 */
+  preferredSide?: OverlaySide
+  /** 水平对齐：menu/popover 缺省 'start'，tooltip 缺省 'center'。 */
+  align?: OverlayAlign
+  /** 触发器与浮层间距（px），缺省 MENU_GAP (4)。 */
+  gap?: number
+  /** 距边界最小留白（px），缺省 MENU_EDGE (8)。 */
+  edge?: number
+  /** 最大高度（px），缺省 MENU_MAX_HEIGHT (220)。 */
+  maxHeight?: number
+  /** 最小可读高度（px），缺省 MENU_MIN_HEIGHT (56)。 */
+  minHeight?: number
+}
+
+export interface OverlayDismissEvent {
+  /** 键盘按键（如 'Escape' / 'Tab'） */
+  key?: string
+  /** 指针按下发生在触发器与浮层之外 */
+  outsidePointer?: boolean
+  /** 焦点离开触发器与浮层 */
+  focusLeft?: boolean
+}
+
+export interface OverlayDismissDecision {
+  dismiss: boolean
+  refocusTrigger: boolean
+  stopPropagation: boolean
+}
+
+/**
+ * 计算锚定到触发器的浮层位置（支持首选方向、越界翻转、水平对齐与边界夹紧、限高内滚）。
+ */
+export function placeAnchoredOverlay(
+  anchor: Rect,
+  bounds: Rect,
+  overlay: Size,
+  options: OverlayPlacementOptions = {},
+): MenuPlacement {
+  const preferredSide = options.preferredSide ?? 'bottom'
+  const align = options.align ?? 'start'
+  const gap = options.gap ?? MENU_GAP
+  const edge = options.edge ?? MENU_EDGE
+  const maxHeightCap = options.maxHeight ?? MENU_MAX_HEIGHT
+  const minHeightFloor = options.minHeight ?? MENU_MIN_HEIGHT
+
+  const minLeft = bounds.left + edge
+  const maxLeft = bounds.right - edge - overlay.width
+  let left: number
+  if (align === 'center') {
+    left = anchor.left + (anchor.right - anchor.left - overlay.width) / 2
+  } else if (align === 'end') {
+    left = anchor.right - overlay.width
+    if (left < minLeft) left = anchor.left
+  } else {
+    left = anchor.left
+    if (left + overlay.width > bounds.right - edge) left = anchor.right - overlay.width
+  }
+  left = clampNumber(left, minLeft, maxLeft)
+
+  const below = bounds.bottom - anchor.bottom - gap - edge
+  const above = anchor.top - bounds.top - gap - edge
+  const side: OverlaySide = preferredSide === 'top'
+    ? (overlay.height > above && below > above ? 'bottom' : 'top')
+    : (overlay.height > below && above > below ? 'top' : 'bottom')
+
+  const available = side === 'bottom' ? below : above
+  const rawTop = side === 'bottom' ? anchor.bottom + gap : anchor.top - gap - overlay.height
+  const top = clampNumber(rawTop, bounds.top + edge, bounds.bottom - edge - overlay.height)
+
+  return {
+    top,
+    left,
+    side,
+    maxHeight: Math.max(minHeightFloor, Math.min(maxHeightCap, available)),
+  }
+}
+
+/**
+ * 判定 `focusout` / `blur` 时是否应按 focus-dismissal 关闭浮层：
+ *  - `tooltip`：非交互提示，触发器失焦即立刻关闭；
+ *  - `popover` / `menu`：当焦点明确移到触发器与浮层之外的另一个节点时关闭。
+ */
+export function shouldDismissOnFocusOut(
+  pattern: OverlayPattern,
+  containsNextTarget: boolean,
+  hasNextTarget: boolean,
+): boolean {
+  if (pattern === 'tooltip') return !containsNextTarget
+  return hasNextTarget && !containsNextTarget
+}
+
+/** 三种浮层形态的统一关闭决策表（Escape / 点击外部 / 失焦）。 */
+export function overlayDismissAction(
+  pattern: OverlayPattern,
+  event: OverlayDismissEvent,
+): OverlayDismissDecision {
+  if (event.key === 'Escape') {
+    return {
+      dismiss: true,
+      refocusTrigger: pattern !== 'tooltip',
+      stopPropagation: true,
+    }
+  }
+  if (event.key === 'Tab' && pattern === 'menu') {
+    return { dismiss: true, refocusTrigger: false, stopPropagation: false }
+  }
+  if (event.outsidePointer === true) {
+    return { dismiss: true, refocusTrigger: false, stopPropagation: false }
+  }
+  if (event.focusLeft === true) {
+    return { dismiss: true, refocusTrigger: false, stopPropagation: false }
+  }
+  return { dismiss: false, refocusTrigger: false, stopPropagation: false }
+}

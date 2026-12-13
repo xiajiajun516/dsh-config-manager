@@ -8,7 +8,7 @@
  *   4. 进度条 / 结果报告 + 自动下载提示
  *   5. 页尾「本次将导出」构成卡（Card.fillViewport + .compositionViewport 内滚；
  *      承担 DESIGN.md 的 Canvas 纪律，数字与选择器 footer 同源）
- *   6. 内容选择弹窗（Modal wide + ContentPicker）：分区 → 最小可拆单元
+ *   6. 内容选择弹窗（Modal size="lg" + ContentPicker）：分区 → 最小可拆单元
  *
  * 业务能力：
  * - 默认勾选 = 推荐分区（ExportFlow.quickSelection()，可迁移、非设备专属），之后由内容选择器调整；
@@ -43,20 +43,21 @@ import type { TranslateNS } from '../client-types.ts'
 import { resolveFailedSections } from '../api.ts'
 import type { ConfigManagerApi, ExportPreviewResponse } from '../api.ts'
 import { runStore } from '../run-store.ts'
-import { Banner, Button, Card, Checkbox, Chip } from '../common/ui.tsx'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { ContentPicker } from '../common/ContentPicker.tsx'
-import { SectionComposition } from '../common/SectionComposition.tsx'
-import { sectionLabel, sectionLabeler } from '../common/section-labels.ts'
-import { Modal } from '../common/Modal.tsx'
-import { PreviewIcon } from '../common/Icon.tsx'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
-import { ProgressBar } from '../common/ProgressBar.tsx'
-import { ReportView } from '../common/ReportView.tsx'
+import { Banner, Button, Checkbox, Chip } from '../common/primitives/ui.tsx'
+import { SectionCard, Toolbar } from '../common/layout/index.ts'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { ContentPicker } from '../common/data/ContentPicker.tsx'
+import { SectionComposition } from './SectionComposition.tsx'
+import { sectionLabel, sectionLabeler } from '../common/data/section-labels.ts'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { PreviewIcon } from '../common/primitives/Icon.tsx'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
+import { ReportView } from '../common/data/ReportView.tsx'
 import { IdentityMigrationHint } from './IdentityMigrationHint.tsx'
 import type { UiT } from '../../ui/i18n.ts'
 import type { IdentityMigrationPreview } from '../../core/selection-model.ts'
-import { toast } from '../common/toast-store.ts'
+import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 
@@ -122,7 +123,6 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
    */
   const [invPending, setInvPending] = useState<SectionId[]>([])
   const invLoading = invPending.length > 0
-  const [invError, setInvError] = useState<string | null>(null)
   /**
    * 清单**读取失败**的分区（逐分区记账，不是一个数字）。
    * 用途（UI-07）：失败分区行内标注「读取失败 · 将整体导出」并抑制误导性的「已选 0/0」——
@@ -167,11 +167,11 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
        */
       const failedNow = resolveFailedSections(todo, result)
       setInvFailed((prev) => [...new Set([...prev.filter((s) => !todo.includes(s)), ...failedNow])])
-      setInvError(null)
-    } catch (err) {
-      // 请求整体失败（宿主异常 / 网络中断）：本次在途分区全部计为读取失败（UI-07 的复现路径）
+    } catch {
+      // 请求整体失败（宿主异常 / 网络中断 / 另一项操作正持锁）：本次在途分区全部计为读取失败
+      // （UI-07 的复现路径）。**不在这里弹横幅** —— 失败由行内「读取失败 · 将整体导出」表达，
+      // 弹窗顶部再压一条整段错误既盖住了分区树，又把「另一个操作正在跑」说成一次读取错误。
       setInvFailed((prev) => [...new Set([...prev.filter((s) => !todo.includes(s)), ...todo])])
-      setInvError(redactErrorText(err))
     } finally {
       for (const s of todo) invInFlight.current.delete(s)
       setInvPending((prev) => prev.filter((s) => !todo.includes(s)))
@@ -429,11 +429,8 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
 
   return (
     <div className={css.viewBody}>
-      {/* 1. 工具栏：选择内容 + 执行（原来还有「快速/自定义导出」二选一，已移除：
-          勾选状态就是唯一事实，不再有第二套流程） */}
-      <div className={css.actionRow}>
-        {/* 用户要求：两个按钮**左对齐**（原先用 .statusSpacer 推到了右侧），
-            且**「开始导出」在前、「选择要导出的内容」在后**（主操作在左，选择内容在它右边）。 */}
+      {/* 1. 工具栏：选择内容 + 执行 */}
+      <Toolbar>
         <Button
           variant="primary"
           loading={running}
@@ -442,12 +439,10 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
         >
           {t('export.run')}
         </Button>
-        {/* 不再 size="sm"（2026-11-01）：同一工具栏里 28px 与 24px 混排，右边缘参差、
-            基线也对不齐（app-screens §8「同排控件同高」）。次要性由 ghost 承担，不由高度承担。 */}
         <Button loading={invLoading} disabled={running} title={t('picker.title')} onClick={openPicker}>
           {invLoading ? null : <PreviewIcon size={13} />} {t('picker.title')}
         </Button>
-      </div>
+      </Toolbar>
       {/* 公告位 = **恒定高度**槽位（.noticeSlot）：出现/消失时不能改变内容流高度，
           否则垂直居中的选择器弹窗会跳（用户实测反馈）。 */}
       <div className={css.noticeSlot}>{notice}</div>
@@ -530,7 +525,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
         open={pickerOpen}
         onClose={() => { setPickerOpen(false) }}
         title={t('picker.title')}
-        wide
+        size="lg"
       >
         <Modal.Header
           title={t('picker.title')}
@@ -540,11 +535,10 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
         <Modal.Body scroll>
           {/* 固定高度容器（.pickerModalBody）：**弹窗几何不随任何内部内容变化**。
               上一版只把公告位做成恒高，仍然抖 —— 因为只要对话框高度由内容决定，
-              任何一个内部元素（错误 Banner / 读取失败提示 / 合计文案换行 / 列表条目增减）
+              任何一个内部元素（读取失败提示 / 合计文案换行 / 列表条目增减）
               变高变矮，垂直居中的对话框就会整体位移。逐个元素做恒高是打地鼠，
               这里改为把外层高度钉死，让「会变的内容」只吃内部弹性空间。 */}
           <div className={css.pickerModalBody}>
-            {invError !== null && <Banner kind="error">{invError}</Banner>}
             <ContentPicker
               nodes={pickerNodes}
               value={pickerValue}
@@ -573,6 +567,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
               /* 未勾选的分区同样可展开：展开时按需读它的清单（惰性 —— 不预读 sessions 这类大分区）。
                  会话分区还要顺带把工作区清单读出来（勾选联动的数据源在它身上，见 couplingInventorySections）。 */
               onRequestUnits={(id) => { void fetchInventory(couplingInventorySections([id])) }}
+              hideFooter
             />
             {/* 与页面共用同一个恒定高度公告位（原因见页面处注释） */}
             <div className={css.noticeSlot}>{notice}</div>
@@ -581,7 +576,15 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
         {/* UI-23：底部动作用 Modal.Footer（带分隔线的固定底栏）—— 原先是正文流里的按钮，
             会随内容滚动、条目多时被裁到折线以下。顶部关闭 X 并存是既有约定。 */}
         <Modal.Footer>
-          <Button variant="ghost" onClick={() => { setPickerOpen(false) }}>{t('common.close')}</Button>
+          <span className={css.hint}>
+            {t(unreadCount > 0 ? 'export.compositionPartial' : 'picker.summary', {
+              sections: String(summary.sections),
+              units: String(summary.units),
+              size: formatBytes(summary.sizeBytes),
+            })}
+          </span>
+          <span className={css.statusSpacer} />
+          <Button variant="primary" onClick={() => { setPickerOpen(false) }}>{t('common.done')}</Button>
         </Modal.Footer>
       </Modal>
 
@@ -646,33 +649,31 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
           数字与选择器 footer 同源（同一个 pickerSummary）。 */}
       {/* 该块**恒常渲染**（F-03/C 轮：nothingSelected 时不能整块消失，否则底部空洞回归 ——
           「无内容可导出」本身就是一条需要用户看到的状态，而不是留白）。 */}
-      <Card className={css.fillViewport}>
-        <div className={css.groupHeader}>
-          <span className={css.groupLabel}>{t('export.compositionTitle')}</span>
-          <span className={css.statusSpacer} />
-          {compositionRows.length > 0 && (
-            /* 有未读取分区时合计只报**下限**并显式标注（F-03）：宁可说「不少于」，也不虚报一个偏小的数 */
-            unreadCount > 0
-              ? (
-                <span className={css.hint}>
-                  {t('export.compositionPartial', {
-                    sections: String(summary.sections),
-                    units: String(summary.units),
-                    size: formatBytes(summary.sizeBytes),
-                  })}
-                </span>
-              )
-              : (
-                <span className={css.hint}>
-                  {t('picker.summary', {
-                    sections: String(summary.sections),
-                    units: String(summary.units),
-                    size: formatBytes(summary.sizeBytes),
-                  })}
-                </span>
-              )
-          )}
-        </div>
+      <SectionCard
+        title={t('export.compositionTitle')}
+        fill
+        actions={compositionRows.length > 0 ? (
+          unreadCount > 0
+            ? (
+              <span className={css.hint}>
+                {t('export.compositionPartial', {
+                  sections: String(summary.sections),
+                  units: String(summary.units),
+                  size: formatBytes(summary.sizeBytes),
+                })}
+              </span>
+            )
+            : (
+              <span className={css.hint}>
+                {t('picker.summary', {
+                  sections: String(summary.sections),
+                  units: String(summary.units),
+                  size: formatBytes(summary.sizeBytes),
+                })}
+              </span>
+            )
+        ) : undefined}
+      >
         <div className={css.compositionViewport}>
           {compositionRows.length === 0
             ? <div className={css.hint}>{t('export.compositionEmpty')}</div>
@@ -684,7 +685,7 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
               />
             )}
         </div>
-      </Card>
+      </SectionCard>
     </div>
   )
 }

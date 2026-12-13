@@ -156,6 +156,24 @@ export function compatibilityBadgeKind(level: CompatibilityLevel): 'error' | 'wa
   return level === 'unsupported' ? 'error' : level === 'partial' ? 'warn' : 'ok'
 }
 
+/**
+ * 分析页「条目数」= 计划项总数（`ImportPlan.estimatedActions` 逐分区求和）。
+ *
+ * 与「分区数」是两个量：分区数是**包里装了几个分区**，条目数是**这次要动几条**
+ * （稿 D 分析结果卡的「条目 308 个」要的是后者）。用户判「这个包值不值得导」看的是它。
+ *
+ * `plan === null`（计划还没算出来）→ `null`：**绝不回落 0** —— 0 的意思是「一条也不动」，
+ * 与「还不知道」是相反的结论（同 `overview-view.ts` 对 null 的处理纪律）。
+ *
+ * 纯函数放在这里而不是组件里：组件只装配，求和口径可被 node 单测钉住。
+ */
+export function importItemCount(plan: { estimatedActions: Partial<Record<SectionId, number>> } | null): number | null {
+  if (plan === null) return null
+  let total = 0
+  for (const n of Object.values(plan.estimatedActions)) total += n ?? 0
+  return total
+}
+
 
 /* ---------------- 兼容性判定的解释（2026-09：core 回传结构化原因，界面只做映射） ---------------- */
 
@@ -224,13 +242,13 @@ export type ImportPreviewStage = 'consult' | 'select'
 
 /**
  * 预览步状态转移：换备份/重走流程 → 回咨询页（不让上一份备份的选择残留）；
- * 点「下一步」→ 内容选择页（已在该页时保持）。
+ * 点「下一步」→ 内容选择页；点「上一步」→ 回到咨询页。
  */
 export function importPreviewStageAfter(
-  event: 'new-zip' | 'next',
+  event: 'new-zip' | 'next' | 'back',
   current: ImportPreviewStage,
 ): ImportPreviewStage {
-  if (event === 'new-zip') return 'consult'
+  if (event === 'new-zip' || event === 'back') return 'consult'
   return current === 'consult' ? 'select' : current
 }
 
@@ -328,6 +346,13 @@ export class ImportWizard {
 
   get currentStep(): ImportStep {
     return this.step;
+  }
+
+  /** 从预览步退回兼容性分析步（已有 analysis 时生效，不丢弃已加载的包与分析结果）。 */
+  backToCompatibility(): void {
+    if (this.analysis !== null) {
+      this.step = 'compatibility';
+    }
   }
 
   /**

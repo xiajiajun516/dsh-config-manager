@@ -17,10 +17,11 @@
 import type { SectionId } from '../../../schema/types.ts';
 import type { SyncTask, TaskQueue } from '../contracts.ts';
 import type { SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts';
-import type { TriggerSource } from '../coordinator/types.ts';
+import type { SyncDirection, TriggerSource } from '../coordinator/types.ts';
 import { classifyError, toTaskError } from '../coordinator/errors.ts';
 
 import type { SectionProgressEvent } from './executor.ts'
+import { scanTriggerOf, withScanTriggerAsync } from './run-trigger.ts';
 
 /** 只依赖 `runSync` 的结构面：`port.ts` 的 `SyncV2Engine` 天然满足，测试也不必造整个端口。 */
 export interface SyncRunnerEngine {
@@ -34,6 +35,8 @@ export interface SyncIntent {
   readonly sections: readonly SectionId[];
   /** 缺省 `manual`；必须是小写字母数字连字符（队列对 payload.trigger 收形）。 */
   readonly trigger?: TriggerSource;
+  /** 同步方向（pull / push / bidirectional）；缺省由运行时按既有默认（push）处理。 */
+  readonly direction?: SyncDirection;
   /** 缺省 1（0 最高）；队列按 priority → createdAt → id 取任务。 */
   readonly priority?: 0 | 1 | 2;
 }
@@ -61,7 +64,11 @@ export async function enqueueSyncTask(queue: TaskQueue, intent: SyncIntent): Pro
         providerId: intent.providerId,
         priority,
         idempotencyKey: idempotencyKeyOf(intent.groupId, intent.providerId, sectionId),
-        payload: { sectionId, trigger },
+        payload: {
+          sectionId,
+          trigger,
+          ...(intent.direction === undefined ? {} : { direction: intent.direction }),
+        },
       }),
     );
   }
@@ -73,6 +80,25 @@ export function sectionOfTask(task: SyncTask): SectionId | null {
   const payload = task.payload as { sectionId?: unknown } | null;
   const sectionId = payload?.sectionId;
   return typeof sectionId === 'string' ? (sectionId as SectionId) : null;
+}
+
+/**
+ * 从任务恢复出「这一条是谁触发的」。
+ *
+ * 缺省 `timer`（= 自动档）：队列里没有 trigger 字段的历史任务不可能是用户刚点的那一下，
+ * 按自动档处理才是 fail-closed —— 少带插件数据可以补一次手动同步，多带一次则是隐私事故。
+ */
+export function triggerOfTask(task: SyncTask): TriggerSource {
+  const payload = task.payload as { trigger?: unknown } | null;
+  return typeof payload?.trigger === 'string' ? (payload.trigger as TriggerSource) : 'timer';
+}
+
+/** 从任务恢复出同步方向；历史/未显式声明方向的任务缺省按 `push` 处理（保持向后兼容）。 */
+export function directionOfTask(task: SyncTask): SyncDirection {
+  const payload = task.payload as { direction?: unknown } | null;
+  const raw = payload?.direction;
+  if (raw === 'pull' || raw === 'push' || raw === 'bidirectional') return raw;
+  return 'push';
 }
 
 export interface RunPendingOptions {
@@ -91,6 +117,8 @@ export interface RunPendingOptions {
   /** 中止信号：已 claim 的那一条会跑完并记账，队列里剩下的不动。 */
   readonly signal?: AbortSignal;
   readonly onTaskResult?: (task: SyncTask, result: SyncRunResult) => void;
+  /** 单条 PASS 任务落地后的异步收尾钩子（写基线/墓碑等）；抛错则该任务按失败记账，绝不假装完成。 */
+  readonly onTaskSuccess?: (task: SyncTask, result: SyncRunResult) => Promise<void>;
   /**
    * 把「本任务的进度通道」接到执行器上，返回清理函数（runPending 在该任务结束后调用）。
    *
@@ -111,10 +139,35 @@ export interface RunPendingReport {
   /** 交回队列等退避的条数（可重试）。 */
   readonly retried: number;
   readonly stopped: 'idle' | 'limit' | 'aborted';
+  /** 仅当本轮为 pull 且远端尚未初始化 v2 清单（`remote.status === 'missing'`）时置 true，供前端平滑回退到 v1 合并向导。 */
+  readonly remoteMissing?: boolean;
 }
 
 /** 默认单轮上限。做成常量而不是散落魔数：调用方可用 `maxTasks` 覆盖。 */
 export const DEFAULT_RUN_PENDING_LIMIT = 10;
+
+/**
+ * 队列的「状态已变」拒绝（`TaskQueueError('task-state', …)`）。
+ *
+ * 只按 `code` 判定，不 import 队列类：runner 只依赖 `TaskQueue` 的结构面，
+ * 引入具体实现会把「队列可替换」这条边界破掉。
+ */
+function isTaskStateRace(error: unknown): boolean {
+  return typeof error === 'object'
+    && error !== null
+    && (error as { code?: unknown }).code === 'task-state';
+}
+
+/**
+ * 本轮是否已被中止。
+ *
+ * 之所以是个函数而不是内联比较：循环顶部那次 `=== true` 已经早退过，TS 的控制流分析
+ * 会把它在**同一个块**里钉成 false —— 而信号恰恰是在 `await engine.runSync(...)` 期间
+ * 被翻真的。函数调用才能拿到此刻的真实值。
+ */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted === true;
+}
 
 /**
  * 把 `runSync` 的结果翻成「该记成功还是失败」。
@@ -169,10 +222,30 @@ export async function runPending(
   let failed = 0;
   let retried = 0;
 
-  const record = async (task: SyncTask, failure: NonNullable<SyncTask['error']>): Promise<void> => {
-    await queue.fail(task.id, failure);
+  /**
+   * 落定一条任务；**任务在飞期间被取消**时队列已把它落成 `cancelled`，
+   * `complete` / `fail` 会按契约抛 `task-state`。
+   *
+   * 那不是故障，是「用户按了取消」的正常收尾 —— 认它（返回 false），既不记成功也不记失败。
+   * 修前那一版让这个异常穿出去：`runOnce` 整轮 reject → 宿主 500、「取消」看起来像
+   * 同步失败，而且剩余分区再也不会被跑。
+   */
+  const settle = async (run: () => Promise<void>): Promise<boolean> => {
+    try {
+      await run();
+      return true;
+    } catch (error) {
+      if (isTaskStateRace(error)) return false;
+      throw error;
+    }
+  };
+
+  const record = async (task: SyncTask, failure: NonNullable<SyncTask['error']>): Promise<boolean> => {
+    const settled = await settle(() => queue.fail(task.id, failure));
+    if (!settled) return false;
     if (failure.retryable) retried += 1;
     else failed += 1;
+    return true;
   };
 
   for (;;) {
@@ -212,19 +285,34 @@ export async function runPending(
     });
 
     try {
-      const result = await engine.runSync(await options.buildRequest(task));
+      // 触发档跟着**这一条任务**走：自动档下扫描作用域必须按 'auto' 求值（可选分区只放行 auto 档），
+      // 手动任务按 'manual'。用 ALS 而不是改签名，是因为扫描在 diff 下面好几层（见 run-trigger.ts）。
+      const triggerMode = scanTriggerOf(triggerOfTask(task));
+      const result = await withScanTriggerAsync(triggerMode, async () => await engine.runSync(await options.buildRequest(task)));
       options.onTaskResult?.(task, result);
       await flush();
       const failure = verdictFailure(result);
       if (failure === null) {
-        await queue.complete(task.id);
-        succeeded += 1;
+        await options.onTaskSuccess?.(task, result);
+        // 被取消的任务不记成功：队列已是 `cancelled`，这里只是不把异常抛出去。
+        if (await settle(() => queue.complete(task.id))) succeeded += 1;
+      } else if (isAborted(options.signal)) {
+        // 中止被报成 verdict 失败（执行器把剩下的对象记成 failed 而不是抛）：同样是取消，
+        // 不能记进 failed —— 否则界面先弹「同步失败」再弹「已取消」。
+        await settle(async () => { await queue.cancel(task.id); });
       } else {
         await record(task, failure);
       }
     } catch (error) {
       await flush();
-      await record(task, toTaskError(classifyError(error)));
+      // **中止不是失败**：用户按了取消（或宿主正在收摊），这一条剩下的对象不再跑。
+      // 队列里把它落成 `cancelled`（客户端若已先落，`settle` 认它的 `task-state`），
+      // 绝不记成 failed —— 那会先弹「同步失败」再弹「已取消」，两句话互相打脸。
+      if (isAborted(options.signal)) {
+        await settle(async () => { await queue.cancel(task.id); });
+      } else {
+        await record(task, toTaskError(classifyError(error)));
+      }
     } finally {
       detach?.();
     }

@@ -11,28 +11,56 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import path from 'node:path'
+import { loadBundledCss } from '../../scripts/css-bundle.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
-const CSS = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8')
+const CSS = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'))
 
 /** 去注释但保留行结构（`/* *\/` 内的非换行字符替换为空格）。 */
 function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
 }
 
-const ALLOWED_FONT_SIZE = new Set(['11px', '12px', '12.5px', '13px'])
-const ALLOWED_RADIUS = new Set(['0', '4px', '6px', '8px', '999px', '50%'])
-const ALLOWED_LINE_HEIGHT = new Set(['1.25', '1.5'])
+/**
+ * 2026-12-09 还原（library-page）：**允许集按稿扩展**，不是关掉守卫。
+ *
+ * 上一轮「差距大」的根因是把稿值 snap 到旧档（稿画 14px 行名、5px 圆角、9px chip 内边距，
+ * 而当时允许集里没有这些档，于是逐项取整）。稿是视觉权威，遇到稿有、允许集没有的值：
+ * 加进允许集 + 在 DESIGN.md 对应节留一行来源，**不许**再把稿值取整回旧档。
+ *
+ * 新档及其用途（逐条可回溯到 .tmp/design/library-page 的实测值）：
+ *  · 14px  —— 时间线行名（`2026-12-07 21:30`）、正文基准
+ *  · 5px   —— 行内展开键 / 徽章圆角
+ *  · 12.5px / 13.75px / 17px / 18.75px / 19px / 21px —— 稿给按钮、标签、元数据行写的是 px 行高
+ *  · 3 / 5 / 7 / 9 / 17 / 20 —— chip 内边距与间隔、排序键内边距、行内动作间隔、徽章内边距
+ */
+const ALLOWED_FONT_SIZE = new Set(['11px', '12px', '12.5px', '13px', '14px'])
+const ALLOWED_RADIUS = new Set(['0', '4px', '5px', '6px', '8px', '999px', '50%'])
+const ALLOWED_LINE_HEIGHT = new Set(['1', '1.25', '1.5', '12.5px', '13.75px', '17px', '18.75px', '19px', '21px'])
 /** 间距节奏档（--cm-sp-1..9）；1px 是发丝线/描边，单列。 */
-const ALLOWED_SPACING = new Set(['0', '1', '2', '4', '6', '8', '10', '12', '14', '16', '24'])
+const ALLOWED_SPACING = new Set(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '14', '16', '17', '20', '24'])
 const SPACING_EXEMPT: { value: string; max: number; why: string }[] = [
   { value: '38px', max: 2, why: '恢复计划/差异行的深层缩进（布局偏移，非节奏间距）' },
   { value: '22px', max: 1, why: '同类深层缩进（布局偏移）' },
+  { value: '26px', max: 2, why: '库页展开态左缩进：对齐轴列 12 + 间隔 10 + 稿给的 4（2026-12-09 还原，稿值非节奏档）' },
+  { value: '30px', max: 1, why: '库页搜索框左内边距：稿把放大镜绝对定位在 left 9 + 图标 16，文字起点 30（稿值）' },
   { value: '-4px', max: 1, why: '图标与文字的负外边距对齐（布局偏移）' },
 ]
-const SPACING_PROPS = /^(padding|margin(-top|-bottom|-left|-right)?|gap|row-gap|column-gap)$/
+/**
+ * 间距属性面（2026-12-09 扩，审计 T-2）。
+ *
+ * **原来的写法只认简写**（`padding` / `margin` / `gap`），于是 `padding-left: 18px`
+ * 这类**单边声明**完全绕过九档约束 —— 实测文件里有 3 处 18px，守卫一条都没拦。
+ * 这不是小疏漏：任何人写单边间距都能静默越界，而单边恰恰是缩进类样式最常用的写法。
+ *
+ * 现在覆盖：简写 + 四条物理单边 + 逻辑属性（`inline` / `block` 及其 `-start` / `-end`）
+ * + 三种 gap。新写间距属性时，**先确认它在这条正则里** —— 不在的话守卫看不见它。
+ *
+ * 判据边界：`1px` 是发丝线（描边/分隔线），不算节奏档，故在 ALLOWED_SPACING 里单列；
+ * `18px` 不是 —— 九档里没有 18，它就是一个越界值。
+ */
+const SPACING_PROPS = /^(?:padding|margin)(?:-(?:top|bottom|left|right|inline|inline-start|inline-end|block|block-start|block-end))?$|^(?:gap|row-gap|column-gap)$/
 
 /** 收集全部声明：同一行可含多条（单行规则 `.x { a: 1; b: 2; }`）。 */
 function declarations(css: string): { prop: string; value: string; line: number }[] {
@@ -181,10 +209,41 @@ test('scale-07 动效令牌必须有定义（引用侧的每个 var(--cm-motion-
   assert.ok(caught.includes('--cm-motion-nonexistent'), '注入的未定义令牌必须被抓到：' + JSON.stringify(caught))
 })
 test('scale-06 反自检：注入越界值必须被抓到（防止守卫因解析失效而永远绿灯）', () => {
-  const mutated = STRIPPED.replace('.section {', '.section {\n  font-size: 10.5px;\n  gap: 5px;\n  z-index: 9000;')
+  const mutated = STRIPPED.replace('.section {', '.section {\n  font-size: 10.5px;\n  gap: 11px;\n  z-index: 9000;')
   const decls = declarations(mutated)
   const fs10 = decls.filter((d) => d.prop === 'font-size' && !ALLOWED_FONT_SIZE.has(d.value))
   const gap5 = decls.filter((d) => d.prop === 'gap' && !ALLOWED_SPACING.has(d.value.replace('px', '')))
   const zLit = decls.filter((d) => d.prop === 'z-index' && !d.value.startsWith('var(--cm-z-'))
   assert.ok(fs10.length > 0 && gap5.length > 0 && zLit.length > 0, '注入的越界值必须被三个检查分别命中')
+})
+
+/**
+ * scale-06b 反自检（2026-12-09，审计 T-2）：**单边间距属性必须被属性面接住**。
+ *
+ * 为什么单独一条：原来 `SPACING_PROPS` 只认简写，`padding-left: 18px` 这类声明
+ * **完全不进检查循环** —— 注入它不会让任何断言红，所以「反自检绿」也没能暴露盲区。
+ * 这条直接钉属性面本身：把每一类单边/逻辑属性各注入一条越界值，逐条断言被命中。
+ */
+test('scale-06b 反自检：单边与逻辑间距属性都在守卫面内（审计 T-2 的盲区）', () => {
+  const SIDES = [
+    'padding-left', 'padding-right', 'padding-top', 'padding-bottom',
+    'margin-left', 'margin-right', 'margin-top', 'margin-bottom',
+    'padding-inline', 'padding-inline-start', 'padding-inline-end',
+    'margin-inline', 'margin-inline-start', 'margin-inline-end',
+    'padding-block', 'padding-block-start', 'padding-block-end',
+    'margin-block', 'margin-block-start', 'margin-block-end',
+  ]
+  // ① 属性面：每一条都必须被 SPACING_PROPS 认领
+  const uncaughtProps = SIDES.filter((p) => !SPACING_PROPS.test(p))
+  assert.deepEqual(uncaughtProps, [], '这些间距属性不在守卫面内（写它们等于绕过九档）：' + JSON.stringify(uncaughtProps))
+  // ② 端到端：注入 padding-left: 11px（11 不在允许集，见 2026-12-09 还原扩表），必须被 scale-05 的同一套判据抓出来
+  const mutated = STRIPPED.replace('.section {', '.section {\n  padding-left: 11px;')
+  assert.notEqual(mutated, STRIPPED, '注入锚点失效（.section { 不在文件里？）')
+  const bad = declarations(mutated)
+    .filter((d) => SPACING_PROPS.test(d.prop))
+    .flatMap((d) => [...d.value.matchAll(/(-?[\d.]+)px/g)]
+      .map((m) => m[1] + 'px')
+      .filter((v) => !ALLOWED_SPACING.has(v.replace('px', '')) && !SPACING_EXEMPT.some((e) => e.value === v))
+      .map((v) => d.prop + ': ' + v))
+  assert.ok(bad.includes('padding-left: 11px'), '注入的 padding-left: 11px 必须被抓到：' + JSON.stringify(bad))
 })

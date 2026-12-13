@@ -235,18 +235,35 @@ function toSafetyObservation(remote: RemoteObservation): SyncV2RemoteView['remot
   return { status: 'corrupt', reason: remote.reason ?? 'unparsable' }
 }
 
+const MAX_OBSERVED_GROUPS = 8
+
 export function createSyncV2DiffSource(deps: SyncV2DiffSourceDeps): SyncV2DiffSource {
   // 同一 groupId 的观测给 `preview` 复用：端口是 `observe` → 安全门 → `preview`，
   // 两次各扫一遍会读到不同瞬间（本机或远端在中间变了），差异就会自相矛盾。
+  // F7：限制缓存条数，防止常驻进程多 group 观测线性累积 MB 级清单。
   const observed = new Map<string, SyncV2DiffInputs>()
   const keyOf = (groupId: string | null): string => groupId ?? ''
+  const remember = (key: string, value: SyncV2DiffInputs): void => {
+    observed.delete(key)
+    observed.set(key, value)
+    if (observed.size > MAX_OBSERVED_GROUPS) {
+      const oldest = observed.keys().next().value
+      if (oldest !== undefined) observed.delete(oldest)
+    }
+  }
 
   return {
     async observe(groupId): Promise<SyncV2RemoteView> {
-      const local = await deps.scanLocal(groupId)
-      const remote = await deps.observeRemote(groupId)
-      const baseline = await deps.baseline.read(groupId)
-      observed.set(keyOf(groupId), {
+      // 三份来源**互不依赖**：本机扫描（读盘 + 哈希）、远端观测（网络往返）、基线（读盘）。
+      // 串行时「进同步页看四格计数」= 三者耗时之和；并发后 = 三者里最慢的那个
+      // （实测口径：本机扫描与远端 manifest 观测各占数百毫秒，扣掉较小那份即净收益）。
+      // 三份仍然**各自只取一次**：`preview` 复用这里缓存的那一份，不会读到两个瞬间的混排。
+      const [local, remote, baseline] = await Promise.all([
+        deps.scanLocal(groupId),
+        deps.observeRemote(groupId),
+        deps.baseline.read(groupId),
+      ])
+      remember(keyOf(groupId), {
         local: Object.values(local.manifest.objects),
         unreadable: local.unreadable,
         remote,

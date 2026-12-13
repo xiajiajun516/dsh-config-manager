@@ -1,0 +1,183 @@
+/* ==== @section kind=base id=surfaces num=4 title=Surfaces ==== */
+
+.card {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  padding: 12px;
+  margin: 0 0 10px;
+}
+
+/* 吃满剩余高度的区块卡片（SectionCard fill 模式）：建立纵向 flex 内滚链，消灭底部空洞 */
+.sectionCardFill {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 页面/向导固定底栏（PageFooter）：flex: none 恒贴底，0.5px 顶分隔线 */
+.pageFooter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--cm-line-1);
+}
+
+/* 分组标题（卡内小节头） */
+.groupLabel {
+  display: block;
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--cm-text-3);
+  margin-bottom: 8px;
+}
+
+.groupHeader {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+/* 卡头内的分组标题：不收缩、不换行（防止长 hint 把标题挤成竖排） */
+.groupHeader .groupLabel {
+  flex: none;
+  white-space: nowrap;
+  margin-bottom: 0;
+}
+
+.groupItems {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 同步分区弹窗里「分区勾选行 + 该分区专属参数」（历史会话的「最新 N 个」）的纵向容器。
+   必须包在 Checkbox **之外**：Checkbox 内部是 <label> 元素，把输入控件放进 label 里会让
+   「点输入框」也切换勾选状态。布局沿用 .groupItems 的纵向间距纪律。 */
+.sectionOptionRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* 表单字段 */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+
+.fieldLabel {
+  font-size: var(--cm-fs-meta);
+  font-weight: 600;
+  color: var(--cm-text-2);
+}
+
+.hint {
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-3);
+}
+
+.formError {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-error);
+}
+
+/* 控件成一行（弹窗表单：下拉/输入框旁的行容器）。
+   控件按自身收缩宽度（默认 flex: 0 1 auto，长内容可缩），间隙与其它区块行统一 10px。
+   首个使用点：通道配置弹窗的 WebDAV 预设下拉。 */
+.controlRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+/* 区块标题（页面内二级标题）。
+   下外边距 = DESIGN §5「区块间距统一 10px」：标题块与紧随其后的面板/横幅在**嵌套容器**
+   （卡片、面板小节）里此前是 0 间距（面板贴着标题吃进去）；页面主体内该外边距由
+   .viewBody 的 gap 统一接管（见文末「页面主体区块间距」块，那里会把直接子元素的下外边距归零）。 */
+.sectionTitleBlock {
+  min-width: 0;
+  margin: 0 0 10px;
+}
+
+/* 区块标题 + ⓘ 同一行（DESIGN §7「摆放」形态①：ⓘ 必须与它说明的标题同一行，
+   不得单独成行）。标题可换行/收缩，ⓘ 自身不收缩；间隙与 .groupHeader/.controlRow 统一 8px。 */
+.sectionTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--cm-fs-title);
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--cm-text-1);
+}
+
+.sectionSubtitle {
+  margin: 1px 0 0;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+/* 空态 */
+/* —— 一行式状态行（2026-11-04）——
+ * 「暂无恢复事项」这类**已知为空**的结论只需要一行字 + 一个状态点，不需要虚线空框：
+ * 空框有 24px 上下内边距 + 边框，视觉上读作「这里本该有内容却没加载出来」，
+ * 而且它会把下面的磁盘占用 / 会话体检 / 回滚点整块推到首屏之外。
+ * 用 .empty 的空态（如列表没数据、需要引导）继续用 .empty；只表达状态时用本类。 */
+.statusLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+/* 恢复页的空态行（P-05）：一句话结论落在**有边框的一行**里，而不是裸文字 ——
+   它下面紧跟磁盘/体检/回滚三张卡，裸文字会被读成「第一张卡的标题」，看不出这是一条状态。
+   只做描边 + 内边距（不做 .empty 那种虚线大空框：那会把三张诊断卡推到首屏之外）。
+   私有类，不覆写共享的 .statusLine 本体（它还被会话体检与回滚卡复用）。 */
+.recoveryEmptyBar {
+  padding: 6px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+}
+
+.empty {
+  animation: itemEnter var(--cm-motion-base) var(--cm-motion-ease-out);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 24px 16px;
+  border: 1px dashed var(--cm-line-2);
+  border-radius: var(--cm-r-3);
+  text-align: center;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-3);
+  /* 通栏占位：不被 flex 父容器压成内容宽 */
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* 首用空态的三步引导（复用 .stepper，仅补与上下文的间距） */
+.emptySteps {
+  margin: 2px 0 10px;
+}

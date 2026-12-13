@@ -45,6 +45,7 @@ function row(overrides: Partial<SyncV2TaskRow> = {}): SyncV2TaskRow {
     canCancel: true,
     canPause: true,
     canResume: false,
+    log: [],
   }
   return { ...base, ...overrides }
 }

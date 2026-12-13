@@ -119,6 +119,11 @@ export interface SyncV2TaskProgressRow {
   canCancel: boolean
   canPause: boolean
   canResume: boolean
+  /**
+   * 执行日志（原样行，未脱敏）。SY-13 的 `log` 态靠它；
+   * 空数组 = 这轮没写日志，界面因此**不渲染折叠头**（不是「0 行」）。
+   */
+  log: readonly string[]
 }
 
 /** row → 渲染视图。`nowIso` 由装配层给（测试可钉死）。 */
@@ -140,6 +145,7 @@ export function projectTaskProgress(row: SyncV2TaskRow, nowIso: string): SyncV2T
     canCancel: row.canCancel,
     canPause: row.canPause,
     canResume: row.canResume,
+    log: row.log,
   }
 }
 

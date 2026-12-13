@@ -1,0 +1,226 @@
+/* ==== @section kind=base id=tokens num=1 title=Tokens & Base ==== */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-family: var(--dsw-font-family);
+  font-size: var(--cm-fs-base);
+  line-height: 1.5;
+  color: var(--cm-text-1);
+  /* 弹窗内容区内的滚动包容：本组件自己管理滚动，不外溢 */
+  overflow: hidden;
+  /* Toast 视口的定位上下文（见 §6 Overlays 的 .toastViewport）：
+     通知层必须留在插件自己的层叠上下文内（宿主 overlay z-index 1000），
+     故用绝对定位贴合本根节点，而非 Portal 到 body。 */
+  position: relative;
+  /* 动效令牌已提到 :root（见下方 §1 Tokens）：聊天槽位的弹窗走 Portal 到 body，
+     只有 :root 上的自定义属性才能继承到那里 —— 留在 .section 上会让聊天里的按钮丢样式。 */
+}
+/* ==== @section kind=base id=host-tokens num=1a title=设计 token 的宿主作用域（body，不是 :root） ====
+ *
+ * 两条真机证据叠起来才定到这一行（用户 2026-10-11 连续两轮反馈「背景不生效」）：
+ *  ① 挂 .section 上时，聊天的回退弹窗（Dialog.Portal → body）看不见 --cm-* ⇒ 主按钮无底色、字色继承成黑；
+ *  ② 改挂 :root（= html）后仍然不生效 —— 因为 **DSH 的设计 token 定义在 body 上**
+ *     （dsh-client-ui-theme/lib/client.js: `body{--dsw-static-…;--dsw-alias-button-info-fill:…}`）。
+ *     自定义属性在**声明它的那个元素**上做 var() 替换：html 上没有 --dsw-* ⇒ 我们的 --cm-* 链在 html 就失效，
+ *     子元素继承到的是一个无效值。挂到 **body** 后与 DSH 同层：替换成功，settings 区与聊天槽位（含 Portal）全都继承到。
+ * 值全部由 --dsw-* 派生；组件规则只消费 --cm-*（css-token-guard.test.ts / css-scale-guard.test.ts 钉住）。
+ * ================================================================ */
+body {
+  /* 磁盘占用卡的固定高度：
+     取「标题 + 统计行 + 定位行 + 分区表 + 清理操作区」的高度。插件画布 564×720。
+     **2026-10-03 由 300px 提到 420px**：真机反馈「列表高度太少，要滑很久」——
+     分区行本身不长，但因为卡矮，一屏只看得到 5 行左右，而「维护与诊断」页在它上面
+     只有本机概况卡，纵向余量足够。420px 下可视行数约 9 行，且清理按钮仍在卡内。
+     见 §7 的 .diskUsageCard（为什么用固定高度而不是自适应）。 */
+  --cm-disk-card-h: 420px;
+  /* ================= v3 语义 token 层（--cm-*）=================
+     全部由 --dsw-* 派生；组件规则只消费 --cm-*，不再直接写 --dsw-* 状态色。
+     由 css-token-guard.test.ts 与 css-scale-guard.test.ts 钉住。 */
+  --cm-text-1: var(--dsw-alias-label-primary);
+  --cm-text-2: var(--dsw-alias-label-secondary);
+  --cm-text-3: var(--dsw-alias-label-tertiary); --cm-text-dimmed: var(--dsw-alias-label-dimmed);
+  --cm-text-on-accent: var(--dsw-alias-label-primary-foreground);
+  --cm-surface-1: var(--dsw-alias-bg-layer-1);
+  --cm-surface-2: var(--dsw-alias-bg-layer-2); --cm-bg-base: var(--dsw-alias-bg-base);
+  --cm-surface-hover: var(--dsw-alias-interactive-bg-hover);
+  --cm-line-1: var(--dsw-alias-border-l1);
+  --cm-line-2: var(--dsw-alias-border-l2); --cm-line-3: var(--dsw-alias-border-l3); --cm-line-4: var(--dsw-alias-border-l4);
+  --cm-input-bg: var(--dsw-specific-input-major);
+  /* 聊天流「用户消息气泡」的底色（2026-10-15 修「浅色主题下气泡看不见」）：
+     **必须跟随宿主自己的那一档** —— 宿主同一条气泡写的就是 --dsw-specific-bubble
+     （浅色 = --dsw-static-deepseek-50 = #edf3fe；深色 = --dsw-static-neutral-bluish-850）。
+     此前我们复刻时借用了 --cm-surface-2（= --dsw-alias-bg-layer-2），浅色下它 = #fff，
+     而页面底色 --dsw-alias-bg-base 也是 #fff ⇒ 气泡与页面同色、看起来「没有气泡」；
+     深色下两者恰好同值（bluish-850）所以只在浅色暴露。
+     兜底**不能**再用 bg-layer-2（浅色下它也是 #fff ⇒ 气泡照样消失，等于没兜底）：改成一档
+     中性 scrim（label 色的 12% tint，两个主题下都看得见）—— 做法抄 dsh-turn-rewind 生态里的
+     同款兜底 `var(--dsw-specific-bubble, rgba(127,127,127,.14))`，只是按本仓规则走 color-mix + token。 */
+  --cm-chat-bubble: var(--dsw-specific-bubble, color-mix(in srgb, var(--cm-text-1) 12%, transparent));
+  --cm-accent: var(--dsw-alias-state-business-primary);
+  --cm-accent-fill: var(--dsw-alias-button-info-fill);
+  --cm-accent-hover: var(--dsw-alias-button-info-hover);
+  --cm-ok: var(--dsw-alias-state-success-primary);
+  /* 2026-10-17 修正：DSH 主题**没有** --dsw-alias-state-info-primary 这个 token
+     （已对 ui-theme 产物逐条核对：四态只有 business / success / warn / error / idle）。
+     原来指向它 ⇒ 自定义属性「无效于计算值」⇒ 三处 var(--cm-info) 消费点（任务面板底色、
+     状态点、行首色条）静默退化成 unset/currentColor。DSH 的 info 语义就是 business 主色
+     （原生 Tag 的 info tone 用的也是 --dsw-alias-state-business-primary），故按同义别名接线。 */
+  --cm-info: var(--cm-accent);
+  --cm-warn: var(--dsw-alias-state-warn-primary);
+  --cm-error: var(--dsw-alias-state-error-primary);
+  /* 原生「空转/中性」状态色（原生 StateDot 的 idle 档）与品牌色（原生 checkbox 的 accent-color） */
+  --cm-idle: var(--dsw-alias-state-idle-primary, var(--dsw-alias-label-tertiary));
+  --cm-brand: var(--dsw-alias-brand-primary, var(--cm-accent));
+  /* 状态色的「文字档」（2026-12-09 视觉冒烟 R1–R4）：四态本体是**填充色**，直接当文字色会大面积 <4.5:1（浅色 .stepperDot[done] 实测 1.99:1）。文字档 = 本体向 --cm-text-1 混合（浅色压暗 / 深色提亮，两侧同向改善），比例 55/80/85/58 由对比度计算器按「保留最多原色且仍 ≥4.5」解出；**四态本体一个都没动**（--cm-ok 25 处消费、--cm-error 38、--cm-accent 75，动本体是全局地震）。 */
+  --cm-warn-label: color-mix(in srgb, var(--cm-warn) 58%, var(--cm-text-1)); --cm-ok-label: color-mix(in srgb, var(--cm-ok) 55%, var(--cm-text-1)); --cm-error-label: color-mix(in srgb, var(--cm-error) 80%, var(--cm-text-1)); --cm-accent-label: color-mix(in srgb, var(--cm-accent) 85%, var(--cm-text-1));
+  /* 字号 scale（4 档）—— **全部取自 DSH 原生字体 token**（2026-10-17 对齐原生）：
+     · meta / table / title = 原生 11 / 12 / 13 档（--dsw-font-xxxs-11 / xxs-12 / xs-13），
+       与 §3 的 4 档一一对应，取值未变（换的是来源，不是数值）；
+     · base = 12.5px —— **本插件唯一一处刻意低于原生档的字号**：原生最小正文档是 13px
+       （--dsw-font-xs-13），而插件画布只有 564×720、要装下高密度表格与清单，
+       故取「比原生最小正文再密半档」。它**不跟随**宿主的「内容字号」轴：那条轴属于
+       宿主正文档位（默认 14），面板正文跟着放大反而会撑破画布。
+       （聊天内回退入口是另一回事：那里镜像宿主气泡，必须跟随宿主轴 —— 见 §15b。）
+       改这一档 = 全站字号地震，非必要不动（chat-entry-view.test.ts ③ 钉住了这一点）。 */
+  --cm-fs-meta: var(--dsw-font-xxxs-11-font-size, 11px);
+  --cm-fs-table: var(--dsw-font-xxs-12-font-size, 12px);
+  --cm-fs-base: 12.5px;
+  --cm-fs-title: var(--dsw-font-xs-13-font-size, 13px);
+  /* 间距 scale（9 档） */
+  --cm-sp-1: 2px; --cm-sp-2: 4px; --cm-sp-3: 6px; --cm-sp-4: 8px; --cm-sp-5: 10px;
+  --cm-sp-6: 12px; --cm-sp-7: 14px; --cm-sp-8: 16px; --cm-sp-9: 24px;
+  /* 圆角 scale（5 档）—— 派生自原生 control-radius scale（--dsw-radius-*），按**角色**挑档：
+     r-1 小标记（原生 radius-xs 4px）· r-2 紧凑控件（原生 radius-sm 8px，= 原生 .button.sm）·
+     r-3 行/卡片/输入（原生 radius-md 12px，= 原生菜单项与设置页输入框）·
+     r-surface 浮层表面（原生 radius-lg 16px，= 原生 MenuSurface）· r-pill 药丸。 */
+  --cm-r-1: var(--dsw-radius-xs, 4px);
+  --cm-r-2: var(--dsw-radius-sm, 8px);
+  --cm-r-3: var(--dsw-radius-md, 12px);
+  --cm-r-surface: var(--dsw-radius-lg, 16px);
+  --cm-r-pill: 999px;
+  /* 控件高（3 档） */
+  --cm-h-sm: 24px; --cm-h-md: 28px; --cm-h-lg: 32px;
+  /* —— 原生表面与交互态 token（2026-10-17 对齐原生）——
+     浮层表面（菜单/提示/通知/遮罩）与交互态（hover/active/danger/ghost-active）
+     一律取 DSH 原生同源 token：原生把这些语义各自发布了独立 token，
+     直用它们才能在主题/皮肤切换时与宿主同步，而不是自己 mix 一个近似色。 */
+  --cm-menu-surface: var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-2));
+  --cm-menu-backdrop: var(--dsw-menu-backdrop-filter, none);
+  --cm-menu-icon: var(--dsw-alias-menu-icon, var(--dsw-alias-label-secondary));
+  --cm-tooltip-bg: var(--dsw-alias-tooltip-bg, var(--dsw-alias-bg-layer-2));
+  --cm-tooltip-fg: var(--dsw-static-neutral-bluish-00, var(--dsw-alias-label-primary));
+  --cm-toast-bg: var(--dsw-alias-toast-bg, var(--dsw-alias-bg-layer-2));
+  --cm-toast-fg: var(--dsw-alias-toast-label, var(--dsw-alias-label-primary));
+  --cm-mask: var(--dsw-alias-bg-mask-1, color-mix(in srgb, var(--dsw-alias-bg-base) 55%, transparent));
+  --cm-mask-blur: var(--dsw-mask-blur, none);
+  --cm-skeleton: var(--dsw-alias-bg-skeleton, color-mix(in srgb, var(--dsw-alias-label-tertiary) 14%, transparent));
+  --cm-hover: var(--dsw-alias-interactive-bg-hover);
+  --cm-active: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-interactive-bg-hover));
+  --cm-hover-danger: var(--dsw-alias-interactive-bg-hover-danger, color-mix(in srgb, var(--cm-error) 12%, transparent));
+  --cm-ghost-active-fill: var(--dsw-alias-button-ghost-active-fill, color-mix(in srgb, var(--cm-accent) 16%, transparent));
+  --cm-ghost-active-border: var(--dsw-alias-button-ghost-active-border, color-mix(in srgb, var(--cm-accent) 45%, transparent));
+  --cm-primary-fill: var(--dsw-alias-button-primary-fill, var(--cm-accent-fill));
+  --cm-primary-hover: var(--dsw-alias-button-primary-hover, var(--cm-accent-hover));
+  /* 阴影与焦点环（原生 elevation / focus-ring token 同源） */
+  --cm-shadow-1: var(--dsw-elevation-soft, 0 10px 26px color-mix(in srgb, var(--dsw-alias-bg-base) 45%, transparent));
+  --cm-shadow-2: var(--dsw-elevation-prominent, 0 12px 32px color-mix(in srgb, var(--dsw-alias-bg-base) 40%, transparent));
+  /* 焦点环 = 宿主全局 :focus-visible 规则的**同一枚 token**：
+     宿主在指针输入模态下把 --dsw-focus-ring-color 置为 transparent
+     （html[data-input-modality=pointer] body :focus-visible:not(:read-write)），
+     所以鼠标点击不画环、键盘导航才画 —— 与原生组件完全一致；
+     老宿主没有该 token 时回落主色 2px 环，不会丢掉可见焦点（可访问性兜底）。 */
+  --cm-focus-width: var(--dsw-focus-ring-width, 2px);
+  --cm-focus-color: var(--dsw-focus-ring-color, var(--cm-accent));
+  /* 层级（6 档语义） */
+  --cm-z-raise: 1; --cm-z-sticky: 2; --cm-z-task: 90; --cm-z-mask: 100;
+  --cm-z-modal: 101; --cm-z-pop: 110; --cm-z-toast: 120;
+  /* 动效（3 档时长 150/180/300ms + 4 条语义曲线；DESIGN.md §5「动效令牌统一」）
+     **2026-10-12 补齐**：这组令牌在 token 作用域从 .section/:root 迁到 body 的那一次改动里被丢掉了
+     （全仓只剩 `var(--cm-motion-*)` 的引用、没有任何定义 ⇒ 每一条 `animation`/`transition-duration`
+     都在 computed-value 阶段失效：声明被丢掉、动效一律退化成「瞬变」——弹窗入场、页面入场、
+     折叠、通知全都静默不动）。定义回 body（与其余 --cm-* 同层，Portal 到 body 的弹窗才继承得到）。 */
+  --cm-motion-fast: 150ms;
+  --cm-motion-base: 180ms;
+  --cm-motion-slow: 300ms;
+  /* 顶部导航主色短条滑块：380ms 弹簧过冲曲线（仅用于 .navIndicator 位置与宽度滑动） */
+  --cm-motion-tab-slide: 380ms;
+  --cm-motion-tab-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  /* 骨架出现延迟：短于 200ms 的本地/缓存加载不闪骨架，同时容器立刻占位不引起布局跳动 */
+  --cm-motion-skeleton-delay: 200ms;
+  /* 勾形描边的专用时长（2026-11-04 用户实测「没有动画、或者太快」）：
+     180ms 的 base 放在 16px 方框上只是一闪，读不出「一路画过去」的行程；340ms 才看得见笔尖移动。
+     **只给 checkStroke 用**，别扩散到其它过渡（其它动效的克制靠 fast/base/slow 三档）。 */
+  --cm-motion-draw: 340ms;
+  /* 描边的缓动也单独一支，**只给 checkStroke 用**（2026-11-04 实测三组进度）：
+     `ease-out` 前 60ms 就画完 82%，看上去仍像"啪"地出现；`ease-in-out` 前 60ms 只画 6%，
+     像先卡住再猛跳。这一支在 60/85/170/255ms 分别是 13%/23%/64%/91% —— 起笔立刻动、
+     中段匀速、收笔收敛，才读得出是"画"出来的。 */
+  --cm-motion-ease-draw: cubic-bezier(0.3, 0.05, 0.5, 1);
+  --cm-motion-ease: cubic-bezier(0.4, 0, 0.2, 1); /* UI 位移与状态过渡：快启柔落 */
+  --cm-motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1); /* 入场：减速落位 */
+  --cm-motion-ease-in: cubic-bezier(0.4, 0, 1, 1); /* 退场：加速离场 */
+  --cm-motion-ease-in-out: cubic-bezier(0.4, 0, 0.6, 1); /* 循环动效（脉冲/骨架/不定态） */
+  /* 按压回弹的弹簧曲线（2026-11-04）：**只有按压回弹用它**，别扩散到其它过渡。
+     linear() 允许进度超过 1 —— 这是 CSS 里唯一能表达「过冲到目标之外再回来」的缓动形态
+     （三次贝塞尔的过冲量只有行程的 ~10%，在 28px 按钮上不到 0.2px，肉眼无感）。
+     峰值 1.58 = 落回时先到 102% 再回 100%。见 §3「按压回弹」。 */
+  --cm-press-spring: linear(0, 0.26 22%, 0.62 42%, 0.88 58%, 1.12 70%, 1.58 82%, 1.24 90%, 1.06 96%, 1 100%);
+}
+
+/* 交互过渡统一参数（hover/focus 颜色过渡；仅颜色属性，克制） */
+.section :is(button, a, input, select, textarea, [role='tab']) {
+  transition-property: background-color, border-color, color;
+  transition-duration: var(--cm-motion-fast);
+  transition-timing-function: var(--cm-motion-ease);
+}
+
+/* —— 按压回弹（2026-11-04 用户要求：按下缩到 96%，松手过冲一点再落回 100%）——
+   为什么用 transition 的**逐属性列表**而不是再写一条 transition 简写：简写会整体顶掉上面那条
+   三色过渡的 property/duration/timing（同一元素上后写的简写覆盖整个列表），hover 变色就没了。
+   这里只把 transform 那一条换成更长的弹簧曲线，三色仍是 120ms ease；按下态再把本条的
+   timing 换回 ease-out（跟手、不飘）—— 时长仍是 --cm-motion-fast，松手时自动回到弹簧那条。
+   弹簧曲线用 linear()：它允许进度**超过 1**，过冲量才读得出来；三次贝塞尔 curve 的过冲只有
+   行程的 ~10%（4% 行程 ⇒ 0.4% 尺寸，28px 按钮上不到 0.2px，等于看不见）。峰值 1.58 ⇒ 落回
+   102% 左右，正是「略超过原尺寸」。
+   触发面 = 原生 <button> + 带 data-pressable 的外链按钮（common/ui.tsx 的 Button href 分支）：
+   正文里的行内 <a> 不参与 —— 否则聊天/报告里点个链接整行都会抖一下。
+   prefers-reduced-motion 下整条关掉（见 §15）。 */
+.section :is(button, [data-pressable]) {
+  transition-property: background-color, border-color, color, transform;
+  transition-duration: var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-fast), var(--cm-motion-base);
+  transition-timing-function: var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-press-spring);
+}
+
+.section :is(button, [data-pressable]):not(:disabled):active {
+  transform: scale(0.96);
+  transition-timing-function: var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-motion-ease), var(--cm-motion-ease-out);
+}
+
+/* 键盘焦点环：仅键盘导航（:focus-visible）触发 */
+.section :is(button, a, input, select, textarea, [role='tab']):focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 2px;
+}
+
+/* 等宽栈：路径 / 命令 / 值 / 日志（数字等宽对齐） */
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 同步日志的时间列：等宽 + 最小档字号 + 单行（此前两个组件各写一次内联 fontSize: '11px'）。
+   单行的理由：表格列宽固定，时间是行内锚点，折行会把它从「一列」变成两行噪声。 */
+.syncLogTime {
+  font-size: var(--cm-fs-meta);
+  white-space: nowrap;
+}
+
+/* Lucide 图标统一行为：继承文字色（跟随 --dsw-* token / data-danger / hover），
+   在 flex 容器（按钮/行）内不收缩、垂直居中，描边与正文视觉重量匹配。 */
+.section svg {
+  flex: none;
+  color: inherit;
+}

@@ -1112,12 +1112,20 @@ export function sectionsFromPlan(plan: ImportPlan): SelectionSection[] {
         ...(item.sessionIds !== undefined ? { sessionIds: item.sessionIds } : {}),
         ...(item.projectKey !== undefined ? { projectKey: item.projectKey } : {}),
         ...(item.blank === true ? { blank: true } : {}),
+        ...(item.relatedAreas !== undefined && item.relatedAreas.length > 0 ? { relatedAreas: item.relatedAreas } : {}),
         sizeBytes: 0,
       })
     }
   }
   return order.map((adapter) => {
-    const units = [...(byAdapter.get(adapter) ?? new Map()).values()]
+    const units = [...(byAdapter.get(adapter) ?? new Map()).values()].map((u) => {
+      if (u.relatedAreas === undefined || u.relatedAreas.length === 0) return u
+      // 导入侧没有惰性预览：只保留本次计划里真实存在的关联区域，避免不在包里的声明被渲染成「未读取 / 无内容」
+      const present = u.relatedAreas.filter((ref: PluginAreaRef) => byAdapter.get(ref.section)?.has(areaRefUnitId(ref)) === true)
+      if (present.length === u.relatedAreas.length) return u
+      const { relatedAreas: _drop, ...rest } = u
+      return present.length > 0 ? { ...rest, relatedAreas: present } : rest
+    })
     return { section: adapter, count: units.length, sizeBytes: 0, units }
   })
 }
@@ -1342,16 +1350,21 @@ export function isPluginTreeSection(section: SectionId): boolean {
 /** 插件单元 id 前缀（与 adapters/units.ts 的 `plugin:<包名>` 同一命名空间） */
 const PLUGIN_UNIT_PREFIX = 'plugin:'
 
-/** 把一条区域引用投影成叶子（按该分区清单是否到货决定 present / unread / absent）。 */
-function areaLeaf(node: SelectionSection | undefined, ref: PluginAreaRef): PluginTreeLeaf {
+/** 由关联区域引用计算其在对应分区下的单元 id（与 PluginDataAdapter.unitIdOf 同源）。 */
+function areaRefUnitId(ref: PluginAreaRef): string {
   // 单元 id 必须与适配器一致：有稳定 id 用它（目录改名不换身份），否则 dshHome 区域带 `@$` 前缀，
   // 少了它树里永远显示「不在本机」
   // 自述声明来源的 id 带包名（`id:<包名>/<areaId>`）：pluginData 是所有插件共享的 section，
   // 两个插件同写 id: "runtime" 时只写 areaId 会让勾选互相串到另一处数据上
   const pkg = ref.source !== undefined ? ref.source.packageName + '/' : ''
-  const unitId = ref.section + ':' + (ref.areaId !== undefined
+  return ref.section + ':' + (ref.areaId !== undefined
     ? 'id:' + pkg + ref.areaId
     : (areaKey(ref.root ?? 'osHome', ref.relPath) ?? ref.relPath))
+}
+
+/** 把一条区域引用投影成叶子（按该分区清单是否到货决定 present / unread / absent）。 */
+function areaLeaf(node: SelectionSection | undefined, ref: PluginAreaRef): PluginTreeLeaf {
+  const unitId = areaRefUnitId(ref)
   const kind: PluginLeafKind = ref.role === 'assets' ? 'assets' : 'config'
   const unit = node?.units.find((u) => u.id === unitId)
   if (unit === undefined) {

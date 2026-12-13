@@ -18,7 +18,6 @@ import { routeSpecOf, writeMutationError, type WebRoute } from '../../src/routes
 import { writeBackupSchedule, readBackupSchedule } from '../../src/sync/backup-schedule-config.ts';
 import { writeSyncConfig, readFullSyncConfig } from '../../src/sync/sync-config.ts';
 import { EnvironmentLockManager, runWithMutationLock } from '../../src/utils/env-lock.ts';
-import { EventEmitter } from 'node:events';
 
 function routeByPath(routes: WebRoute[], p: string): WebRoute {
   const found = routes.find((r) => routeSpecOf(r)?.path === p);
@@ -46,12 +45,12 @@ function fakeRes(): { res: ServerResponse; status: () => number; json: () => Rec
     headersSent: false,
     writeHead(status: number) {
       statusCode = status;
-      this.headersSent = true;
-      return this;
+      (res as { headersSent: boolean }).headersSent = true;
+      return res;
     },
     end(payload?: string) {
       rawBody = payload ?? '';
-      return this;
+      return res;
     },
   } as unknown as ServerResponse;
   return {
@@ -70,7 +69,7 @@ test('W4-1：PUT /backup-schedule 经 GLOBAL 锁（持锁回 423 且零写盘）
   try {
     await fs.mkdir(syncDir, { recursive: true });
     await writeBackupSchedule(syncDir, {
-      schemaVersion: 1, enabled: false, interval: '24h', startupMinIntervalMs: 3600000, consecutiveFailures: 0,
+      enabled: false, interval: '24h', startupMinIntervalMs: 3600000, consecutiveFailures: 0,
     });
     const host = { mutationLock: lockMgr, safeModeIsBlocked: () => false, log: { warn: () => {} } };
     const withMutationGate = (op: string, handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>) =>

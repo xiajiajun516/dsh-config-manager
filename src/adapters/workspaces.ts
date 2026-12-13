@@ -271,6 +271,7 @@ export class WorkspacesAdapter implements ConfigAdapter<WorkspacesSection> {
           description: msg('adapter.workspaceDiff', { id: rec.id }),
           detail: (`current=${JSON.stringify(existing)} imported=${JSON.stringify(rec)}`
             + (mergeDetail !== '' ? ' ' + mergeDetail : '')).slice(0, 200),
+          conflictPreview: { local: existing, remote: rec },
           severity: 'warning', target: { adapter: 'workspaces', ref: rec.id },
         });
       }

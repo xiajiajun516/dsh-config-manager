@@ -18,6 +18,10 @@
  * 补之前队列永远是空的（没有任何生产调用点），任务面板三动作（取消 / 暂停 / 恢复）点下去只能 404。
  * 它**不接管**同步主按钮：v1 仍是默认路径，这条只提供显式入口。
  *
+ * 第 9 条同样不在审计的 7 条里：`GET /sync/v2/snapshot-objects` —— 按 `snapshotId` 列出一份
+ * 历史快照里的对象（`path` → `hash`）。`POST /restore` 的入参就是 `(path, hash)`，而界面
+ * 此前**没有任何**可恢复对象的清单 ⇒ 「挑对象逐个恢复」这层设计没有数据源。只读、无写门。
+ *
  * 三条口径（决定了本文件长这样）：
  *
  * 1. **引擎未就绪就诚实说未就绪**。Sync 2.0 的 `TaskQueue` / 设备注册表 / 差异引擎 /
@@ -39,10 +43,19 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import { endpoint, errorMessage, requireJsonObject, writeJson } from './kit.ts'
+import { endpoint, requireJsonObject, writeJson } from './kit.ts'
 import type { WebRoute } from './kit.ts'
 import { withTimeout } from './route-support.ts'
-import type { ContentHash, ObjectPath, SyncTask, UndoPlan } from '../sync/v2/contracts.ts'
+// SYNC-DATA-02：判据与预算的**单一真相**在 sync-v2-reason.ts（纯函数、可单测）。
+// 这里只做接线，不在本文件重新实现阈值或 reason 判定。
+import {
+  classifyUnavailableReason,
+  describeUnreadableDetail,
+  PROVIDER_READ_TIMEOUT_TARGET_MS,
+} from './sync-v2-reason.ts'
+import { isSectionId, SECTION_REGISTRY } from '../schema/section-registry.ts'
+import { redact } from '../security/redaction.ts'
+import type { ContentHash, ObjectPath, SyncTask } from '../sync/v2/contracts.ts'
 import {
   SYNC_V2_STATE_DIRNAME,
   SYNC_V2_TASKS_FILE,
@@ -68,13 +81,9 @@ import {
   projectTaskRows,
   projectUndoPlan,
 } from '../ui/sync-v2/read-models.ts'
-import type {
-  SyncV2ConflictTriple,
-  SyncV2DashboardCounts,
-  SyncV2Device,
-  SyncV2DiffEntry,
-  SyncV2RestoreResult,
-} from '../ui/sync-v2/read-models.ts'
+import { listSnapshotObjects } from '../sync/v2/engine/snapshot-objects.ts'
+import type { SnapshotObjectsFailureCode } from '../sync/v2/engine/snapshot-objects.ts'
+import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
 
 /**
  * 本组用到的 env 成员：`syncDir` 与写门这一件。
@@ -96,6 +105,12 @@ export interface SyncV2MutationGate {
 export interface SyncV2RouteEnv {
   readonly syncDir: string
   readonly withMutationGate: SyncV2MutationGate
+  /**
+   * 历史快照根（v1 `localSnapshotsDir`）。**可选**：缺省按 `<syncDir>/snapshots` 推导
+   * （与 `SYNC_V2_LOCAL_SNAPSHOTS_DIR` 同源）。生产 env 上一定有它 —— 与 v1 `POST /restore`
+   * 读的是同一个目录，两处不能各推一份。
+   */
+  readonly snapshotsDir?: string
 }
 
 // 路径必须逐字写字符串字面量：tests/route/route-fence.test.ts 的声明计数器只认
@@ -111,8 +126,14 @@ const PROBE_TIMEOUT_MS = 2_000
 /** 本地状态读取上限（队列 / 设备表 / 冲突三方：都只读本机）。 */
 const DATA_READ_TIMEOUT_MS = 30_000
 
-/** 远端差异上限（`previewDiff` 要访问 provider，按网络故障的可判定窗口给）。 */
-const PROVIDER_READ_TIMEOUT_MS = 120_000
+/**
+ * 远端差异上限（`previewDiff` 要访问 provider，按网络故障的可判定窗口给）。
+ *
+ * 值取 `sync-v2-reason.ts` 的 `PROVIDER_READ_TIMEOUT_TARGET_MS`（150 s）：它必须**严格大于**
+ * 内层 `DEFAULT_SYNC_TIMEOUT_MS`（120 s），否则外层与内层同刻到点、谁先 reject 是竞态，
+ * 内层的 `AbortError` 冒上来就会被判成「读不出」而不是「太慢」。
+ */
+const PROVIDER_READ_TIMEOUT_MS = PROVIDER_READ_TIMEOUT_TARGET_MS
 
 /** 超时错误消息：`withTimeout` 抛的是普通 `Error`，只能按消息识别 → 集中在这里，只此三处。 */
 const PROBE_TIMEOUT_MESSAGE = 'sync-v2-state-probe-timeout'
@@ -139,38 +160,12 @@ const STATUS_OF_REASON: Record<SyncV2UnavailableReason, number> = {
 /* -------------------------------------------------- 引擎端口（唯一接线点） */
 
 /**
- * Sync 2.0 数据面端口：由 v2 引擎的产物实现（队列 / 设备表 / 差异引擎 / 撤销器）。
- *
- * 凡是**会产出数据**的语义都写在这里，路由自己不算任何东西 —— 路由只会做三件事：
- * 校验参数、把端口给的原始结构交给 `src/ui/sync-v2/read-models.ts` 投影、把答案写出去。
- *
- * 端口约定：
- * - 「没有这条记录」抛 `SyncV2NotFoundError`（→ 404 `not-found`）；
- * - 其它异常一律视为「读不出」（→ 503 `state-unreadable` + detail），**不得**返回空数组顶替；
- * - 写方法（`cancelTask` / `setPaused` / `restoreVersion`）由 `withMutationGate` 包住后调用。
+ * 端口类型定义在 engine 侧（`src/sync/v2/engine/port.ts`）：那里实现它（`SyncV2Engine` 就 extends 它）。
+ * 若定义留在本文件，engine 必须反向 import 路由，立刻成环
+ * （`routes/sync-v2.ts → engine/snapshot-objects.ts → … → engine/port.ts → routes/sync-v2.ts`）。
+ * 依赖方向固定为 route → engine；这里只 import 并 re-export，调用方（`routes/context.ts` 等）无需改。
  */
-export interface SyncV2EnginePort {
-  /** 计划 §6.4 `TaskQueue.list`。 */
-  listTasks(filter?: { state: SyncTask['state'] }): Promise<SyncTask[]>
-  /** 单任务详情（审计 §3.3 第 1 项的「单任务详情」）；不存在抛 `SyncV2NotFoundError`。 */
-  getTask(id: string): Promise<SyncTask>
-  /** 计划 §6.4 `TaskQueue.cancel`。 */
-  cancelTask(id: string): Promise<void>
-  /** 计划 §6.4 的 paused 阶段落库（`setPaused(id, true)` = 暂停，`false` = 恢复）。 */
-  setPaused(id: string, paused: boolean): Promise<void>
-  /** 审计 §3.3 第 2 项：五个计数一次给全（给不全就是 unavailable，不允许给一半）。 */
-  dashboardCounts(): Promise<SyncV2DashboardCounts>
-  /** 计划 §10 A7 的五类差异；`groupId` 为 null 表示「当前活动组」。 */
-  previewDiff(groupId: string | null): Promise<SyncV2DiffEntry[]>
-  /** 审计 §3.3 第 4 项（`lastSeenAt` 未知给 null）。 */
-  listDevices(): Promise<SyncV2Device[]>
-  /** 审计 §3.3 第 6 项；该 path 没有冲突抛 `SyncV2NotFoundError`。 */
-  conflictTriple(path: ObjectPath): Promise<SyncV2ConflictTriple>
-  /** 审计 §3.3 第 5 项：按 `(path, hash)` 恢复一版内容，并交出恢复前安全副本的凭证。 */
-  restoreVersion(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult>
-  /** 计划 §10 A10 `planUndo`；tx 不存在抛 `SyncV2NotFoundError`。 */
-  planUndo(txId: string): Promise<UndoPlan>
-}
+export type { SyncV2EnginePort }
 
 /** 端口必须实现的方法名（运行时形状校验用）。 */
 const PORT_METHODS: ReadonlyArray<keyof SyncV2EnginePort> = [
@@ -213,6 +208,7 @@ export interface SyncV2RunReportView {
   readonly failed: number
   readonly retried: number
   readonly stopped: 'idle' | 'limit' | 'aborted'
+  readonly remoteMissing?: boolean
 }
 
 /**
@@ -223,10 +219,20 @@ export interface SyncV2RunReportView {
  * （`assemble.ts` 文件头记着这条：`route-support → engine/port → routes/sync-v2 → route-support`）。
  */
 export interface SyncV2RunHostPort {
-  enqueue(intent: { readonly sections: readonly string[] }): Promise<readonly { readonly id: string }[]>
+  /**
+   * 排任务。`trigger` 必须显式给：缺省落 `timer`（= 自动档）会把用户手动点的那一次
+   * 当成无人值守同步，手动专属分区（sessions / workspaces / pluginData）就被剥掉了。
+   */
+  enqueue(intent: {
+    readonly sections: readonly string[]
+    readonly trigger?: 'manual' | 'timer'
+    readonly direction?: 'pull' | 'push' | 'bidirectional'
+  }): Promise<readonly { readonly id: string }[]>
   runOnce(options?: { readonly maxTasks?: number }): Promise<
     { readonly kind: 'ran'; readonly report: SyncV2RunReportView } | { readonly kind: 'busy' }
   >
+  /** 中止当前正在执行的轮次（无阻塞，P1-11）。 */
+  abort?(): void
 }
 
 /**
@@ -249,9 +255,9 @@ export function resolveSyncV2RunHost(env: SyncV2RouteEnv): SyncV2RunHostPort | u
  * `channel-unconfigured` / `sections-required` / `run-already-active` 这类码是界面要分支的依据；
  * 只把一句英文人话塞进 detail，前端就只能拿它做正则。
  */
-function runFailureDetail(error: unknown): string {
-  const code = (error as { code?: unknown } | null)?.code
-  return typeof code === 'string' ? code : errorMessage(error)
+/** `/run` 失败的 detail：只取机器可读码，**绝不拼 message 原文**（它可能带出绝对路径或 JSON 片段）。 */
+function runFailureDetail(error: unknown): string | undefined {
+  return describeUnreadableDetail(error) ?? undefined
 }
 
 /* ------------------------------------------------------------ 盘面探测 */
@@ -299,8 +305,9 @@ async function probeState(env: SyncV2RouteEnv): Promise<SyncV2StateProbe> {
  * 「读不出」—— 一条都不会退化成「没有状态文件」。
  */
 export function reasonFromError(error: unknown): SyncV2UnavailableReason {
-  if (error instanceof Error && TIMEOUT_MESSAGES.includes(error.message)) return 'timeout'
-  return 'state-unreadable'
+  // 判据搬到 `sync-v2-reason.ts`：按类型 / code / name / kind / **cause 链**认超时，
+  // message 白名单只作兼容兜底（传进去保持单一真相，不在两处各存一份）。
+  return classifyUnavailableReason(error, TIMEOUT_MESSAGES)
 }
 
 /* -------------------------------------------------------- 统一取值出口 */
@@ -325,6 +332,34 @@ function failure(
 }
 
 /**
+ * 端口失败的 `detail`：干净码 + **缺的是哪一个源**。
+ *
+ * 为什么不能只用 `describeUnreadableDetail`：它按契约只回码（`docs/contracts/sync-v2-error-map.md`
+ * §9.1「有 `code` → 只认码」），而「缺哪个源」引擎单独放在 `SyncV2EngineError.detail` 里
+ * （`src/sync/v2/engine/port.ts:233` 的 `requireSource(value, 'diff')` ⇒ `code: 'capability-missing'`、
+ * `detail: 'diff'`）。丢掉它，`/diff`、`/conflict`、`/devices`、`/undo` 四个端点会回**同一句**
+ * `capability-missing` —— 界面只能说出「缺能力」，说不出缺哪一块，用户与排查者都无从下手。
+ *
+ * 尾巴走 `describeUnreadableDetail` 的**同一道形状门**（不另立判据、不新造码表）：形状不像
+ * 机器码就当没有 ⇒ 与「宁可丢 detail，也不带路径」（error-map §9.1）同口径。拼出来的
+ * `code: tail` 与 `/snapshot-objects` 的 `code: detail`（本文件 `:790`）同一个形状
+ * （`docs/contracts/sync-v2-api-v1.md` §1「`detail` 为 ASCII 机器码/说明」）。
+ */
+function composeEngineDetail(error: unknown): string | undefined {
+  const code = describeUnreadableDetail(error)
+  if (code === null) return undefined
+  // 只读一次属性访问：非对象 / getter 抛错一律当「没有尾巴」，绝不因拼 detail 让端点崩。
+  let raw: unknown
+  try {
+    raw = (error as { detail?: unknown }).detail
+  } catch {
+    raw = undefined
+  }
+  const tail = describeUnreadableDetail({ code: raw })
+  return tail === null || tail === code ? code : `${code}: ${tail}`
+}
+
+/**
  * 取一次数据：先解端口，再调它，最后投影。
  *
  * 任何一步「说不出」都走 unavailable：没有端口 → `engine-not-implemented`；
@@ -344,8 +379,8 @@ async function runDataPlane<T>(
       : await withTimeout(pending, request.timeoutMs, request.timeoutMessage ?? DATA_TIMEOUT_MESSAGE)
     return { status: 200, body: available(data, request.state) }
   } catch (error) {
-    if (error instanceof SyncV2NotFoundError) return failure('not-found', request.state, error.message)
-    return failure(reasonFromError(error), request.state, errorMessage(error))
+    if (error instanceof SyncV2NotFoundError) return failure('not-found', request.state, redact(error.message))
+    return failure(reasonFromError(error), request.state, composeEngineDetail(error))
   }
 }
 
@@ -354,7 +389,7 @@ async function probeOrFail(res: ServerResponse, env: SyncV2RouteEnv): Promise<Sy
   try {
     return await probeState(env)
   } catch (error) {
-    const answer = failure(reasonFromError(error), undefined, errorMessage(error))
+    const answer = failure(reasonFromError(error), undefined, (describeUnreadableDetail(error) ?? undefined))
     writeJson(res, answer.status, answer.body)
     return undefined
   }
@@ -382,7 +417,7 @@ function isContentHash(value: unknown): value is ContentHash {
  */
 function isObjectPath(value: unknown): value is ObjectPath {
   if (typeof value !== 'string' || value.length === 0) return false
-  if (value.startsWith('/') || value.includes('\\')) return false
+  if (value.startsWith('/') || value.includes('\\') || /^[A-Za-z]:/.test(value)) return false
   return value.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 }
 
@@ -398,6 +433,30 @@ function isTaskAction(value: unknown): value is TaskAction {
   return value === 'cancel' || value === 'pause' || value === 'resume'
 }
 
+/* ------------------------------------------------- 快照对象清单的失败映射 */
+
+/**
+ * 八种失败机器码 → 信封原因码（HTTP 状态由 `STATUS_OF_REASON` 统一给）。
+ *
+ * 为什么不新造 reason 成员：`reason` 是**界面字典的键**（`SYNC_V2_UNAVAILABLE_REASONS` 只有 5 个，
+ * 新增一个就要求 UI 同步加一条人话）。这里要区分的粒度（哪个目录、坏在哪一步）本来就属于
+ * `detail` 的职责 —— 它是 ASCII 机器碎片，界面按码分支。
+ *
+ * 映射原则：
+ * - 目录不存在 / 那目录不是同步快照 ⇒ `not-found`（「没有这份同步快照」是事实，不是故障）；
+ * - 存在但读不出（损坏 / 加密 / 权限 / 摘要缺失）⇒ `state-unreadable`（绝不说成「没有」）。
+ */
+const SNAPSHOT_OBJECTS_FAILURE_REASONS: Record<SnapshotObjectsFailureCode, SyncV2UnavailableReason> = {
+  'snapshot-id-invalid': 'invalid-request',
+  'sync-root-missing': 'not-found',
+  'snapshot-not-found': 'not-found',
+  'snapshot-manifest-foreign': 'not-found',
+  'snapshot-manifest-corrupt': 'state-unreadable',
+  'snapshot-encrypted-locked': 'state-unreadable',
+  'snapshot-unreadable': 'state-unreadable',
+  'snapshot-hashes-incomplete': 'state-unreadable',
+}
+
 /* -------------------------------------------------------------- 路由组 */
 
 export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
@@ -406,10 +465,13 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
     /* ------------------------------------------------ 1. 任务（列表 / 详情 / 动作） */
     /**
      * `GET  ?id=<taskId>`：单任务详情；不带 id：队列列表（`?state=` 可选过滤）。
-     * `POST { action: 'cancel' | 'pause' | 'resume', id }`：三个写动作（同一道写入门）。
+     * `POST { action: 'cancel' | 'pause' | 'resume', id }`：三个**控制**动作。
+     *
+     * 控制动作**不过写入门**（与其它写端点不同，理由见下面那段注释）：门保护的是
+     * 「destructive 配置写」，而这三个动作只改任务队列账本 —— runner 自己写那份账本时
+     * 也不经门。走门会让「取消」被它要取消的那一轮自己挡死（门是非阻塞的）。
      */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/tasks', methods: ['GET', 'POST'] }, async (req, res) => {
-      const engine = resolveSyncV2Engine(env)
       const state = await probeOrFail(res, env)
       if (state === undefined) return
 
@@ -437,31 +499,38 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         return
       }
 
-      // 写动作：排队 / 暂停 / 恢复都改队列状态 → 过写入门；没有引擎就不该占锁，也不该留审计条目。
-      await withMutationGate('sync-v2-task-action', async (gatedReq, gatedRes) => {
-        const body = await requireJsonObject(gatedReq)
-        const action = body['action']
-        const id = body['id']
-        if (!isTaskAction(action)) {
-          rejectInvalid(gatedRes, `unsupported task action: ${String(action)}`, state)
-          return
-        }
-        if (!isNonEmptyText(id)) {
-          rejectInvalid(gatedRes, 'task id is required', state)
-          return
-        }
-        const taskId = id.trim()
-        const answer = await runDataPlane<{ id: string; action: TaskAction }>(env, {
-          timeoutMs: null,
-          state,
-          call: async (port) => {
-            if (action === 'cancel') await port.cancelTask(taskId)
-            else await port.setPaused(taskId, action === 'pause')
-            return { id: taskId, action }
-          },
-        })
-        writeJson(gatedRes, answer.status, answer.body)
-      }, { journaled: engine !== undefined })(req, res)
+      // 先解析请求体：`cancel` 要在入锁/取数之前就把在飞那一轮**无阻塞**中止掉。
+      //
+      // P1-11 的真实缺陷（2026-12-12 实测）：取消曾经整条链路过写入门，而 `/sync/v2/run`
+      // 在整个一轮执行期间都持着 GLOBAL 环境锁、门的取锁是**非阻塞**的（拿不到就 423）。
+      // 于是「用户在同步页点取消」= 423 `mutation-locked` + 客户端把错误静默吞掉：
+      // 只有 abort 生效、`cancelTask` 永远没跑，队列里那条任务停在 `running`，
+      // 界面上看不出任何变化。控制动作（cancel/pause/resume）只写任务队列账本、
+      // 不写用户配置，因此与 runner 自己写账本同口径：**不占锁、不写审计条目**。
+      const body = await requireJsonObject(req)
+      const action = body['action']
+      const rawId = body['id']
+      if (!isTaskAction(action)) {
+        rejectInvalid(res, `unsupported task action: ${String(action)}`, state)
+        return
+      }
+      if (!isNonEmptyText(rawId)) {
+        rejectInvalid(res, 'task id is required', state)
+        return
+      }
+      const taskId = rawId.trim()
+      if (action === 'cancel') resolveSyncV2RunHost(env)?.abort?.()
+
+      const answer = await runDataPlane<{ id: string; action: TaskAction }>(env, {
+        timeoutMs: null,
+        state,
+        call: async (port) => {
+          if (action === 'cancel') await port.cancelTask(taskId)
+          else await port.setPaused(taskId, action === 'pause')
+          return { id: taskId, action }
+        },
+      })
+      writeJson(res, answer.status, answer.body)
     }),
 
     /* ------------------------------------------------ 2. Dashboard 五计数 */
@@ -610,7 +679,28 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
             rejectInvalid(gatedRes, 'every section id must be a non-empty string', state)
             return
           }
-          sections.push(raw.trim())
+          const trimmed = raw.trim()
+          // P1-06：校验 SectionId 合法性并禁止 syncOptIn === 'off' 的非 portable 分区绕过同步红线。
+          if (!isSectionId(trimmed)) {
+            rejectInvalid(gatedRes, `unknown section id: ${trimmed}`, state)
+            return
+          }
+          const meta = SECTION_REGISTRY[trimmed]
+          if (meta.portability !== 'portable' && meta.syncOptIn === 'off') {
+            rejectInvalid(gatedRes, `section not allowed in sync: ${trimmed}`, state)
+            return
+          }
+          sections.push(trimmed)
+        }
+
+        const rawDirection = body['direction']
+        let direction: 'pull' | 'push' | 'bidirectional' | undefined
+        if (rawDirection !== undefined) {
+          if (rawDirection !== 'pull' && rawDirection !== 'push' && rawDirection !== 'bidirectional') {
+            rejectInvalid(gatedRes, `unsupported run direction: ${String(rawDirection)}`, state)
+            return
+          }
+          direction = rawDirection
         }
 
         const rawMaxTasks = body['maxTasks']
@@ -629,13 +719,21 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         }
 
         try {
-          const enqueued = await host.enqueue({ sections })
+          // 这个端点是**用户点出来的**（POST /run）：档位必须是 manual。
+          // 不传的话任务 payload 没有 trigger ⇒ 引擎按 `timer`（自动档）处理 ⇒ 用户勾的
+          // sessions / workspaces / pluginData 在载荷里被剥掉，而界面看不出原因。
+          const enqueued = await host.enqueue({
+            sections,
+            trigger: 'manual',
+            ...(direction === undefined ? {} : { direction }),
+          })
           const taskIds = enqueued.map((task) => task.id)
           if (action === 'enqueue') {
             writeJson(gatedRes, 200, available({ enqueued: taskIds, busy: false, report: null }, state))
             return
           }
-          const outcome = await host.runOnce(rawMaxTasks === undefined ? {} : { maxTasks: rawMaxTasks })
+          const runMaxTasks = rawMaxTasks ?? (sections.length > 10 ? Math.min(sections.length, 64) : undefined)
+          const outcome = await host.runOnce(runMaxTasks === undefined ? {} : { maxTasks: runMaxTasks })
           writeJson(
             gatedRes,
             200,
@@ -653,6 +751,55 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           writeJson(gatedRes, answer.status, answer.body)
         }
       }, { journaled: host !== undefined })(req, res)
+    }),
+    /* ------------------------------------------ 9. 快照对象清单（只读：恢复的数据源） */
+    /**
+     * `GET ?snapshotId=<快照目录名>` —— 一份历史快照里的对象（`path` → `hash`）。
+     *
+     * 为什么必须有它：`POST /sync/v2/restore` 的入参是 `(path, hash)`，但界面此前拿不到
+     * 任何可恢复对象的清单 —— 引擎能恢复，却没人知道能恢复什么。「挑对象逐个恢复」那层
+     * 设计的数据源就是这条；**没有它，那层设计是空的**。
+     *
+     * 口径（每条都能被代码逐条证明）：
+     * - `snapshotId` = `<snapshotsDir>` 下的目录名（与 v1 `POST /restore` 的
+     *   `join(snapshotsDir, snapshotId)` 同一约定）⇒ 必须先过目录名形状校验，否则 `../`
+     *   会把「列一份快照」变成「读任意目录」；
+     * - 只读、无写门：不碰 ROOT、不留审计条目；
+     * - 失败**不是**空数组，而是八种机器码之一（同步根不在 / 快照不在 / manifest 损坏 /
+     *   外来代际 / 加密无密码 / 读不出 / 摘要缺失 / id 形状非法）。加密快照**绝不**假装
+     *   「里面没有对象」—— 「读不出」与「确知为空」是两句话（`availability.ts` 铁律）。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/snapshot-objects', methods: ['GET'] }, async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      const rawId = url.searchParams.get('snapshotId')
+      if (rawId === null || rawId.trim() === '') {
+        rejectInvalid(res, 'snapshotId is required')
+        return
+      }
+      try {
+        const read = await withTimeout(
+          listSnapshotObjects({
+            syncDir: env.syncDir,
+            ...(env.snapshotsDir === undefined ? {} : { snapshotsDir: env.snapshotsDir }),
+            snapshotId: rawId.trim(),
+          }),
+          DATA_READ_TIMEOUT_MS,
+          DATA_TIMEOUT_MESSAGE,
+        )
+        if (read.kind === 'ok') {
+          writeJson(res, 200, available(read.data))
+          return
+        }
+        const answer = failure(
+          SNAPSHOT_OBJECTS_FAILURE_REASONS[read.code],
+          undefined,
+          read.detail === undefined ? read.code : `${read.code}: ${read.detail}`,
+        )
+        writeJson(res, answer.status, answer.body)
+      } catch (error) {
+        const answer = failure(reasonFromError(error), undefined, (describeUnreadableDetail(error) ?? undefined))
+        writeJson(res, answer.status, answer.body)
+      }
     }),
   ]
 }
@@ -676,5 +823,6 @@ export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
   '/api/dsh-config-manager/sync/v2/conflict',
   '/api/dsh-config-manager/sync/v2/undo',
   '/api/dsh-config-manager/sync/v2/run',
+  '/api/dsh-config-manager/sync/v2/snapshot-objects',
 ]
 

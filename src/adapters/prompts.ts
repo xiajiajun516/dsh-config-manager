@@ -183,6 +183,7 @@ export class PromptsAdapter implements ConfigAdapter<PromptsExportSection> {
               current: JSON.stringify(sameName.text).slice(0, 80),
               imported: JSON.stringify(p.text).slice(0, 80),
             }),
+            conflictPreview: { local: sameName.text, remote: p.text },
             severity: 'warning',
             // 层身份随计划项走：快照按这一层记原行、回滚才能写回原文件（issue #71）
             target: { adapter: 'prompts', ref: p.sourceLineId ?? '', file: targetLine.file },
@@ -196,6 +197,7 @@ export class PromptsAdapter implements ConfigAdapter<PromptsExportSection> {
           items.push({
             id, kind: 'Conflict', adapter: 'prompts',
             description: msg('adapter.promptDiffWithLine', { name: p.name, line: sameName.sourceLineId ?? '' }),
+            conflictPreview: { local: sameName.text, remote: p.text },
             severity: 'warning',
             target: {
               adapter: 'prompts', ref: sameName.sourceLineId ?? '',

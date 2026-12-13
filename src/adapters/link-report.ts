@@ -47,8 +47,12 @@ function depDirDetail(msg: MsgFunc, dirs: SkippedDepDir[]): string {
 }
 
 /** 取遍历结果：宿主未实现 listRecursiveDetailed（旧版/测试 mock）时回退，行为与旧版一致。 */
-export async function listFilesDetailed(fs: FileSystemFacade, dir: string): Promise<RecursiveListing> {
-  if (fs.listRecursiveDetailed !== undefined) return fs.listRecursiveDetailed(dir)
+export async function listFilesDetailed(
+  fs: FileSystemFacade,
+  dir: string,
+  options?: { readonly followLinks?: boolean; readonly pruneDirs?: readonly string[] },
+): Promise<RecursiveListing> {
+  if (fs.listRecursiveDetailed !== undefined) return fs.listRecursiveDetailed(dir, options)
   return { paths: await fs.listRecursive(dir), skippedLinks: [], skippedDepDirs: [], followedLinks: 0, unreadableDirs: [] }
 }
 

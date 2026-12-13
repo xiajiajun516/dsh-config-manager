@@ -14,11 +14,11 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import path from 'node:path'
+import { loadBundledCss } from '../../scripts/css-bundle.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
-const CSS = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8')
+const CSS = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'))
   .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
 
 /** 取某个**单选择器**规则体（`.x {` 开头，到第一个 `}` 行结束）。 */

@@ -1,0 +1,920 @@
+/* 报告 / 错误 */
+.reportView {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+/* 导出摘要徽章行（「已包含 n / 未包含 n / 不含密钥 / n 项已脱敏」）：
+   徽章行是卡片的**直接子级**，而 `.reportView` 自身不带内边距（内边距由正文
+   `.reportBody` 与页脚 `.reportFooter` 各自补），于是徽章胶囊贴着卡片左边框
+   （inset 仅 1px，即边框本身；与 `.consultScroll` 评分维度行的已修点同因）。
+   左右补 12px，与正文 / 页脚的左缘对齐；上下仍由 `.statRow` 自己的 margin 控制。
+   只命中直接子级 —— 导入分支的徽章行在 `.reportBody` 之内，已有内边距，不得重复叠加。 */
+.reportView > .statRow {
+  padding: 0 12px;
+}
+
+.reportList {
+  display: flex;
+  flex-direction: column;
+}
+
+/* —— 一键同步差异确认：单条待确认项（2026-10）——
+   首行 = 勾选 + 类型 + 级别 + 描述，冲突的解决方式另起一行：此前整条挤在一个 flex 行里，
+   描述被压成窄列、勾选框被撑高的冲突块顶到垂直居中（真机截图）。行间用分隔线替代间距，
+   列表本身已有 .confirmScroll 的边框，避免盒中盒。 */
+.confirmItem {
+  padding: 8px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 50%, transparent);
+}
+
+.confirmItem:last-child {
+  border-bottom: none;
+}
+
+.confirmItemHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 描述占满剩余宽度并允许换行（长路径 / 长 JSON 不再横向溢出） */
+.confirmItemDesc {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+  overflow-wrap: anywhere;
+}
+
+/* 紧跟首行的冲突块（.conflictItem 自带边框与内边距）与首行之间的呼吸 */
+.confirmItemHead + .conflictItem {
+  margin-top: 8px;
+}
+
+/* 报告内的结构化分块（总览 / 需要你关注 / 分区明细 / 注意事项）之间的呼吸 */
+.reportBlock {
+  margin-bottom: 10px;
+}
+
+/* 「需要你关注」单条：首行 = 分区徽章 + 计划项 id，次行 = 原因（窄画布下双行比三列好读） */
+.reportProblemRow {
+  padding: 6px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 50%, transparent);
+}
+
+.reportProblemRow:last-child {
+  border-bottom: none;
+}
+
+.reportProblemHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reportProblemText {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-1);
+  overflow-wrap: anywhere;
+}
+
+.reportProblemReason {
+  margin-top: 2px;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* 分区明细行：显示名 + 右侧计数徽章（沿用 .sectionGrid 的视觉） */
+.reportSectionRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.reportWarningRow {
+  padding: 2px 10px;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-warn);
+  overflow-wrap: anywhere;
+}
+
+/* 完整文本报告（渐进披露）：结构化视图是主路径，这里是「逐字核对」的原文入口 */
+.reportDetails {
+  margin-top: 4px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.reportDetails > summary {
+  cursor: pointer;
+  padding: 2px 0;
+  color: var(--cm-text-2);
+}
+
+.reportDetails .reportScroll {
+  margin-top: 6px;
+}
+
+/* 报告卡内的限高视口：只保留 .reportScroll 的「限高 + 内滚」，去掉它自带的描边/圆角/底色 ——
+   否则会与 .reportView 的卡片边框贴合成双线（两框零间距），回滚块内同理。
+   左右内边距由 .reportText 的 padding 提供。 */
+.reportView .reportScroll {
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+/* 结构化导出报告正文（替代原先一整块等宽 pre）：块标题沿用 .groupLabel（自带 8px 下边距），
+   行沿用 .sectionGrid/.sectionRow（与总览「分区构成」卡同一套视觉）。这里只负责容器内边距
+   与块间距 —— 2px 的 gap 与 groupLabel 的 8px 叠加恰好等于 10px 的块间距。 */
+.reportBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+}
+
+/* 结构化报告的首行状态（如「备份已创建」）：比区块标题高一级，作为面板抬头 */
+.reportHeadline {
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  margin-bottom: 2px;
+}
+
+.reportText {
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+  /* 报告正文是纯文本块：<pre> 的 UA 默认 white-space: pre 会让长行（导入失败原因 /
+     回滚项 / 警告文本）横向溢出，并被父容器 .reportView 的 overflow: hidden 直接裁掉 ——
+     用户既看不到内容也滚不过去。显式折行（沿用 .conflictDetail 的既有结论，见 UI-01）。 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  /* 报告正文居 .reportScroll（限高内滚）之内，需要自带内边距与卡片边框留白 */
+  padding: 8px 12px;
+}
+
+.reportFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--cm-line-1);
+  background: var(--cm-bg-base);
+}
+
+.errorBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--cm-error) 45%, transparent);
+  border-radius: var(--cm-r-3);
+  background: color-mix(in srgb, var(--cm-error) 8%, transparent);
+  margin: 0 0 10px;
+  font-size: var(--cm-fs-table);
+}
+
+.errorTitle {
+  font-weight: 600;
+  color: var(--cm-error);
+}
+
+.errorLine {
+  /* <pre> 上只写 overflow-wrap 是**无效声明**（换行未获允许）；必须同时放开 white-space。 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--cm-text-2);
+}
+
+.errorList {
+  margin: 4px 0 0;
+  padding-left: var(--cm-sp-8);
+  font-size: var(--cm-fs-meta);
+}
+
+.errorItem {
+  overflow-wrap: anywhere;
+}
+
+.errorReason {
+  /* 同 .errorLine：<pre> 需显式允许换行，长错误原因才不会被裁（UI-01）。
+     min-width: 0 让它在 .errorBanner 的横向 flex 中可收缩并折行。 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  margin: 0;
+  color: var(--cm-text-3);
+}
+
+.errorFooter {
+  margin-top: 6px;
+}
+
+.errorAction {
+  margin-right: 8px;
+}
+
+.errorActionLabel {
+  color: var(--cm-accent);
+}
+
+/* 恢复计划 / 差异查看 */
+.inspectGroup {
+  margin-bottom: 10px;
+}
+
+/* 注：此处原有第二套徽章 .kindTag / .kindTagOk/Info/Warn/Error（2026-11 删除，tech-debt #10）。
+   四态语义现在只有 .badge[data-kind] 一套（由 src/ui/badge-tone.ts 派生），
+   中性分类改用 .chip —— 见 §3 徽章段。 */
+
+/* —— git 风格恢复预览：分组行 + 左右双栏逐行对照（2026-09） ——
+   颜色一律走 --dsw-* token + color-mix（绿=success / 红=error 的 12% 淡底），零硬编码。 */
+/* 计划是「点开快照后才出现」的整块内容：淡入让插入可读（内部折叠见 .collapse）。 */
+.restorePlan {
+  animation: itemEnter var(--cm-motion-base) var(--cm-motion-ease-out);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.restorePlanList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 行是卡片里的「表行」：30px 定高 + 左右 10px + 半透明细分隔线，最后一行贴卡片圆角（由卡片 overflow 裁）。
+   可展开行（button）与静态行（div）必须同一定义，否则同一组里两种行会错位。 */
+.restorePlanRow,
+.restorePlanRowStatic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--cm-line-1) 50%, transparent);
+}
+
+.restorePlanRow {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.restorePlanRow:hover {
+  background: var(--cm-hover);
+}
+
+.restorePlanRow:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-accent) 55%, transparent);
+}
+
+.restorePlanPath {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.restorePlanStat {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 行内展开 chevron 的着色位（尺寸由 Icon 层的 size 决定，不再需要为字形准备的 font-size） */
+.restorePlanChevron {
+  flex: none;
+  color: var(--cm-text-3);
+}
+
+.restorePlanNote {
+  padding: 0 6px 4px 24px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* 分组卡片：每组一张描边卡（30px 组头 + 行表）。私有类 —— .inspectGroup 仍由
+   备份差异查看与恢复报告共用，那边不加卡片化。 */
+.restorePlanCard {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  overflow: hidden;
+  /* 行多时卡片自己内滚（限高由外层 Body 决定）；槽位固定，滚动条出现时不挤动行内容 */
+  scrollbar-gutter: stable;
+}
+
+/* 分组头（标题 + 计数 + 行数合计）：必须严格一行、30px 定高、铺满卡片顶边。
+   .groupLabel 自身是 display:block + margin-bottom:8px 的卡内小节头，直接塞进
+   .statRow 会被下外边距顶得与徽章/行数不在同一视觉行 —— 这里显式复位。 */
+.restorePlanGroupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  margin: 0;
+  background: var(--cm-surface-2);
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+/* 摘要徽章：4px 方角 + 同色 15% 细描边（稿 D-02:124-137）。
+   描边用 currentColor 派生 —— 颜色仍由 .badge[data-kind] 的四态色决定，这里只改形状。 */
+.restorePlanStatBadge {
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.restorePlanGroupHead .groupLabel {
+  display: inline;
+  margin-bottom: 0;
+}
+
+/* 无动作分组的折叠开关（默认折叠：几十条「跳过」不再淹没真实变更） */
+.diffGroupToggle {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--cm-text-2);
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.diffGroupToggle:hover {
+  color: var(--cm-text-1);
+}
+
+.diffGroupToggle:focus-visible {
+  outline: none;
+  border-radius: var(--cm-r-1);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-accent) 55%, transparent);
+}
+
+.diffStatTotal {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.diffStatAdd {
+  color: var(--cm-ok);
+}
+
+.diffStatDel {
+  color: var(--cm-error);
+}
+
+/* 差异表的「文件头」（编辑器式）：路径 + +A / −R —— 只在调用方没在别处写过路径时渲染。
+   限宽省略：路径比栏宽，右侧统计必须恒在视野内（flex 收缩只发生在路径那一侧）。 */
+/* 右侧栏标签页**芯片**里的文件类型图标：[图标][文件名] —— 与 DSH 自己的文件标签同一观感
+   （间距与 dsh-better-sidebar 的 .chipIcon 对齐：inline-flex + 右侧 6px）。 */
+.rollbackTabIcon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-right: 6px;
+}
+
+.diffFileHead {
+  display: flex;
+  align-items: center;
+  /* 定高容器里（.diffPaneFill）只让表格那一条长大：文件头永远保持自己的高度 */
+  flex: none;
+  gap: 8px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--cm-line-1);
+  /* 与差异正文同一档字号：文件头是这半张表的标题，不应比正文小一号 */
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+}
+
+.diffFilePath {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cm-text-2);
+}
+
+.diffFileStat {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.diffPane {
+  /* 双栏表自带行号列，左侧不再留额外缩进（原先 6px 缩进 + 行号列显得左边空一块） */
+  margin: 2px 0 8px;
+}
+
+/* 侧栏标签页（.diffPaneFill）：宿主给正文定了高 ⇒ 面板**整块就是那一屏**，
+   表格吃掉剩余高度、滚动只发生在表格里（用户 2026-10-14：「容器的大小 === 侧边栏的大小」）。
+   flex 链上每一环都要 min-height: 0，否则 flex 项的自动最小尺寸（= 内容）会顶破父容器。 */
+.diffPaneFill {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  /* 撑满时**必须归零外边距**：.diffPane 那 2px + 8px 会落在 100% 之外，总量超出父容器
+     ⇒ 宿主面板自己冒出一条滚动条（2026-10-14 真机截图实测：我们的滚动条在 x 836-840，
+     宿主那条在 x 842-844 且贯穿整窗）。 */
+  margin: 0;
+}
+
+/* 差异正文的高度：**吃满可用高度**，不再套列表那条 380px 限高
+   （2026-10-14 用户实测：22px 行高下一屏只看到 10 行 —— 380px 是给「清单」定的量级，
+   差异视图是这一屏的主内容，尺寸本该随窗口走）。上限 800px 与市场审阅步内区同一档，
+   防止超长内容把宿主面板撑长；内容比上限高时仍由自己内滚。 */
+.diffPane .diffScroll {
+  max-height: min(80vh, 800px);
+}
+
+/* 弹窗里回落到列表量级：.dialogCard 的 max-height 只有 680px（三档同高），
+   撑到 80vh 会溢出卡片（正文逃出卡片边框），弹窗这一档保持原样。 */
+.dialogCard .diffPane .diffScroll {
+  max-height: 380px;
+}
+
+/* 侧栏标签页（fill）的正文高度：**必须排在 .diffPane .diffScroll 之后** —— 两者特异性都是 (0,2,0)，
+   顺序决定胜负；写在前面时那条 min(80vh, 800px) 会把这里的 max-height 盖掉，
+   侧栏比 800px / 80vh 高时差异区就停在那儿、不跟侧栏走（2026-10-15 用户：预览高度不随侧栏）。
+   这里只留「宿主没给高度」的视口兜底：宿主定高时 flex:1 自己吃满，max-height 不参与（100vh 减标签条
+   与面板内边距 ≈ 90px，与 .dialogCard 的 vh 口径同一风格）。 */
+.diffPaneFill .diffScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: calc(100vh - 90px);
+}
+
+.diffTable {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* 编辑器式行节奏（2026-10-14 用户要求按参考图对齐）：12px × 1.5 + 单元格上下 1px 内边距
+     ⇒ 每行 20px（参考图是 22px；845px 宽的侧栏里 24 行会折成 35 个视觉行，22px 差一行就溢出
+     ⇒ 用户第二次实测「还是有滚动条」，故收到 20px 换掉那条滚动条）。 */
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+}
+
+/* 行号列宽档位（ch = 等宽字符宽）：只占「实际最宽行号」需要的宽度，
+   剩余空间全部给两侧代码列 —— 固定 4 等分会让行号吃掉一半宽度。
+   每档另加 18px 呼吸：行号**右对齐**，所以多出来的宽度全落在「左缘那条 3px 语义色条」与数字之间 ——
+   2026-10-14 用户实测：不加时两者只隔 9px，数字像贴在色条上（参考图里这段约 38px）。 */
+.diffNoColW3 { width: calc(3ch + 18px); }
+.diffNoColW4 { width: calc(4ch + 18px); }
+.diffNoColW5 { width: calc(5ch + 18px); }
+.diffNoColW6 { width: calc(6ch + 18px); }
+
+.diffNoHead {
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--cm-line-1);
+  border-right: 1px solid var(--cm-line-1);
+  color: var(--cm-text-3);
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  font-weight: 600;
+  text-align: left;
+}
+
+/* 「当前 / 快照」两栏之间一条竖分割线（表头与内容一列到底） */
+.diffNoHead + .diffNoHead {
+  border-left: 1px solid var(--cm-line-1);
+}
+
+.diffHunkRow td {
+  padding: 2px 6px;
+  background: var(--cm-surface-2);
+  color: var(--cm-text-3);
+}
+
+/* 两栏之间的竖分割线：块头（colSpan=2 的两格）与正文（第 3 格 = 右栏行号）都要有 ——
+   只在表头画线时，正文两栏看起来连成一片。 */
+.diffTable tbody td:nth-child(3),
+.diffHunkRow td + td {
+  border-left: 1px solid var(--cm-line-1);
+}
+
+.diffNo {
+  /* 上下 1px（不是 2px）：行盒 12×1.5 = 18px ⇒ 每行 20px —— 24 行文件在 845px 宽的侧栏里
+     会折成 35 个视觉行，20px 才装得进宿主给的那一屏（22px 时差一行 ⇒ 我们的滚动条又回来了）。 */
+  padding: 1px 4px;
+  color: var(--cm-text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  vertical-align: top;
+  user-select: none;
+}
+
+/* 行号栏按语义着色（删侧红 / 增侧绿），色条 = 该栏左缘的 3px 内阴影：
+   左栏落在整表左缘、右栏落在两栏分界处 —— 与被着色的行一一对应（上下文行不上色）。 */
+.diffNoDel {
+  background: color-mix(in srgb, var(--cm-error) 12%, transparent);
+  color: var(--cm-error);
+  box-shadow: inset 3px 0 0 var(--cm-error);
+}
+
+.diffNoAdd {
+  background: color-mix(in srgb, var(--cm-ok) 12%, transparent);
+  color: var(--cm-ok);
+  box-shadow: inset 3px 0 0 var(--cm-ok);
+}
+
+.diffCell {
+  padding: 1px 6px;
+  color: var(--cm-text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.diffCellAdd {
+  background: color-mix(in srgb, var(--cm-ok) 12%, transparent);
+}
+
+.diffCellDel {
+  background: color-mix(in srgb, var(--cm-error) 12%, transparent);
+}
+
+.nextStepsGroup {
+  margin-bottom: 10px;
+}
+
+/* 收尾清单可能几十项（重启生效项）：限高内滚，避免把结果页撑成长页
+   （AGENTS.md §UI 硬性规则 8：长列表限高内滚） */
+.nextStepsList {
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.rollbackBox {
+  border: 1px solid var(--cm-line-2);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-bg-base);
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.statRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* 徽章行下方留出间距，避免与紧随其后的面板（兼容性/导入预览的黄色警示条、
+   咨询卡的建议依据）挤在一起；作为容器末子元素时不补（否则卡片底部会多一段空白）。 */
+.statRow:not(:last-child) {
+  margin-bottom: 10px;
+}
+
+/* 竖排变体（关于页统计位：大数字一行、说明一行）。间距取 4 档而非行的 8 档：
+   这里是「同一条事实数字 + 它的注脚」，不是彼此独立的徽章。 */
+.statRowStack {
+  flex-direction: column;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: var(--cm-sp-2);
+}
+
+/* 折行变体（导入页来源徽章行：条目数不定，窄栏里必须折行而不是溢出卡片）。
+   间距取 8px —— 折行后的行距同样必须在 9 档里。 */
+.statRowWrap {
+  flex-wrap: wrap;
+  gap: var(--cm-sp-4);
+}
+
+/* 块级纵向堆叠：一屏里的若干独立块（Banner / 徽章行 / 动作行）之间的统一节奏。
+   与 .statRowStack 的分工：那是「同一条事实的多个字段」（4px），这里是彼此独立的块（12px）。 */
+.blockStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-6);
+}
+
+/* 咨询卡内的徽章行：与上方小节标题拉开一点距离（原先与标题贴在一起） */
+.consultSection {
+  margin-top: 10px;
+}
+
+.consultSection:first-of-type {
+  margin-top: 8px;
+}
+
+.consultSection .statRow {
+  margin-top: 0;
+}
+
+.hiddenFile {
+  display: none;
+}
+
+.cliName,
+.cliCommand {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+}
+
+.cliCommand {
+  color: var(--cm-text-2);
+  /* F-05：<pre> 上只写 overflow-wrap 是**无效声明**（换行未获允许）——
+     长命令行必须显式放开 white-space 才会折行，否则横向溢出被容器裁掉（同 UI-01）。 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+/* —— 分析页「备份包含可执行文件」清单（T2）——
+   为什么整块限高内滚：实测 114 个条目的备份会把这一块撑成三屏，把下方的路径映射/密钥/冲突
+   全挤到首屏之外。标题行本身承载那句安全说明，所以**折叠态**下用户仍然看得到
+   「本插件不会执行它」——安全文案不允许只活在折叠体里（DESIGN §7 KEEP 类）。 */
+.executablesBlock {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-1);
+}
+
+/* 标题即开关：整行可点，命中面比单独一个 chevron 大得多（清单本体是长路径，不是导航）。 */
+.executablesHead {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-2);
+  width: 100%;
+  padding: var(--cm-sp-2) var(--cm-sp-3);
+  border: 0;
+  background: none;
+  color: var(--cm-text-2);
+  font-size: var(--cm-fs-meta);
+  text-align: left;
+  cursor: pointer;
+}
+
+.executablesHead:hover {
+  color: var(--cm-text-1);
+}
+
+.executablesTitle {
+  font-weight: 600;
+}
+
+/* 总数与标题同行：折叠时唯一可见的量化信息（展开后各组另有小计数）。 */
+.executablesCount {
+  color: var(--cm-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.executablesScroll {
+  overflow: auto;
+  max-height: 220px;
+  padding: 0 var(--cm-sp-3) var(--cm-sp-3);
+}
+
+.executablesGroup {
+  margin-top: var(--cm-sp-3);
+}
+
+.executablesGroup:first-child {
+  margin-top: 0;
+}
+
+.executablesGroupHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cm-sp-2);
+  color: var(--cm-text-3);
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* 组内只列路径（等宽在 .mono 上），长路径折行而不是横向撑出滚动条 ——
+   这一块的横向滚动条会和纵向滚动条互相挤占，长 node_modules 路径实测必然触发。 */
+.executablesPath {
+  padding-left: var(--cm-sp-3);
+  color: var(--cm-text-2);
+  font-size: var(--cm-fs-table);
+  overflow-wrap: anywhere;
+}
+
+/* 拖放文件上传卡：全宽圆角 16px（--cm-r-surface）表面卡片，上方虚线拖放区 + 下方 46px 固定高度任务行。 */
+.uploadCard {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-surface-2);
+}
+
+/* 上方虚线拖放区：图标 + 提示文案 + 胶囊选择按钮；拖入文件时边框转 --cm-accent 高亮且图标轻跳。 */
+.dropZone {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 16px;
+  border: 1px dashed var(--cm-line-2);
+  border-radius: var(--cm-r-3);
+  background: color-mix(in srgb, var(--cm-surface-1) 60%, transparent);
+  cursor: pointer;
+  transition: border-color var(--cm-motion-fast) var(--cm-motion-ease), background-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.dropZone:hover {
+  border-color: color-mix(in srgb, var(--cm-accent) 45%, var(--cm-line-2));
+}
+
+.dropZone[data-dragging='true'] {
+  border-color: var(--cm-accent);
+  background: color-mix(in srgb, var(--cm-accent) 9%, transparent);
+}
+
+.dropZoneIcon {
+  color: var(--cm-text-3);
+  transition: color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.dropZone[data-dragging='true'] .dropZoneIcon {
+  color: var(--cm-accent);
+  animation: dropZoneHop var(--cm-motion-slow) var(--cm-motion-ease-out);
+}
+
+@keyframes dropZoneHop {
+  0% { transform: translateY(0); }
+  45% { transform: translateY(-4px); }
+  100% { transform: translateY(0); }
+}
+
+.dropZonePrompt {
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+  text-align: center;
+}
+
+.dropZonePill {
+  border-radius: var(--cm-r-pill);
+  padding-inline: 14px;
+}
+
+/* 下方 46px 固定高度任务行：文件名 + 百分比/完成态 + scaleX 进度条。 */
+.uploadTaskRow {
+  box-sizing: border-box;
+  height: 46px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-surface-1);
+}
+
+.uploadTaskHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.uploadTaskName,
+.uploadTaskEmpty {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--cm-fs-table);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.uploadTaskName {
+  color: var(--cm-text-1);
+}
+
+.uploadTaskEmpty {
+  color: var(--cm-text-3);
+}
+
+.uploadTaskStatus {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  font-weight: 600;
+  color: var(--cm-text-2);
+  white-space: nowrap;
+}
+
+.uploadTaskStatus[data-status='idle'] {
+  color: var(--cm-text-3);
+  font-weight: 400;
+}
+
+.uploadTaskStatus[data-status='done'] {
+  color: var(--cm-ok-label);
+}
+
+.uploadTaskStatus[data-status='error'] {
+  color: var(--cm-error-label);
+}
+
+.uploadTaskTrack {
+  width: 100%;
+  height: 4px;
+  border-radius: var(--cm-r-pill);
+  background: color-mix(in srgb, var(--cm-line-2) 65%, transparent);
+  overflow: hidden;
+}
+
+.uploadTaskFill {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--cm-r-pill);
+  background: var(--cm-accent);
+  transform-origin: left center;
+  transition: transform var(--cm-motion-fast) var(--cm-motion-ease), background-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.uploadTaskFill[data-status='done'] {
+  background: var(--cm-ok);
+}
+
+.uploadTaskFill[data-status='error'] {
+  background: var(--cm-error);
+}
+
+/* 向导步骤舞台：裁剪横向位移动画的越界像素，避免切步瞬间触发横向滚动条抖动。 */
+.wizardStepStage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+/* 向导步骤切换容器：透传纵向 flex 填充链，按前进/回退方向播放柔和滑入与淡入动效。 */
+.wizardStepEnter {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  animation: itemEnter var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+.wizardStepEnter[data-dir='forward'] {
+  animation: wizardStepInForward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+.wizardStepEnter[data-dir='backward'] {
+  animation: wizardStepInBackward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+@keyframes wizardStepInForward {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes wizardStepInBackward {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}

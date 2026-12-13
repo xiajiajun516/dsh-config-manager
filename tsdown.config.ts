@@ -20,11 +20,11 @@
  *   client.js — no separate css asset is ever loaded);
  * - `clean: false` so tsdown never wipes the tsc-built host lib/.
  */
-import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { defineConfig } from 'tsdown'
 import type { Plugin } from 'rolldown'
 import { transform as transformCss } from 'lightningcss'
+import { loadCssBundle } from './scripts/css-bundle.mjs'
 
 /** Loader id must match the package name (dsh-ssh uses "@linxin666/dsh-ssh"). */
 const LOADER_ID = 'dsh-config-manager'
@@ -54,10 +54,11 @@ function cssModulesPlugin(): Plugin {
     load(id) {
       if (!id.startsWith(CSS_VIRTUAL_PREFIX)) return null
       const filePath = id.slice(CSS_VIRTUAL_PREFIX.length).replace(/\.css\.js$/i, '.css')
-      const code = readFileSync(filePath, 'utf8')
+      const bundled = loadCssBundle(filePath)
+      for (const subFile of bundled.files) this.addWatchFile(subFile)
       const result = transformCss({
         filename: filePath,
-        code: Buffer.from(code),
+        code: Buffer.from(bundled.css),
         cssModules: true,
         minify: true,
       })

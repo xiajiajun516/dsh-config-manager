@@ -32,8 +32,8 @@ import type {
   MarketRefreshResponse, MarketStatusResponse,
 } from '../../market/types.ts';
 import type { UiT } from '../../ui/i18n.ts';
-import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/http.ts';
-import { MARKET_API } from '../common/routes.ts';
+import { getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts';
+import { MARKET_API } from '../common/infra/routes.ts';
 
 /* ---------------------------------------------------------------- 端点常量 */
 

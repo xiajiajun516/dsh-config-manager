@@ -1,4 +1,4 @@
-/**
+﻿/**
  * sync-state.json 的**定向写入**（ADV-2 / A-3）：读最新盘面 → 只覆盖点名的那几个键 → 写回。
  *
  * 为什么需要：`saveSyncState` 是整份盲写。谁若「先 load 一份旧状态、改完再整份 save」，就会把别的
@@ -47,6 +47,12 @@ export interface MutableStateKeys {
   applyingSections?: SectionId[] | undefined
   /** `unlanded.ts`：`recordUnlandedAfterApply`；`apply-accounting.ts`：`convergeApplyingResidue` 的未落地侧 */
   unlandedSections?: SectionId[] | undefined
+  /**
+   * issue #178：`apply-accounting.ts` 的 `nextUnlandedRounds`（本轮仍未落地 ⇒ +1、干净落地 ⇒
+   * `undefined` 删键）。**只此一个写者** —— 轮数是「连续未落地」的唯一证据，多一个写者就会
+   * 出现两条互相覆盖的计数。
+   */
+  unlandedRounds?: Partial<Record<SectionId, number>> | undefined
   /** `pending-merge.ts`：`writeMergeBaseline` / `recordPendingMerge`（undefined = 清空）；`baseline-record.ts` 的 `opts.pendingMerge` */
   pendingMerge?: PendingMerge | undefined
   /** `baseline-record.ts`（本轮分区的基线 hash）/ `baseline-heal.ts`（被收养快照自带的 hash）—— 条目级增量 */
@@ -72,7 +78,7 @@ export interface MutableStateKeys {
  *
  * 只有可选字段能删；`sections` 不在此列 —— 它是增量，删整表既没有语义也没有入口。
  */
-const DELETABLE_KEYS = ['applyingSections', 'unlandedSections', 'pendingMerge', 'lastRemoteSections'] as const
+const DELETABLE_KEYS = ['applyingSections', 'unlandedSections', 'unlandedRounds', 'pendingMerge', 'lastRemoteSections'] as const
 
 /** 键序无关的规范化 JSON（只用于「这次改动是否真的改了值」的判等，不做 hash）。 */
 function stableJson(value: unknown): string {
@@ -97,7 +103,7 @@ function stableJson(value: unknown): string {
  */
 const KEY_ORDER = [
   'schemaVersion', 'lastSyncAt', 'sessionUnits', 'deletedSessions', 'sections', 'ancestorId',
-  'lastSnapshotId', 'deviceId', 'deviceName', 'pendingMerge', 'unlandedSections', 'applyingSections',
+  'lastSnapshotId', 'deviceId', 'deviceName', 'pendingMerge', 'unlandedSections', 'unlandedRounds', 'applyingSections',
   'lastRemoteSections', 'transport',
 ] as const satisfies readonly (keyof SyncState)[];
 

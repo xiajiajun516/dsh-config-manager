@@ -11,6 +11,10 @@ export const zh = {
   // t17 的组件只做 key → 文案映射（禁止渲染裸机器码），因此这里必须逐码覆盖，缺一个即「用户看见机器码」。
   'foreign.source.title': '从其它 agent 导入',
   'foreign.source.hint': '读取本机已装的其它 agent 配置，先看清将导入什么，再交给既有的导入向导（分析只读，零写入）。',
+  'foreign.source.subtitle': '读取本机已装的其它 agent 配置 · 分析只读，零写入',
+  'foreign.source.detectedTitle': '检测到的来源',
+  'foreign.source.detectedCount': '{count} 个',
+  'foreign.source.undetectedToggle': '未检测到 {count} 个',
   'foreign.source.loading': '正在检测本机配置…',
   'foreign.source.empty': '未检测到任何可导入的其它 agent 配置。',
   'foreign.source.unknown': '未识别的来源。',
@@ -48,6 +52,10 @@ export const zh = {
   'foreign.source.dsh': 'DSH 会话日志（V0-V3 代次）',
   // 导入过程（复用既有向导：宿主把外部配置翻译成临时 bundle 后走同一条流水线）
   'foreign.action.import': '开始导入',
+  // 打包中（稿 D 的 packing 态）：宿主不回报打包进度（一次 RPC），只表达「在动」
+  'foreign.packing.title': '正在生成备份包',
+  'foreign.packing.badge': '处理中',
+  'foreign.packing.hint': '读取来源目录并写入一份临时 ZIP；宿主不回报打包进度，所以这里不显示百分比。完成后自动进入导入向导。',
   'foreign.action.refresh': '重新检测',
   'foreign.importFailed': '导入失败：{reason}',
   'foreign.previewTitle': '将导入的内容',
@@ -109,6 +117,10 @@ export const en: Record<keyof typeof zh, string> = {
   // ---------- Importing from other agents (2026-10-04) ----------
   'foreign.source.title': 'Import from another agent',
   'foreign.source.hint': 'Read the other agents installed on this machine, review what will be imported, then hand it to the existing import wizard (analysis is read-only, zero writes).',
+  'foreign.source.subtitle': 'Read other agents installed on this machine · read-only analysis, zero writes',
+  'foreign.source.detectedTitle': 'Detected sources',
+  'foreign.source.detectedCount': '{count}',
+  'foreign.source.undetectedToggle': '{count} not detected',
   'foreign.source.loading': 'Detecting local configuration…',
   'foreign.source.empty': 'No importable configuration from another agent was detected.',
   'foreign.source.unknown': 'Unrecognised source.',
@@ -144,6 +156,9 @@ export const en: Record<keyof typeof zh, string> = {
   'foreign.source.vibe': 'Vibe',
   'foreign.source.dsh': 'DSH session logs (V0-V3)',
   'foreign.action.import': 'Start import',
+  'foreign.packing.title': 'Building the backup package',
+  'foreign.packing.badge': 'Working',
+  'foreign.packing.hint': 'Reading the source directory and writing a temporary ZIP. The host reports no packing progress, so no percentage is shown. The import wizard opens automatically when it finishes.',
   'foreign.action.refresh': 'Detect again',
   'foreign.importFailed': 'Import failed: {reason}',
   'foreign.previewTitle': 'What will be imported',

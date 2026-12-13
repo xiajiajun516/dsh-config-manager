@@ -6,8 +6,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ConfigManagerApiError } from '../api.ts';
-import { SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi } from './sync-api.ts';
+import {
+  SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi, describeSyncScope, describeWorkdirBusy, isWorkdirBusyError,
+  unlandedRoundsOf, workdirBusyFromStatus, type WorkdirLockInfo,
+} from './sync-api.ts';
+import { SYNC_V2_API } from '../common/infra/routes.ts';
 import { zhUiT } from '../../ui/i18n.ts';
+import { en as syncEn, zh as syncZh, type SyncKey } from './sync-locales.ts';
+import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts';
 
 interface FetchCall {
   url: string;
@@ -85,27 +91,6 @@ test('S-02 api.push()：POST /sync/push，请求体携带 repoUrl/token', async 
   assert.equal(sent['repoUrl'], 'https://github.com/u/r.git');
   assert.equal(sent['token'], 'ghp_secret');
   assert.equal(sent['gitBin'], undefined);
-});
-
-test('S-03 api.pull()：POST /sync/pull，strategy 缺省透传 merge，响应含差异摘要', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, {
-      ok: true, snapshotId: 'sync-9',
-      changes: [{ id: 'a', adapter: 'settings', kind: 'Conflict', description: '冲突', severity: 'warning' }],
-      needsReview: true,
-    });
-  });
-
-  const api = new SyncApi(zhUiT);
-  const result = await api.pull({ repoUrl: 'https://github.com/u/r.git', strategy: 'merge' });
-  assert.equal(result.changes.length, 1);
-  assert.equal(result.changes[0]?.kind, 'Conflict');
-  assert.equal(result.needsReview, true);
-  assert.equal(calls[0]?.url, SYNC_API.pull);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['strategy'], 'merge');
 });
 
 test('S-04 错误映射：4xx 携带 error → ConfigManagerApiError', async () => {
@@ -410,21 +395,6 @@ test('S-19 api.push()：transport=webdav → 请求体携带顶层扁平 url/use
   assert.equal(sent['repoUrl'], undefined, 'webdav 通道不应携带 git repoUrl');
 });
 
-test('S-20 api.pull()：transport=webdav 请求体透传扁平 webdav 配置', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-w1', changes: [], needsReview: false });
-  });
-  const api = new SyncApi(zhUiT);
-  await api.pull({ transport: 'webdav', url: 'https://dav.example.com/dav/config', username: 'alice', password: 'secret-pass' });
-  assert.equal(calls[0]?.url, SYNC_API.pull);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['transport'], 'webdav');
-  assert.equal(sent['url'], 'https://dav.example.com/dav/config');
-  assert.equal(sent['webdav'], undefined, '不应再嵌套 webdav 对象');
-});
-
 test('S-21 git 通道缺省：不带 transport → 请求体仍只含 git 字段（向后兼容）', async () => {
   const calls: FetchCall[] = [];
   installFetchMock((call) => {
@@ -539,19 +509,6 @@ test('S-26 api.push()：加密快照 → 请求体携带 encrypt/encryptPassword
   assert.equal(sent['encrypt'], true);
   assert.equal(sent['encryptPassword'], 'pw-12345678');
   assert.equal(sent['includeSecrets'], true);
-});
-
-test('S-27 api.pull()：拉取加密快照 → 请求体携带 decryptPassword（仅内存传输）', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-enc', changes: [], needsReview: false });
-  });
-  const api = new SyncApi(zhUiT);
-  await api.pull({ repoUrl: 'https://github.com/u/r.git', decryptPassword: 'pw-12345678' });
-  assert.equal(calls[0]?.url, SYNC_API.pull);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['decryptPassword'], 'pw-12345678');
 });
 
 test('S-28 api.status()：syncSelection 含 encrypt/includeSecrets 开关（UI 回填）', async () => {
@@ -681,4 +638,606 @@ test('S-34 api.rollback()：POST /sync/rollback 透传 full=false 与 failed（�
   assert.equal(calls[0]?.init?.method, 'POST')
   const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>
   assert.equal(sent['restoreId'], 'rest-9')
+});
+
+/* ------------------------------------------------ SY-10 差异预览（v2/diff） */
+
+test('S-35 api.previewDiff()：POST /sync/v2/diff，body 为空对象（groupId 按当前通道忽略）', async () => {
+  const view = {
+    total: 3,
+    byClass: { 'local-only': 1, 'remote-only': 0, both: 1, new: 0, conflict: 0, unknown: 1 },
+    entries: [{ path: 'a.json', class: 'local-only' }],
+  }
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    return jsonResponse(200, { available: true, data: view })
+  })
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'answer')
+  if (result.stage !== 'answer') throw new Error('unreachable')
+  assert.equal(result.answer.available, true)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]?.url, SYNC_V2_API.diff)
+  assert.equal(calls[0]?.init?.method, 'POST')
+  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>
+  assert.deepEqual(sent, {}, '不传 groupId：v2 尚无 group 注册表，宿主按当前通道处理')
+  if (!result.answer.available) throw new Error('unreachable')
+  assert.equal(result.answer.data.total, 3)
+  assert.equal(result.answer.data.byClass.unknown, 1, 'unknown 必须原样到界面，不被折')
+});
+
+test('S-36 api.previewDiff()：非 2xx 也是答案（501 + 原因码原样交回，不抛错）', async () => {
+  installFetchMock(() => jsonResponse(501, { available: false, reason: 'engine-not-implemented' }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'answer')
+  if (result.stage !== 'answer') throw new Error('unreachable')
+  assert.equal(result.answer.available, false)
+  if (result.answer.available) throw new Error('unreachable')
+  assert.equal(result.answer.reason, 'engine-not-implemented')
+});
+
+test('S-37 api.previewDiff()：应答不是数据面信封 → shape-mismatch（不冒充「读不出」）', async () => {
+  installFetchMock(() => jsonResponse(200, { ok: true }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'shape-mismatch')
+  if (result.stage !== 'shape-mismatch') throw new Error('unreachable')
+  assert.equal(result.status, 200, '状态码要带出去：代理兜底页与老宿主靠它区分')
+});
+
+test('S-38 api.previewDiff()：网络/超时 → request-failed（不压成「引擎未实现」）', async () => {
+  installFetchMock(() => {
+    throw new Error('network down')
+  })
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'request-failed')
+  if (result.stage !== 'request-failed') throw new Error('unreachable')
+  assert.match(result.detail, /network down/)
+});
+
+/* ------------------------------------------------ SY-12 对象级恢复 */
+
+test('S-39 api.snapshotObjects()：GET ?snapshotId=（URL 编码），清单原样交回', async () => {
+  const data = {
+    snapshotId: 'sync a/b',
+    createdAt: '2026-12-08T10:00:00.000Z',
+    objects: [{ path: 'skills/alpha.md', hash: 'sha256:' + '1'.repeat(64), size: 26 }],
+    nonObjectSections: ['settings'],
+    skipped: { redacted: 0, excluded: 0, other: 0 },
+  }
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    return jsonResponse(200, { available: true, data })
+  })
+  const api = new SyncApi(zhUiT)
+  const result = await api.snapshotObjects('sync a/b')
+  assert.equal(result.available, true)
+  assert.equal(calls.length, 1)
+  assert.equal(
+    calls[0]?.url,
+    SYNC_V2_API.snapshotObjects + '?snapshotId=' + encodeURIComponent('sync a/b'),
+    'snapshotId 必须编码（含分隔符的 id 在宿主侧本就会被拒，但不能靠不编码兜底）',
+  )
+  assert.equal(calls[0]?.init?.method, undefined, 'GET 不设 method')
+  if (!result.available) throw new Error('unreachable')
+  assert.equal(result.data.objects.length, 1)
+  assert.equal(result.data.nonObjectSections[0], 'settings', '「不是全部内容」的事实必须透传')
+});
+
+test('S-40 api.restoreObject()：POST {path,hash}，返回点与安全副本凭证原样交回', async () => {
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    return jsonResponse(200, {
+      available: true,
+      data: { path: 'skills/alpha.md', hash: 'sha256:' + '1'.repeat(64), action: 'restored', safetyCopy: { token: 'pre-restore/20261209-010845-791', createdAt: '2026-12-09T00:08:45.796Z' } },
+    })
+  })
+  const api = new SyncApi(zhUiT)
+  const hash = 'sha256:' + '1'.repeat(64)
+  const result = await api.restoreObject('skills/alpha.md', hash)
+  assert.equal(calls[0]?.url, SYNC_V2_API.restore)
+  assert.equal(calls[0]?.init?.method, 'POST')
+  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>
+  assert.equal(sent['path'], 'skills/alpha.md')
+  assert.equal(sent['hash'], hash)
+  assert.equal(result.available, true)
+  if (!result.available) throw new Error('unreachable')
+  assert.equal(result.data.action, 'restored')
+  assert.equal(result.data.safetyCopy?.token, 'pre-restore/20261209-010845-791', '安全副本凭证必须能到界面（否则用户以为没有退路）')
+});
+
+test('S-41 api.restoreObject()：失败是答案不是异常（503 + 原因码原样交回）', async () => {
+  installFetchMock(() => jsonResponse(503, { available: false, reason: 'state-unreadable', detail: 'EACCES' }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.restoreObject('skills/alpha.md', 'sha256:' + '1'.repeat(64))
+  assert.equal(result.available, false)
+  if (result.available) throw new Error('unreachable')
+  assert.equal(result.reason, 'state-unreadable')
+  assert.equal(result.detail, 'EACCES')
+});
+
+/* ------------------------------------------------ 2026-12-12 真机：423 被说成「无效的 JSON 响应」 */
+
+/**
+ * 用户实测：首次进同步页点「从远端合并到本机」，宿主写入门以
+ * `423 {error, code:'mutation-locked'}` 挡回（宿主日志 `mutation lock blocked: op=sync-v2-run
+ * reason=locked detail=owner op=…`），客户端只认 `available` 布尔，于是把**有原因有机器码**的拒绝
+ * 降级成「HTTP 423: 无效的 JSON 响应」——真因当场丢失。
+ */
+test('S-42 api.runSyncV2()：423 写入门拒绝 → 说原因 + 出口（不再退化成「无效的 JSON 响应」）', async () => {
+  installFetchMock(() => jsonResponse(423, {
+    error: '另一个写操作正在执行，请稍后重试',
+    code: 'mutation-locked',
+  }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings'], { direction: 'pull' }),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError, '必须是带状态码的错误（界面按它分流）')
+      assert.equal(err.status, 423, '状态码必须保留')
+      assert.equal(err.code, 'mutation-locked', '机器码必须保留：界面/日志靠它区分锁 / SAFE MODE')
+      assert.match(err.message, /另一个写操作正在执行/, '宿主给的原因原样到界面')
+      assert.match(err.message, /环境/, '必须指向已有出口（「环境」页处理环境锁 / 解除安全模式）')
+      assert.doesNotMatch(err.message, /无效的 JSON/, '绝不能再把业务拒绝说成「无效的 JSON 响应」')
+      return true
+    },
+  )
+});
+
+test('S-43 同一路径：事务未收敛（423 transaction-recovery-required）→ 给事故恢复指引', async () => {
+  installFetchMock(() => jsonResponse(423, {
+    error: '上次写操作未收敛，需要先做事故恢复',
+    code: 'transaction-recovery-required',
+  }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.code, 'transaction-recovery-required')
+      assert.match(err.message, /事故恢复/)
+      return true
+    },
+  )
+});
+
+test('S-44 非 JSON 兜底页（反代 HTML）→ 仍判 error.httpInvalidJson（不是业务拒绝）', async () => {
+  installFetchMock(() => new Response('<html><body>502 Bad Gateway</body></html>', {
+    status: 502,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.message, zhUiT('error.httpInvalidJson', { status: '502' }))
+      return true
+    },
+  )
+});
+
+test('S-45 空应答体（423 但无 body）→ 仍判 error.httpInvalidJson', async () => {
+  installFetchMock(() => new Response('', { status: 423 }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.message, zhUiT('error.httpInvalidJson', { status: '423' }))
+      return true
+    },
+  )
+});
+
+test('S-46 陌生 JSON（2xx 且有 error 字段但无 available）→ 仍判 httpInvalidJson，不冒充业务拒绝', async () => {
+  installFetchMock(() => jsonResponse(200, { error: 'whatever' }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.message, zhUiT('error.httpInvalidJson', { status: '200' }))
+      return true
+    },
+  )
+});
+
+test('S-47 api.previewDiff()：423 写入门拒绝 → request-failed 带原因（不是 shape-mismatch）', async () => {
+  installFetchMock(() => jsonResponse(423, { error: '另一个写操作正在执行，请稍后重试', code: 'mutation-locked' }))
+  const api = new SyncApi(zhUiT)
+  const result = await api.previewDiff()
+  assert.equal(result.stage, 'request-failed', '弹窗要说「为什么读不出」，不能说「应答形状不对」')
+  if (result.stage !== 'request-failed') throw new Error('unreachable')
+  assert.match(result.detail, /另一个写操作正在执行/)
+});
+
+/**
+ * S-48 钉「解析真的换成了 describeHostError」（SYNC-LOCK-02）。
+ *
+ * 用 `body` 是**字符串化 JSON** 的应答：`response.json()` 得到 string，
+ * 旧的 `hostRejectionOf()` 只认 `typeof body === 'object'`，会把它判成
+ * 「无效的 JSON 响应」；`describeHostError()` 会再解析一次，认出这是业务拒绝。
+ * 这是能证明走了新路径、而不是碰巧复用了旧分支的最小差异。
+ */
+test('S-48 423 + 字符串化 JSON body → 仍解析出原因与出口（证明确实经 describeHostError）', async () => {
+  installFetchMock(() => jsonResponse(423, JSON.stringify({
+    error: '环境锁被另一个任务占用，请稍后重试',
+    code: 'mutation-locked',
+  })))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings'], { direction: 'pull' }),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.status, 423)
+      assert.equal(err.code, 'mutation-locked', '机器码必须从字符串化 body 里读出来')
+      assert.match(err.message, /环境锁被另一个任务占用/, '原因原样到界面')
+      assert.match(err.message, /环境/, '出口指引也要补上')
+      assert.doesNotMatch(err.message, /无效的 JSON/, '不能被判成「无效的 JSON 响应」')
+      return true
+    },
+  )
+});
+
+/** S-49 回归护栏：非 JSON 兜底页仍是 httpInvalidJson（这条链路由 `runAnswer` 保证，接线不得弄坏）。 */
+test('S-49 423 + 纯文本 body → 仍判 error.httpInvalidJson（不是业务拒绝）', async () => {
+  installFetchMock(() => new Response('Locked by upstream proxy', {
+    status: 423,
+    headers: { 'content-type': 'text/plain; charset=utf-8' },
+  }))
+  const api = new SyncApi(zhUiT)
+  await assert.rejects(
+    () => api.runSyncV2(['settings']),
+    (err: unknown) => {
+      assert.ok(err instanceof ConfigManagerApiError)
+      assert.equal(err.message, zhUiT('error.httpInvalidJson', { status: '423' }))
+      return true
+    },
+  )
+});
+
+/* ------------------------------------------------ SYNC-LOCK-03：按 suggestedActionKey 分开显示 */
+
+/** sync 域取词器（等价于生产里 `ctx.locale.bind(SYNC_NS)`）。 */
+const zhSyncT = (key: SyncKey): string => syncZh[key];
+
+const LOCKED_BODY = { error: '另一个写操作正在执行，请稍后重试', code: 'mutation-locked' };
+const SAFE_MODE_BODY = { error: '配置修改已被保护（SAFE MODE）', code: 'mutation-safe-mode' };
+
+/** 跑一次必然被拒的 v2 调用，取回最终 message。 */
+async function rejectionMessage(api: SyncApi): Promise<string> {
+  try {
+    await api.runSyncV2(['settings'], { direction: 'pull' });
+  } catch (error) {
+    assert.ok(error instanceof ConfigManagerApiError, '必须是带状态码的错误')
+    return error.message;
+  }
+  throw new Error('预期抛出 ConfigManagerApiError');
+}
+
+/**
+ * S-50 注入 syncT：两档必须**真的分开显示**。
+ *
+ * 这是本卡的目标 —— 接线前两条都拼同一句 `error.mutationLockedHint`，用户读不出
+ * 「SAFE MODE 要去事故恢复」和「等它结束就好」的区别。
+ */
+test('S-50 注入 syncT：retryable-now 与 blocked 的最终 message 不同，各有自己的建议', async () => {
+  installFetchMock(() => jsonResponse(423, LOCKED_BODY));
+  const locked = await rejectionMessage(new SyncApi(zhUiT, zhSyncT));
+
+  installFetchMock(() => jsonResponse(423, SAFE_MODE_BODY));
+  const blocked = await rejectionMessage(new SyncApi(zhUiT, zhSyncT));
+
+  assert.notEqual(locked, blocked, '两档必须真的分开显示');
+  // 各自的独有措辞，防止「两个键指向同一句文案」的假分开。
+  assert.match(locked, /马上就能过/, 'retryable-now 应给「等它结束」的建议');
+  assert.doesNotMatch(locked, /不要干等重试/, 'retryable-now 不该说「别等」');
+  assert.match(blocked, /不要干等重试/, 'blocked 应给「去检查环境锁」的建议');
+  assert.doesNotMatch(blocked, /马上就能过/, 'blocked 不该许诺马上能过');
+  // 宿主原因仍逐字保留。
+  assert.match(locked, /另一个写操作正在执行/);
+  assert.match(blocked, /SAFE MODE/);
+  for (const text of [locked, blocked]) {
+    assert.doesNotMatch(text, /sync\.lock\.|sync\.error\./, '不得透出裸键');
+    assert.doesNotMatch(text, /undefined/);
+    assert.ok(text.trim() !== '');
+  }
+});
+
+/** S-51 未注入 syncT：回退 `hintKey` 白名单，行为与接线前一致，且不产生裸键/空串/undefined。 */
+test('S-51 未注入 syncT：回退 hintKey 白名单，不出现裸键 / undefined / 空串', async () => {
+  installFetchMock(() => jsonResponse(423, LOCKED_BODY));
+  const locked = await rejectionMessage(new SyncApi(zhUiT));
+
+  installFetchMock(() => jsonResponse(423, SAFE_MODE_BODY));
+  const blocked = await rejectionMessage(new SyncApi(zhUiT));
+
+  for (const [label, text] of [['locked', locked], ['blocked', blocked]] as const) {
+    assert.ok(text.trim() !== '', `${label} 不得为空串`);
+    assert.doesNotMatch(text, /undefined/, `${label} 不得出现 undefined`);
+    assert.doesNotMatch(text, /sync\.lock\.|sync\.error\./, `${label} 不得透出裸键`);
+    // 回退通道仍要给出可用出口（error.mutationLockedHint 里点名「环境」页）。
+    assert.match(text, /环境/, `${label} 回退后仍要有出口指引`);
+  }
+});
+
+/** S-52 未知 code fail-closed 归 blocked → 也走 `sync.lock.blockedHint`，不许给「马上能过」。 */
+test('S-52 未知 code（fail-closed → blocked）走 sync.lock.blockedHint', async () => {
+  installFetchMock(() => jsonResponse(423, { error: '未知的拒绝原因', code: 'never-seen-code' }));
+  const text = await rejectionMessage(new SyncApi(zhUiT, zhSyncT));
+
+  assert.match(text, /不要干等重试/, '未知码的建议必须是「别等」');
+  assert.doesNotMatch(text, /马上就能过/, '未知码不许被说成「等一会就好」');
+  assert.match(text, /未知的拒绝原因/, '宿主原文仍要显示');
+  assert.doesNotMatch(text, /sync\.lock\./, '不得透出裸键');
+});
+
+/**
+ * S-53 `previewDiff()` 与 `syncV2Answer()` 同口径（SYNC-LOCK-04）。
+ *
+ * 前者此前没注入 `syncT`（被 W-02 的源码正则钉住形状），差异预览弹窗仍拼通用 hint。
+ * 现在两条路径用同一个 code 必须给出**同一句** message —— 取词口径只有一份。
+ */
+test('S-53 previewDiff 与 syncV2Answer 同口径：同一 423 的 message 逐字相同', async () => {
+  installFetchMock(() => jsonResponse(423, SAFE_MODE_BODY));
+  const result = await new SyncApi(zhUiT, zhSyncT).previewDiff();
+  assert.equal(result.stage, 'request-failed', '结构化拒绝不是 shape-mismatch');
+  if (result.stage !== 'request-failed') throw new Error('unreachable');
+  const detail = result.detail;
+
+  installFetchMock(() => jsonResponse(423, SAFE_MODE_BODY));
+  const runMessage = await rejectionMessage(new SyncApi(zhUiT, zhSyncT));
+
+  assert.equal(detail, runMessage, '两条路径的出口指引必须同源（hint 片段一致）');
+  assert.match(detail, /不要干等重试/, 'blocked 档的建议要到预览弹窗');
+  assert.doesNotMatch(detail, /马上就能过/);
+  assert.match(detail, /SAFE MODE/, '宿主原因仍逐字保留');
+  assert.doesNotMatch(detail, /sync\.lock\.|sync\.error\./, '不得透出裸键');
+  assert.doesNotMatch(detail, /undefined/);
+  assert.ok(detail.trim() !== '', '不得为空白');
+});
+
+/* ---------------------------------- 工作副本忙 = 状态（SYNC-DIAG-05） ---------------------------------- */
+
+/** 一份完整的占用者描述（宿主 #W220 的只读字段形状）。 */
+function lockInfo(over: Partial<WorkdirLockInfo> = {}): WorkdirLockInfo {
+  return {
+    pid: 4321,
+    profile: 'desktop',
+    op: 'sync-push',
+    startedAtMs: 1_766_000_000_000,
+    waitedMs: 0,
+    ...over,
+  };
+}
+
+test('SYNC-DIAG-05：waitedMs=0 → holding（正在同步）；params 只有 profile', () => {
+  const busy = describeWorkdirBusy(lockInfo({ waitedMs: 0 }));
+  assert.equal(busy.key, 'sync.busy.holding');
+  assert.deepEqual(busy.params, { profile: 'desktop' });
+});
+
+test('SYNC-DIAG-05：waitedMs>0 → waiting（已排队 Ns）；秒数取整且不为 0', () => {
+  assert.deepEqual(describeWorkdirBusy(lockInfo({ waitedMs: 4200 })), {
+    key: 'sync.busy.waiting',
+    params: { profile: 'desktop', seconds: '4' },
+  });
+  // 0.3s 不能显示成「已排队 0s」（会让用户以为没在等）
+  assert.equal(describeWorkdirBusy(lockInfo({ waitedMs: 300 })).params.seconds, '1');
+});
+
+test('SYNC-DIAG-05：lock 为 null/缺省 → unknown，只说「同步进行中」，不猜持有还是排队', () => {
+  for (const lock of [null, undefined] as const) {
+    assert.deepEqual(describeWorkdirBusy(lock), { key: 'sync.busy.unknown', params: {} });
+  }
+  // 脏值（旧宿主 / 反序列化失败）同样退化 unknown，不抛异常
+  assert.equal(describeWorkdirBusy('oops' as unknown as WorkdirLockInfo).key, 'sync.busy.unknown');
+});
+
+test('SYNC-DIAG-05：三档键互不相同（防止又合并成一句）', () => {
+  const keys = [
+    describeWorkdirBusy(lockInfo({ waitedMs: 0 })).key,
+    describeWorkdirBusy(lockInfo({ waitedMs: 5000 })).key,
+    describeWorkdirBusy(null).key,
+  ];
+  assert.equal(new Set(keys).size, 3, '三档必须是三个键: ' + keys.join(' / '));
+});
+
+test('SYNC-DIAG-05：params 只含允许的字段（pid / op / startedAtMs 不得抄进文案参数）', () => {
+  const allowed = new Set(['profile', 'seconds']);
+  for (const lock of [lockInfo(), lockInfo({ waitedMs: 9000 })]) {
+    const params = describeWorkdirBusy(lock).params as Record<string, unknown>;
+    for (const key of Object.keys(params)) {
+      assert.ok(allowed.has(key), '文案参数不得出现 ' + key);
+    }
+    assert.equal(Object.prototype.hasOwnProperty.call(params, 'pid'), false, 'pid 只作排障，不进文案');
+    assert.ok(!Object.values(params).some((value) => String(value) === String(lock.pid)), 'pid 的值也不得混进参数');
+  }
+});
+
+test('SYNC-DIAG-05：旧宿主不返回 workdirLock → workdirBusyFromStatus 为 null（不误报「忙」）', () => {
+  assert.equal(workdirBusyFromStatus(undefined), null);
+  assert.equal(workdirBusyFromStatus(null), null);
+  assert.equal(workdirBusyFromStatus({}), null, '字段缺省 = 没人在占用');
+  assert.equal(workdirBusyFromStatus({ workdirLock: null }), null);
+  const busy = workdirBusyFromStatus({ workdirLock: lockInfo({ waitedMs: 2500 }) });
+  assert.deepEqual(busy, { key: 'sync.busy.waiting', params: { profile: 'desktop', seconds: '3' } });
+});
+
+test('SYNC-DIAG-05：忙错误按 code 认出来（workdir + busy/lock），环境锁与导出锁不得混为一类', () => {
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('busy', 409, 'workdir-busy')), true);
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('busy', 423, 'workdir-locked')), true);
+  // 同一道 423 上的其他门：环境锁 / SAFE MODE / 导出锁 —— 都不是「工作副本忙」
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('locked', 423, 'mutation-locked')), false);
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('busy', 409, 'export-import-busy')), false);
+  assert.equal(isWorkdirBusyError(new ConfigManagerApiError('no code', 423)), false, '没 code 不许猜');
+  assert.equal(isWorkdirBusyError(new Error('workdir-busy')), false, '不是宿主拒绝包就不归这里');
+  assert.equal(isWorkdirBusyError(null), false);
+});
+
+test('SYNC-DIAG-05：四句忙文案在 zh / en 里都存在、非空，且中文不出现「损坏」', () => {
+  const keys = ['sync.busy.holding', 'sync.busy.waiting', 'sync.busy.unknown', 'sync.busy.hint'] as const;
+  for (const key of keys) {
+    const zh = syncZh[key];
+    const en = syncEn[key];
+    assert.equal(typeof zh, 'string', key + ' 缺 zh');
+    assert.equal(typeof en, 'string', key + ' 缺 en');
+    assert.ok(zh.trim() !== '', key + ' zh 不得为空');
+    assert.ok(en.trim() !== '', key + ' en 不得为空');
+    assert.doesNotMatch(zh, /损坏/, key + ' 中文不得断言「损坏」：' + zh);
+    assert.doesNotMatch(en.toLowerCase(), /corrupt/, key + ' en 不得断言 corrupt：' + en);
+  }
+  // hint 必须给出「会自己恢复、不用改设置」的定性（这才是「忙是状态」的落点）
+  assert.match(syncZh['sync.busy.hint'], /自己恢复/);
+  assert.match(syncEn['sync.busy.hint'], /on its own/);
+});
+
+/* -------------------------------- 当前同步作用域（SYNC-DIAG-06） -------------------------------- */
+
+test('SYNC-DIAG-06：有 scope → current 档，params 用 profile 原文，默认作用域不给提示', () => {
+  const scope = describeSyncScope({ profile: 'desktop', syncDir: '/home/u/.dsh/sync' });
+  assert.equal(scope.key, 'sync.scope.current');
+  assert.deepEqual(scope.params, { profile: 'desktop' });
+  assert.equal(scope.fallbackHint, false, '已经有明确档案名 → 不打扰');
+});
+
+test('SYNC-DIAG-06：scope 为 null/缺省 → unknown 档，只有「宿主未返回」，不猜档案名', () => {
+  for (const value of [null, undefined] as const) {
+    const scope = describeSyncScope(value);
+    assert.equal(scope.key, 'sync.scope.unknown');
+    assert.deepEqual(scope.params, {});
+    assert.equal(scope.fallbackHint, false, '不知道作用域时不得再叠一条「没分档」的断言');
+  }
+});
+
+test('SYNC-DIAG-06：profile=web + 默认目录，但来源是 config → fallbackHint 为假（这条就是反误报）', () => {
+  // SYNC-DIAG-07 钉死的误报：宿主**确实**提供了档案名 web（source=config），只是目录恰好以 sync 结尾。
+  // 旧判据（profile==='web' && syncDir 以 sync 结尾）会给这一态弹「宿主没有提供档案名」——纯属误报。
+  const scope = describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'config' });
+  assert.equal(scope.key, 'sync.scope.current');
+  assert.equal(scope.fallbackHint, false, '来源是 config ⇒ 档案名是宿主给的，不得说「没提供」');
+});
+
+test('SYNC-DIAG-06：source=default → fallbackHint 为真（只在宿主明确兜底时提示）', () => {
+  for (const dir of ['/home/u/.dsh/sync', '/home/u/.dsh/sync/', 'C:\\Users\\u\\.dsh\\sync', '/home/u/.dsh/my-sync']) {
+    const scope = describeSyncScope({ profile: 'web', syncDir: dir, source: 'default' });
+    assert.equal(scope.key, 'sync.scope.current');
+    assert.deepEqual(scope.params, { profile: 'web' });
+    assert.equal(scope.fallbackHint, true, '来源是 default ⇒ 必须提示（路径形态无关）: ' + dir);
+  }
+});
+
+test('SYNC-DIAG-07：来源判定 —— 缺 source / profileContext / env 一律 false（宁可少说不可误报）', () => {
+  // 旧宿主不返回 source：即使档案名是 web、目录以 sync 结尾，也不再猜（保守不提示）
+  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync' }).fallbackHint, false, 'source 缺失必须保守');
+  // 宿主真的拿到了档案名（来自 profile 上下文 / 环境变量）→ 不提示
+  assert.equal(
+    describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'profileContext' }).fallbackHint,
+    false,
+  );
+  assert.equal(describeSyncScope({ profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'env' }).fallbackHint, false);
+  // 非 web 档案即便 source=default 也不该说「web 兜底」之外的废话：这里只断言不抛、键仍是 current
+  assert.equal(describeSyncScope({ profile: 'work', syncDir: '/x', source: 'default' }).key, 'sync.scope.current');
+});
+
+test('SYNC-DIAG-06：两档键互不相同，params 只含 profile（syncDir 不拼进文案）', () => {
+  const current = describeSyncScope({ profile: 'desktop', syncDir: '/home/u/.dsh/sync' });
+  const unknown = describeSyncScope(null);
+  assert.notEqual(current.key, unknown.key, '有/无作用域不能共用一句');
+  for (const scope of [current, unknown]) {
+    assert.deepEqual(Object.keys(scope.params), scope.params.profile === undefined ? [] : ['profile']);
+    assert.equal(Object.prototype.hasOwnProperty.call(scope.params, 'syncDir'), false, 'syncDir 是路径，不进文案参数');
+    const json = JSON.stringify(scope);
+    assert.ok(!json.includes('/home/u'), '任何参数值都不得把路径带出去');
+  }
+});
+
+test('SYNC-DIAG-06：三句作用域文案在 zh / en 里都存在、非空，且中文不出现「损坏」', () => {
+  const keys = ['sync.scope.current', 'sync.scope.unknown', 'sync.scope.fallbackHint'] as const;
+  for (const key of keys) {
+    const zh = syncZh[key];
+    const en = syncEn[key];
+    assert.equal(typeof zh, 'string', key + ' 缺 zh');
+    assert.equal(typeof en, 'string', key + ' 缺 en');
+    assert.ok(zh.trim() !== '' && en.trim() !== '', key + ' 不得为空串');
+    assert.doesNotMatch(zh, /损坏/, key + ' 中文不得断言「损坏」：' + zh);
+    assert.doesNotMatch(en.toLowerCase(), /corrupt/, key + ' en 不得断言 corrupt：' + en);
+  }
+  // current 档必须带 {profile} 占位（否则界面上看不出同步的是哪个档案）
+  assert.match(syncZh['sync.scope.current'], /\{profile\}/);
+  assert.match(syncEn['sync.scope.current'], /\{profile\}/);
+  // fallbackHint 必须给出可执行的出口（--profile）
+  assert.match(syncZh['sync.scope.fallbackHint'], /--profile/);
+  assert.match(syncEn['sync.scope.fallbackHint'], /--profile/);
+});
+
+/**
+ * issue #178：轮数表 → 逐轮观测的还原（面板判定「基线过期」的唯一入口）。
+ *
+ * 三条判据（缺一条 #178 就会以另一种形式复发）：
+ *  1. **缺席 = 未知**：老 state / 状态读不到时返回 `undefined`，绝不返回 `[]`（空数组会被顺手
+ *     当成「没有历史 = 干净」，又变成谎报「新鲜」）；
+ *  2. **只信仍在未落地集合里的 id**：轮数表比清单旧的每一对都是崩溃窗口残留，用了只会虚增轮数；
+ *  3. 映射唯一：count=c 的分区出现在最后 c 轮里，阈值仍由判定层判（这里不复制 2）。
+ */
+test('issue #178：unlandedRoundsOf —— 缺席=未知、坏值丢弃、陈旧 id 不虚增、count=c 落最后 c 轮', () => {
+  // 1) 未知：计数表缺席 / 空表 / 全是坏值 ⇒ undefined（不是 []）
+  assert.equal(unlandedRoundsOf(undefined, ['plugins']), undefined);
+  assert.equal(unlandedRoundsOf(null, ['plugins']), undefined);
+  assert.equal(unlandedRoundsOf({}, ['plugins']), undefined);
+  assert.equal(unlandedRoundsOf({ plugins: 0 }, ['plugins']), undefined, '0 不是证据');
+  assert.equal(unlandedRoundsOf({ plugins: -1, settings: 1.5 }, ['plugins', 'settings']), undefined);
+  assert.equal(unlandedRoundsOf({ plugins: 2 }, []), undefined, '清单已空 ⇒ 计数作废');
+
+  // 2) 陈旧 id：不在当前未落地清单里 ⇒ 丢弃，不许把轮数加给别人
+  assert.deepEqual(
+    unlandedRoundsOf({ plugins: 2, ghost: 5 }, ['plugins']),
+    [{ unlandedSections: ['plugins'] }, { unlandedSections: ['plugins'] }],
+    'ghost 已不在清单里 ⇒ 只剩 plugins 的 2 轮',
+  );
+
+  // 3) 映射：count=c 出现在最后 c 轮（升序 = 判定层要求的「按时间升序」）
+  assert.deepEqual(unlandedRoundsOf({ plugins: 1 }, ['plugins']), [{ unlandedSections: ['plugins'] }], '1 轮');
+  assert.deepEqual(
+    unlandedRoundsOf({ plugins: 2 }, ['plugins']),
+    [{ unlandedSections: ['plugins'] }, { unlandedSections: ['plugins'] }],
+    '2 轮',
+  );
+  assert.deepEqual(
+    unlandedRoundsOf({ plugins: 3, settings: 1 }, ['plugins', 'settings']),
+    [
+      { unlandedSections: ['plugins'] },
+      { unlandedSections: ['plugins'] },
+      { unlandedSections: ['plugins', 'settings'] },
+    ],
+    'settings 刚失败一轮 ⇒ 只出现在最近一轮；plugins 连续三轮',
+  );
+});
+
+test('issue #178：1 轮不报、2 轮报、缺席落未知（真实判定层口径，不在适配层复制阈值）', () => {
+  const verdictOf = (unlanded: string[], rounds: ReturnType<typeof unlandedRoundsOf>): string => {
+    const r = evaluateBaselineStaleness({ state: { unlandedSections: unlanded as never }, rounds });
+    return String(r.stale);
+  };
+  // 1 轮未落地：刚失败一次是正常重试路径 —— 既不报「过期」，也不能反过来说「新鲜」
+  // （判定层给 unknown，面板照纪律不出提示；这正是「1 轮不报」的实现形态）
+  assert.equal(verdictOf(['plugins'], unlandedRoundsOf({ plugins: 1 }, ['plugins'])), 'undefined');
+  // 1 轮且最近一轮干净：这是唯一能证明「新鲜」的形态
+  assert.equal(verdictOf([], unlandedRoundsOf(undefined, [])), 'false');
+  // 2 轮：连续没落地 ⇒ 基线必然停在旧版本，跟随删除不可信
+  assert.equal(verdictOf(['plugins'], unlandedRoundsOf({ plugins: 2 }, ['plugins'])), 'true');
+  // 3 轮：仍然只报过期，不清零也不加倍
+  const three = unlandedRoundsOf({ plugins: 3 }, ['plugins']);
+  assert.equal(verdictOf(['plugins'], three), 'true');
+  assert.equal(three?.length, 3);
+  // 轮数缺席 ⇒ 未知（undefined），**不是** false —— 这条是 #178 的命门
+  assert.equal(verdictOf(['plugins'], undefined), 'undefined');
+  assert.equal(verdictOf(['plugins'], unlandedRoundsOf({ ghost: 2 }, ['plugins'])), 'undefined', '陈旧计数不能拿来报过期');
 });

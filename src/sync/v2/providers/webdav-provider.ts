@@ -149,46 +149,84 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
     }
   }
 
-  /** 三态列表：missing 只在 404/410 时给出；解析不出结构必须报 corrupt。 */
+  /**
+   * 三态列表：missing 只在根集合 404/410 时给出；解析不出结构必须报 corrupt。
+   *
+   * P0-05：WebDAV `Depth: 1` 只返回直接子项；Sync v2 对象普遍位于子目录
+   * （如 `config/settings.json`、`skills/...`），因此对子集合按广度优先递归 PROPFIND，
+   * 带目录数/深度上限与 visited 去重防环。
+   */
   async listDetailed(prefix: string): Promise<ObjectListOutcome> {
-    const url = this.collectionUrl(prefix);
-    const res = await this.req('PROPFIND', url, {
-      headers: {
-        ...this.authHeaders(),
-        Depth: '1',
-        'Content-Type': 'application/xml; charset=utf-8',
-      },
-      body: PROPFIND_BODY,
-    });
-
-    if (isDefiniteMissingStatus(res.status)) return { kind: 'missing' };
-    if (res.status !== 207 && !isSuccessStatus(res.status)) {
-      throw httpFailure(this.id, `list ${prefix === '' ? '<root>' : prefix}`, res);
-    }
-
-    const text = new TextDecoder('utf-8').decode(res.body);
-    const entries = parseDavResponses(text);
-    if (entries === undefined) {
-      return {
-        kind: 'corrupt',
-        reason: 'malformed-multistatus',
-        detail: `PROPFIND response has no parsable <response> (HTTP ${res.status})`,
-      };
-    }
-
-    const selfPath = pathOfUrl(url);
+    const MAX_COLLECTIONS = 256;
+    const MAX_DEPTH = 16;
+    const rootUrl = this.collectionUrl(prefix);
+    const queue: Array<{ url: string; depth: number; isRoot: boolean }> = [
+      { url: rootUrl, depth: 0, isRoot: true },
+    ];
+    const visited = new Set<string>([pathOfUrl(rootUrl)]);
     const objects: RemoteObjectRef[] = [];
-    for (const entry of entries) {
-      if (entry.isCollection) continue;
-      const key = this.keyOfHref(entry.href);
-      if (key === undefined) continue;
-      // 同目录自身（有些服务端把集合也标成非 collection）不应出现在结果里。
-      if (pathOfHref(entry.href) === selfPath) continue;
-      const ref: RemoteObjectRef = { key };
-      if (entry.contentLength !== undefined) ref.size = entry.contentLength;
-      if (entry.etag !== undefined && entry.etag !== '') ref.version = entry.etag;
-      objects.push(ref);
+
+    while (queue.length > 0) {
+      if (visited.size > MAX_COLLECTIONS) {
+        return {
+          kind: 'corrupt',
+          reason: 'too-many-collections',
+          detail: `PROPFIND exceeded ${MAX_COLLECTIONS} collections`,
+        };
+      }
+      const current = queue.shift()!;
+      const res = await this.req('PROPFIND', current.url, {
+        headers: {
+          ...this.authHeaders(),
+          Depth: '1',
+          'Content-Type': 'application/xml; charset=utf-8',
+        },
+        body: PROPFIND_BODY,
+      });
+
+      if (isDefiniteMissingStatus(res.status)) {
+        if (current.isRoot) return { kind: 'missing' };
+        continue;
+      }
+      if (res.status !== 207 && !isSuccessStatus(res.status)) {
+        throw httpFailure(this.id, `list ${prefix === '' ? '<root>' : prefix}`, res);
+      }
+
+      const text = new TextDecoder('utf-8').decode(res.body);
+      const entries = parseDavResponses(text);
+      if (entries === undefined) {
+        return {
+          kind: 'corrupt',
+          reason: 'malformed-multistatus',
+          detail: `PROPFIND response has no parsable <response> (HTTP ${res.status})`,
+        };
+      }
+
+      const selfPath = pathOfUrl(current.url);
+      for (const entry of entries) {
+        const entryPath = pathOfHref(entry.href);
+        // 同目录自身（有些服务端把集合也标成非 collection）不应出现在结果里。
+        if (entryPath === selfPath || `${entryPath}/` === selfPath) continue;
+        const key = this.keyOfHref(entry.href);
+        if (key === undefined) continue;
+        if (entry.isCollection) {
+          if (current.depth < MAX_DEPTH) {
+            const childUrl = this.collectionUrl(key);
+            const childPath = pathOfUrl(childUrl);
+            if (!visited.has(childPath)) {
+              visited.add(childPath);
+              queue.push({ url: childUrl, depth: current.depth + 1, isRoot: false });
+            }
+          }
+          continue;
+        }
+        const ref: RemoteObjectRef = { key };
+        if (entry.contentLength !== undefined) ref.size = entry.contentLength;
+        if (entry.etag !== undefined && entry.etag !== '') ref.version = entry.etag;
+        objects.push(ref);
+      }
     }
+    objects.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     return listOk(objects);
   }
 

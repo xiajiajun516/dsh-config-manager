@@ -71,6 +71,15 @@ module.exports = {
       to: { dependencyTypes: ['core'] },
     },
     {
+      name: 'client-common-no-feature',
+      severity: 'error',
+      comment: 'src/client/common/** 是通用层，禁止反向依赖任何业务域目录或壳层目录。',
+      from: { path: '^src/client/common/' },
+      to: {
+        path: '^src/client/(about|chat|environment|export|history|home|import|library|market|recovery|rollback|shell|sync)/',
+      },
+    },
+    {
       name: 'impl-layers-no-ui-no-react',
       severity: 'error',
       comment:

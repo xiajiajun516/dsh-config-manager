@@ -630,27 +630,28 @@ test('AU-6：storages 下未认领的条目、锁文件与读不出的目录都�
   assert.ok(!joined.includes('schedule.json'), '已认领的文件不得进未认领清单');
 });
 
-// ── issue #163 · 默认包含：记忆进默认集，配置/资产仍需显式勾选 ────────────────
+// ── 插件数据分区默认不自动包含：均需显式勾选，支持按区域白名单（includeItems）细选 ──
 
-test('#163 · 默认选择只带 memory 区域，用户点名该分区时区域表与改动前完全一致', async () => {
+test('pluginData / pluginAssets 默认不自动包含；显式导出或按 includeItems 细选均正常收集', async () => {
+  assert.equal(new PluginDataAdapter('pluginData', { env: {} }).defaultIncluded, false);
+  assert.equal(new PluginDataAdapter('pluginAssets', { env: {} }).defaultIncluded, false);
+
   const ctx = ctxFor(HOME);
   await seedHome(ctx);
   await ctx.fs.writeFile('.mnemon/documents/notes.md', bytes('docs'));
   const adapter = new PluginDataAdapter('pluginData', { env: {} });
 
-  // 定时备份 / 无 only 的默认导出走这条路（exporter 传 defaultSelection: true）
-  const dflt = await adapter.export(ctx, { includeSecrets: false, defaultSelection: true });
+  // 按区域白名单只收 mnemon/data 与 mnemon/documents（不带 runtime 与 wallpaper）
+  const narrowed = await adapter.export(ctx, {
+    includeSecrets: false,
+    includeItems: { pluginData: ['pluginData:.mnemon/data', 'pluginData:.mnemon/documents'] },
+  });
   assert.deepEqual(
-    dflt.data.files.map((f) => f.relativePath).sort(),
+    narrowed.data.files.map((f) => f.relativePath).sort(),
     ['.mnemon/data/body.db', '.mnemon/documents/notes.md'],
-    '默认集只能带 role === memory 的区域（记忆），配置/资产不得被默认带走',
-  );
-  assert.ok(
-    !dflt.data.files.some((f) => f.relativePath.startsWith('.dsh-wallpaper-engine')),
-    'wallpaper 的设置与上传不是记忆，默认路径必须原样排除',
   );
 
-  // 用户在界面上勾了这个分区（或调用方直接点名）：与 #163 之前逐条一致
+  // 未传 includeItems 时全量收集该分区全部区域
   const explicit = await adapter.export(ctx, { includeSecrets: false });
   assert.deepEqual(
     explicit.data.files.map((f) => f.relativePath).sort(),
@@ -660,13 +661,7 @@ test('#163 · 默认选择只带 memory 区域，用户点名该分区时区域�
       '.mnemon/documents/notes.md',
       '.mnemon/runtime/MEMORY.md',
     ],
-    '显式选择不得被默认口径收窄（零回归）',
   );
-});
-
-test('#163 · 默认包含只开给 pluginData：pluginAssets 仍不进默认集', () => {
-  assert.equal(new PluginDataAdapter('pluginData', { env: {} }).defaultIncluded, true);
-  assert.equal(new PluginDataAdapter('pluginAssets', { env: {} }).defaultIncluded, false, '大资产仍要显式勾选');
 });
 
 test('#163 · 位置被环境变量覆盖：出告警并跳过该区域（既有语义钉住，不静默）', async () => {
@@ -797,39 +792,20 @@ async function seedOverlap(ctx: ReturnType<typeof makeContext>): Promise<void> {
   await ctx.fs.writeFile('.pkg-o/assets/hero.png', bytes('img'));
 }
 
-test('P0-2b 开关关：报告说「重叠 + 本版默认关闭」，不许谎称已经不再重复', async () => {
+test('P0-1 父子扣除固定生效：父区不带走子区文件，报告如实统计收敛文件数', async () => {
   const ctx = ctxFor(HOME);
   await seedOverlap(ctx);
   const adapter = new PluginDataAdapter('pluginData', { sources: overlapSources, env: {} });
   const out = await adapter.export(ctx, { includeSecrets: false });
-  // 旧行为保留：两个文件都收录
-  assert.deepEqual(
-    out.data.files.map((f) => f.relativePath).sort(),
-    ['.pkg-o/assets/hero.png', '.pkg-o/settings.json'],
-    '开关关着时包体积与上一版一致',
-  );
-  const line = out.warnings.find((w) => w.includes('个文件'));
-  assert.ok(line, `必须报出重叠数，实际：${JSON.stringify(out.warnings)}`);
-  assert.match(line, /默认关闭/, `开关关着时必须说明本版未生效，实际：${line}`);
-  assert.match(line, /开启/, `还要说明打开后才会生效，实际：${line}`);
-  assert.doesNotMatch(line, /因归属收敛不再重复/, `没生效就不得声称「不再重复」，实际：${line}`);
-});
-
-test('P0-2b 开关开：报告说「因归属收敛不再重复」，计数等于实际被扣的文件数', async () => {  const ctx = ctxFor(HOME);
-  await seedOverlap(ctx);
-  const adapter = new PluginDataAdapter('pluginData', { sources: overlapSources, env: {}, ownerDeduction: true });
-  const out = await adapter.export(ctx, { includeSecrets: false });
-  // 子区文件不再被父区重复收录
   assert.deepEqual(
     out.data.files.map((f) => f.relativePath),
     ['.pkg-o/settings.json'],
-    '扣除生效后父区不再带走子区文件',
+    '父子扣除为 v1 固定语义，父区不得重复带走子区文件',
   );
   const line = out.warnings.find((w) => w.includes('归属收敛'));
   assert.ok(line, `必须报出归属收敛数，实际：${JSON.stringify(out.warnings)}`);
   assert.match(line, /因归属收敛不再重复/, `实际：${line}`);
   assert.match(line, /^1 个文件/, `计数必须等于被扣的 1 个文件，实际：${line}`);
-  assert.doesNotMatch(line, /默认关闭/, `已生效就不得再说默认关闭，实际：${line}`);
 });
 
 /**
@@ -888,14 +864,14 @@ test('P1-1 场景三：父子跨分区只进子区，父区不再带同一份文
     id: 'declared:dsh-pkg-a', packages: ['dsh-pkg-a'], evidence: 'fixture',
     areas: [
       { root: 'osHome', relPath: '.pkg-a', role: 'config', declaredId: 'main' },
-      { root: 'osHome', relPath: '.pkg-a/media/assets', role: 'assets', declaredId: 'assets', parentId: 'main' },
+      { root: 'osHome', relPath: '.pkg-a/media/assets', role: 'assets', declaredId: 'assets', parentIndex: 0, parentRelPath: 'media/assets' },
     ],
   }];
   await ctx.fs.writeFile('.pkg-a/settings.json', bytes('{}'));
   await ctx.fs.writeFile('.pkg-a/media/assets/hero.png', bytes('img'));
 
-  const config = new PluginDataAdapter('pluginData', { sources, env: {}, ownerDeduction: true });
-  const assets = new PluginDataAdapter('pluginAssets', { sources, env: {}, ownerDeduction: true });
+  const config = new PluginDataAdapter('pluginData', { sources, env: {} });
+  const assets = new PluginDataAdapter('pluginAssets', { sources, env: {} });
   const configOut = await config.export(ctx, { includeSecrets: false });
   const assetOut = await assets.export(ctx, { includeSecrets: false });
   assert.deepEqual(configOut.data.files.map((f) => f.relativePath), ['.pkg-a/settings.json']);
@@ -970,7 +946,7 @@ const convergenceSources: PluginDataSource[] = [
     id: 'mnemon',
     packages: ['dsh-mnemon'],
     evidence: 'fixture',
-    areas: [{ root: 'osHome', relPath: '.mnemon/data', role: 'memory' }],
+    areas: [{ root: 'osHome', relPath: '.mnemon/data', role: 'config' }],
   },
   {
     id: 'declared:dsh-dup',
@@ -980,28 +956,15 @@ const convergenceSources: PluginDataSource[] = [
   },
 ];
 
-test('P1-2 接线·开：收敛丢弃项进报告且点名胜出者（内置优先）', async () => {
+test('P0-3 / P1-2 非父子同路径重叠：不再自动选边收敛，冲突双方安全跳过并产出 overlap.conflict 诊断', async () => {
   const ctx = ctxFor(HOME);
-  await ctx.fs.writeFile('.mnemon/data/body.db', bytes('db'));
-  const adapter = new PluginDataAdapter('pluginData', {
-    sources: convergenceSources, env: {}, ownerConvergence: true,
-  });
-  const out = await adapter.export(ctx, { includeSecrets: false });
-  const line = out.warnings.find((w) => w.includes('认领') || w.includes('收敛'));
-  assert.ok(line, `收敛必须留一条可解释报告，实际：${JSON.stringify(out.warnings)}`);
-  assert.match(line, /mnemon/, '必须点名谁赢了（内置优先）');
-  assert.match(line, /1 个区域/, `计数必须等于被收敛掉的 1 个区域，实际：${line}`);
-});
-
-test('P1-2 接线·关（缺省）：一行多余告警都不许有，行为与接线前逐字一致', async () => {  const ctx = ctxFor(HOME);
   await ctx.fs.writeFile('.mnemon/data/body.db', bytes('db'));
   const adapter = new PluginDataAdapter('pluginData', { sources: convergenceSources, env: {} });
   const out = await adapter.export(ctx, { includeSecrets: false });
-  assert.deepEqual(out.data.files.map((f) => f.relativePath), ['.mnemon/data/body.db']);
-  assert.equal(
-    out.warnings.filter((w) => w.includes('认领') || w.includes('收敛')).length,
-    0,
-    `开关关着时不得多出收敛报告，实际：${JSON.stringify(out.warnings)}`,
+  assert.deepEqual(out.data.files, [], '冲突区域双方均安全跳过，不静默选边');
+  assert.ok(
+    out.diagnostics?.some((d) => d.code === 'overlap.conflict' && d.severity === 'error'),
+    `应产出 overlap.conflict 错误诊断，实际：${JSON.stringify(out.diagnostics)}`,
   );
 });
 
@@ -1082,4 +1045,81 @@ test('P1-1b 宿主接线契约：默认关闭（isStableIdentityEnabled=false）
   assert.ok(table !== undefined, 'preview 后必须能拿到本轮身份表');
   const mig = previewSectionIdentityMigration(table, ['pluginData:.wire/data', 'pluginData:.gone/old'], 'pluginData');
   assert.deepEqual(mig, { reidentified: 1, mappedSelections: 1, unmappedSelections: 1 });
+});
+
+test('children 语义：父级 include 白名单默认排除未声明缓存，子区域独立生效且触发 pruneDirs 扫描剪枝', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('profiles/web/package.json', bytes(JSON.stringify({ dependencies: { 'dsh-wl': '1.0.0' } })));
+  await ctx.fs.writeFile('profiles/web/node_modules/dsh-wl/package.json', bytes(JSON.stringify({
+    name: 'dsh-wl',
+    dsh: {
+      dataDirsVersion: 1,
+      dataDirs: [
+        {
+          path: '.wl-app',
+          role: 'config',
+          include: ['config.json'],
+          children: [
+            { path: 'uploads', role: 'assets' },
+            { path: 'cache', role: 'cache' },
+          ],
+        },
+      ],
+    },
+  })));
+  await ctx.fs.writeFile('.wl-app/config.json', bytes('{"a":1}'));
+  await ctx.fs.writeFile('.wl-app/gpu_cache/junk.bin', bytes('junk'));
+  await ctx.fs.writeFile('.wl-app/logs/app.log', bytes('log'));
+  await ctx.fs.writeFile('.wl-app/uploads/photo.png', bytes('png'));
+  await ctx.fs.writeFile('.wl-app/cache/thumb.bin', bytes('thumb'));
+
+  const seenPruneDirs = new Map<string, readonly string[] | undefined>();
+  const origList = ctx.fs.listRecursive.bind(ctx.fs);
+  ctx.fs.listRecursiveDetailed = async (dir, opts) => {
+    seenPruneDirs.set(dir, opts?.pruneDirs);
+    const all = await origList(dir);
+    const pruned = new Set(opts?.pruneDirs ?? []);
+    const paths = all.filter((p) => ![...pruned].some((d) => p === d || p.startsWith(d + '/')));
+    return { paths, skippedLinks: [], skippedDepDirs: [], followedLinks: 0, unreadableDirs: [] };
+  };
+
+  const dataAdapter = new PluginDataAdapter('pluginData', { sources: [], env: {} });
+  const assetsAdapter = new PluginDataAdapter('pluginAssets', { sources: [], env: {} });
+  const dataOut = await dataAdapter.export(ctx, { includeSecrets: false });
+  const assetsOut = await assetsAdapter.export(ctx, { includeSecrets: false });
+
+  assert.deepEqual(dataOut.data.files.map((f) => f.relativePath), ['.wl-app/config.json'], '父只收 include 白名单内文件，其余缓存/日志默认排除');
+  assert.deepEqual(assetsOut.data.files.map((f) => f.relativePath), ['.wl-app/uploads/photo.png'], '子区域不受父 include 限制，独立收集');
+  assert.deepEqual(seenPruneDirs.get('.wl-app')?.slice().sort(), ['.wl-app/cache', '.wl-app/uploads'], '扫描父目录时必须传入已扣除子目录作扫描剪枝');
+});
+
+test('children 定位：子区域自带 env/resolve 搬到父目录之外时脱离父目录独立生效，不被 parent-escaped 丢弃', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('profiles/web/package.json', bytes(JSON.stringify({ dependencies: { 'dsh-detach': '1.0.0' } })));
+  await ctx.fs.writeFile('profiles/web/node_modules/dsh-detach/package.json', bytes(JSON.stringify({
+    name: 'dsh-detach',
+    dsh: {
+      dataDirs: [
+        {
+          path: '.detach-app',
+          role: 'config',
+          children: [
+            { path: 'media', id: 'media', role: 'assets', env: ['DETACH_MEDIA_DIR'] },
+          ],
+        },
+      ],
+    },
+  })));
+  await ctx.fs.writeFile('.detach-app/settings.json', bytes('{}'));
+  await ctx.fs.writeFile('.external-media/pic.jpg', bytes('jpg'));
+
+  const env = { DETACH_MEDIA_DIR: '.external-media' };
+  const dataAdapter = new PluginDataAdapter('pluginData', { sources: [], env });
+  const assetsAdapter = new PluginDataAdapter('pluginAssets', { sources: [], env });
+  const dataOut = await dataAdapter.export(ctx, { includeSecrets: false });
+  const assetsOut = await assetsAdapter.export(ctx, { includeSecrets: false });
+
+  assert.deepEqual(dataOut.data.files.map((f) => f.relativePath), ['.detach-app/settings.json']);
+  assert.deepEqual(assetsOut.data.files.map((f) => f.relativePath), ['.external-media/pic.jpg'], '搬出父目录的子区域应独立生效');
+  assert.equal((assetsOut.diagnostics ?? []).some((d) => d.code === 'position.parent-escaped'), false);
 });

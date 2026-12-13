@@ -25,16 +25,13 @@
  * 控制器实例（ImportWizard）由 store 缓存复用；每次 wizard 动作后 syncWizard()
  * 把控制器快照镜像进 store（非敏感字段持久化）。
  */
-import { useSyncExternalStore } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 import { importStepperModel, importStepperSource, type ImportStageKey } from '../../ui/import-stepper.ts'
-import { importNextSteps } from '../../ui/next-steps.ts'
 import {
-  compatibilityBadgeKind, compatibilityLevel, compatibilityNotes, importBasePathNotices, importPreviewStageAfter,
-  isSkippablePluginInstall, pendingSecretRequests,
+  importBasePathNotices, importItemCount, importPreviewStageAfter, isSkippablePluginInstall, pendingSecretRequests,
 } from '../../ui/import-wizard.ts'
-import { compatibilityScoreKey } from '../common/compat-label.ts'
 import { pickerSummary, sectionsFromPlan, type Selection } from '../../ui/selection-model.ts'
-import { ImportGapsPanel, ReadOnlyPlanCard } from './import-gap-panels.tsx'
+import { ReadOnlyPlanCard } from './import-gap-panels.tsx'
 import {
   sessionFormatSkippedItems,
   type SessionFormatDisposition,
@@ -42,197 +39,29 @@ import {
 } from '../../ui/session-format-disposition.ts'
 import { sessionCompareFactsFromAnalysis } from '../../ui/session-compare-facts.ts'
 import type { ImportPreviewSummary } from '../../ui/types.ts'
-import type { ImportAnalysis, ImportPlan, ImportResult } from '../../core/types.ts'
-import type { SectionId } from '../../schema/types.ts'
+import type { ImportPlan } from '../../core/types.ts'
 import type { UiT } from '../../ui/i18n.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { runStore } from '../run-store.ts'
-import {
-  Badge, Banner, Button, Card, SectionTitle, Stepper,
-} from '../common/ui.tsx'
-import { ErrorBanner, ErrorList } from '../common/ErrorBanner.tsx'
-import { ProgressBar } from '../common/ProgressBar.tsx'
-import type { RunProgress } from '../common/progress-view.ts'
-import { ReportView } from '../common/ReportView.tsx'
-import { ContentPicker } from '../common/ContentPicker.tsx'
-import { sectionLabel, sectionLabeler } from '../common/section-labels.ts'
+import { Badge, Banner, Button, Card, SectionTitle, Stepper } from '../common/primitives/ui.tsx'
+import { PageFooter } from '../common/layout/index.ts'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
+import { ContentPicker } from '../common/data/ContentPicker.tsx'
+import { sectionLabeler } from '../common/data/section-labels.ts'
 import { redact } from '../../security/redaction.ts'
 import { fileSelectModel, shouldRenderSelect } from './import-file-select.ts'
 import {
   AnalyzingStep, ConflictsStage, ConfirmStage, ConsultStage, DecryptArchiveStep,
   PathMappingStage, SecretsStage, SelectStep, SessionFormatDispositionField,
 } from './import-wizard-steps.tsx'
+import { CompatibilityStep, ImportingStep, ResultStep } from './import-wizard-outcome-steps.tsx'
 import { useImportWizardController } from './use-import-wizard-controller.ts'
-import { ImportLogPanel } from './ImportLogPanel.tsx'
-import { ExecutableEntriesBlock } from './ExecutableEntriesBlock.tsx'
 import css from '../config-manager.module.css'
 export interface ImportWizardViewProps {
   api: ConfigManagerApi
   t: TranslateNS<'config-manager'>
 }
-
-/* 兼容性等级 → 字典键的映射统一在 ../common/compat-label.ts（同步确认页共用同一份，
- *  此前同步页直接渲染裸枚举 partial/excellent —— 那是给开发者看的机器 token）。 */
-
-
-/**
- * 导入/同步后收尾清单（P0-① / P2-⑪，绑 src/ui/next-steps.ts 的 importNextSteps 纯函数）。
- * - 待重启项（Install 插件 / mcp 变更 → 重启 DSH 生效，逐项列出 id + 摘要）；
- * - 补录凭据（ref 名清单，非值；无值展示，安全不变量不破）；
- * - 失败/跳过项（count 传达「可重试」，明细仍在 ReportView 内联报告里）。
- * 三组均无内容 → 显示「全部完成」ok Banner（替代旧版单行 needsRestart 提示）。
- * 每组只有**一行标题句（含计数）+ 明细列表**：原先「组标题 + 复述同一件事的提示句」两层
- * 结构已合并 —— 计数与原因写在同一行，列表紧随其后。
- */
-function NextStepsCard({ plan, result, t }: {
-  plan: ImportPlan | null
-  result: ImportResult
-  t: TranslateNS<'config-manager'>
-}) {
-  if (plan === null) {
-    return result.needsRestart
-      ? <Banner kind="warn">{t('report.needsRestart')}</Banner>
-      : null
-  }
-  const steps = importNextSteps(plan, result)
-  if (!steps.hasNextSteps) return steps.doneAllowed ? <Banner kind="ok">{t('nextSteps.done')}</Banner> : null
-  return (
-    <Card className={css.card}>
-      <div className={css.groupLabel}>{t('nextSteps.title')}</div>
-      {steps.restartItems.length > 0 && (
-        <div className={css.nextStepsGroup}>
-          <div className={css.hint}>{t('nextSteps.restart.hint', { count: String(steps.restartItems.length) })}</div>
-          <ul className={`${css.reportList} ${css.nextStepsList}`}>
-            {steps.restartItems.map((item) => (
-              // description 由宿主按计划项拼装（可能含 MCP env/headers 等本地配置片段）→ 渲染前过 redact
-              <li key={item.id}>{sectionLabel(item.adapter as SectionId, t)}: {redact(item.description)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {steps.sessionsRestart !== null && (
-        <div className={css.nextStepsGroup}>
-          <div className={css.hint}>{t('nextSteps.sessionsRestart.hint', { count: String(steps.sessionsRestart.count) })}</div>
-        </div>
-      )}
-      {steps.missingSecrets.length > 0 && (
-        <div className={css.nextStepsGroup}>
-          <div className={css.hint}>{t('nextSteps.secrets.hint', { count: String(steps.missingSecrets.length) })}</div>
-          <ul className={`${css.reportList} ${css.nextStepsList}`}>
-            {steps.missingSecrets.map((ref) => <li key={ref}>{ref}</li>)}
-          </ul>
-        </div>
-      )}
-      {steps.unresolved.length > 0 && (
-        <div className={css.nextStepsGroup}>
-          <div className={css.hint}>{t('nextSteps.unresolved.hint', { count: String(steps.unresolved.length) })}</div>
-        </div>
-      )}
-    </Card>
-  )
-}
-
-/* ---------------- 步骤视图（t45：从 ImportWizardBody 抽出；JSX 逐字保留，仅参数化） ---------------- */
-/** 未选文件 / 已选待分析（step=select）：文件选择页。 */
-function CompatibilityStep(props: {
-  analysis: ImportAnalysis
-  error: string | null
-  busy: boolean
-  onNext: () => void
-  onReset: () => void
-  apiT: UiT
-  t: TranslateNS<'config-manager'>
-}) {
-  const { analysis, error, busy, onNext, onReset, apiT, t } = props
-  const level = compatibilityLevel(analysis.compatibility)
-  const scoreKey = compatibilityScoreKey(level)
-  /** 结构化原因 → 可渲染解释项（老宿主未回传 reasons → 空数组：不编原因，只显示评分） */
-  const notes = compatibilityNotes(analysis.compatibilityReasons)
-  return (
-    <div className={css.viewBody}>
-      <SectionTitle title={t('import.compatibility.title')} tooltip={t('import.compatibility.hint')} />
-      <div className={css.statRow}>
-        <Badge kind={compatibilityBadgeKind(level)}>
-          {t('import.compatibility.score', { score: t(scoreKey) })}
-        </Badge>
-        <Badge kind="info">{t('import.compatibility.sections', { count: String(analysis.sectionsInZip.length) })}</Badge>
-        <Badge kind="info">{t('import.compatibility.plugins', { installed: String(analysis.pluginSummary.installed), toInstall: String(analysis.pluginSummary.toInstall) })}</Badge>
-        {analysis.pathIssues.length > 0 && <Badge kind="warn">{t('import.compatibility.paths', { count: String(analysis.pathIssues.length) })}</Badge>}
-        {analysis.secretCount > 0 && <Badge kind="warn">{t('import.compatibility.secrets', { count: String(analysis.secretCount) })}</Badge>}
-        {analysis.encrypted && <Badge kind="error">🔒 {t('import.decrypt.badge')}</Badge>}
-      </div>
-      {analysis.warnings.length > 0 && (
-        <Banner kind="warn">
-          {analysis.warnings.map((w, i) => <div key={i}>{redact(w)}</div>)}
-        </Banner>
-      )}
-      {/* 可执行文件清单（T2）：warnings 不再逐条重复那句说明，改由本块折叠呈现总数 + 分区明细 */}
-      <ExecutableEntriesBlock analysis={analysis} t={t} />
-      {/* 来源与判定依据（2026-09）：把「为什么是这个评分」摊开 —— 此前只有一档总分，
-          用户看到「部分兼容」也不知道该处理什么。source/target 与 reasons 由 core 同源回传；
-          reasons 里的平台/版本字符串来自**包内**，渲染前必须过 redact()（B1 教训）。 */}
-      {(analysis.source !== undefined || notes.length > 0) && (
-        <Card>
-          <div className={css.groupHeader}>
-            <span className={css.groupLabel}>{t('import.source.title')}</span>
-            <span className={css.statusSpacer} />
-          </div>
-          <div className={css.statRow + ' ' + css.statRowWrap}>
-            {analysis.source !== undefined && (
-              <Badge kind="info">
-                {t('import.source.dsh', {
-                  source: analysis.source.dshVersion,
-                  target: analysis.target?.dshVersion ?? '?',
-                })}
-              </Badge>
-            )}
-            {analysis.source !== undefined && analysis.target !== undefined && (
-              <Badge kind={analysis.source.platform === analysis.target.platform ? 'info' : 'warn'}>
-                {t('import.source.platform', { source: analysis.source.platform, target: analysis.target.platform })}
-              </Badge>
-            )}
-            {analysis.source !== undefined && (
-              <Badge kind="info">{t('import.source.schema', { version: String(analysis.source.schemaVersion) })}</Badge>
-            )}
-          </div>
-          {notes.length > 0 && (
-            <>
-              <div className={css.groupLabel}>{t('import.source.reasons')}</div>
-              <ul className={css.reportList}>
-                {notes.map((note, i) => (
-                  <li key={note.key + '-' + String(i)}>{redact(t(note.key, note.params))}</li>
-                ))}
-              </ul>
-            </>
-          )}
-        </Card>
-      )}
-
-      {/* 备份包含的分区（两列网格；与总览「分区构成」同模式） */}
-      <Card>
-        <div className={css.groupHeader}>
-          <span className={css.groupLabel}>{t('import.compatibility.sectionsTitle')}</span>
-          <span className={css.statusSpacer} />
-        </div>
-        <div className={css.sectionGrid}>
-          {analysis.sectionsInZip.map((s) => (
-            <div key={s} className={css.sectionRow}>
-              <span className={css.sectionName}>{sectionLabel(s, t)}</span>
-            </div>
-          ))}
-        </div>
-      </Card>
-      {busy && <Banner kind="info">{t('import.compatibility.planning')}</Banner>}
-      {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
-      <div className={css.actionRow}>
-        <Button variant="ghost" onClick={onReset} disabled={busy}>{t('import.select.reselect')}</Button>
-        <Button variant="primary" onClick={onNext} loading={busy}>{t('common.next')}</Button>
-      </div>
-    </div>
-  )
-}
-
 
 /** 预览步第 1 页：迁移前咨询（只读结论 + 依据）。 */
 function ContentSelectStage(props: {
@@ -315,8 +144,7 @@ function ContentSelectStage(props: {
           />
         </Card>
       )}
-      <div className={css.actionRow}>
-        <Button variant="ghost" onClick={onReset}>{t('import.select.reselect')}</Button>
+      <PageFooter leading={<Button variant="ghost" onClick={onReset}>{t('common.back')}</Button>}>
         {/* 阻断态下「下一步」不再是导航，而是「按新处置重新生成计划」——同一个动作，
             但按钮文案必须说清楚，否则用户会以为点了它会带着 abort 继续往下走。 */}
         <Button
@@ -327,113 +155,7 @@ function ContentSelectStage(props: {
         >
           {sessionFormatBlocked ? t('import.sessionFormat.retryPlan') : t('common.next')}
         </Button>
-      </div>
-    </div>
-  )
-}
-
-/** 解锁整体加密备份容器（phase=decrypt-archive）。 */
-function ImportingStep(props: {
-  progress: RunProgress | null
-  isPluginInstall: boolean
-  skipRequested: boolean
-  running: boolean
-  error: string | null
-  errors: string[]
-  onSkip: () => void
-  onRetry: () => void
-  apiT: UiT
-  t: TranslateNS<'config-manager'>
-}) {
-  const { progress, isPluginInstall, skipRequested, running, error, errors, onSkip, onRetry, apiT, t } = props
-  const logLines = progress?.log ?? []
-  return (
-    <div className={css.viewBody}>
-      <ProgressBar event={progress} active t={apiT} />
-      <ImportLogPanel lines={logLines} t={t} />
-      {isPluginInstall && (
-        <div className={css.actionRow}>
-          <Button variant="ghost" onClick={onSkip}>
-            {t('import.skipCurrent')}
-          </Button>
-        </div>
-      )}
-      {/* 进度与阶段由 ProgressBar + 日志面板表达（原来的「正在导入…（可能需要几分钟，请勿关闭页面）」
-          只是在同屏把进度再说一遍）；跳过是**另一个动作的状态**，仍单独给一行。 */}
-      {skipRequested && <div className={css.hint}>{t('import.skipPending')}</div>}
-      {/* P0-8：失败后（running=false）必须给出重试入口 —— 与 ExportView 的
-          ErrorBanner(onRetry) 对齐，并保留执行中不暴露重试（避免重复启动 run）。
-          正常路径下向导已把 step 退回确认页（那里也有重试按钮），这里是兜底。 */}
-      {error !== null && (
-        <ErrorBanner
-          error={error}
-          onRetry={running ? undefined : onRetry}
-          retrying={running}
-          t={apiT}
-        />
-      )}
-      <ErrorList errors={errors} />
-    </div>
-  )
-}
-
-/**
- * 结果页（step=result）：固定操作栏（完成 / 重试）+ 可滚动的正文。
- * 正文独占 `.resultScroll`、操作栏 `.resultFooter` 不参与收缩 —— 否则报告卡
- * （`overflow:hidden` 的 flex 项）被挤压后会把「完成」裁掉（用户报告）。详见 CSS 注释。
- */
-function ResultStep(props: {
-  result: ImportResult
-  plan: ImportPlan | null
-  retryable: number
-  running: boolean
-  excludedCount: number
-  error: string | null
-  onReset: () => void
-  onRetry: () => void
-  apiT: UiT
-  t: TranslateNS<'config-manager'>
-}) {
-  const { result, plan, retryable, running, excludedCount, error, onReset, onRetry, apiT, t } = props
-  return (
-    <div className={css.viewBody}>
-      <SectionTitle title={t('report.import.title')} />
-      <div className={css.resultScroll}>
-        {excludedCount > 0 && (
-          <Banner kind="info">{t('import.excludedByUser', { count: String(excludedCount) })}</Banner>
-        )}
-        <ReportView
-          kind="import"
-          importResult={result}
-          // F-01：必须显式传 t —— ReportView 的 t 是**必传** prop（类型强制；t3 已移除 zhUiT 缺省，
-          // 不传即编译失败），英文界面下报告正文才不会恒为中文
-          t={apiT}
-          // UI-08：分区显示名只经 section-labels 的单一映射（不再让用户看见 pluginFiles 这类适配器 id）
-          sectionLabel={sectionLabeler(t)}
-        />
-        {/* P0-①/P2-⑪：导入后收尾清单（重启生效项 / 补录凭据 / 失败可重试项），替代单行 needsRestart Banner */}
-        <NextStepsCard plan={plan} result={result} t={t} />
-        <ImportGapsPanel plan={plan} t={apiT} />
-        {/* P0-8：失败后同样给出重试入口（仅当确有可重试项，避免触发「没有可重试的项」）。
-            下方操作栏的「重试」按钮已覆盖同一语义，这里让错误横幅也可直接重试。 */}
-        {error !== null && (
-          <ErrorBanner
-            error={error}
-            onRetry={!running && retryable > 0 ? onRetry : undefined}
-            retrying={running}
-            t={apiT}
-          />
-        )}
-      </div>
-      <div className={`${css.actionRow} ${css.resultFooter}`}>
-        {retryable > 0 && (
-          <Button disabled={running} onClick={onRetry}>
-            {t('import.retrySkipped', { count: String(retryable) })}
-          </Button>
-        )}
-        <span className={css.statusSpacer} />
-        <Button variant="primary" onClick={onReset}>{t('import.done')}</Button>
-      </div>
+      </PageFooter>
     </div>
   )
 }
@@ -447,6 +169,8 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     progress,
     error,
     uploading,
+    uploadPercent,
+    uploadDone,
     running,
     rollbackOnError,
     conflictCollector,
@@ -468,6 +192,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     onPickFile,
     cancelPick,
     goPreview,
+    backToCompatibility,
     planning,
     enterConflicts,
     finishConflicts,
@@ -505,52 +230,104 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
   // P3：逐会话比对事实（口径全在纯函数里；null = 没比对过，确认页整块不渲染）
   const sessionCompareFacts = sessionCompareFactsFromAnalysis(imp.analysis)
 
+  // 计算当前渲染视图的唯一 key 与顺序，驱动步骤切换时的方向性滑入动效
+  const viewMeta: { key: string; order: number } = shouldRenderSelect(step, phase)
+    ? { key: 'select', order: 0 }
+    : phase === 'decrypt-archive'
+      ? { key: 'decrypt-archive', order: 1 }
+      : step === 'analyzing'
+        ? { key: 'analyzing', order: 2 }
+        : step === 'compatibility'
+          ? { key: 'compatibility', order: 3 }
+          : step === 'preview' && phase === 'preview'
+            ? (previewStage === 'consult' ? { key: 'preview:consult', order: 4 } : { key: 'preview:select', order: 5 })
+            : phase === 'conflicts' && step === 'preview'
+              ? { key: 'conflicts', order: 6 }
+              : phase === 'path-mapping' && step === 'preview'
+                ? { key: 'path-mapping', order: 7 }
+                : phase === 'secrets' && step === 'preview'
+                  ? { key: 'secrets', order: 8 }
+                  : phase === 'confirm' && step === 'preview'
+                    ? { key: 'confirm', order: 9 }
+                    : step === 'importing'
+                      ? { key: 'importing', order: 10 }
+                      : { key: 'result', order: 11 }
+  const transitionRef = useRef<{ key: string; order: number; dir: 'forward' | 'backward' | 'none' }>({
+    key: viewMeta.key,
+    order: viewMeta.order,
+    dir: 'none',
+  })
+  // 同一视图 key 后续重渲染（如 consultLoading / planning 状态变化）必须保持同一 data-dir，
+  // 否则 animation-name 从 forward 切回 none 会让已挂载节点重新从 opacity:0 闪播一次。
+  if (transitionRef.current.key !== viewMeta.key) {
+    const dir: 'forward' | 'backward' | 'none' =
+      viewMeta.order > transitionRef.current.order
+        ? 'forward'
+        : viewMeta.order < transitionRef.current.order
+          ? 'backward'
+          : 'none'
+    transitionRef.current = { key: viewMeta.key, order: viewMeta.order, dir }
+  }
+  const enterDir = transitionRef.current.dir
+
+  const wrapStep = (node: JSX.Element): JSX.Element => (
+    <div className={css.wizardStepStage}>
+      <div key={viewMeta.key} className={css.wizardStepEnter} data-dir={enterDir}>
+        {node}
+      </div>
+    </div>
+  )
+
   /* ---------- 各步骤渲染 ---------- */
 
   // decrypt-archive（解锁整体加密容器）发生在任何分析之前（step 仍可能是 select）：
   // shouldRenderSelect 保证此时渲染解锁页而非文件选择页（import-decrypt-archive-render 回归）。
   if (shouldRenderSelect(step, phase)) {
     // 换选模型：由 store 的 selectedFileName/uploading 推导（import-file-reselection）
-    return (
+    return wrapStep(
       <SelectStep
         fileInput={fileInput}
         selectModel={fileSelectModel(imp.selectedFileName, uploading)}
         uploading={uploading}
+        uploadPercent={uploadPercent}
+        uploadDone={uploadDone}
         error={error}
         onCancel={cancelPick}
         onPickFile={(file) => { void onPickFile(file) }}
         onReset={resetWizard}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
   if (step === 'analyzing') {
-    return (
+    return wrapStep(
       <AnalyzingStep
         progress={progress}
         error={error}
         errors={imp.errors}
         onReset={resetWizard}
         apiT={api.t}
-      />
+      />,
     )
   }
 
   if (step === 'compatibility') {
     const analysis = imp.analysis
     if (analysis === null) return null
-    return (
+    return wrapStep(
       <CompatibilityStep
         analysis={analysis}
+        itemCount={importItemCount(imp.plan)}
+        sizeBytes={imp.selectedSize}
         error={error}
         busy={planning}
         onNext={() => { void goPreview() }}
         onReset={resetWizard}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
@@ -569,19 +346,19 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
      * 才进入「选择要导入的内容」。因此这里把咨询卡从内容选择页挪出来。
      */
     if (previewStage === 'consult') {
-      return (
+      return wrapStep(
         <ConsultStage
           consultLoading={consultLoading}
           consultReport={consultReport}
           error={error}
           onNext={() => { setPreviewStage(importPreviewStageAfter('next', previewStage)) }}
-          onReset={resetWizard}
+          onReset={backToCompatibility}
           apiT={api.t}
           t={t}
-        />
+        />,
       )
     }
-    return (
+    return wrapStep(
       <ContentSelectStage
         summary={summary}
         rebaseNotices={importBasePathNotices(imp.plan)}
@@ -604,10 +381,10 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
           if (next === 'conflicts') enterConflicts()
         }}
         onRetryPlan={() => { void goPreview() }}
-        onReset={resetWizard}
+        onReset={() => { setPreviewStage(importPreviewStageAfter('back', previewStage)) }}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
@@ -616,7 +393,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
   // 无反应——confirm 页一直挡着，要回退一步才露出结果）。
   // 解密容器阶段（decrypt-archive）：发生在任何分析之前（step 可能仍是 select）。
   if (phase === 'decrypt-archive') {
-    return (
+    return wrapStep(
       <DecryptArchiveStep
         password={archivePassword}
         onPasswordChange={(next) => {
@@ -629,13 +406,13 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onReset={resetWizard}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
   if (phase === 'conflicts' && step === 'preview') {
     if (conflictCollector === null || imp.plan === null) return null
-    return (
+    return wrapStep(
       <ConflictsStage
         collector={conflictCollector}
         onChanged={() => {
@@ -647,12 +424,12 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onBack={() => { setPhase('preview') }}
         onNext={finishConflicts}
         t={t}
-      />
+      />,
     )
   }
 
   if (phase === 'path-mapping' && step === 'preview') {
-    return (
+    return wrapStep(
       <PathMappingStage
         issues={applicableIssues}
         mappings={pathMappings}
@@ -663,14 +440,14 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onNext={finishPathMapping}
         t={t}
         api={api}
-      />
+      />,
     )
   }
 
   if (phase === 'secrets' && step === 'preview') {
     // 加密备份：解密已覆盖的凭据（decryptRefs）由备份密码恢复，不再要求补录
     // Phase 2：只补录**仍会导入**的凭据 —— 用户取消的插件不该再索要它的密钥
-    return (
+    return wrapStep(
       <SecretsStage
         missing={pendingSecretRequests(selectedPlan, decryptRefs)}
         value={secretInputs}
@@ -678,7 +455,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onBack={() => { setPhase('preview') }}
         onNext={finishSecrets}
         t={t}
-      />
+      />,
     )
   }
 
@@ -687,7 +464,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
      * UI-14：确认页是最后一道闸门，必须能核对「将导入什么」——
      * 口径与选择器 footer **同源**（同一个 pickerSummary + 同一份 selectionNodes/selectionValue）。
      */
-    return (
+    return wrapStep(
       <ConfirmStage
         rollbackOnError={rollbackOnError}
         onRollbackChange={(v) => {
@@ -711,14 +488,14 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onExecute={() => { void execute() }}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
   if (step === 'importing') {
     // 执行日志与跳过按钮的判定已下沉（ui/import-wizard.ts）：
     // 跳过 = 宿主 kill 该插件子进程 + 清理半装状态 → 该项标记 user-skipped → 继续其余项。
-    return (
+    return wrapStep(
       <ImportingStep
         progress={progress}
         isPluginInstall={isSkippablePluginInstall(progress?.detail, running, imp.skipRequested)}
@@ -730,7 +507,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onRetry={() => { void execute() }}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 
@@ -740,7 +517,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
     // 重试：只重跑「失败 + 用户跳过」的项（ReportView 内联报告已有明细）。
     // plan 传**裁剪后的子计划**：收尾清单（需重启 / 需补录）只列本次真的导入的项 ——
     // 整份计划会让用户看到自己取消掉的分区。
-    return (
+    return wrapStep(
       <ResultStep
         result={result}
         plan={selectedPlan}
@@ -752,7 +529,7 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         onRetry={() => { void execute({ retry: true }) }}
         apiT={api.t}
         t={t}
-      />
+      />,
     )
   }
 

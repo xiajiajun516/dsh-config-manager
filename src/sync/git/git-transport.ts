@@ -48,7 +48,7 @@ import { SECTION_FILE_PREFIXES } from '../../schema/config.ts';
 import type { FilesSection, SectionData, SectionId } from '../../schema/types.ts';
 import { zhMsg } from '../../core/messages.ts';
 import type { MsgFunc } from '../../core/messages.ts';
-import { withWorkdirLock, WorkdirLockError } from '../../utils/workdir-lock.ts';
+import { withWorkdirLock, WorkdirLockError, type WorkdirLockHolder } from '../../utils/workdir-lock.ts';
 import { fastForwardFetchArgs, fastForwardMergeArgs, isMissingRemoteRefError, parseCurrentBranch } from '../../utils/git-fast-forward.ts';
 
 /** git 命令执行结果（code ≠ 0 = git 命令失败/退出非零） */
@@ -89,6 +89,43 @@ export interface GitWorkDirFacts {
    * 只有 detail 自检时给出；无远端跟踪分支 / 读不出 → null。
    */
   remoteSnapshots: number | null;
+  /**
+   * 未上行的本地提交清单（F-2，2026-12-11）：`ahead` 只说「有几个」，用户要签字的是「哪些」——
+   * `reclone` 会**丢弃**这些提交，而 `recloneConfirmMessage` 只警告「会被丢弃」，不给内容。
+   *
+   * 口径（与 `ahead` 严格同源）：`HEAD` 可达、任何远端跟踪引用都不可达的提交，最多 5 条，
+   * 只读本地对象库（`git log`，不发网络）。因此：
+   *  - 只在 detail 自检、且 `ahead > 0` 时才跑那条命令（`ahead === 0` 时零调用，不白开进程）；
+   *  - `ahead` 读不出 → null；`ahead > 0` 但 `git log` 失败 → null（读不出 ≠ 没有）；
+   *  - `ahead === 0` → `[]`（确知为空）；非 detail 自检 → null（未查询，不是「没有」）。
+   */
+  commits: readonly GitWorkDirCommit[] | null;
+  /**
+   * 工作副本当前被谁占着（SYNC-LOCK-08 B）。**非 null 时上面的字段全部不可信** ——
+   * 这次自检根本没拿到锁，一条 git 命令都没跑，`exists:false` 只代表「没读到」。
+   *
+   * 为什么把它做成字段而不是抛错：忙是**状态**不是故障。状态接口拿它说「另一个实例正在同步，
+   * 档案 X、pid Y、已经干了 Z 秒」，比一句「git 命令失败」有用得多，也不会把首页拖成 503。
+   */
+  busy?: GitWorkDirBusy;
+}
+
+/** 工作副本 busy 的身份（只读自检遇到等锁超时时给出）。 */
+export interface GitWorkDirBusy {
+  readonly pid: number | null;
+  /** 档案标识：`scopeDir` 末段，`.../sync` → `web`，`.../sync-profiles/<name>` → `<name>` */
+  readonly profile: string | null;
+  readonly op: string | null;
+  /** 持锁开始时刻（毫秒时间戳）；旧格式锁文件读不出 → null */
+  readonly startedAtMs: number | null;
+  /** 本次自检等锁等了多久（毫秒） */
+  readonly waitedMs: number;
+}
+
+/** 一条未推提交：`sha` 是短 sha（`%h`），`subject` 是提交标题首行。 */
+export interface GitWorkDirCommit {
+  sha: string;
+  subject: string;
 }
 
 /**
@@ -111,6 +148,17 @@ const INSPECT_FACTS_TTL_MS = 10_000;
 const inspectFactsCache = new Map<string, { at: number; detail: boolean; facts: GitWorkDirFacts }>();
 
 /**
+ * 未推提交清单的最大条数（F-2，2026-12-11）。
+ *
+ * 为什么封顶 5 条：这张卡回答的是「`reclone` 会丢掉什么」，不是「我的全部历史」。
+ * 超过 5 条时界面写「另有 N 个未列出」——比截断后假装完整更诚实，也不让一张卡被历史撑长。
+ */
+const WORKDIR_COMMIT_LIST_MAX = 5;
+
+/** `git log` 的字段分隔符（U+001F）：提交标题里可能带空格，普通空格分隔会切错。 */
+const COMMIT_FIELD_SEP = '\u001f';
+
+/**
  * 只读自检等锁的上限（2026-10-27）。
  *
  * 为什么和写路径不同：写操作本来就该等（一次 push 十几秒是正常的），但自检挂在
@@ -119,6 +167,67 @@ const inspectFactsCache = new Map<string, { at: number; detail: boolean; facts: 
  * 缺省的 300 s：一次自动同步持锁就能让同步页每次打开都白等 10 s（真机 2026-10-27）。
  */
 const INSPECT_WORKDIR_LOCK_TIMEOUT_MS = 1_500;
+
+/** 身份字段缺失时的占位（中英通用，不落任何一种语言的词）。 */
+const UNKNOWN_FIELD = '—';
+
+/** `scopeDir` 末段 → 档案标识：`.../sync` 是 web 档案，`.../sync-profiles/<name>` 就是 `<name>`。 */
+function profileOfScopeDir(scopeDir: string | null): string | null {
+  if (scopeDir === null) return null;
+  const base = path.basename(scopeDir);
+  return base === 'sync' ? 'web' : base;
+}
+
+/** 毫秒 → 人类可读时长（`420ms` / `3.2s` / `1m20s`）：超时文案要报「等了多久」，不是一句「超时」。 */
+function formatDuration(ms: number): string {
+  const clamped = Math.max(0, Math.round(ms));
+  if (clamped < 1_000) return `${String(clamped)}ms`;
+  const seconds = clamped / 1_000;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${String(minutes)}m${String(Math.round(seconds - minutes * 60))}s`;
+}
+
+/** `sync.git.workdirBusy` 的占位实参：把「谁在占、占哪个档案、等了多久、对方干了多久」都填上。
+ *  导出仅为单测（文案身份是 A 的验收点，必须能直接断言，不靠间接路径）。 */
+export function busyMessageParams(workDir: string, err: WorkdirLockError): Record<string, string> {
+  const holder: WorkdirLockHolder | null = err.holder;
+  const startedAtMs = holder?.startedAt == null ? Number.NaN : Date.parse(holder.startedAt);
+  const elapsedMs = Number.isNaN(startedAtMs) ? null : Date.now() - startedAtMs;
+  return {
+    dir: workDir,
+    profile: profileOfScopeDir(holder?.scopeDir ?? null) ?? UNKNOWN_FIELD,
+    pid: holder?.pid == null ? UNKNOWN_FIELD : String(holder.pid),
+    op: holder?.op ?? UNKNOWN_FIELD,
+    waited: formatDuration(err.waitedMs),
+    elapsed: elapsedMs === null ? UNKNOWN_FIELD : formatDuration(elapsedMs),
+  };
+}
+
+/** 等锁超时 → busy 形状的 facts（SYNC-LOCK-08 B）：忙是状态，不是故障。 */
+function busyWorkDirFacts(workDir: string, err: WorkdirLockError): GitWorkDirFacts {
+  const holder = err.holder;
+  const startedAtMs = holder?.startedAt == null ? Number.NaN : Date.parse(holder.startedAt);
+  return {
+    path: workDir,
+    // busy 时这些字段一条 git 命令都没跑过，一律取最保守值；界面必须优先看 `busy`。
+    exists: false,
+    origin: null,
+    pushUrl: null,
+    match: false,
+    ahead: null,
+    dirty: null,
+    remoteSnapshots: null,
+    commits: null,
+    busy: {
+      pid: holder?.pid ?? null,
+      profile: profileOfScopeDir(holder?.scopeDir ?? null),
+      op: holder?.op ?? null,
+      startedAtMs: Number.isNaN(startedAtMs) ? null : startedAtMs,
+      waitedMs: err.waitedMs,
+    },
+  };
+}
 
 /**
  * 工作副本布局身份的进程内缓存（key = workDir，值同 `readStoredSubdir()`，issue #131）。
@@ -208,15 +317,18 @@ const LATEST_REL = 'latest';
  * 内容没变 = 文件路径已存在 = 一个字都不写、也不进本次 diff。
  */
 const BLOBS_REL = 'blobs';
+/** v2 对象级同步根（与 v1 快照共生于同一工作副本；纳入 adopt 白名单与 sparse 面避免 v1/v2 互斥）。 */
+const OBJECTS_REL = 'objects';
 /**
- * 同步仓库（git 通道）顶层**只可能出现**这四个条目。issue #104 的 `adopt` 模式拿它当安全判据：
+ * 同步仓库（git 通道）顶层**只可能出现**这五个条目。issue #104 的 `adopt` 模式拿它当安全判据：
  * 远端分支的顶层出现别的名字 = 这不是本插件的同步仓库，合并它等于把别人的仓库内容搬进工作副本。
  * `latest/` 只是承认「这是本插件写的派生视图」（issue #141），读取路径一律不碰它。
+ * `objects/` 是 Sync v2 的对象根（P1-05），纳入后 v1 adopt 与 sparse clone 不再与 v2 冲突。
  *
  * 老版本客户端不知道 `latest/` ⇒ 只有在换仓库/远端历史重写时的 adopt 会 fail-closed 拒收
  * （docs/known-issues/known-limits.md 有记录）。
  */
-const ADOPT_ROOT_ALLOW = new Set<string>([SNAPSHOTS_REL, SNAPSHOTS_ENCRYPTED_REL, BLOBS_REL, LATEST_REL]);
+const ADOPT_ROOT_ALLOW = new Set<string>([SNAPSHOTS_REL, SNAPSHOTS_ENCRYPTED_REL, BLOBS_REL, LATEST_REL, OBJECTS_REL]);
 /**
  * 同步仓库只在这四个顶层目录里写内容 ⇒ partial clone 的 sparse-checkout 面与它同源（issue #122）。
  * 远端仓库比同步内容大几个数量级时（报告者现场：1.8 GB 仓库 / 6 MB 内容），全量 clone 与全量 fetch
@@ -776,7 +888,7 @@ export class GitTransport implements SyncTransport {
    *
    * 可重入：内层（ensureRepo/pullFromRemote/adoptRemoteHistory 等）不重复取锁。
    */
-  private async withWorkdir<T>(fn: () => Promise<T>, opts: { readonly?: boolean; lockTimeoutMs?: number } = {}): Promise<T> {
+  private async withWorkdir<T>(fn: () => Promise<T>, opts: { readonly?: boolean; lockTimeoutMs?: number; propagateBusy?: boolean } = {}): Promise<T> {
     try {
       if (this.workdirLockDepth > 0) {
         this.workdirLockDepth += 1;
@@ -801,7 +913,12 @@ export class GitTransport implements SyncTransport {
         // 等锁超时 = 别人正在同步（另一个 DSH 实例 / 另一个同步任务），不是通道故障：
         // 给可操作文案并标记 retryable，别让它伪装成「git 命令失败」。
         if (err instanceof WorkdirLockError) {
-          throw new GitTransportError(this.msg('sync.git.workdirBusy', { dir: this.o.workDir }), { kind: 'conflict', retryable: true });
+          // 只读自检要的是「状态」不是「错误」：原样交回去，由调用方转成 busy 结果（SYNC-LOCK-08 B）。
+          if (opts.propagateBusy === true) throw err;
+          throw new GitTransportError(
+            this.msg('sync.git.workdirBusy', busyMessageParams(this.o.workDir, err)),
+            { kind: 'conflict', retryable: true },
+          );
         }
         throw err;
       }
@@ -1072,10 +1189,20 @@ export class GitTransport implements SyncTransport {
     }
     // 只读命令也要排队：与并发的 fetch/checkout 交错会让 status/rev-list 读到半更新状态。
     // 但排队必须有界（短上限）：拿不到锁就报「工作副本忙」，绝不把状态接口拖进 300 s 的等待。
-    const facts = await this.withWorkdir(() => this.inspectWorkDirLocked(opts), {
-      readonly: true,
-      lockTimeoutMs: INSPECT_WORKDIR_LOCK_TIMEOUT_MS,
-    });
+    //
+    // SYNC-LOCK-08 B：拿不到锁**不再抛错** —— 忙是状态。`propagateBusy` 让锁错误原样冒上来，
+    // 在这里转成 `busy` 形状的 facts（含 holder 身份），状态接口据此说「谁在占」，而不是 503。
+    let facts: GitWorkDirFacts;
+    try {
+      facts = await this.withWorkdir(() => this.inspectWorkDirLocked(opts), {
+        readonly: true,
+        lockTimeoutMs: INSPECT_WORKDIR_LOCK_TIMEOUT_MS,
+        propagateBusy: true,
+      });
+    } catch (err) {
+      if (err instanceof WorkdirLockError) return busyWorkDirFacts(this.o.workDir, err);
+      throw err;
+    }
     const prev = inspectFactsCache.get(key);
     if (detail || prev === undefined || !prev.detail) {
       inspectFactsCache.set(key, { at: Date.now(), detail, facts });
@@ -1086,7 +1213,7 @@ export class GitTransport implements SyncTransport {
   private async inspectWorkDirLocked(opts: { detail?: boolean } = {}): Promise<GitWorkDirFacts> {
     const fsx = createSnapshotFs();
     if (!(await fsx.exists(path.join(this.o.workDir, '.git')))) {
-      return { path: this.o.workDir, exists: false, origin: null, pushUrl: null, match: false, ahead: null, dirty: null, remoteSnapshots: null };
+      return { path: this.o.workDir, exists: false, origin: null, pushUrl: null, match: false, ahead: null, dirty: null, remoteSnapshots: null, commits: null };
     }
     const originRes = await this.runGit(['remote', 'get-url', 'origin'], { allowNonZero: true });
     const origin = originRes.code === 0 ? originRes.stdout.trim() : '';
@@ -1095,11 +1222,16 @@ export class GitTransport implements SyncTransport {
     let ahead: number | null = null;
     let dirty: boolean | null = null;
     let remoteSnapshots: number | null = null;
+    let commits: GitWorkDirCommit[] | null = null;
     if (opts.detail === true) {
       // 未上行的本地提交：HEAD 可达、但任何远端跟踪引用都不可达的提交数（无 upstream 也能算）
       const aheadRes = await this.runGit(['rev-list', '--count', 'HEAD', '--not', '--remotes'], { allowNonZero: true });
       const parsed = aheadRes.code === 0 ? Number.parseInt(aheadRes.stdout.trim(), 10) : Number.NaN;
       ahead = Number.isFinite(parsed) ? parsed : null;
+      // F-2（2026-12-11）：条数不够 —— `reclone` 丢的是「哪些」，所以真要丢的时候得列出来。
+      // ahead === 0 ⇒ 确知为空（[]，不跑命令）；ahead 读不出 ⇒ null（不猜）；只有 ahead > 0 才发这条只读 git log。
+      if (ahead === 0) commits = [];
+      else if (ahead !== null) commits = await this.readAheadCommits();
       const statusRes = await this.runGit(['status', '--porcelain'], { allowNonZero: true });
       dirty = statusRes.code === 0 ? statusRes.stdout.trim() !== '' : null;
       // issue #104 建议 3：远端分支上到底有几个快照。只读 refs/remotes/origin/<branch>
@@ -1135,7 +1267,38 @@ export class GitTransport implements SyncTransport {
       ahead,
       dirty,
       remoteSnapshots,
+      commits,
     };
+  }
+
+  /**
+   * 未上行提交的清单（F-2）：`HEAD` 可达、任何远端跟踪引用都不可达的前 N 条。
+   *
+   * 为什么与 `ahead` 用同一组 `--not --remotes` 参数：两处口径必须能相互解释 —— 清单长度 ≤ ahead，
+   * 清单被截断时界面写「另有 N 个未列出」，N 就是 `ahead - 清单长度`。判据不同源会出现
+   * 「说有 2 个没推、列出 3 个」这种自相矛盾的卡片。
+   *
+   * 只读本地对象库：不发网络、不 fetch、不改任何引用。读失败返回 null（读不出 ≠ 没有）。
+   */
+  private async readAheadCommits(): Promise<GitWorkDirCommit[] | null> {
+    const res = await this.runGit(
+      ['log', `-n${String(WORKDIR_COMMIT_LIST_MAX)}`, `--format=%h${COMMIT_FIELD_SEP}%s`, 'HEAD', '--not', '--remotes'],
+      { allowNonZero: true },
+    );
+    if (res.code !== 0) return null;
+    const rows: GitWorkDirCommit[] = [];
+    for (const line of res.stdout.split('\n')) {
+      const trimmed = line.replace(/\r$/, '');
+      if (trimmed === '') continue;
+      const at = trimmed.indexOf(COMMIT_FIELD_SEP);
+      // 形状对不上就当这一行没解析出来（不把半行塞进清单，也不因此判整次读不出）
+      if (at <= 0) continue;
+      const sha = trimmed.slice(0, at).trim();
+      const subject = trimmed.slice(at + 1).trim();
+      if (sha === '') continue;
+      rows.push({ sha, subject });
+    }
+    return rows;
   }
 
   /**
@@ -1611,7 +1774,7 @@ export class GitTransport implements SyncTransport {
    * 任何一处漏加前缀都会让「写入 A、读取 B」（issue #131 的失败面）。
    */
   private syncDirs(): string[] {
-    return [this.relDir(SNAPSHOTS_REL), this.relDir(SNAPSHOTS_ENCRYPTED_REL), this.relDir(BLOBS_REL), this.relDir(LATEST_REL)];
+    return [this.relDir(SNAPSHOTS_REL), this.relDir(SNAPSHOTS_ENCRYPTED_REL), this.relDir(BLOBS_REL), this.relDir(LATEST_REL), this.relDir(OBJECTS_REL)];
   }
 
   private blobsDir(): string {

@@ -1,0 +1,19 @@
+/**
+ * 布局层统一出口（`common/layout/`）。
+ *
+ * 四件的依赖顺序：PageHeader → Toolbar → SectionCard（页面骨架三件套）→ RowList（列表形态）。
+ *
+ * 纪律：这四件**只准布局**（flex / grid / gap / 顺序），不写颜色、字号、控件尺寸、圆角 ——
+ * 那是 `config-manager.module.css` 里原子/复合类的职责（`css-layout-only-guard.test.ts` 守）。
+ * 样式仍只进 `src/client/config-manager.module.css`，类名走 CSS Modules。
+ */
+export { PageHeader } from './PageHeader.tsx'
+export type { PageHeaderProps } from './PageHeader.tsx'
+export { Toolbar } from './Toolbar.tsx'
+export type { ToolbarProps } from './Toolbar.tsx'
+export { SectionCard } from './SectionCard.tsx'
+export type { SectionCardProps } from './SectionCard.tsx'
+export { RowList } from './RowList.tsx'
+export type { RowListProps, RowListItem } from './RowList.tsx'
+export { PageFooter } from './PageFooter.tsx'
+export type { PageFooterProps } from './PageFooter.tsx'

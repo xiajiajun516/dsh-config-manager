@@ -24,7 +24,7 @@ import {
   validateCloudEndpoint, validateCloudForm, validateCloudPrefix, validateCloudRegion, validateGistForm,
   validateGistId, validateS3Form, DEFAULT_S3_PROVIDER, S3_PROVIDERS,
   // issue #79：工作副本自检 → 状态 / 入口判定
-  workdirStateKey, workdirStateBadgeKind, needsWorkdirRelink, canRecloneWorkdir, canAdoptWorkdir,
+  workdirStateKey, workdirStateBadgeKind, needsWorkdirRelink, canRecloneWorkdir, canAdoptWorkdir, workdirDetail,
   type SaveQueueState, type SyncChannelSettings, type SyncFormSnapshot,
 
 } from './sync-settings-view.ts'
@@ -572,6 +572,148 @@ test('issue #79：workdirStateKey —— 一致/不一致/未创建/读不出来
   assert.equal(workdirStateKey(workdirFacts({ exists: false })), 'workdir.missing')
   assert.equal(workdirStateKey({ error: 'git 不可用' }), 'workdir.unknown', '读不出来 ≠ 不存在')
   assert.equal(workdirStateKey({ error: 'git 不可用' }), 'workdir.unknown')
+})
+
+/**
+ * 2026-12-12 修（用户实测「明细弹窗里没有任何有用信息」）：
+ * 读不出时弹窗必须给**原因**，不许把 `workdir.unknown` 这句状态当 path / origin 的数据填两遍。
+ */
+test('workdirDetail —— 自检失败给原因（不是伪造事实），成功给事实，压根没有信息才 null', () => {
+  assert.equal(workdirDetail(undefined), null, '非 git 通道 / 未配置 → 调用方给一句兜底标签')
+
+  const ok = workdirDetail({ facts: { path: '/w', exists: true, origin: 'https://github.com/u/r.git' } })
+  assert.equal(ok?.kind, 'facts')
+  if (ok?.kind !== 'facts') throw new Error('unreachable')
+  assert.equal(ok.facts.path, '/w', 'facts 原样带出（调用方不再自己判 `in`）')
+
+  // 真机形态：宿主读不出时回的是 `{ error }`，压根没有 facts 字段
+  const failed = workdirDetail({ error: '工作副本正被另一项同步占用，请稍后重试' })
+  assert.equal(failed?.kind, 'unreadable')
+  if (failed?.kind !== 'unreadable') throw new Error('unreachable')
+  assert.equal(failed.reason, '工作副本正被另一项同步占用，请稍后重试', '原因必须原样带出（这是弹窗唯一的信息源）')
+
+  // 运行时漏洞：既没 facts 也没 error —— 仍然走 unreadable，reason=null 由界面回退兜底标签，
+  // **绝不**落进事实网格去渲染空的 path / origin。
+  const blank = workdirDetail({ facts: undefined } as { facts?: undefined })
+  assert.equal(blank?.kind, 'unreadable')
+  if (blank?.kind !== 'unreadable') throw new Error('unreachable')
+  assert.equal(blank.reason, null, '没有原因时给 null（界面回退 workdir.unknown，不出空白弹窗）')
+
+  assert.equal(workdirDetail({ error: '   ' })?.kind, 'unreadable', '空白 error 不当原因')
+  const whitespace = workdirDetail({ error: '   ' })
+  if (whitespace?.kind !== 'unreadable') throw new Error('unreachable')
+  assert.equal(whitespace.reason, null)
+})
+
+/**
+ * 2026-12-12 SYNC-DIAG-01：把诊断粒度并进同一个 `workdirDetail`（**不建第二个平行模块**）。
+ * 钉住：八类 stage 互斥、缺哪项列哪项、出口只指既有入口、两种「读不出」各有自己的键。
+ */
+const WD_PATH = 'D:\\Projects\\personal\\dsh-config-manager\\.data\\sync-workdir'
+const WD_ORIGIN = 'https://github.com/acme/cfg.git'
+
+const workdirDetailCases: [Parameters<typeof workdirDetail>[0], string][] = [
+  [{ error: undefined, facts: undefined } as { facts?: undefined; error?: undefined }, 'probe-pending'],
+  [{ error: 'git failed (code: EACCES)' }, 'probe-failed'],
+  [{ facts: { path: WD_PATH, exists: false, origin: null, match: false } }, 'workdir-missing'],
+  [{ facts: { path: WD_PATH } }, 'facts-incomplete'],
+  [{ facts: { exists: true, origin: WD_ORIGIN, match: true } }, 'facts-partial-path'],
+  [{ facts: { path: WD_PATH, exists: true, origin: null, match: true } }, 'facts-partial-origin'],
+  [{ facts: { path: WD_PATH, exists: true, origin: WD_ORIGIN, match: false } }, 'workdir-mismatch'],
+  [{ facts: { path: WD_PATH, exists: true, origin: WD_ORIGIN, match: true } }, 'workdir-ok'],
+]
+
+test('SYNC-DIAG-01：八类 stage 互斥且各有自己的判定（不把两种失败合成一句）', () => {
+  const stages = new Set<string>()
+  for (const [input, expected] of workdirDetailCases) {
+    const detail = workdirDetail(input)
+    assert.ok(detail !== null, '有 workDir 入参就必须给出分支: ' + expected)
+    assert.equal(detail.stage, expected, 'stage 判定与输入不符')
+    stages.add(detail.stage)
+  }
+  assert.equal(stages.size, workdirDetailCases.length, '八个 stage 必须两两不同（否则又合并成同一句）')
+})
+
+test('SYNC-DIAG-01：两种「读不出」各有自己的键，绝不回落成状态标签', () => {
+  const pending = workdirDetail({ facts: undefined } as { facts?: undefined })
+  const failed = workdirDetail({ error: '工作副本正被另一项同步占用' })
+  if (pending?.kind !== 'unreadable' || failed?.kind !== 'unreadable') throw new Error('unreachable')
+  assert.equal(pending.stage, 'probe-pending')
+  assert.equal(failed.stage, 'probe-failed')
+  assert.equal(pending.reasonKey, 'workdir.diag.pendingReason')
+  assert.equal(failed.reasonKey, 'workdir.reason')
+  assert.notEqual(pending.reasonKey, failed.reasonKey, '两种「读不出」必须给不同的文案键')
+  assert.notEqual(pending.reasonKey, 'workdir.unknown')
+  assert.notEqual(failed.reasonKey, 'workdir.unknown')
+})
+
+test('SYNC-DIAG-01：缺哪一项就列哪一项（missing 只列事实字段，不拿「没有错误码」凑数）', () => {
+  const noPath = workdirDetail({ facts: { exists: true, origin: WD_ORIGIN, match: true } })
+  const noOrigin = workdirDetail({ facts: { path: WD_PATH, exists: true, origin: null, match: true } })
+  const whole = workdirDetail({ facts: { path: WD_PATH, exists: true, origin: WD_ORIGIN, match: true } })
+  const gone = workdirDetail({ facts: { path: WD_PATH, exists: false } })
+  if (noPath?.kind !== 'facts' || noOrigin?.kind !== 'facts' || whole?.kind !== 'facts' || gone?.kind !== 'facts') {
+    throw new Error('unreachable')
+  }
+  assert.deepEqual(noPath.fields.missing, ['path'])
+  assert.equal(noPath.fields.path, null)
+  assert.equal(noPath.fields.origin, WD_ORIGIN)
+  assert.deepEqual(noOrigin.fields.missing, ['origin'])
+  assert.equal(noOrigin.fields.origin, null)
+  assert.equal(noOrigin.fields.path, WD_PATH)
+  assert.deepEqual(whole.fields.missing, [], '字段齐全时不得报缺')
+  assert.deepEqual(gone.fields.missing, ['origin'], '未创建时 origin 读不到，如实列出')
+})
+
+test('SYNC-DIAG-01：出口只指既有入口（重试探测 / 重指向仓库地址），不发明按钮', () => {
+  const pending = workdirDetail({ facts: undefined } as { facts?: undefined })
+  const failed = workdirDetail({ error: 'boom' })
+  const partial = workdirDetail({ facts: { path: WD_PATH, exists: true, origin: null, match: true } })
+  const mismatch = workdirDetail({ facts: { path: WD_PATH, exists: true, origin: WD_ORIGIN, match: false } })
+  const missing = workdirDetail({ facts: { path: WD_PATH, exists: false } })
+  const ok = workdirDetail({ facts: { path: WD_PATH, exists: true, origin: WD_ORIGIN, match: true } })
+  for (const detail of [pending, failed, partial, missing, ok, mismatch]) {
+    assert.ok(detail !== null)
+    if (detail.nextStep.entry === 'none') {
+      assert.equal(detail.nextStep.key, null)
+      continue
+    }
+    assert.ok(
+      detail.nextStep.key === 'workdir.retryProbe' || detail.nextStep.key === 'workdir.relink',
+      '出口键必须是既有入口: ' + String(detail.nextStep.key),
+    )
+  }
+  if (pending?.kind !== 'unreadable' || failed?.kind !== 'unreadable') throw new Error('unreachable')
+  assert.deepEqual(pending.nextStep, { entry: 'retryProbe', key: 'workdir.retryProbe', hintKey: 'workdir.unreadableHint' })
+  assert.deepEqual(failed.nextStep.hintKey, 'workdir.unreadableHint', '日志排查走既有长文案')
+  if (partial?.kind !== 'facts') throw new Error('unreachable')
+  assert.equal(partial.nextStep.entry, 'retryProbe', '字段没读全 → 就地重探')
+  if (mismatch?.kind !== 'facts') throw new Error('unreachable')
+  assert.deepEqual(mismatch.nextStep, { entry: 'relink', key: 'workdir.relink', hintKey: null })
+  if (missing?.kind !== 'facts') throw new Error('unreachable')
+  assert.deepEqual(missing.nextStep, { entry: 'none', key: null, hintKey: null }, '还没有副本时不给破坏性出口')
+})
+
+test('SYNC-DIAG-01：展示副本过 redact，facts 原文不动（远端 URL 的 userinfo 不得出现在界面）', () => {
+  const secret = 'ghp_AbCdEf1234567890abcdef'
+  const url = 'https://oauth2:' + secret + '@github.com/acme/cfg.git'
+  const detail = workdirDetail({ facts: { path: url, exists: true, origin: url, match: true } })
+  if (detail?.kind !== 'facts') throw new Error('unreachable')
+  assert.equal(detail.facts.path, url, 'facts 原样带出（诊断函数不改数据源）')
+  assert.ok(detail.fields.path !== null && !detail.fields.path.includes(secret), '路径展示副本必须掩码')
+  assert.ok(detail.fields.origin !== null && !detail.fields.origin.includes(secret), 'origin 展示副本必须掩码')
+  assert.ok(!JSON.stringify(detail.fields).includes(secret), '整个展示结构里都不得含凭据')
+
+  const failed = workdirDetail({ error: 'fatal: unable to access ' + url + ' token=sk-live-abcdefghijklmn' })
+  if (failed?.kind !== 'unreadable') throw new Error('unreachable')
+  assert.ok(failed.reason !== null && !failed.reason.includes(secret))
+  assert.ok(!failed.reason.includes('sk-live-abcdefghijklmn'))
+})
+
+test('SYNC-DIAG-01：facts 传了脏值（非对象）也退化成 unreadable，不抛异常', () => {
+  const detail = workdirDetail({ facts: 'oops' as unknown as Record<string, unknown> })
+  assert.equal(detail?.kind, 'unreadable')
+  assert.equal(detail?.stage, 'probe-pending')
 })
 
 test('issue #79：workdirStateBadgeKind —— 只有真的不一致才给警告色，未创建给 info', () => {

@@ -71,7 +71,8 @@ import type {
 } from '../core/session-health.ts';
 import { analyzeSessionHealth } from '../core/session-health.ts';
 import { sessionIdKey } from '../core/session-select.ts';
-import { findSyntheticCloserRun, parseSessionRowFacts, type SessionRowFacts } from './session-row-facts.ts';
+import { findSyntheticCloserRun, sessionRowFactsFromRecord, type SessionRowFacts } from './session-row-facts.ts';
+import { mapLimit } from './map-limit.ts';
 
 export { PROJECT_KEY_RE };
 
@@ -118,15 +119,29 @@ export interface SessionHealthScanResult {
   sessionsDirExists: boolean;
 }
 
-/** 一行已提交事件的事实（字段判据见 session-row-facts；本模块只再带上原始字节）。 */
-interface RowFacts extends SessionRowFacts {
-  /** 原始行字节（重复行判定用：字节相同才算「重复」） */
-  raw: string;
-}
+/** 并发上限：readdir/stat 偏元数据 I/O 可宽一些；scanUnit 含解压与 JSON 解析保持克制。 */
+const META_CONCURRENCY = 16;
+const SCAN_UNIT_CONCURRENCY = 8;
 
-/** 解析一行 JSON —— 委托 `session-row-facts` 的**唯一实现**（体检与修复计划必须同判据）。 */
-function parseRow(line: string): SessionRowFacts | null {
-  return parseSessionRowFacts(line);
+/** 单文件增量扫描缓存：按 `(mtimeNs, ctimeNs, size, ino)` 命中，未改动日志直接跳过读盘/解压/逐行解析。 */
+interface FileScanCacheEntry {
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  size: bigint;
+  ino: bigint;
+  withRows: boolean;
+  scan: LogScan;
+}
+const FILE_SCAN_CACHE_MAX = 4096;
+const fileScanCache = new Map<string, FileScanCacheEntry>();
+
+function setFileScanCache(absPath: string, entry: FileScanCacheEntry): void {
+  if (fileScanCache.has(absPath)) fileScanCache.delete(absPath);
+  else if (fileScanCache.size >= FILE_SCAN_CACHE_MAX) {
+    const oldest = fileScanCache.keys().next().value;
+    if (oldest !== undefined) fileScanCache.delete(oldest);
+  }
+  fileScanCache.set(absPath, entry);
 }
 
 /* ---------------- 工具生命周期：只从行文本证明的本地解析（T4） ---------------- */
@@ -170,16 +185,8 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value !== '';
 }
 
-/** 本地解析（只做生命周期判定所需的字段；JSON 解析失败 = undefined，调用方已按不可解析行计数）。 */
-function parseLifecycleRow(line: string, type: string): LifecycleRow | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
-  const rec = asRecord(parsed);
-  if (rec === undefined) return undefined;
+/** 从已解析的 JSON 对象提取生命周期事实（与 `sessionRowFactsFromRecord` 共用单次 `JSON.parse`）。 */
+function parseLifecycleRowFromRecord(rec: Record<string, unknown>, type: string): LifecycleRow {
   const data = asRecord(rec['data']);
   const row: LifecycleRow = { type };
   const turn = readCount(data?.['turn']);
@@ -447,11 +454,18 @@ interface RowScanResult {
   lifecycle: ToolLifecycleFacts;
 }
 
-/** 行档：解压各帧 → 逐行判定（只做能从字节证明的判定）。 */
+/** 行档：解压各帧 → 逐行判定（单次 JSON.parse + 流式比对重复行/seq 空洞，不留整份明文在内存）。 */
 function scanRows(frames: readonly { start: number; end: number }[], bytes: Uint8Array): RowScanResult {
-  const rows: RowFacts[] = [];
+  const closerRows: SessionRowFacts[] = [];
   const lifecycle = createLifecycleScan();
   let unparsable = 0;
+  // ① 字节相同且 seq 相同 → 重放族（同一 seq 被重写，重复的那份可零损失丢弃）
+  let duplicateRows = 0;
+  // ② seq 空洞（只在同一份日志内部判定；跨 generation 不连续是正常形态，不算空洞）
+  let seqGaps = 0;
+  let hasPrevious = false;
+  let previousSeq: number | undefined;
+  let previousRaw = '';
   for (const frame of frames) {
     let text: string;
     try {
@@ -462,49 +476,45 @@ function scanRows(frames: readonly { start: number; end: number }[], bytes: Uint
     }
     for (const line of text.split('\n')) {
       if (line.trim() === '') continue;
-      const facts = parseRow(line);
-      if (facts === null) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
         unparsable += 1;
         continue;
       }
-      const entry: RowFacts = { raw: line };
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        unparsable += 1;
+        continue;
+      }
+      const rec = parsed as Record<string, unknown>;
+      const facts = sessionRowFactsFromRecord(rec);
+      if (hasPrevious && facts.seq !== undefined && previousSeq === facts.seq && line === previousRaw) {
+        duplicateRows += 1;
+      }
+      if (facts.seq !== undefined && previousSeq !== undefined && facts.seq !== previousSeq && facts.seq > previousSeq + 1) {
+        seqGaps += 1;
+      }
+      hasPrevious = true;
+      previousSeq = facts.seq;
+      previousRaw = line;
+      const entry: SessionRowFacts = {};
       if (facts.type !== undefined) entry.type = facts.type;
-      if (facts.seq !== undefined) entry.seq = facts.seq;
       if (facts.turn !== undefined) entry.turn = facts.turn;
-      rows.push(entry);
+      closerRows.push(entry);
       const type = facts.type;
       if (type !== undefined && LIFECYCLE_ROW_TYPES.has(type)) {
-        const lifecycleRow = parseLifecycleRow(line, type);
-        if (lifecycleRow !== undefined) applyLifecycleRow(lifecycle, lifecycleRow);
+        applyLifecycleRow(lifecycle, parseLifecycleRowFromRecord(rec, type));
       }
     }
-  }
-  // ① 字节相同且 seq 相同 → 重放族（同一 seq 被重写，重复的那份可零损失丢弃）
-  let duplicateRows = 0;
-  // ② seq 空洞（只在同一份日志内部判定；跨 generation 不连续是正常形态，不算空洞）
-  let seqGaps = 0;
-  let previous: RowFacts | undefined;
-  let seenSeq = new Set<number>();
-  for (const row of rows) {
-    if (previous !== undefined && row.seq !== undefined && previous.seq === row.seq && row.raw === previous.raw) {
-      duplicateRows += 1;
-    }
-    if (row.seq !== undefined) {
-      if (previous?.seq !== undefined && row.seq !== previous.seq) {
-        if (row.seq > previous.seq + 1) seqGaps += 1;
-        // 回退的 seq（重放的另一形态）不计空洞：它已被重复行/重放族覆盖
-      }
-      seenSeq.add(row.seq);
-    }
-    previous = row;
   }
   // ③ 合成 closer 块：整块都是收尾类型且含 turn/end，且**后面还有行**（真实续写）
-  const syntheticCloser = detectSyntheticCloser(rows);
+  const syntheticCloser = detectSyntheticCloser(closerRows);
   return { unparsable, duplicateRows, seqGaps, syntheticCloser, lifecycle: finalizeLifecycleScan(lifecycle) };
 }
 
 /** 合成 closer 块探测 —— 委托 `session-row-facts.findSyntheticCloserRun` 的唯一实现（判据见其文件头）。 */
-function detectSyntheticCloser(rows: readonly RowFacts[]): boolean {
+function detectSyntheticCloser(rows: readonly SessionRowFacts[]): boolean {
   return findSyntheticCloserRun(rows) !== undefined;
 }
 
@@ -519,11 +529,31 @@ interface LogScan {
 async function scanLogFile(absPath: string, withRows: boolean): Promise<LogScan> {
   let bytes: Buffer;
   let sizeBytes: number;
+  let st: import('node:fs').BigIntStats;
   try {
-    const st = await fs.stat(absPath);
-    sizeBytes = st.size;
-    if (st.size > MAX_LOG_BYTES) {
-      return { structural: { ok: false, headerUnreadable: true, corruptReason: 'too-large' }, sizeBytes };
+    st = await fs.stat(absPath, { bigint: true });
+    sizeBytes = Number(st.size);
+    const cached = fileScanCache.get(absPath);
+    if (
+      cached !== undefined
+      && cached.mtimeNs === st.mtimeNs
+      && cached.ctimeNs === st.ctimeNs
+      && cached.size === st.size
+      && cached.ino === st.ino
+    ) {
+      if (!withRows) {
+        return {
+          structural: cached.scan.structural,
+          ...(cached.scan.header !== undefined ? { header: cached.scan.header } : {}),
+          ...(cached.scan.sizeBytes !== undefined ? { sizeBytes: cached.scan.sizeBytes } : {}),
+        };
+      }
+      if (cached.withRows) return cached.scan;
+    }
+    if (sizeBytes > MAX_LOG_BYTES) {
+      const tooLarge: LogScan = { structural: { ok: false, headerUnreadable: true, corruptReason: 'too-large' }, sizeBytes };
+      setFileScanCache(absPath, { mtimeNs: st.mtimeNs, ctimeNs: st.ctimeNs, size: st.size, ino: st.ino, withRows, scan: tooLarge });
+      return tooLarge;
     }
     bytes = await fs.readFile(absPath);
   } catch {
@@ -536,10 +566,12 @@ async function scanLogFile(absPath: string, withRows: boolean): Promise<LogScan>
     frames = scan.frames;
     tornTail = scan.tornStart !== undefined;
   } catch (error) {
-    return {
+    const corrupt: LogScan = {
       structural: { ok: false, corruptReason: error instanceof Error ? error.message : String(error) },
       sizeBytes,
     };
+    setFileScanCache(absPath, { mtimeNs: st.mtimeNs, ctimeNs: st.ctimeNs, size: st.size, ino: st.ino, withRows, scan: corrupt });
+    return corrupt;
   }
   const header = readLogHeaderFromBytes(bytes);
   const structural: SessionHealthInput['structural'] = {
@@ -551,6 +583,7 @@ async function scanLogFile(absPath: string, withRows: boolean): Promise<LogScan>
   const out: LogScan = { structural, sizeBytes };
   if (header !== undefined) out.header = header;
   if (withRows) out.rows = scanRows(frames, bytes);
+  setFileScanCache(absPath, { mtimeNs: st.mtimeNs, ctimeNs: st.ctimeNs, size: st.size, ino: st.ino, withRows, scan: out });
   return out;
 }
 
@@ -569,26 +602,26 @@ async function scanUnit(
   } catch {
     unreadable += 1;
   }
-  // 同一会话可能有多份 generation：体检以**最新的一份**为准（时间读不到则取字典序最后一份），
-  // 但目录里全部日志的字节都计入 sizeBytes —— 用户关心的是「这条会话占了多少盘」。
+  // 同一会话可能有多份 generation：体检以**最新的一份**（字典序最后一份）为准，
+  // 其余旧 generation 只需 stat 计入总字节，不再整文件读盘/帧扫描；选中那份也只读一遍。
   let totalBytes = 0;
   let picked: LogScan | undefined;
-  let pickedName: string | undefined;
-  for (const name of names) {
-    const scan = await scanLogFile(join(dir, name), false);
-    if (scan.sizeBytes !== undefined) totalBytes += scan.sizeBytes;
-    if (picked === undefined || name > (pickedName ?? '')) {
-      picked = scan;
-      pickedName = name;
+  if (names.length > 0) {
+    const pickedName = names[names.length - 1]!;
+    if (names.length > 1) {
+      const olderSizes = await Promise.all(
+        names.slice(0, -1).map(async (name) => {
+          try {
+            return (await fs.stat(join(dir, name))).size;
+          } catch {
+            return 0;
+          }
+        }),
+      );
+      for (const s of olderSizes) totalBytes += s;
     }
-  }
-  // 行档只对「被选中的那份」日志做（其余 generation 不重复解压）
-  if (withRows && pickedName !== undefined) {
-    const withRowScan = await scanLogFile(join(dir, pickedName), true);
-    if (withRowScan.sizeBytes !== undefined) {
-      totalBytes = totalBytes - (picked?.sizeBytes ?? 0) + withRowScan.sizeBytes;
-    }
-    picked = withRowScan;
+    picked = await scanLogFile(join(dir, pickedName), withRows);
+    if (picked.sizeBytes !== undefined) totalBytes += picked.sizeBytes;
   }
   const header = picked?.header;
   const structural = picked?.structural ?? { ok: false, headerUnreadable: true };
@@ -699,68 +732,56 @@ export async function scanSessionHealth(options: SessionHealthScanOptions): Prom
    * 的父对话在极端情形下被多报一次（保守方向），绝不会把「确知为空集」重新伪造成未知。
    */
   const knownIdsFromTraversal = new Set<string>();
-  // 第一趟：只数「同一会话 id 出现在几个 projectKey 目录」（重复 id 是启动级故障）
+  // 第一趟：并发列举每个 projectKey 目录一次，同时完成重复 id 统计与单元收集（避免重复 readdir）
   const idLocations = new Map<string, Set<string>>();
-  for (const projectKey of projectKeys) {
-    let dirs: string[] = [];
+  const projectListings = await mapLimit(projectKeys, META_CONCURRENCY, async (projectKey) => {
     try {
-      dirs = (await fs.readdir(join(sessionsDir, projectKey), { withFileTypes: true }))
-        .filter((e) => e.isDirectory()).map((e) => e.name);
+      const dirs = (await fs.readdir(join(sessionsDir, projectKey), { withFileTypes: true }))
+        .filter((e) => e.isDirectory()).map((e) => e.name).sort();
+      return { projectKey, dirs, unreadable: false };
     } catch {
+      return { projectKey, dirs: [] as string[], unreadable: true };
+    }
+  });
+  const unitPairs: Array<{ projectKey: string; sessionId: string }> = [];
+  for (const listing of projectListings) {
+    if (listing.unreadable) {
       result.unreadableEntries += 1;
       continue;
     }
-    for (const sessionId of dirs) {
+    for (const sessionId of listing.dirs) {
       const key = sessionIdKey(sessionId);
       knownIdsFromTraversal.add(key);
-      const set = idLocations.get(key) ?? new Set<string>();
-      set.add(projectKey);
-      idLocations.set(key, set);
+      let set = idLocations.get(key);
+      if (set === undefined) {
+        set = new Set<string>();
+        idLocations.set(key, set);
+      }
+      set.add(listing.projectKey);
+      unitPairs.push({ projectKey: listing.projectKey, sessionId });
     }
   }
   for (const [key, set] of idLocations) if (set.size > 1) duplicates.add(key);
-  // 第二趟：逐单元扫结构 / （限额内的）行档
-  //
-  // 顺序**必须**是「最近写入优先」：行档（解压 + 逐行判定）最贵，所以有限额；
-  // 而「哪些会话被行档覆盖」决定了 synthetic-closer / 重放重复行 / seq 空洞这些深档结论
-  // 能不能出现在界面上。此前按 projectKey 字典序 + sessionId 字典序取前 N 条 ——
-  // 结果是**最老的那批**被深查，最近出事（刚崩过 / 刚被强杀）的那批永远看不到，
-  // 同一个库每次体检给出不同的深档结论（实测：同一台机器 1024 条会话，深查恒为
-  // 字典序最前的 200 条，synthetic-closer 时有时无）。改成按目录 mtime 倒序，
-  // 顺序**确定且可解释**：最近写过的会话优先被深查。
-  const units: Array<{ projectKey: string; sessionId: string; mtimeMs: number }> = [];
-  for (const projectKey of projectKeys) {
-    let dirs: string[] = [];
+  // 第二趟：并发 stat 取目录 mtime，按「最近写入优先」排序后再做有界并发单元扫描
+  const units = await mapLimit(unitPairs, META_CONCURRENCY, async ({ projectKey, sessionId }) => {
+    let mtimeMs = 0;
     try {
-      dirs = (await fs.readdir(join(sessionsDir, projectKey), { withFileTypes: true }))
-        .filter((e) => e.isDirectory()).map((e) => e.name).sort();
+      mtimeMs = (await fs.stat(join(sessionsDir, projectKey, sessionId))).mtimeMs;
     } catch {
-      continue;
+      // 读不到 mtime：按最旧处理（不中断体检，也绝不因此把它排除在体检之外）
     }
-    for (const sessionId of dirs) {
-      let mtimeMs = 0;
-      try {
-        mtimeMs = (await fs.stat(join(sessionsDir, projectKey, sessionId))).mtimeMs;
-      } catch {
-        // 读不到 mtime：按最旧处理（不中断体检，也绝不因此把它排除在体检之外）
-      }
-      units.push({ projectKey, sessionId, mtimeMs });
-    }
-  }
+    return { projectKey, sessionId, mtimeMs };
+  });
   units.sort((a, b) => (b.mtimeMs - a.mtimeMs)
     || a.projectKey.localeCompare(b.projectKey)
     || a.sessionId.localeCompare(b.sessionId));
-  let deepUsed = 0;
-  let scanned = 0;
-  for (const unit of units) {
-    if (scanned >= maxUnits) {
-      result.untested += 1;
-      continue;
-    }
-    scanned += 1;
-    const withRows = deepLimit > 0 && deepUsed < deepLimit;
-    if (withRows) deepUsed += 1;
-    const { input, unreadable, headerSessionId } = await scanUnit(sessionsDir, unit.projectKey, unit.sessionId, withRows);
+  const toScan = units.slice(0, maxUnits);
+  result.untested = Math.max(0, units.length - toScan.length);
+  const scannedUnits = await mapLimit(toScan, SCAN_UNIT_CONCURRENCY, (unit, index) => {
+    const withRows = deepLimit > 0 && index < deepLimit;
+    return scanUnit(sessionsDir, unit.projectKey, unit.sessionId, withRows);
+  });
+  for (const { input, unreadable, headerSessionId } of scannedUnits) {
     result.unreadableEntries += unreadable;
     // 补一个 header.id 的归一键（只覆盖**被扫到**的单元，见 knownIdsFromTraversal 的覆盖说明）：
     // 目录名被手工改过时，header id 才是这条会话的真身份；取不到 header 就不补，绝不用目录名冒充。

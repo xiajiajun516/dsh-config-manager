@@ -24,6 +24,9 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** 路径 → 行数上限（当前实测值，只许下调）。 */
 const CEILINGS: Record<string, number> = {
+  // src/client/config-manager.module.css 不再登记（2026-12-11）：原 9,393 行单体已拆为
+  // src/client/styles/{base,pages,widgets,global}/*.css（21 个分片，均 < 1,000 行）+ 41 行
+  // @import 入口清单；分片结构与单文件 1,100 行上限由 src/client/css-structure-guard.test.ts 钉住。
 
   // 1368 → 1402（2026-11-29，审计 AU-2）：带根 ref 的快照/回滚必须走「按根换门面」的解析，
   // `fileTargetFor` 改用新的 resolveFileTargetWithFs（含 import 展开成多行、一行 try 内的两次取值）；
@@ -41,7 +44,10 @@ const CEILINGS: Record<string, number> = {
   // 下沉到 src/core/unit-enrichment.ts，路由只留两行调用。
   // 3806 → 3796（2026-11-21，导入侧附件）：计划项的「会话标题 + 子代理父子链接」合并到
   // src/core/session-meta.ts 的 annotateSessionsPlanItems()，路由只留一行调用。
-  'src/index.ts': 3796,
+  // 3796 → 3782（2026-12-13，SYNC-SCOPE-01 回线内）：档案名解析/来源判定、来源随 scope 下发、
+  // 兜底留痕文案整体下沉到 src/sync/sync-scope-status.ts，宿主入口只留一处解析 + 三处调用；
+  // 同时把「第二次 resolveProfileName 解析」换成复用同一次结果（值相同，少算一次回落链）。
+  'src/index.ts': 3782,
   // 2213 → 2209（2026-11-14，同步缺陷 P2）：待裁决的纯状态写入下沉到 src/sync/pending-merge.ts，
   // 引擎只留 3 行委托（recordPendingMerge / pendingMergeFor / writeMergeBaseline）。
   // 2209 → 2237（2026-11-25，issue #155 / D-4）：未落地分区不得回推 —— 纯逻辑全部下沉到
@@ -87,10 +93,14 @@ const CEILINGS: Record<string, number> = {
   // analyzeBundleWith 并与分区提取合并成一次 inflate（新模组 core/analyzer-integrity.ts），
   // 1505 → 1368 行，已低于 1400 阈值 —— 按 F-02 的口径出表；要它重新受棘轮约束，
   // 得等它再涨回 1400 以上并同轮登记新上限。
-  'src/client/sync/SyncPanel.tsx': 1590,
+  // src/client/sync/SyncPanel.tsx 已拆为 SyncPanel + SyncDialogsHost + use-sync-panel-controller（1426 → 125 行），
+  // 移入下方 DEMOTED 防止长回。
   // src/cli/actions.ts 不再登记：2026-11-13 审计修复把只读事实层与写入门下沉到
   // src/cli/control-state.ts / src/cli/write-gates.ts，本文件 1610 → 1355 行，已低于 1400 阈值。
-  'src/ui/rollback-view.ts': 1558,
+  // 1582 → 1530（2026-12-08，env-D09/D10 长上去后回线内）：路径格式化下沉到
+  // src/ui/rollback-path.ts（纯字符串、零 import），数值/清单归一与脱敏清单下沉到
+  // src/ui/rollback-normalize.ts（入参走结构类型，不 import 本族类型）；两份导出面均原样再导出。
+  'src/ui/rollback-view.ts': 1530,
   'src/core/rollback-ledger.ts': 1462,
   // 1460 → 1478（2026-11-13，审计 P11-5）：CLI reinstall 的 --wipe-config 以前绕过「DSH 未运行」这道门
   // （会删掉运行中实例的 profiles / sessions），修法 = 清空前过 checkWriteGates（1 处调用 + 5 行注释）；
@@ -114,6 +124,7 @@ function lineCount(path: string): number {
  */
 const DEMOTED: Record<string, number> = {
   'src/cli/actions.ts': 1400,     // 2026-11-13 审计修复：1610 → 1357
+  'src/client/sync/SyncPanel.tsx': 1400, // 2026-12-11 前端拆分：1426 → 125
 };
 
 test('F-01 巨型文件不得超过登记上限（棘轮只许下调）', () => {

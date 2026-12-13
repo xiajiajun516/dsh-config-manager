@@ -578,3 +578,28 @@ test('T4 只读：含四类新码的日志扫描前后文件字节与 mtime 逐�
   });
 });
 
+test('增量单文件缓存：结构档不冒充行档；文件变更（size/mtime）自动失效重扫', { skip: !CAPABLE }, async () => {
+  await withTmp(async (home) => {
+    const file = await writeLog(home, KEY, 'session-cache', 'session.jsonl.zstd', logBytes(T4_V4, t4Rows()));
+    // 1. 先跑结构档（deepLimit=0）：写入结构档缓存
+    const structOnly = await scanSessionHealth({ homeDir: home, targetFormatVersion: 4, deepLimit: 0 });
+    assert.equal(structOnly.summary.deepVerified, 0);
+    assert.equal(structOnly.rows[0]!.severity, 'ok');
+
+    // 2. 再跑行档：不得把结构档缓存冒充成已深度校验，必须升级成 deepVerified=1
+    const deepFirst = await scanSessionHealth({ homeDir: home, targetFormatVersion: 4, deepLimit: 10 });
+    assert.equal(deepFirst.summary.deepVerified, 1);
+    assert.equal(deepFirst.rows[0]!.severity, 'ok');
+
+    // 3. 改写文件引入缺陷（不同字节与体积）：缓存必须自动失效并检出新缺陷
+    const broken = t4Clone(t4Rows());
+    delete broken[T4_USER]!.data.id;
+    await fs.writeFile(file, logBytes(T4_V4, broken));
+    const afterEdit = await scanSessionHealth({ homeDir: home, targetFormatVersion: 4, deepLimit: 10 });
+    assert.equal(afterEdit.summary.deepVerified, 1);
+    assert.equal(afterEdit.rows[0]!.severity, 'unloadable');
+    assert.ok(afterEdit.rows[0]!.issues.some((i) => i.code === 'missing-message-id'));
+  });
+});
+
+

@@ -198,3 +198,62 @@ export function cancelDialogModel(
   }
 }
 
+/**
+ * 执行日志行的展示级别（设计稿 `activity.html` 的 `tp-rl[data-k]`）。
+ *
+ * 为什么解析行首符号而不是让宿主给结构化级别：`RunState.log` 是 `string[]`（core 冻结的形状，
+ * 改它要动 `/progress` 回传的 JSON），而宿主的**写法本身**已经稳定以符号开头 ——
+ * 判据在产出行的一侧，不是猜：
+ *  · `$ ` → 子进程命令行（`adapters/plugins.ts:1180`）
+ *  · `✓ ` / `⚠ ` / `✗ ` → 成功 / 部分生效 / 失败（`core/analyzer.ts:1362`、`:1333/:1383`）
+ *  · `– ` 未采纳 / `⏭ ` 用户跳过（`core/analyzer.ts:1345`、`:1371`）
+ *  · `▶ ` 开始处理某一项（`core/analyzer.ts:1355`）
+ *
+ * 认不出的行一律 `note`：原样渲染，**绝不按内容猜级别**（猜错会把失败行染成绿的）。
+ * 这个函数只做只读映射，不改变行文本 —— 渲染仍走 `redact(line)`。
+ *
+ * 取值与设计稿的 `data-k` 词表逐字对齐（`tp-ui.css` 里只有 `cmd` / `ok` / `warn` / `err` 四条着色规则），
+ * 所以失败用 `err` 而不是另一个词 —— 多造同义词等于让样式表多一条永远匹配不上的规则。
+ */
+export type RunLogLineKind = 'cmd' | 'ok' | 'warn' | 'err' | 'skip' | 'step' | 'note'
+
+export function runLogLineKind(line: string): RunLogLineKind {
+  if (line.startsWith('$ ')) return 'cmd'
+  if (line.startsWith('✓')) return 'ok'
+  if (line.startsWith('⚠')) return 'warn'
+  if (line.startsWith('✗')) return 'err'
+  if (line.startsWith('–') || line.startsWith('⏭')) return 'skip'
+  if (line.startsWith('▶')) return 'step'
+  return 'note'
+}
+
+/** 运行中心的**主态**（设计稿 `activity.html` 的四个 `data-for`：live / attention / empty / error）。 */
+export type RunsCenterState = 'live' | 'attention' | 'empty' | 'error'
+
+/**
+ * 判运行中心当前的主态（供 `data-state` 标记与验收断言用）。
+ *
+ * 为什么要有它：设计稿把四态写成 `data-for="…"`，而验收要能「按状态断言」—— 没有单一判定，
+ * 就只能靠「有没有某段文案」去猜状态，猜不出「环境锁卡片该出现却没出现」这类空屏
+ * （本组 `attention` 态就曾经因为样式表缺一条规则整屏空白）。
+ *
+ * 优先级 error > attention > empty > live：读取失败时必须先说失败；有残留锁要处理时，
+ * 处理锁比「有没有卡片」更要紧。
+ *
+ * **注意：这是单值「主态」标记，不是显隐开关。** 设计稿把卡片标成 `live attention`
+ * （两态共存），所以 attention 态下卡片照常渲染 —— 这个判定只回答「当前最该看的那件事是什么」。
+ */
+export function runsCenterState(input: {
+  /** 屏上卡片数（首载未完成时不调用本函数）。 */
+  cardCount: number
+  /** 本轮读取是否失败（有卡片时也照样是 error 主态：先报失败，再看列表）。 */
+  failed: boolean
+  /** 环境锁的分类（`null` = 还没读到 / 无锁事项）。 */
+  lock: 'free' | 'held' | 'attention' | null
+}): RunsCenterState {
+  if (input.failed) return 'error'
+  if (input.lock === 'attention') return 'attention'
+  if (input.cardCount === 0) return 'empty'
+  return 'live'
+}
+

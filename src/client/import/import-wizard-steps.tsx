@@ -5,7 +5,7 @@
  * 职责：只做渲染与交互接线（业务派生在 src/ui/import-wizard.ts，状态在 use-import-wizard-controller.ts）。
  * 行为与视觉保持不变（JSX 逐字搬运，仅参数化）。
  */
-import type { ChangeEvent, MutableRefObject } from 'react'
+import { useRef, useState, type ChangeEvent, type DragEvent, type MutableRefObject } from 'react'
 import { ConflictCollector } from '../../ui/conflict-view.ts'
 import { mergeSecretInput } from '../../ui/import-wizard.ts'
 import type { ImportAnalysis, PathMapping } from '../../core/types.ts'
@@ -15,11 +15,11 @@ import type { UiT } from '../../ui/i18n.ts'
 import type { PathBrowsePort } from './PathPickerDialog.tsx'
 import {
   Badge, Banner, Button, Card, Checkbox, Empty, SectionTitle,
-} from '../common/ui.tsx'
-import { Skeleton } from '../common/Skeleton.tsx'
-import { ImportIcon } from '../common/Icon.tsx'
-import { ErrorBanner, ErrorList } from '../common/ErrorBanner.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
+} from '../common/primitives/ui.tsx'
+import { Skeleton } from '../common/feedback/Skeleton.tsx'
+import { ExportIcon } from '../common/primitives/Icon.tsx'
+import { ErrorBanner, ErrorList } from '../common/feedback/ErrorBanner.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
 import {
   SESSION_FORMAT_DOCTOR_COMMAND,
   sessionFormatNewest,
@@ -27,13 +27,44 @@ import {
 } from '../../ui/session-format-disposition.ts'
 import type { SessionFormatDisposition } from '../../core/types.ts'
 import type { SessionCompareFacts } from '../../ui/session-compare-facts.ts'
-import { ProgressBar } from '../common/ProgressBar.tsx'
-import type { RunProgress } from '../common/progress-view.ts'
-import { ConflictList } from './ConflictList.tsx'
+import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
+import type { RunProgress } from '../common/feedback/progress-view.ts'
+import { ConflictList } from '../common/data/ConflictList.tsx'
 import { PathMappingForm } from './PathMappingForm.tsx'
-import { ConsultCard } from '../consult/ConsultCard.tsx'
-import { browseLabelKey, consumePickedFile } from './import-file-select.ts'
+import { ConsultCard } from '../common/data/ConsultCard.tsx'
+import { browseLabelKey, consumePickedFile, pickDroppedFile, uploadTaskView } from './import-file-select.ts'
+import { sectionLabel } from '../common/data/section-labels.ts'
 import css from '../config-manager.module.css'
+
+/**
+ * 分析页「备份包含的分区」卡（两列网格；与总览「分区构成」同模式）。
+ *
+ * 为什么在这里而不是 CompatibilityStep 里：`ImportWizardView.tsx` 有 810 行棘轮
+ * （`import-wizard-split.test.ts` 的 t45 条），本轮给分析页加「条目数 / 体积」两行时超了；
+ * 按仓库口径「超了下沉」—— 把这块纯展示（无脱敏登记点、无状态）搬过来，
+ * 主文件只留 `<CompatibilitySectionsCard .../>` 一行。行为与视觉逐字不变。
+ */
+export function CompatibilitySectionsCard(props: {
+  analysis: Pick<ImportAnalysis, 'sectionsInZip'>
+  t: TranslateNS<'config-manager'>
+}) {
+  const { analysis, t } = props
+  return (
+    <Card>
+      <div className={css.groupHeader}>
+        <span className={css.groupLabel}>{t('import.compatibility.sectionsTitle')}</span>
+        <span className={css.statusSpacer} />
+      </div>
+      <div className={css.sectionGrid}>
+        {analysis.sectionsInZip.map((s) => (
+          <div key={s} className={css.sectionRow}>
+            <span className={css.sectionName}>{sectionLabel(s, t)}</span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  )
+}
 /**
  * 密钥补录表单（仅内存收集，值不外泄；onChange 写入 store 的仅内存字段）。
  *
@@ -92,6 +123,8 @@ export function SelectStep(props: {
   fileInput: MutableRefObject<HTMLInputElement | null>
   selectModel: { selectedName: string | null }
   uploading: boolean
+  uploadPercent: number
+  uploadDone: boolean
   error: string | null
   onCancel: () => void
   onPickFile: (file: File | undefined) => void
@@ -99,7 +132,54 @@ export function SelectStep(props: {
   apiT: UiT
   t: TranslateNS<'config-manager'>
 }) {
-  const { fileInput, selectModel, uploading, error, onCancel, onPickFile, onReset, apiT, t } = props
+  const {
+    fileInput, selectModel, uploading, uploadPercent, uploadDone, error,
+    onCancel, onPickFile, onReset, apiT, t,
+  } = props
+  const [dragging, setDragging] = useState(false)
+  // 嵌套子元素触发 dragenter/dragleave 会成对进出，用深度计数防抖闪烁
+  const dragDepthRef = useRef(0)
+  const task = uploadTaskView({
+    selectedName: selectModel.selectedName,
+    uploading,
+    percent: uploadPercent,
+    done: uploadDone,
+    hasError: error !== null,
+  })
+
+  const handleDragEnter = (e: DragEvent<HTMLDivElement>): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    dragDepthRef.current += 1
+    if (!dragging) setDragging(true)
+  }
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'copy'
+  }
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) setDragging(false)
+  }
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    dragDepthRef.current = 0
+    setDragging(false)
+    const dropped = pickDroppedFile(e.dataTransfer.files)
+    if (dropped !== undefined) void onPickFile(dropped)
+  }
+
+  const openPicker = (): void => {
+    if (!uploading) fileInput.current?.click()
+  }
+
   return (
     <div className={`${css.viewBody} ${css.sparseFill}`}>
       <SectionTitle title={t('import.select.title')} tooltip={t('import.select.hint')} />
@@ -114,25 +194,59 @@ export function SelectStep(props: {
           void onPickFile(file)
         }}
       />
-      {/* 投放容器（W3 R-1）：只承载图标与主按钮，不做拖拽（宿主没有 drop 能力，
-          写「拖拽到此处」就是承诺做不到的事）；点击目标仍是那颗唯一的主按钮。 */}
-      <div className={css.dropZone}>
-        <ImportIcon size={22} className={css.dropZoneIcon} />
-        <Button
-          variant="primary"
-          loading={uploading}
-          onClick={() => { fileInput.current?.click() }}
+      <div className={css.uploadCard}>
+        <div
+          className={css.dropZone}
+          data-dragging={dragging ? 'true' : undefined}
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest('button') === null) openPicker()
+          }}
         >
-          {t(browseLabelKey(selectModel.selectedName !== null))}
-        </Button>
-      </div>
-      {selectModel.selectedName !== null && (
-        /* 已选文件是**值**，不是说明：用徽章承载（原先是一句「已选择：xxx」），
-           data-testid 保持不变以便既有守卫继续定位。 */
-        <div className={css.statRow} data-testid="import-selected-file">
-          <Badge kind="info">{t('import.select.file', { name: selectModel.selectedName })}</Badge>
+          <ExportIcon size={20} className={css.dropZoneIcon} />
+          <span className={css.dropZonePrompt}>{t('import.select.dropPrompt')}</span>
+          <Button
+            variant="primary"
+            size="sm"
+            loading={uploading}
+            className={css.dropZonePill}
+            onClick={openPicker}
+          >
+            {t(browseLabelKey(selectModel.selectedName !== null))}
+          </Button>
         </div>
-      )}
+        <div
+          className={css.uploadTaskRow}
+          data-status={task.status}
+          data-testid={selectModel.selectedName !== null ? 'import-selected-file' : undefined}
+        >
+          <div className={css.uploadTaskHeader}>
+            <span
+              className={task.fileName !== null ? `${css.uploadTaskName} ${css.mono}` : css.uploadTaskEmpty}
+              title={task.fileName ?? undefined}
+            >
+              {task.fileName ?? t('import.select.taskIdle')}
+            </span>
+            <span className={css.uploadTaskStatus} data-status={task.status}>
+              {task.status === 'done'
+                ? t('import.select.done')
+                : task.status === 'error'
+                  ? t('import.select.failed')
+                  : `${task.percent}%`}
+            </span>
+          </div>
+          <div className={css.uploadTaskTrack} aria-hidden="true">
+            <div
+              className={css.uploadTaskFill}
+              data-status={task.status}
+              style={{ transform: `scaleX(${task.scaleX})` }}
+            />
+          </div>
+        </div>
+      </div>
       {selectModel.selectedName !== null && (
         <div className={css.actionRow} style={{ marginBottom: 0 }}>
           <Button variant="ghost" onClick={onCancel}>
@@ -156,7 +270,7 @@ export function AnalyzingStep(props: {
   const { progress, error, errors, onReset, apiT } = props
   return (
     <div className={css.viewBody}>
-      <ProgressBar event={progress} active t={apiT} />
+      <ProgressBar event={progress} active={error === null} failed={error !== null} t={apiT} />
       {error !== null && <ErrorBanner error={error} onRetry={onReset} t={apiT} />}
       <ErrorList errors={errors} />
     </div>
@@ -177,14 +291,16 @@ export function ConsultStage(props: {
   return (
     <div className={css.viewBody}>
       <SectionTitle title={t('import.preview.title')} tooltip={t('import.consult.hint')} />
-      {consultLoading && <Skeleton shape="line" count={5} label={apiT('consult.loading')} />}
-      {consultReport !== null && <ConsultCard report={consultReport} t={apiT} />}
-      {!consultLoading && consultReport === null && error === null && (
+      {consultReport !== null ? (
+        <ConsultCard report={consultReport} t={apiT} />
+      ) : consultLoading ? (
+        <Skeleton shape="line" count={5} label={apiT('consult.loading')} />
+      ) : error === null ? (
         <Banner kind="info">{t('import.consult.unavailable')}</Banner>
-      )}
+      ) : null}
       {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
       <div className={css.actionRow}>
-        <Button variant="ghost" onClick={onReset}>{t('import.select.reselect')}</Button>
+        <Button variant="ghost" onClick={onReset}>{t('common.back')}</Button>
         <Button variant="primary" onClick={onNext}>
           {t('common.next')}
         </Button>
@@ -224,7 +340,7 @@ export function DecryptArchiveStep(props: {
         />
         {unlockError !== null && <ErrorBanner error={unlockError} t={apiT} />}
         <div className={css.actionRow} style={{ marginBottom: 0 }}>
-          <Button variant="ghost" onClick={onReset}>{t('import.select.reselect')}</Button>
+          <Button variant="ghost" onClick={onReset}>{t('common.back')}</Button>
           <Button
             variant="primary"
             loading={unlocking}

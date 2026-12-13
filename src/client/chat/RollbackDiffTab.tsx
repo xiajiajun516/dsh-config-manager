@@ -10,10 +10,10 @@
 import { useEffect, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { RollbackFileDiffResult, RollbackPointPort } from '../../ui/rollback-view.ts'
-import { Empty } from '../common/ui.tsx'
+import { Empty } from '../common/primitives/ui.tsx'
 import { parseRollbackDiffAddress, rollbackDiffBaseName } from './rollback-diff-tab.ts'
-import { RollbackFileIcon, type RollbackFileIconRenderer } from './RollbackFileIcon.tsx'
-import { RollbackDiffPane, type RollbackDiffState } from '../recovery/RollbackDiffPane.tsx'
+import { RollbackFileIcon, type RollbackFileIconRenderer } from '../rollback/RollbackFileIcon.tsx'
+import { RollbackDiffPane, type RollbackDiffState } from '../rollback/RollbackDiffPane.tsx'
 import css from '../config-manager.module.css'
 
 /** 装配点注入面（端口的读差异方法 + recovery 字典）。 */
@@ -61,7 +61,7 @@ export function RollbackDiffTab({ port, rt, useTabInfo }: RollbackDiffTabProps) 
   if (target === null) return <Empty>{rt('rollback.diff.failed')}</Empty>
   // 侧栏标签页的空间里没有别处写路径（标签标题会被截断），文件头由差异表自己画；
   // fill：正文是这一屏的唯一内容 ⇒ 撑满宿主高度（用户 2026-10-14：不要自己再留一道滚动条）
-  return <RollbackDiffPane state={state} rt={rt} title={target.path} fill />
+  return <RollbackDiffPane state={state} rt={rt} title={target.path} fill layout="unified" />
 }
 /** 芯片位的注入面（只有文件类型图标的外部来源）。 */
 export interface RollbackDiffTabTitleInjected {

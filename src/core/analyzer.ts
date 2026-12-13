@@ -27,7 +27,7 @@ import { UNVERIFIED_FILE_ENTRY_CODE } from '../security/integrity.ts';
 import {
   createSnapshot, planItemWritesTarget, resolveFileTarget, resolveFileTargetRel, resolveFileTargetWithFs,
 } from './backup.ts';
-import { applyTargetFence, planWriteOutcomeLine } from './target-fence.ts';
+import { applyDuplicateTargetBlocks, applyTargetFence, planWriteOutcomeLine } from './target-fence.ts';
 import { isCredentialConfigured } from './credential-status.ts';
 import { rollback } from './rollback.ts';
 import { extrasGapLines, extrasWriteGate, refusalOutcome } from './extras-import-hooks.ts';
@@ -407,7 +407,7 @@ export class Analyzer {
     // 计划期阻断的两条判据共用同一形态：命中项就地标 Error + description，不另存一份名单（单一事实）。
     // SEC-05 = 表外条目必须在校验表内；Q15 = 目标路径越界（执行侧对 Error 逐项记 failed、其余照写）。
     applyUnverifiedFileBlocks(extraction.unverified, adapterItems, this.fileCollectionIds(), this.extraEntryExemptSections, this.msg);
-    applyTargetFence(this.ctx, adapterItems, this.msg);
+    applyTargetFence(this.ctx, adapterItems, this.msg); applyDuplicateTargetBlocks(this.ctx, adapterItems, this.msg);
 
     // 包内会话日志末帧不完整（导出瞬间仍在追加 / 传输截断）时，读取侧会**静默**截到最后一个完整帧 ——
     // 必须在点执行之前说出来。分区形状先窄化（库里存的是 `unknown`），形状不符就当作「没有可判定的分区」。

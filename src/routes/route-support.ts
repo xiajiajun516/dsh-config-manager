@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 路由组共享的纯工具与请求体校验（route support）。
  *
  * 为什么单独一层：这些函数原先定义在 `src/index.ts`（宿主组合根），而
@@ -27,6 +27,7 @@ import { GitHubApiError } from '../market/github-repos.ts'
 import { MANIFEST_FILE, parseManifest } from '../schema/manifest.ts'
 import { collectCredentialRefs } from '../security/credentials-yaml.ts'
 import { decryptCredentials, SecurityError } from '../security/index.ts'
+import { redact, redactValue } from '../security/redaction.ts'
 import type { Manifest, SectionId } from '../schema/types.ts'
 import type { HostContext, ImportPlan, PlanItemKind } from '../core/types.ts'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
@@ -142,11 +143,33 @@ export function withImportReadTimeout<T>(pending: Promise<T>, msg: MsgFunc): Pro
   return withTimeout(pending, ROUTE_TIMEOUT_MS, msg('host.importTimeout', { minutes: Math.round(ROUTE_TIMEOUT_MS / 60_000) }));
 }
 
-/** 带超时的 Promise：超时以明确错误拒绝（promise 自身由调用方负责，此处只计时）。 */
+/**
+ * 超时错误的**类型判据**（SYNC-LOCK-05）。
+ *
+ * 为什么要有这个类：此前 `withTimeout` 只抛一个普通 `Error(message)`，调用方只能拿 message
+ * 字符串比对来认超时（`sync-v2.ts` 的 `TIMEOUT_MESSAGES` 白名单）。message 是给人看的文案，
+ * 拿它当判据等于用状态标签当数据：改一次文案、或换个没进白名单的调用点，超时就会被误判成
+ * 「读不出」（`state-unreadable`），而真相只是「读得慢」——两者的处置完全不同。
+ *
+ * **类型是判据，message 只是兼容**：`code` 取 `'ETIMEDOUT'`（与 Node 的同名 errno 一致），
+ * 这样只认 `code` 的既有逻辑、以及内层 transport 冒上来的同类错误，在外层也能被认成超时。
+ */
+export class WithTimeoutError extends Error {
+  /** 与 Node errno 同名：让「只认 code」的判据也能兜住它。 */
+  readonly code: string = 'ETIMEDOUT'
+  constructor(message: string) {
+    super(message)
+    this.name = 'WithTimeoutError'
+  }
+}
+
+/** 带超时的 Promise：超时以明确的 `WithTimeoutError` 拒绝（promise 自身由调用方负责，此处只计时）。 */
 export async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms)
+    // 抛**带类型**的超时错误，不是普通 Error：调用方按类型 / `code` 认超时，
+    // `message` 只保留给兼容与日志（既有 message 白名单仍认得它，但不再是唯一判据）。
+    timer = setTimeout(() => reject(new WithTimeoutError(message)), ms)
   })
   try {
     return await Promise.race([promise, timeout])
@@ -458,19 +481,34 @@ export interface SyncConfirmItem {
   target?: { adapter: SectionId; ref: string }
 }
 
+/** 出口脱敏：把任意展示值中的敏感字段与密钥形状替换掉，确保冲突预览绝不回传凭据明文。 */
+function redactPreviewValue(value: unknown): unknown {
+  if (typeof value === 'string') return redact(value)
+  return redactValue(value)
+}
+
 /** 把 ImportPlan 投影为逐项可确认的差异项（默认采用 Create/Update/Install；人工项默认不采用）。 */
 export function planToConfirmItems(plan: ImportPlan): SyncConfirmItem[] {
   return plan.items.map((item) => {
     const manual = REVIEW_KINDS.has(item.kind)
     let conflict: SyncConfirmItem['conflict']
     if (item.kind === 'Conflict') {
-      const c = (item as { conflict?: { path?: string; kind?: string; local?: unknown; remote?: unknown; ancestor?: unknown } }).conflict
+      const c = (item as { conflict?: { path?: string; kind?: string; local?: unknown; remote?: unknown; ancestor?: unknown; diff?: string } }).conflict
+      const preview = item.conflictPreview
+      const local = preview?.local !== undefined ? preview.local : c?.local
+      const remote = preview?.remote !== undefined ? preview.remote : c?.remote
+      const ancestor = preview?.ancestor !== undefined ? preview.ancestor : c?.ancestor
+      const rawDiff = preview?.diff ?? c?.diff
+        ?? (local === undefined && remote === undefined && ancestor === undefined && typeof item.detail === 'string' && item.detail.trim() !== ''
+          ? item.detail
+          : undefined)
       conflict = {
         path: c?.path ?? '$',
         kind: c?.kind === 'file' ? 'file' : c?.kind === 'section' ? 'section' : 'key',
-        ...(c?.local !== undefined ? { local: c.local } : {}),
-        ...(c?.remote !== undefined ? { remote: c.remote } : {}),
-        ...(c?.ancestor !== undefined ? { ancestor: c.ancestor } : {}),
+        ...(local !== undefined ? { local: redactPreviewValue(local) } : {}),
+        ...(remote !== undefined ? { remote: redactPreviewValue(remote) } : {}),
+        ...(ancestor !== undefined ? { ancestor: redactPreviewValue(ancestor) } : {}),
+        ...(rawDiff !== undefined ? { diff: redact(rawDiff) } : {}),
       }
     }
     return {
@@ -499,13 +537,27 @@ export function isAutosyncInterval(v: unknown): v is AutosyncInterval {
  * 只读 + 失败即空：status 是高频只读端点，状态文件缺失/损坏绝不能让整张卡片失败；
  * 也刻意不打印 —— 读不到是常态，日志留给调度器。读坏与「没有」在这里同义（都不上徽章）。
  * 判据与调度器默认实现同源：`loadSyncState(...).unlandedSections ?? []`（S2 可抽成公共函数）。
+ *
+ * issue #178：与轮数是**同一份盘面快照**，所以两件事一起读（`readUnlandedLedger`）——
+ * 分两次读会在**两次读之间恰好落一轮**时得到自相矛盾的一对（集合里没有、轮数表里有）。
  */
-async function readUnlandedSections(dir: string): Promise<SectionId[]> {
+
+/**
+ * issue #178：各分区**连续未落地轮数**（`sync-state.json` 的 `unlandedRounds`）。
+ *
+ * **读不到 / 老文件没有这字段 ⇒ `undefined`（未知），绝不回落 `{}`**：面板据此判「基线是否过期」，
+ * 回落空表等于把「说不准」报成「新鲜」——正是 #178 要消灭的谎报。同一个文件只读一次，
+ * 与 `unlandedSections` 一起取（两件事实必须来自同一份盘面快照，否则交集会自相矛盾）。
+ */
+async function readUnlandedLedger(dir: string): Promise<{
+  sections: SectionId[]
+  rounds: Partial<Record<SectionId, number>> | undefined
+}> {
   try {
     const state = await loadSyncState(dir)
-    return [...(state.unlandedSections ?? [])]
+    return { sections: [...(state.unlandedSections ?? [])], rounds: state.unlandedRounds }
   } catch {
-    return []
+    return { sections: [], rounds: undefined }
   }
 }
 
@@ -517,7 +569,7 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
     : Math.max(0, Date.now() - Date.parse(cfg.lastRunAt))
   // issue #105：只有本轮真的失败才回传错误原文（success/skipped/partial 不得带上一轮的旧错误）
   const failureMessage = lastRunFailureMessage(cfg)
-  const unlandedSections = await readUnlandedSections(dir)
+  const unlanded = await readUnlandedLedger(dir)
   return {
     enabled: cfg.enabled,
     interval: cfg.interval,
@@ -529,7 +581,9 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
     // 自动应用白名单（undefined = 仍按 autoApplyTier 分流）/ 失败回滚开关 / 未落地分区
     autoApplySections: cfg.autoApplySections,
     rollbackOnError: cfg.rollbackOnError ?? true,
-    unlandedSections,
+    unlandedSections: unlanded.sections,
+    // issue #178：连续未落地轮数（缺席 = 未知，面板据此「不出提示」而不是报「新鲜」）
+    ...(unlanded.rounds !== undefined ? { unlandedRounds: unlanded.rounds } : {}),
     ...(cfg.lastRunAt !== undefined ? { lastRunAt: cfg.lastRunAt } : {}),
     ...(cfg.lastCheckStatus !== undefined ? { lastCheckStatus: cfg.lastCheckStatus } : {}),
     ...(cfg.lastSyncAt !== undefined ? { lastSyncAt: cfg.lastSyncAt } : {}),
@@ -548,8 +602,8 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
 /** 全部通道的自动同步状态（status 路由一次返回；UI 按当前 tab 取对应通道）。 */
 export async function buildAutosyncStatusByChannel(dir: string): Promise<Record<SyncTransportType, AutosyncStatusResponse>> {
   const all = await readAllAutosyncConfigs(dir)
-  // 未落地分区与通道无关（同一份 sync-state.json）→ 整个响应只读一次
-  const unlandedSections = await readUnlandedSections(dir)
+  // 未落地分区与通道无关（同一份 sync-state.json）→ 整个响应只读一次（清单与轮数同一快照）
+  const unlanded = await readUnlandedLedger(dir)
   const build = async (channel: SyncTransportType): Promise<AutosyncStatusResponse> => {
     const cfg = all[channel]
     const elapsedMs = cfg.lastRunAt === undefined || cfg.lastRunAt === ''
@@ -566,7 +620,9 @@ export async function buildAutosyncStatusByChannel(dir: string): Promise<Record<
       conflictPolicy: cfg.conflictPolicy ?? DEFAULT_AUTOSYNC_CONFLICT_POLICY,
       autoApplySections: cfg.autoApplySections,
       rollbackOnError: cfg.rollbackOnError ?? true,
-      unlandedSections,
+      unlandedSections: unlanded.sections,
+      // issue #178：同 buildAutosyncStatus —— 缺席 = 未知，不造空表
+      ...(unlanded.rounds !== undefined ? { unlandedRounds: unlanded.rounds } : {}),
       ...(cfg.lastRunAt !== undefined ? { lastRunAt: cfg.lastRunAt } : {}),
       ...(cfg.lastCheckStatus !== undefined ? { lastCheckStatus: cfg.lastCheckStatus } : {}),
       ...(cfg.lastSyncAt !== undefined ? { lastSyncAt: cfg.lastSyncAt } : {}),
@@ -608,6 +664,13 @@ export interface AutosyncStatusResponse {
   rollbackOnError?: boolean
   /** 尚未落地到本机的分区（`sync-state.json` 的 unlandedSections；读不到 = []） */
   unlandedSections?: SectionId[]
+  /**
+   * issue #178：各分区**连续未落地轮数**（与 `unlandedSections` 同一份 `sync-state.json` 快照）。
+   *
+   * **缺席 = 未知**（老 state 没这字段 / 状态读不到）：界面必须落到「说不准」而不是「新鲜」——
+   * 这条字段的唯一用途就是让面板能说出「基线停了几轮」，缺了它 #178 的静默失效无法提示。
+   */
+  unlandedRounds?: Partial<Record<SectionId, number>>
   lastRunAt?: string
   lastCheckStatus?: 'upToDate' | AutosyncRunStatus
   lastSyncAt?: string

@@ -11,11 +11,47 @@
  * `groupId` 在 v2 尚无注册表，按「单通道」语义忽略（`null` = 当前通道）；group→分区的映射等
  * 同步组落地后再补。
  */
-import type { ConfigAdapter } from '../../../core/types.ts'
-import type { HostContext } from '../../../core/types.ts'
+import type { ConfigAdapter, ExportOptions, ExportSection, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
+import { isFileSection, jsonPathOf } from '../../../schema/section-registry.ts'
+import { assertPluginDataSectionBytes, PLUGIN_DATA_SYNC_MAX_BYTES } from '../../plugin-data-limit.ts'
+import { resolveHomeBase } from '../migrate/home-base.ts'
 import { createLocalScanner } from './scan.ts'
 import type { LocalScanResult, LocalScanSectionSurface } from './scan.ts'
+
+/**
+ * pluginData 分区字节上限与超限错误（实现与取值理由见 `../plugin-data-limit.ts`）。
+ * 这里只转出：v2 扫描与 v1 `section-export.ts` 必须用**同一条**判据。
+ */
+export {
+  PLUGIN_DATA_SYNC_MAX_BYTES,
+  PLUGIN_DATA_TOO_LARGE_CODE,
+  PluginDataSectionTooLargeError,
+} from '../../plugin-data-limit.ts'
+
+/** 分区级字节闸门：只对 pluginData 生效，其余分区零行为变化。 */
+function assertSectionBytes(
+  section: SectionId,
+  files: ReadonlyMap<string, Uint8Array>,
+  limit: number,
+): void {
+  assertPluginDataSectionBytes(section, [...files.values()].map((bytes) => bytes.byteLength), limit)
+}
+
+/**
+ * 适配器导出参数。
+ *
+ * `slice === undefined` 时必须**逐字**返回 `{ includeSecrets: false }` —— 这是「用户没勾插件数据
+ * 时，载荷与改造前逐字节一致」的实现口径：多带一个 `includeItems: {}` 也会让基类走另一条分支。
+ */
+function exportOptionsFor(
+  section: SectionId,
+  includeItems: Partial<Record<SectionId, string[]>> | undefined,
+): ExportOptions {
+  const slice = includeItems?.[section]
+  if (slice === undefined) return { includeSecrets: false }
+  return { includeSecrets: false, includeItems: { [section]: [...slice] } }
+}
 
 export interface SectionScanHost {
   /** 原样透传给 `adapter.export`；适配器只用到它自己的那几个字段。 */
@@ -25,26 +61,111 @@ export interface SectionScanHost {
   readonly now?: () => number
 }
 
+/**
+ * 本次扫描允许的分区面（活取）。
+ *
+ * 为什么是 provider 而不是值：组合根只构造一次，而用户会改勾选 —— 传值等于把用户改动冻结在
+ * 启动那一刻（C6 同款竞态）。provider 在每次 scan 开头求值。
+ */
+export interface ScanScope {
+  /** 允许进载荷的分区；缺省 = 传进来的全部适配器（改造前行为）。 */
+  readonly sections?: readonly SectionId[]
+  /** 分区级白名单（`pluginData:<relPath>` 区域清单）。 */
+  readonly includeItems?: Partial<Record<SectionId, string[]>>
+  /** 被挡下的分区与原因码（只作报告用，扫描器不据此改行为）。 */
+  readonly excluded?: readonly { readonly section: SectionId; readonly reason: string }[]
+}
+
+export type ScanScopeProvider = () => ScanScope | Promise<ScanScope>
+
 export interface SectionScanOptions extends SectionScanHost {
   readonly adapters: readonly ConfigAdapter<unknown>[]
+  /** 作用域 provider（缺省 = 全部适配器全量，逐字等于改造前）。 */
+  readonly scope?: ScanScopeProvider
+  /**
+   * 分区级白名单（当前只有 pluginData 会用到：`pluginData:<relPath>` 区域清单）。
+   * 缺省 = 不传 `includeItems`（= 改造前的收集面逐字节不变）。
+   */
+  readonly includeItems?: Partial<Record<SectionId, string[]>>
+  /** pluginData 分区字节上限；缺省 {@link PLUGIN_DATA_SYNC_MAX_BYTES}（测试用来压低阈值）。 */
+  readonly pluginDataMaxBytes?: number
 }
 
 interface SectionFiles {
   readonly files: ReadonlyMap<string, Uint8Array>
 }
 
+/**
+ * v2 对象级同步的分区基准目录：
+ * - 文件类分区：沿用 `FILE_BASES`（`resolveHomeBase`）；
+ * - JSON 分区：返回 `''`，对象路径由 `SECTION_JSON_PATHS`（如 `config/settings.json`）给出；
+ * - 无载体分区（`secrets`）：返回 `undefined`，扫描器照旧拒绝。
+ */
+export function resolveSyncV2ObjectBase(section: SectionId): string | null | undefined {
+  const fileBase = resolveHomeBase(section)
+  if (fileBase !== undefined) return fileBase
+  return jsonPathOf(section) !== null ? '' : undefined
+}
+
+/** 确定性 JSON 规范化：对象键按字典序递归排列，避免键序抖动触发假差异。 */
+function canonicalizeJsonValue(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map((item) => canonicalizeJsonValue(item))
+  const record = value as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(record).sort()) {
+    const entry = record[key]
+    if (entry !== undefined) out[key] = canonicalizeJsonValue(entry)
+  }
+  return out
+}
+
+const UTF8_ENCODER = new TextEncoder()
+
+/** 把 JSON 分区数据编成确定性 UTF-8 字节（2 空格缩进 + 尾换行，便于字段级与行级合并）。 */
+export function canonicalJsonBytes(value: unknown): Uint8Array {
+  return UTF8_ENCODER.encode(`${JSON.stringify(canonicalizeJsonValue(value), null, 2)}\n`)
+}
+
+/** 从一次 `adapter.export()` 提取该分区的全部 v2 对象（文件类 + JSON 类统一口径）。 */
+export function extractSectionObjects(
+  sectionId: SectionId,
+  exported: ExportSection<unknown>,
+): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>()
+  if (isFileSection(sectionId)) {
+    for (const entry of exported.files ?? []) files.set(entry.relativePath, entry.data)
+    return files
+  }
+  const jsonPath = jsonPathOf(sectionId)
+  if (jsonPath !== null && exported.data !== undefined) {
+    files.set(jsonPath, canonicalJsonBytes(exported.data))
+  }
+  for (const entry of exported.files ?? []) {
+    if (!files.has(entry.relativePath)) files.set(entry.relativePath, entry.data)
+  }
+  return files
+}
+
 /** 每个分区只 export 一次：一次 scan 里 listRelPaths + readBytes 会重复问同一分区。 */
 async function collectSectionFiles(
   adapters: readonly ConfigAdapter<unknown>[],
   host: HostContext,
+  scope: ScanScope | undefined,
+  fallbackIncludeItems: Partial<Record<SectionId, string[]>> | undefined,
+  pluginDataMaxBytes: number,
 ): Promise<Map<SectionId, SectionFiles>> {
+  const allowed = scope?.sections
+  const includeItems = scope?.includeItems ?? fallbackIncludeItems
   const out = new Map<SectionId, SectionFiles>()
   for (const adapter of adapters) {
-    const section = await adapter.export(host, { includeSecrets: false })
-    const entries = section.files ?? []
-    if (entries.length === 0) continue
-    const files = new Map<string, Uint8Array>()
-    for (const entry of entries) files.set(entry.relativePath, entry.data)
+    // 作用域收窄发生在 **export 之前**：不在作用域里的分区连目录都不扫（省 I/O，也不给
+    // 「扫了又丢」留静默路径）。
+    if (allowed !== undefined && !allowed.includes(adapter.id)) continue
+    const section = await adapter.export(host, exportOptionsFor(adapter.id, includeItems))
+    const files = extractSectionObjects(adapter.id, section)
+    if (files.size === 0) continue
+    assertSectionBytes(adapter.id, files, pluginDataMaxBytes)
     out.set(adapter.id, { files })
   }
   return out
@@ -53,43 +174,56 @@ async function collectSectionFiles(
 export interface SectionSurfaceOptions {
   readonly adapters: readonly ConfigAdapter<unknown>[]
   readonly host: HostContext
+  /** 活取作用域（提供 `includeItems` 白名单，与 `makeSectionScanLocal` 同口径）。 */
+  readonly scope?: ScanScopeProvider
+  /** 同 {@link SectionScanOptions.includeItems}。 */
+  readonly includeItems?: Partial<Record<SectionId, string[]>>
+  /** 同 {@link SectionScanOptions.pluginDataMaxBytes}。 */
+  readonly pluginDataMaxBytes?: number
 }
 
 /**
- * 分区 → 面（按需 export，同一个分区只 export 一次并缓存）。
+ * 分区 → 面（每次调用按需新建一次 export，绝不跨轮永久缓存）。
  *
  * 与 `makeSectionScanLocal` 的区别：那个是「一次拿全部分区的清单」，本函数是
  * 「按分区取面」，给执行器（`executor.ts`）用 —— 它一次只处理一个分区，
  * 没必要为写一个分区把整棵 home export 一遍。两者共用同一条适配器口径（`adapter.export`），
  * 不复制收窄规则：复制就会漂移，漂移的后果是「hash 按另一条路径算」。
+ *
+ * 为什么不能跨调用缓存：同一轮 `pull` 写盘后 `computeNextBaseline` 会立刻再调 `scan()`，
+ * 且常驻进程里用户会改配置 —— 永久缓存会让基线写回旧字节、后续同步失明（P0-03）。
+ * 单次 `scan()` 内部的 `listRelPaths` 与 `readBytes` 共用同一份 `files` Promise，保证同次扫描字节一致。
  */
 export function makeSectionSurfaceOf(
   options: SectionSurfaceOptions,
 ): (section: SectionId) => LocalScanSectionSurface | undefined {
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
   for (const adapter of options.adapters) adapterById.set(adapter.id, adapter)
-  const cache = new Map<SectionId, { surface: LocalScanSectionSurface; files: Promise<Map<string, Uint8Array>> }>()
+  const pluginDataMaxBytes = options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES
 
-  const filesOf = (adapter: ConfigAdapter<unknown>): Promise<Map<string, Uint8Array>> => {
-    return adapter.export(options.host, { includeSecrets: false }).then((section) => {
-      const files = new Map<string, Uint8Array>()
-      for (const entry of section.files ?? []) files.set(entry.relativePath, entry.data)
-      return files
-    })
+  const filesOf = async (adapter: ConfigAdapter<unknown>): Promise<Map<string, Uint8Array>> => {
+    const scope = options.scope === undefined ? undefined : await options.scope()
+    const includeItems = scope?.includeItems ?? options.includeItems
+    const section = await adapter.export(options.host, exportOptionsFor(adapter.id, includeItems))
+    const files = extractSectionObjects(adapter.id, section)
+    assertSectionBytes(adapter.id, files, pluginDataMaxBytes)
+    return files
   }
 
   return (section) => {
-    const cached = cache.get(section)
-    if (cached !== undefined) return cached.surface
     const adapter = adapterById.get(section)
     if (adapter === undefined) return undefined
-    const files = filesOf(adapter)
-    const surface: LocalScanSectionSurface = {
+    let filesPromise: Promise<Map<string, Uint8Array>> | undefined
+    const getFiles = (): Promise<Map<string, Uint8Array>> => {
+      filesPromise ??= filesOf(adapter)
+      return filesPromise
+    }
+    return {
       section,
       encrypted: false,
-      listRelPaths: async () => [...(await files).keys()],
+      listRelPaths: async () => [...(await getFiles()).keys()],
       readBytes: async (relativePath: string) => {
-        const bytes = (await files).get(relativePath)
+        const bytes = (await getFiles()).get(relativePath)
         if (bytes === undefined) {
           const error = new Error(`sync-v2-scan: relative path not found: ${relativePath}`)
           ;(error as { code?: string }).code = 'ENOENT'
@@ -98,8 +232,6 @@ export function makeSectionSurfaceOf(
         return bytes
       },
     }
-    cache.set(section, { surface, files })
-    return surface
   }
 }
 
@@ -114,7 +246,14 @@ export function makeSectionScanLocal(
   const deviceId = options.deviceId ?? 'local-device'
 
   return async (_groupId: string | null): Promise<LocalScanResult> => {
-    const collected = await collectSectionFiles(options.adapters, options.host)
+    const scope = options.scope === undefined ? undefined : await options.scope()
+    const collected = await collectSectionFiles(
+      options.adapters,
+      options.host,
+      scope,
+      options.includeItems,
+      options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES,
+    )
     const sections = [...collected.keys()]
     const surfaces = new Map<SectionId, LocalScanSectionSurface>()
     for (const [section, sectionFiles] of collected) {
@@ -137,6 +276,7 @@ export function makeSectionScanLocal(
       groupId: 'local',
       providerId: 'local',
       surfaceOf: (section) => surfaces.get(section),
+      homeBaseOf: resolveSyncV2ObjectBase,
       ...(options.now === undefined ? {} : { now: () => new Date(options.now!()).toISOString() }),
     })
     return await scanner.scan({ sections, deviceId })

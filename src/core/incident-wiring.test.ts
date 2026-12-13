@@ -18,10 +18,10 @@ const read = (rel: string): string => fs.readFileSync(ROOT + rel, 'utf8');
 const exists = (rel: string): boolean => fs.existsSync(ROOT + rel);
 
 const INDEX = read('src/index.ts');
-const ROUTES = read('src/client/common/routes.ts');
+const ROUTES = read('src/client/common/infra/routes.ts');
 const RUN_STORE = read('src/client/run-store.ts');
 const SECTION = read('src/client/ConfigManagerSection.tsx');
-const PANEL = read('src/client/recovery/RecoveryPanel.tsx');
+const PANEL = [read('src/client/recovery/RecoveryPanel.tsx'), read('src/client/recovery/use-recovery-panel.ts')].join('\n');
 const LOCALES = read('src/client/recovery/recovery-locales.ts');
 const CRASH = read('src/core/crash-report.ts');
 const BOOT_PATHS = read('src/core/boot-paths.ts');

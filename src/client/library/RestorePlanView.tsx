@@ -17,13 +17,13 @@ import type { ChangeStatSkipReason, RestoreChangeSummary, SnapshotFileDiff, Snap
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { toRestorePlanView, withLoadedStatus, type RestorePlanRow } from '../../ui/restore-plan-view.ts'
-import { DiffTable } from '../common/DiffTable.tsx'
+import { DiffTable } from '../common/data/DiffTable.tsx'
 import { formatBytes } from '../../ui/report.ts'
-import { Badge, Banner, Chip } from '../common/ui.tsx'
+import { Badge, Banner, Chip } from '../common/primitives/ui.tsx'
 import type { BadgeKind } from '../../ui/badge-tone.ts'
-import { SkeletonTable } from '../common/Skeleton.tsx'
-import { ExpandChevron } from '../common/Icon.tsx'
-import { Collapse } from '../common/Motion.tsx'
+import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
+import { ExpandChevron } from '../common/primitives/Icon.tsx'
+import { Collapse } from '../common/primitives/Motion.tsx'
 import css from '../config-manager.module.css'
 
 /** 单文件差异加载状态（打开行时懒加载）。 */
@@ -126,10 +126,12 @@ function DiffPane({ state, t }: { state: DiffState; t: TranslateNS<'config-manag
   return (
     <div className={css.diffPane}>
       {diff.degraded && <div className={css.hint}>{t('snapshots.plan.diffDegraded')}</div>}
+      {/* 单列统一差异（2026-12-08 用户定案）：与同步页 `.sy-rs-diff` 同形 —— 红减绿增、
+          等宽、左缩进，不再画左右两栏。回滚点那边仍用双栏（`DiffTable` 的缺省布局），
+          所以这里是**按调用方选布局**，不是把共享原语改成单列。 */}
       <DiffTable
         hunks={diff.hunks}
-        beforeLabel={t('snapshots.plan.beforeLabel')}
-        afterLabel={t('snapshots.plan.afterLabel')}
+        layout="unified"
         sanitize={redact}
       />
     </div>

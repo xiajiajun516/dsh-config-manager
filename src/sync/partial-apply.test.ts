@@ -23,7 +23,7 @@ import {
   settlePartialApply,
 } from './partial-apply.ts';
 import type { StateStoreDeps } from './apply-accounting.ts';
-import { markApplyingSections } from './apply-accounting.ts';
+import { markApplyingSections, nextUnlandedRounds, settleLandedSections } from './apply-accounting.ts';
 import { createSnapshotFs } from './fs.ts';
 import { loadSyncState } from './sync-state.ts';
 import { recordUnlandedAfterApply } from './unlanded.ts';
@@ -468,5 +468,53 @@ test('partial-15 结算只摘干净落地的 applying 标记，失败分区留�
       ['skills'],
       '失败分区的标记必须留着（摘掉 = 宣布已证明完整）',
     );
+  });
+});
+
+/**
+ * issue #178：连续未落地轮数。
+ *
+ * 为什么必须单独测：面板的「基线过期 ⇒ 本轮不跟随远端删除」判定只认这个轮数，
+ * 而它有两个极易写错的方向 ——
+ *  - 干净落地写成 `0` 而不是**删键** ⇒ 判定层把 0 当坏值丢弃、盘面却永远留着一条死记录；
+ *  - 本轮没碰到的分区**不 +1** ⇒ 基线同样没推进，却被数成「刚失败一轮」，过期永远报不出来。
+ */
+test('issue #178：nextUnlandedRounds —— 连续未落地 +1、干净落地删键、没碰到的分区也 +1、空集整表消失', () => {
+  // 第一轮失败：从「没记过」开始 ⇒ 1
+  assert.deepEqual(nextUnlandedRounds(undefined, ['plugins']), { plugins: 1 });
+  // 连续第二轮 ⇒ 2（阈值在这里被跨过，判定层才开始报「基线过期」）
+  assert.deepEqual(nextUnlandedRounds({ plugins: 1 }, ['plugins']), { plugins: 2 });
+  // 本轮只碰了 settings：plugins 不在 applied 里 ⇒ 保留并按轮 +1（基线同样没推进）
+  assert.deepEqual(nextUnlandedRounds({ plugins: 2, settings: 1 }, ['plugins', 'settings']), { plugins: 3, settings: 2 });
+  // 干净落地（不在未落地集合里）⇒ 该分区删键，不给别的分区陪绑
+  assert.deepEqual(nextUnlandedRounds({ plugins: 3, settings: 2 }, ['settings']), { settings: 3 });
+  // 全部干净 ⇒ 整表 undefined（`withoutEmptyLists` 因此不写这个键，绝不写 `{}` / 0）
+  assert.equal(nextUnlandedRounds({ plugins: 3 }, []), undefined);
+  assert.equal(nextUnlandedRounds(undefined, []), undefined);
+  // 重复 id 不双计；键序稳定（盘面可比对）
+  assert.deepEqual(nextUnlandedRounds(undefined, ['settings', 'plugins', 'settings']), { plugins: 1, settings: 1 });
+});
+
+test('issue #178：settleLandedSections 连跑三轮 —— 1→2 累加，干净落地后轮数与清单一起删键', async () => {
+  await withDeps(async (deps) => {
+    const failPlugins = [failureOf('plugins:install', 'plugins')];
+
+    // 第 1 轮：plugins 没落地 ⇒ 1 轮
+    await settleLandedSections(deps, ['plugins'], failPlugins, exporter());
+    assert.deepEqual((await loadSyncState(deps.stateDir)).unlandedRounds, { plugins: 1 }, '首轮失败记 1 轮（不是 2）');
+
+    // 第 2 轮：仍然没落地 ⇒ 2 轮（面板从这里开始说「基线过期」）
+    await settleLandedSections(deps, ['plugins'], failPlugins, exporter());
+    const second = await loadSyncState(deps.stateDir);
+    assert.deepEqual(second.unlandedRounds, { plugins: 2 });
+    assert.deepEqual(second.unlandedSections, ['plugins'], '轮数与清单必须出自同一份结算');
+
+    // 第 3 轮：干净落地 ⇒ 清单与轮数**一起删键**（写 0 等于在盘上留一条死记录）
+    await settleLandedSections(deps, ['plugins'], [], exporter());
+    const third = await loadSyncState(deps.stateDir);
+    assert.equal(third.unlandedRounds, undefined, '干净落地必须删键，不能写 0');
+    assert.equal(third.unlandedSections, undefined);
+    const raw = JSON.parse(await fs.readFile(path.join(deps.stateDir, 'sync-state.json'), 'utf8')) as Record<string, unknown>;
+    assert.equal('unlandedRounds' in raw, false, '盘面上也不许留空对象');
   });
 });

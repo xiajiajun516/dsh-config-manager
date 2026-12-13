@@ -299,11 +299,56 @@ node lib/cli/index.js audit --compare .tmp/a1.json .tmp/a3.json --json         #
 体检的价值全在「现在到底有什么」，陈旧结论比没有更危险。CLI 一次性进程固定 `cache:null`，
 不留跨进程缓存（`src/cli/audit.ts` 的 `runAudit`）。
 
-## 9. 复查入口
+## 9. 界面加载：SWR 缓存 + 打开环境页才预热（2026-12-10）
+
+用户报「环境页的磁盘占用与覆盖面体检加载太慢」。实测（Windows / NTFS，`node_modules` 的
+19,295 个文件当被扫树，串行整树遍历）：
+
+| 动作 | 耗时 | 结论 |
+| --- | --- | --- |
+| 磁盘占用串行遍历（改造前） | 3.0–5.3 s | 每一屏都要等一整轮 |
+| 覆盖面体检串行遍历 | 3.7–4.5 s | 同上，且翻页/切页签重来一遍 |
+| 并发 `lstat`（8 / 32 / 128 路） | 1.25–1.35 s（**2.4–4.0 倍**） | 天花板是 libuv 线程池（默认 4 条） |
+
+结论：并发堆不出「秒开」，**不重复扫**才是唯一出路。于是两层改造：
+
+1. **`src/utils/cache/scan-cache.ts`（新）**：stale-while-revalidate + 单飞 + 冷却的缓存原语。
+   - 新鲜（`ttl` 内）→ 直接给值，零 I/O；
+   - 过期但有旧值 → **立即给旧值**并后台续扫（用户不等第二轮）；
+   - 无值 → 等一次真实扫描；并发请求共享同一个 promise（挂载 + 刷新同时打过来只扫一份）；
+   - 后台失败保留旧值、只通知；`force()` 才会把失败上抛（用户明确要求重算时不许糊过去）。
+2. **路由层接线**：`GET /disk-usage`（ttl 10 s / 冷却 3 s）、`/coverage-audit`（ttl 30 s / 冷却 5 s）。
+   两者都支持显式 `fresh`（`GET ?fresh=1` / `POST {fresh:true}`）供「刷新 / 重新体检」用 ——
+   否则用户点了刷新却拿到 10 s 前的数字。覆盖面体检的缓存键是 home + 档案 + `includeSessions` + 其他档案名 + 预算；**分页发生在缓存之后**，所以翻页也不再触发遍历。注入 `fs`（假文件系统）
+   时默认不用缓存：假 fs 与 home 路径没有强对应关系，按路径 memo 会把上个用例的报告喂给下一个。
+3. **写操作后 `seed()`**：`POST /disk-usage/cleanup` 的回执直接把「清理后复扫」的结果喂进缓存
+   （同一份目录也不再走第三遍），紧接着的 GET 不会回退到清理前的数字。
+4. **预热时机 = 打开环境页**（`src/client/environment/EnvironmentPanel.tsx` 的 `warmEnvironmentScans`）：
+   面板一挂载就把两份只读体检各打一枪（不等待、失败静默、进程内只打一次）。上一版放在宿主启动后
+   3 s / 6 s，等于**没人在看的时候**先扫一遍 19k–200k 个文件的目录树 —— 那几秒 I/O 全砸在用户的
+   第一个操作上。现在启动阶段一次都不扫；用户先落在「档案列表」时预热在后台跑，切到
+   「维护与诊断」数字已在缓存；直接进维护页时，两枪与卡片自己的请求在宿主侧**单飞**合并，
+   仍然只扫一遍。代价：**第一次**打开环境页仍要等一轮（磁盘 ≈1.4 s、覆盖面 ≈3.9 s，19.3k 文件口径）。
+
+实测（12,000 个文件的合成 home，走**路由层**、含 JSON 序列化）：
+
+| 请求 | 冷 | 缓存命中 | 倍数 |
+| --- | --- | --- | --- |
+| `GET /disk-usage` | 155 ms | **0.4 ms** | ≈417× |
+| `/coverage-audit`（第 1 页） | 1 949 ms | **0.6 ms** | ≈3 275× |
+| `/coverage-audit`（第 2 页） | — | **0.9 ms** | ≈2 214×（对比冷启动） |
+
+冷路径本身：磁盘占用因「文件 `lstat` 按批并行 + 子区并行」在 19.3k 文件上由 3.1 s 降到 1.4 s
+（≈2.2×）；覆盖面体检引擎保持**串行确定性**（预算按条目计、`unscanned` 按队列序，并行会改变
+截断结论），它靠缓存 + 预热变快。
+
+## 10. 复查入口
 
 ```bash
 node --test src/core/coverage-audit.test.ts   # 四桶 / 预算 / 链接 / 缓存 / 未扫清单
 node --test src/routes/audit.test.ts          # 分页 / 413 / audit-budget / audit-invalid / 501
+node --test src/routes/env-scan-cache.test.ts # SWR：命中不重扫 / fresh 必须重扫 / 翻页不重扫 / 清理后 seed
+node --test src/utils/cache/scan-cache.test.ts # 单飞 / 过期先给旧值 / 冷却 / 后台失败保留旧值
 node --test src/cli/audit.test.ts             # 侧车 / exit code / 人类摘要四桶
 node --test src/cli/audit-compare.test.ts     # 四桶对比 + no-hash / no-size
 node --test src/adapters/extras.test.ts       # 收录面 / 单元原子 / 载体路径 / 危险目标

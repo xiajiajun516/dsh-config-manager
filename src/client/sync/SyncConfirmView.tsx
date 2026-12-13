@@ -18,12 +18,13 @@ import type { ReactNode } from 'react'
 import { useMemo, useState } from 'react'
 
 import { redact } from '../../security/redaction.ts'
-import { Badge, Banner, Button, Checkbox, Stepper } from '../common/ui.tsx'
-import { Collapse } from '../common/Motion.tsx'
-import { ExpandChevron } from '../common/Icon.tsx'
-import { toast } from '../common/toast-store.ts'
+import { Badge, Banner, Button, Checkbox, Stepper } from '../common/primitives/ui.tsx'
+import { PageFooter, Toolbar } from '../common/layout/index.ts'
+import { Collapse } from '../common/primitives/Motion.tsx'
+import { ExpandChevron } from '../common/primitives/Icon.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import type { SyncApi, SyncConfirmItem } from './sync-api.ts'
-import { conflictPreviewSections, hasConflictPreview } from '../../ui/sync-conflict-preview.ts'
+import { SyncConflictDetail } from './SyncConflictDetail.tsx'
 import {
   buildAdoptions, confirmListSummary, hasBulkDecidable, isBulkDecidable, keepLocalAll, kindLabel, reviewItems, severityLabel,
   summarizeConfirmItems, useRemoteAll, type BulkDecision, type SyncConflictResolution,
@@ -249,11 +250,11 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
     return (
       <div className={css.viewBody}>
         <Banner kind="ok">{t('syncflow.empty')}</Banner>
-        <div className={`${css.actionRow} ${css.resultFooter}`}>
+        <PageFooter>
           <Button disabled={busy} onClick={() => { void runCancel() }}>
             {t('common.close')}
           </Button>
-        </div>
+        </PageFooter>
       </div>
     );
   }
@@ -276,6 +277,11 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
           })}
         />
       </div>
+      {/* SY-09 running 态：Mockup 画的是逐条时间线（`12:03:21 配置 · 写入 config/settings.json`）。
+          宿主没有这个东西 —— `apply-items` 是**一次 POST、跑完才返回**（`ApplyItemsResponse` 只有
+          `applied` / `skipped` 结果，没有任何中间进度）。要看逐条得新开进度端点或改流式返回，
+          属独立工程（与 F-2 同一个处理：诚实占位，不为它开端点）。 */}
+      {busy && <Banner kind="info">{t('syncflow.applyNoTimeline')}</Banner>}
       {stage === 'decide' && (
         <div className={css.blockStack}>
           {/* 状态与计数一律徽章，不再先来一条整句 Banner：此前 Banner 与下面的徽章把「共 N 项差异」
@@ -304,7 +310,7 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
 
             {/* 批量决策（快捷方式，一律 ghost —— primary 只留给弹窗底部真正的主操作「确认导入」）。
                 作用范围标在按钮行尾：能批量决策几项、错误项为什么只能逐项处理。 */}
-            <div className={css.actionRow}>
+            <Toolbar>
               <Button variant="ghost" disabled={busy || !bulkDecidable} onClick={() => { applyBulkDecision(keepLocalAll(items)) }}>
                 {t('syncflow.keepLocalAll')}
               </Button>
@@ -315,7 +321,7 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
                 {t('syncflow.bulkHint', { n: String(bulkCount) })}
                 {summary.error > 0 && <> · {t('syncflow.bulkErrorNote')}</>}
               </span>
-            </div>
+            </Toolbar>
 
             {/* 逐项差异列表（仅需人工决策的项）：**按分区聚合、可折叠**，与导入决策页同一个
                 `conflictGroup*` 外壳与同一套排序（见 src/ui/sync-confirm-groups.ts）。
@@ -396,29 +402,10 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
                                   {/* 同步差异项描述由宿主/引擎拼装，可能含本地配置值 → 渲染前过 redact（安全自查） */}
                                   <span className={css.confirmItemDesc}>{redact(it.description)}</span>
                                 </div>
-                                {/* 三方对比（2026-12-05 恢复）：整文件级冲突只看「修改」判不出该选哪边。
-                                    只补信息，不改选择方式——勾选仍是「用远端」、不勾仍是「保留本机」。 */}
-                                {hasConflictPreview(it.conflict) ? (
-                                  <div className={css.conflictDetail}>
-                                    <div className={css.diffScroll}>
-                                      {conflictPreviewSections(it.conflict ?? {}).map((side) => (
-                                        <div key={side.side} className={css.conflictPreviewRow}>
-                                          <span className={css.conflictPreviewLabel}>
-                                            {side.side === 'local' ? t('syncflow.conflictLocal')
-                                              : side.side === 'remote' ? t('syncflow.conflictRemote')
-                                                : t('syncflow.conflictAncestor')}
-                                          </span>
-                                          <pre className={css.conflictPreviewText}>{side.text === '' ? '—' : redact(side.text)}</pre>
-                                        </div>
-                                      ))}
-                                      {it.conflict?.diff !== undefined && it.conflict.diff.trim() !== '' ? (
-                                        <div className={css.conflictPreviewRow}>
-                                          <span className={css.conflictPreviewLabel}>{t('syncflow.conflictDiff')}</span>
-                                          <pre className={css.conflictPreviewText}>{redact(it.conflict.diff)}</pre>
-                                        </div>
-                                      ) : null}
-                                    </div>
-                                  </div>
+                                {/* 冲突对比（2026-12-05 恢复）：只对 Conflict 项渲染，不把 Warning/Error 项误套成冲突框；
+                                    缺共同祖先时自动只展示两方（本机 / 远端），选择方式仍是勾选=用远端、不勾=保留本机。 */}
+                                {it.kind === 'Conflict' ? (
+                                  <SyncConflictDetail t={t} conflict={it.conflict} />
                                 ) : null}
                               </div>
                             );
@@ -481,27 +468,25 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
             )}
           </div>
         )}
-      <div className={`${css.actionRow} ${css.resultFooter}`}>
-        {!settled && (
+      <PageFooter
+        leading={!settled ? (
+          <Button disabled={busy} onClick={() => { void runCancel() }}>
+            {t('syncflow.cancel')}
+          </Button>
+        ) : undefined}
+      >
+        {!settled && stage === 'decide' && (
+          <Button variant="primary" disabled={busy || summary.adopted === 0} onClick={() => { setStage('confirm') }}>
+            {t('common.next')}
+          </Button>
+        )}
+        {!settled && stage === 'confirm' && (
           <>
-            {/* 分步导航（ghost）：primary 只留给当前屏真正的主操作 */}
-            {stage === 'decide' && (
-              <Button variant="primary" disabled={busy || summary.adopted === 0} onClick={() => { setStage('confirm') }}>
-                {t('common.next')}
-              </Button>
-            )}
-            {stage === 'confirm' && (
-              <>
-                <Button variant="ghost" disabled={busy} onClick={() => { setStage('decide') }}>
-                  {t('common.back')}
-                </Button>
-                <Button variant="primary" loading={phase === 'applying'} disabled={busy || summary.adopted === 0} onClick={() => { void runApply() }}>
-                  {t('syncflow.confirmImport')}
-                </Button>
-              </>
-            )}
-            <Button disabled={busy} onClick={() => { void runCancel() }}>
-              {t('syncflow.cancel')}
+            <Button variant="ghost" disabled={busy} onClick={() => { setStage('decide') }}>
+              {t('common.back')}
+            </Button>
+            <Button variant="primary" loading={phase === 'applying'} disabled={busy || summary.adopted === 0} onClick={() => { void runApply() }}>
+              {t('syncflow.confirmImport')}
             </Button>
           </>
         )}
@@ -510,7 +495,7 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
             {t('common.close')}
           </Button>
         )}
-      </div>
+      </PageFooter>
     </div>
   );
 }

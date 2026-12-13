@@ -127,12 +127,14 @@ test('buildOverviewMetrics: 同步 配置状态', () => {
   const on = buildOverviewMetrics(baseInputs({
     sync: { configured: true, lastSyncAt: '2026-09-10T10:00:00Z' },
   }))[3]!
-  assert.equal(on.valueKey, 'state.on')
+  assert.equal(on.valueKey, 'state.configured')
   assert.equal(on.metaKey, 'meta.syncOn')
 
   const off = buildOverviewMetrics(baseInputs({ sync: { configured: false } }))[3]!
-  assert.equal(off.valueKey, 'state.off')
-  assert.equal(off.metaKey, 'meta.syncOff')
+  assert.equal(off.valueKey, 'state.unconfigured')
+  // 未配置不给附注：值已是「未配置」，再挂一句同样的话是重复文案（状态条单行的宽度预算也不允许）
+  assert.equal(off.metaKey, null)
+  assert.deepEqual(off.metaParams, {})
 
   const failOne = buildOverviewMetrics(baseInputs({
     sync: { configured: true, lastSyncAt: '2026-09-10T10:00:00Z', autosync: { enabled: true, lastRunStatus: 'failed', consecutiveFailures: 1 } },

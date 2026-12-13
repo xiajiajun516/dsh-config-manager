@@ -111,6 +111,7 @@ import { appendCredentialPlanItems as appendCredentialPlanItemsAt } from './cred
 import type { MergePlanReport, MergeSectionResult } from './merge.ts';
 import { merge as mergeSections } from './merge.ts';
 import { prepareApplyBundle } from './apply-bundle.ts';
+import { reportFileSectionRedactions } from './file-section-redaction-report.ts';
 import { mergePreviewSectionView, previewCaliberDiffersFromExport } from './merge-preview-view.ts';
 import type { MergePreview } from './merge-preview-view.ts';
 export type { MergePreview, MergePreviewConflictView, MergePreviewSectionView } from './merge-preview-view.ts';
@@ -1020,6 +1021,11 @@ export class SyncEngine {
       // P2：本机配置已经推成远端最新 ⇒ 之前的待裁决已被这次推送消解，不再挂着误导用户。
       // issue #146：被扣下的分区没推上去，它们的待裁决必须留下（只剔除已推分区）。
       pendingMerge: nextPendingMerge,
+      // issue #168：本机刚推上去的那份清单也要记进本地祖先副本 —— 否则本机自己下一轮做
+      // 三方合并/展示历史时，同样说不清「这些文件为什么是空的」。
+      ...(snapshot.manifest.fileSectionRedactions !== undefined
+        ? { fileSectionRedactions: snapshot.manifest.fileSectionRedactions }
+        : {}),
     });
 
     return {
@@ -1840,6 +1846,18 @@ export class SyncEngine {
   }
 
   /**
+   * issue #168：源机在本轮合并所用远端快照里「因携带凭据被脱敏 / 被排除」的报告行。
+   *
+   * 数据来源只有一个：`lastMergedRemoteSnapshot.manifest.fileSectionRedactions`（真实链路，
+   * 由 `manifestSummaryFrom` 从远端 manifest 透传出来）。**不从本机导出反推** —— 本机看不到
+   * 源机做了什么；清单缺失（旧快照 / 加密快照 / 坏形状）时返回空数组 = 不出行，
+   * 绝不渲染成「源机没脱敏过任何文件」。
+   */
+  private fileSectionRedactionWarnings(): string[] {
+    return reportFileSectionRedactions(this.lastMergedRemoteSnapshot?.manifest.fileSectionRedactions, this.msg) ?? [];
+  }
+
+  /**
    * 应用自动应用计划：写本地（走 Importer.executeImportPlan 标准路径；应用前调 backup.createSnapshot 兜底）；
    * 任一 auto 项失败 → 整体 rollback；成功后 recordBaseline 更新祖先基线。不抛错：失败返回 ok:false +
    * rolledBack:true；待审语义走同步历史 skipped（不再写 review-queue，§2.3/§7.4）。入口先收敛崩溃残留。
@@ -1909,6 +1927,10 @@ export class SyncEngine {
       dshVersion: this.ctx.dshVersion,
       platform: this.ctx.platform as Platform,
       sourceHome: opts.sourceHome ?? this.lastMergedRemoteSourceHome,
+      // issue #168：源机清单原样搬进临时快照（缺省不写 = 未知；加密快照本来就取不到）
+      ...(this.lastMergedRemoteSnapshot?.manifest.fileSectionRedactions !== undefined
+        ? { fileSectionRedactions: this.lastMergedRemoteSnapshot.manifest.fileSectionRedactions }
+        : {}),
     });
     if (bundle.companion !== undefined) appliedIds.push('workspaces');
     const tempSnapshot = bundle.tempSnapshot;
@@ -1975,6 +1997,8 @@ export class SyncEngine {
       // I 项：已写盘分区必须从本轮导出缓存失效，使后续基线重导出与推送读到最新状态；未写入分区继续复用。
       this.roundExportCache?.invalidate(pluginStep.removals.length > 0 ? [...appliedIds, 'plugins'] : appliedIds);
       // issue #155 / ADV-1 + 需求 2：先记未落地**再**摘标记，最后只重导出干净落地的分区；判定/结算/报告字段全在 partial-apply.ts
+      // issue #168：源机清单的报告行（清单缺失 = 空数组 = 不出行，绝不写成「没脱敏过」）
+      const redactionWarnings = this.fileSectionRedactionWarnings();
       const settled = await settleApplyOutcome({ deps: { stateDir: this.stateDir, fsx: this.fsx, msg: this.msg }, applied: appliedIds, plan, result, ineffective: projection.ineffective, partialEnabled: !rollbackOnError, exportApplied: (ids) => this.exportAppliedSections(ids) });
       if (settled.landed === null || settled.partial) {
         // 重新导出失败 = 证明不了「基线 == 本机现状」，或本轮部分落地/不可证 → **不推进基线**，绝不写半个基线
@@ -1984,7 +2008,7 @@ export class SyncEngine {
           restoreId: snapshot.id,
           rolledBack: false,
           review: heldReview,
-          warnings: [...(result.warnings ?? []), ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings, ...(settled.warnings ?? []), ...(settled.landed === null ? [this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })] : [])],
+          warnings: [...(result.warnings ?? []), ...redactionWarnings, ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings, ...(settled.warnings ?? []), ...(settled.landed === null ? [this.msg('sync.baselineRexportFailed', { sections: appliedIds.join(', ') })] : [])],
           ...(restartNeeded ? { ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals }), needsRestart: true } : {}),
           ineffective: settled.ineffective,
           skipped: projection.skipped,
@@ -1997,6 +2021,10 @@ export class SyncEngine {
         ?? (opts.preserveAncestor !== true && sameMergeTarget ? this.lastMergedRemoteSections : undefined);
       await this.recordBaseline(tempSnapshot.id, settled.landed, undefined, {
         remoteSnapshotId: targetRemoteId,
+        // issue #168：源机清单随基线落到本地祖先副本（缺省不写 = 未知；密文祖先副本由 baseline-record 拒写）
+        ...(this.lastMergedRemoteSnapshot?.manifest.fileSectionRedactions !== undefined
+          ? { fileSectionRedactions: this.lastMergedRemoteSnapshot.manifest.fileSectionRedactions }
+          : {}),
         ...(resolvedRemoteSections !== undefined ? { remoteSections: resolvedRemoteSections } : {}),
         ...(opts.preserveAncestor !== undefined ? { preserveAncestor: opts.preserveAncestor } : {}),
         ...(opts.pendingMerge !== undefined ? { pendingMerge: opts.pendingMerge } : {}),
@@ -2008,7 +2036,7 @@ export class SyncEngine {
         restoreId: snapshot.id,
         rolledBack: false,
         review: heldReview,
-        warnings: [...(result.warnings ?? []), ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings],
+        warnings: [...(result.warnings ?? []), ...redactionWarnings, ...pluginStep.warnings, ...undoWarnings, ...heldWarnings, ...projection.warnings],
         ...(restartNeeded ? { ...(pluginStep.removals.length === 0 ? {} : { pluginRemovals: pluginStep.removals }), needsRestart: true } : {}),
         ineffective: projection.ineffective,
         skipped: projection.skipped,

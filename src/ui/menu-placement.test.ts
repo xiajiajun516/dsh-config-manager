@@ -8,7 +8,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  MENU_EDGE, MENU_GAP, MENU_MAX_HEIGHT, MENU_MIN_HEIGHT, placeMenu,
+  MENU_EDGE, MENU_GAP, MENU_MAX_HEIGHT, MENU_MIN_HEIGHT,
+  overlayDismissAction, placeAnchoredOverlay, placeMenu, shouldDismissOnFocusOut,
 } from './menu-placement.ts'
 
 /** 夹紧矩形（视口坐标）：一屏 700×750 里的插件画布。 */
@@ -81,4 +82,66 @@ test('夹紧矩形退化（right < left / bottom < top）：仍返回有限数�
     SIZE,
   )
   assert.ok(Number.isFinite(got.top) && Number.isFinite(got.left) && Number.isFinite(got.maxHeight))
+})
+
+test('placeAnchoredOverlay: tooltip 默认上方居中，顶空间不足时翻转到下方', () => {
+  const bounds = { left: 0, top: 0, right: 564, bottom: 720 }
+  const normal = placeAnchoredOverlay(
+    { left: 200, top: 200, right: 240, bottom: 228 },
+    bounds,
+    { width: 120, height: 32 },
+    { preferredSide: 'top', align: 'center' },
+  )
+  assert.equal(normal.side, 'top')
+  assert.equal(normal.left, 160)
+  assert.equal(normal.top, 200 - 4 - 32)
+
+  const nearTop = placeAnchoredOverlay(
+    { left: 200, top: 16, right: 240, bottom: 44 },
+    bounds,
+    { width: 120, height: 32 },
+    { preferredSide: 'top', align: 'center' },
+  )
+  assert.equal(nearTop.side, 'bottom')
+  assert.equal(nearTop.top, 44 + 4)
+})
+
+test('placeAnchoredOverlay: popover/menu 靠右下时自动翻转与右对齐夹紧', () => {
+  const bounds = { left: 0, top: 0, right: 564, bottom: 720 }
+  const got = placeAnchoredOverlay(
+    { left: 500, top: 650, right: 540, bottom: 678 },
+    bounds,
+    { width: 220, height: 140 },
+    { preferredSide: 'bottom', align: 'start' },
+  )
+  assert.equal(got.side, 'top')
+  assert.equal(got.left, 540 - 220)
+  assert.equal(got.top, 650 - 4 - 140)
+})
+
+test('shouldDismissOnFocusOut: tooltip 失焦即关，popover/menu 仅在焦点移出外部节点时关', () => {
+  assert.equal(shouldDismissOnFocusOut('tooltip', false, false), true)
+  assert.equal(shouldDismissOnFocusOut('tooltip', true, true), false)
+  assert.equal(shouldDismissOnFocusOut('popover', true, true), false)
+  assert.equal(shouldDismissOnFocusOut('popover', false, true), true)
+  assert.equal(shouldDismissOnFocusOut('popover', false, false), false)
+  assert.equal(shouldDismissOnFocusOut('menu', false, true), true)
+})
+
+test('overlayDismissAction: 三种形态的 Escape / 点击外部 / 失焦行为各自准确', () => {
+  assert.deepEqual(overlayDismissAction('popover', { key: 'Escape' }), {
+    dismiss: true, refocusTrigger: true, stopPropagation: true,
+  })
+  assert.deepEqual(overlayDismissAction('menu', { key: 'Escape' }), {
+    dismiss: true, refocusTrigger: true, stopPropagation: true,
+  })
+  assert.deepEqual(overlayDismissAction('tooltip', { key: 'Escape' }), {
+    dismiss: true, refocusTrigger: false, stopPropagation: true,
+  })
+  assert.deepEqual(overlayDismissAction('menu', { key: 'Tab' }), {
+    dismiss: true, refocusTrigger: false, stopPropagation: false,
+  })
+  assert.deepEqual(overlayDismissAction('popover', { key: 'Tab' }), {
+    dismiss: false, refocusTrigger: false, stopPropagation: false,
+  })
 })

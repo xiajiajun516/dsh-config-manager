@@ -12,6 +12,8 @@
  * Sync 2.0 数据面新增 `src/routes/sync-v2.ts` 7 条（tasks/dashboard/diff/devices/restore/conflict/undo，
  * 其中 `tasks` 是 `GET+POST`）→ 声明 **91**、`buildRoutes()` **84**。首条由 WS-G 接入。
  * D3 接线新增 `POST /sync/v2/run`（入队 / 消费一轮）→ 声明 **92**、`buildRoutes()` **85**。
+ * W62 新增 `GET /sync/v2/snapshot-objects`（按 snapshotId 列对象 → 恢复的数据源）→ 声明 **93**、
+ * `buildRoutes()` **86**。
  * `/sync/inventory` 移除后 `/sync/probe` 与 `/sync/download` 之间不再有端点，两者紧邻。
  *
  * 快照来源：2026-09-23 W1 动结构**之前**的 \`src/index.ts\` 的 \`routesList\`（67 条声明 /
@@ -163,6 +165,7 @@ const ROUTE_SNAPSHOT = [
   ['exact', 'POST', '/api/dsh-config-manager/sync/v2/diff'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/v2/restore'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/v2/run'],
+  ['exact', 'GET', '/api/dsh-config-manager/sync/v2/snapshot-objects'],
   ['exact', 'GET+POST', '/api/dsh-config-manager/sync/v2/tasks'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/v2/undo'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/workdir/reset'],
@@ -242,10 +245,10 @@ function declaredRoutes(): string[] {
   return rows.sort();
 }
 
-test('W1 parity：路由清单与预期快照逐条一致（92 条）', () => {
+test('W1 parity：路由清单与预期快照逐条一致（93 条）', () => {
   const expected = ROUTE_SNAPSHOT.map(([kind, methods, routePath]) => row(kind as string, (methods as string).split('+'), routePath as string)).sort();
   const actual = declaredRoutes();
-  assert.equal(expected.length, 92, '快照自身应为 92 条');
+  assert.equal(expected.length, 93, '快照自身应为 93 条');
   assert.deepEqual(actual, expected, 'kit 化/拆组后路由声明集合必须逐条不变');
 });
 
@@ -257,8 +260,8 @@ test('W1 parity 解析器自检：少一条 / 改一条 / 改方法都会被检�
   assert.notDeepEqual(dropped, expected, '少一条路由必须被判为不一致');
   const renamed = [...actual.slice(1), actual[0]!.replace(/\/[^/]+$/, '/__drifted__')];
   assert.notDeepEqual(renamed, expected, '路径漂移必须被判为不一致');
-  // 解析器必须真的解析到 85 条（否则上面的 deepEqual 可能是「两边都空」的假绿）
-  assert.equal(actual.length, 92, `解析到的路由数应为 92，实际 ${actual.length}`);
+  // 解析器必须真的解析到 93 条（否则上面的 deepEqual 可能是「两边都空」的假绿）
+  assert.equal(actual.length, 93, `解析到的路由数应为 93，实际 ${actual.length}`);
 });
 
 /** 单份源码里的真实路由声明数（与 declaredRoutes 同一解析口径）。 */
@@ -301,9 +304,9 @@ test('W1 parity：路由计数散文必须与真实声明数一致（routes-F5 �
   const indexSource = sources[0] as { file: string; text: string };
   const indexCount = countDeclarations(indexSource.text);
   const builtCount = actual - indexCount;
-  assert.equal(actual, 92, '真实声明总数应为 92');
+  assert.equal(actual, 93, '真实声明总数应为 93');
   assert.equal(indexCount, 7, 'src/index.ts 保留的声明应为 7');
-  assert.equal(builtCount, 85, 'buildRoutes 拆出的声明应为 85');
+  assert.equal(builtCount, 86, 'buildRoutes 拆出的声明应为 86');
 
   const claims: Array<{ file: string; label: string; stated: number; expected: number }> = [];
   const collect = (file: string, text: string, re: RegExp, label: string, expected: number): void => {
@@ -353,18 +356,29 @@ test('W1 parity：路由计数散文必须与真实声明数一致（routes-F5 �
    * 也可能被「加两处重复散文」蒙过去；点名断言只认「这几句还在且数字对」——
    * 删掉或改写任一处即红灯，正是「少一条即静默少一道围栏」的对外叙述不能被静默删空。
    */
+  /**
+   * 2026-12-12（指令层审计）：原来的三条 requireClaim 要求 AGENTS.md 必须写出「钉住的 N 条 /
+   * 其余 N 条 / 合计 N 条」。但数字的真值已经由本文件上面的 assert（93 / 7 / 86）与快照清单逐条
+   * 钉住，AGENTS.md 再写一遍只是第二份真相 —— 它正是这一轮被当作「机制已拥有的结论」删掉的，
+   * 并由 `scripts/check-prose-duplication.mjs` 的 `route-count` 规则禁止写回。
+   *
+   * 这里改成要求 AGENTS.md **指出路由源在哪**：那才是文档不可替代的作用（读者得知道去哪看），
+   * 而「少一条即静默少一道围栏」由 route-fence 的行为断言守着，不靠散文。
+   */
+  const agentsText = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  assert.ok(
+    /src\/index\.ts/.test(agentsText) && /src\/routes\//.test(agentsText),
+    'AGENTS.md 必须指明宿主路由源（src/index.ts 与 src/routes/）：删掉读者就不知道去哪找围栏',
+  );
   const requireClaim = (file: string, label: string): void => {
     assert.ok(
       agentsClaims.some((c) => c.file === file && c.label === label),
       file + ' 里必须保留「' + label + '」这条计数声明（删掉即假绿）',
     );
   };
-  requireClaim('AGENTS.md', 'src/index.ts 保留条数（窗口守卫）');
-  requireClaim('AGENTS.md', '拆出条数');
-  requireClaim('AGENTS.md', '合计条数');
   requireClaim('docs/overview.md', 'src/index.ts 保留条数');
 
-  assert.ok(claims.length >= 4, '至少要扫到 4 处计数声明（扫不到即假绿），实际 ' + String(claims.length));
+  assert.ok(claims.length >= 3, '至少要扫到 3 处计数声明（扫不到即假绿），实际 ' + String(claims.length));
   assert.deepEqual(
     claims.filter((c) => c.stated !== c.expected).map((c) => c.file + ': ' + c.label + ' 写 ' + String(c.stated) + '，应为 ' + String(c.expected)),
     [],

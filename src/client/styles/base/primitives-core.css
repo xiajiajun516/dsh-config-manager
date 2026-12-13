@@ -1,0 +1,1008 @@
+/* ==== @section kind=base id=primitives num=3 title=Primitives ==== */
+
+/* —— 按钮 —— */
+.primaryButton,
+.ghostButton,
+.dangerButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--cm-r-2);
+  border: 0.5px solid transparent;
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.primaryButton {
+  background: var(--cm-primary-fill);
+  color: var(--cm-text-on-accent);
+}
+
+.primaryButton:hover:not(:disabled) {
+  background: var(--cm-primary-hover);
+}
+
+.ghostButton {
+  background: transparent;
+  border-color: var(--cm-line-3);
+  color: var(--cm-text-1);
+}
+
+.ghostButton:hover:not(:disabled) {
+  background: var(--cm-hover);
+}
+
+/* 按下态：原生 .button.ghost:active 的 interactive-bg-active */
+.ghostButton:active:not(:disabled) {
+  background: var(--cm-active);
+}
+
+.dangerButton {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--cm-error) 45%, transparent);
+  color: var(--cm-error-label);
+}
+
+.dangerButton:hover:not(:disabled) {
+  background: var(--cm-hover-danger);
+  border-color: var(--cm-error);
+}
+
+.primaryButton:focus-visible,
+.ghostButton:focus-visible,
+.dangerButton:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+}
+
+.primaryButton:disabled,
+.ghostButton:disabled,
+.dangerButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 小尺寸（表格行内 / 密集工具栏） */
+.primaryButton[data-size='sm'],
+.ghostButton[data-size='sm'],
+.dangerButton[data-size='sm'] {
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--cm-fs-meta);
+  border-radius: var(--cm-r-2);
+}
+
+/* —— 输入 / 选择 —— */
+.input {
+  height: 28px;
+  padding: 0 8px;
+  border: 0.5px solid var(--cm-line-4);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-input-bg);
+  font: inherit;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+  box-sizing: border-box;
+}
+
+/* 满宽仅限**纵向**容器内的字段（.field 是 column flex，需要拉满）：
+   不可全局设 width:100% —— 那会让行内 flex 容器里的每个 select 各占一整行
+   （市场页筛选、同步页快照下拉都曾被撑成整行）。 */
+.field > .input,
+.field > .selectRoot {
+  width: 100%;
+  /* 弹层的定位上下文：弹层 absolute 相对本节点 ⇒ 脱离文档流、不撑高父容器 */
+  position: relative;
+}
+
+.input::placeholder {
+  color: var(--cm-text-dimmed);
+}
+
+.input:hover {
+  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
+}
+
+.input:focus,
+.section .input:focus-visible {
+  outline: none;
+  border-color: var(--cm-accent);
+}
+
+.input:disabled {
+  color: var(--cm-text-3);
+  cursor: default;
+}
+
+/* 密码/路径输入（等宽利于核对） */
+.input[type='password'] {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-table);
+}
+
+/* —— 自定义下拉（common/Select.tsx） ——
+   为什么不是原生 <select>：`appearance: none` 只改触发器，**展开后的弹层仍是系统控件**
+   （深色主题下是亮底系统菜单），且它吃不到 --dsw-* token（§3 硬约束）。
+   这里全部自绘：触发器复刻 .input 的盒模型（28px / 6px 圆角 / input-major 底 / border-l2 描边），
+   弹层用 layer-2 底 + 阴影，选中项对勾 + 主色、高亮项走 hover 底。 */
+.selectRoot {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+  font-size: var(--cm-fs-base);
+}
+
+.selectTrigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--cm-line-4);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-input-bg);
+  font: inherit;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--cm-motion-fast) var(--cm-motion-ease),
+    box-shadow var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.selectTrigger:hover {
+  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
+}
+
+/* 展开态与键盘焦点同一视觉（都是「这个控件当前活着」）；挂 .section 压过全局 focus-visible 双框 */
+.selectTrigger:focus-visible,
+.section .selectTrigger:focus-visible,
+.selectRoot[data-open] .selectTrigger {
+  outline: none;
+  border-color: var(--cm-accent);
+}
+
+.selectTrigger:disabled {
+  color: var(--cm-text-3);
+  cursor: default;
+}
+
+.selectLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* chevron 旋转是**状态提示**（展开 ↔ 收起），不是形变层：静态图标 + CSS 过渡即可
+   （morphicons 只用于「图标本身随状态换形的 6 处」，§6，不得扩大范围）。 */
+.selectChevron {
+  flex: none;
+  color: var(--cm-text-2);
+  transition: transform var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.selectRoot[data-open] .selectChevron {
+  transform: rotate(180deg);
+}
+
+/* 弹层：留白 4px 的紧凑面板（与触发器同宽起步，标签长时最宽 260px）。
+   两种挂载（**都是 absolute**，差别只在「谁提供定位上下文」）：
+     · 留在原地（相对 .selectRoot）—— 导航条的 MoreMenu 用；
+       前提是**祖先链不得裁剪**：.navStrip / .shellNav 都不写 overflow（详见 .navStrip 的注释，
+       2026-11-14 因 .navStrip 的 overflow: hidden 把「更多」弹层切没了）；
+     · portal 进弹层容器（相对容器绝对定位）—— Select 用（见 .selectMenuPortal）：
+       弹窗内进弹窗卡片、否则进插件根容器；坐标由组件按「触发器 − 容器」的差值写入内联样式，
+       容器自带 overflow 的场合（插件画布 .section）靠 placement 夹紧保证不越界 ⇒ 不裁剪也不飘。
+   top / left / min-width / max-height 一律由组件量测后写入内联样式（动态坐标无法用静态类表达）。 */
+.selectMenu {
+  position: absolute;
+  z-index: var(--cm-z-pop);
+  /* 不要写 min-width:100% —— portal 后它相对 **.section** 解析（实测弹层宽 521px），
+     而组件的内联 minWidth 已是「触发器宽度」，那才是想要的。
+     z-index 取 110：高于弹窗卡片(101)与遮罩(100)，低于通知层(120)。 */
+  max-width: 260px;
+  max-height: 220px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-menu-surface);
+  backdrop-filter: var(--cm-menu-backdrop);
+  box-shadow: var(--cm-shadow-2);
+  transform-origin: top center;
+  animation: selectMenuIn var(--cm-motion-fast) var(--cm-motion-ease-out);
+}
+
+.selectRoot[data-align='end'] .selectMenu {
+  left: auto;
+  right: 0;
+}
+
+/* —— Select 的 portal 变体（相对弹层容器绝对定位） ——
+   挂载点 = 弹窗内：弹窗卡片（Modal.tsx 的 data-cm-dialog）；否则：插件根容器 #dsh-config-manager-root。
+   为什么弹窗内**必须**进卡片（2026-10-04 用户反馈「位置偏移 / 选项点不动」，radix 源码实证）：
+   ① @radix-ui/react-dismissable-layer 在弹窗打开时执行 `body.style.pointerEvents = "none"`，
+      只给自己那一层（Dialog.Content）写回 `auto` —— 挂在卡片外的菜单会继承 none，
+      **整个弹层收不到任何指针事件**（点不动、也没有 hover 高亮）；
+   ② 卡片外的元素在 radix 眼里就是「点到了弹窗外」，点击会顺手把弹窗关掉；
+   ③ radix 的 RemoveScroll 只放行弹窗内容子树（shards=[contentRef]）→ 卡片外的长菜单滚不动；
+   ④ 坐标基准：卡片是 fixed 且相对**窗口**居中，插件画布（.section）在宿主设置弹窗里靠右 ——
+      拿画布当夹紧基准会把卡片左半边的菜单整块推进画布（用户截图：触发器 x≈18、菜单被推到 x≈185）。
+   进卡片后菜单的包含块就是卡片（包含块链不经过 .section ⇒ 不被画布的 overflow 裁剪），
+   夹紧基准改用**视口**。 */
+.selectMenuPortal {
+  /* 兜底：即使将来被挂到弹窗内容子树之外，也把指针事件拿回来（①）。 */
+  pointer-events: auto;
+  /* 量测完成前不绘制：保证任何情况下都不会把「还没定位」的那一帧画出来。 */
+  visibility: hidden;
+}
+
+.selectMenuPortal[data-ready] {
+  visibility: visible;
+}
+
+/* —— 原生 popover 顶层锚定变体（MoreMenu / Popover / Tooltip 共用顶层定位复位） ——
+   复位 UA 对 [popover] 的默认 inset:0 / margin:auto / border，使 useAnchoredOverlay 写入的
+   视口 top / left 精确锚定到触发器，且在量测完成前保持不可见（无首帧跳动）。 */
+.selectMenuAnchored {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 120px;
+  pointer-events: auto;
+  visibility: hidden;
+}
+
+.selectMenuAnchored[data-ready] {
+  visibility: visible;
+}
+
+.popoverAnchor {
+  display: inline-flex;
+  align-items: center;
+}
+
+.popoverSurface {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: var(--cm-z-pop);
+  max-width: 320px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-menu-surface);
+  backdrop-filter: var(--cm-menu-backdrop);
+  box-shadow: var(--cm-shadow-2);
+  color: var(--cm-text-1);
+  font-size: var(--cm-fs-base);
+  line-height: 1.5;
+  pointer-events: auto;
+  visibility: hidden;
+  animation: selectMenuIn var(--cm-motion-fast) var(--cm-motion-ease-out);
+}
+
+.popoverSurface[data-ready] {
+  visibility: visible;
+}
+
+.popoverActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.tooltipSurface {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: var(--cm-z-pop);
+  max-width: 260px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--cm-r-2);
+  background: var(--cm-tooltip-bg);
+  color: var(--cm-tooltip-fg);
+  box-shadow: var(--cm-shadow-1);
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  pointer-events: none;
+  visibility: hidden;
+  animation: selectMenuIn var(--cm-motion-fast) var(--cm-motion-ease-out);
+}
+
+.tooltipSurface[data-ready] {
+  visibility: visible;
+}
+
+@keyframes selectMenuIn {
+  /* **只淡入 + 4px 轻位移，不缩放**：scale 会在动画期间改变弹层的可见尺寸，
+     视觉上就是「一打开大小在缩放」（与 .dialogContentCenter 入场同一条教训，真机反馈）。
+     与动画无关的信息一个字都不变（reduced-motion 下按下面的规则整体关掉动画）。 */
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.selectOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--cm-r-3);
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+  cursor: pointer;
+}
+
+/* 分隔线位置由 MoreMenuItem 的 separator 决定，不用伪元素 —— 理由见 DESIGN.md「菜单」。 */
+.selectMenuSeparator { height: 0.5px; background: var(--cm-line-1); margin: 4px 0; }
+
+.selectOption[data-active] {
+  background: var(--cm-hover);
+}
+
+/* 选中项：主色文字 + 选中底色；aria-checked 只属 nav 模式的 menuitemradio（命令项不带它）。 */
+.selectOption[aria-selected='true'],
+.selectOption[aria-checked='true'] {
+  color: var(--cm-accent);
+  font-weight: 600;
+  background: var(--cm-ghost-active-fill);
+}
+
+.selectOption[data-disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.selectOptionLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selectOptionIcon {
+  flex: none;
+  color: var(--cm-menu-icon);
+}
+
+.selectOption[data-danger] .selectOptionIcon {
+  color: inherit;
+}
+
+/* —— 分割触发下拉菜单（MoreMenu mode='split'，产物库行内合并主操作 + 更多操作） —— */
+.splitMenuRoot {
+  flex: none;
+}
+
+.splitMenuGroup {
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--cm-h-lg);
+  box-sizing: border-box;
+  border: 0.5px solid var(--cm-line-3);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-surface-2);
+}
+
+.splitMenuPrimary,
+.splitMenuToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.splitMenuPrimary {
+  gap: 6px;
+  padding: 0 10px;
+  border-top-left-radius: var(--cm-r-2);
+  border-bottom-left-radius: var(--cm-r-2);
+  color: var(--cm-text-1);
+}
+
+.splitMenuPrimary:hover:not(:disabled) {
+  background: var(--cm-hover);
+}
+
+.splitMenuPrimary:active:not(:disabled) {
+  background: var(--cm-active);
+}
+
+.splitMenuPrimary[data-danger] {
+  color: var(--cm-error-label);
+}
+
+.splitMenuPrimary[data-danger]:hover:not(:disabled) {
+  background: var(--cm-hover-danger);
+  color: var(--cm-error);
+}
+
+.splitMenuToggle {
+  width: 28px;
+  padding: 0;
+  border-left: 0.5px solid var(--cm-line-3);
+  border-top-right-radius: var(--cm-r-2);
+  border-bottom-right-radius: var(--cm-r-2);
+  color: var(--cm-text-2);
+}
+
+.splitMenuToggle:hover:not(:disabled) {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.splitMenuToggle:active:not(:disabled) {
+  background: var(--cm-active);
+}
+
+.selectRoot[data-open] .splitMenuToggle {
+  background: var(--cm-hover);
+  color: var(--cm-accent);
+}
+
+.selectRoot[data-open] .splitMenuToggle .selectChevron {
+  color: var(--cm-accent);
+}
+
+/* 分割按钮内部两半不单独做 scale(0.96) 缩放，避免按压时中间分隔线裂开；保留背景态反馈 */
+.section .splitMenuPrimary:not(:disabled):active,
+.section .splitMenuToggle:not(:disabled):active {
+  transform: none;
+}
+
+.splitMenuPrimary:focus-visible,
+.splitMenuToggle:focus-visible {
+  position: relative;
+  z-index: var(--cm-z-raise);
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+}
+
+.splitMenuPrimary:disabled,
+.splitMenuToggle:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.splitMenuSurface {
+  min-width: 176px;
+  padding: 6px;
+  border-radius: var(--cm-r-3);
+  transform-origin: top right;
+  animation: splitMenuPop 340ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.splitMenuSurface[data-side='top'] {
+  transform-origin: bottom right;
+}
+
+.splitMenuSurface .selectOption {
+  padding: 7px 10px;
+  border-radius: var(--cm-r-2);
+}
+
+.splitMenuSurface .selectMenuSeparator {
+  margin: 4px 2px;
+}
+
+@keyframes splitMenuPop {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* 来源筛选条：与 .navStrip 同款分段条语言，但它是**筛选**不是导航，故不带 role=tablist */
+.libraryFilters {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-top: 8px;
+  padding: 2px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  overflow: hidden;
+}
+
+/* 筛选条 + 排序同一行（2026-12-08 D2）：排序不是筛选维度（它不减少行数），
+   所以放在来源筛选条外侧、同高低、靠右；两档来回切，不做下拉。 */
+.libraryFilterRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: none;
+}
+
+.librarySort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 30px;
+  margin: 8px 0 0 auto;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.librarySort:hover {
+  background: var(--cm-hover);
+}
+
+.libraryFilter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--cm-r-2);
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.libraryFilter:hover {
+  background: var(--cm-hover);
+}
+
+.libraryFilter[data-active] {
+  color: var(--cm-accent);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--cm-accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cm-accent) 45%, transparent);
+}
+
+/* 计数：只在对应来源加载成功后渲染（加载中/失败时整个不出现，绝不显示 0） */
+.libraryFilterCount {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.libraryFilter[data-active] .libraryFilterCount {
+  color: inherit;
+}
+
+.librarySearch {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  height: 28px;
+  margin-top: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--cm-line-2);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-input-bg);
+  font: inherit;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+}
+
+.librarySearch:focus-visible {
+  outline: none;
+  border-color: var(--cm-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-accent) 18%, transparent);
+}
+
+/* 底栏：计数 + 三个「新增产物」入口。**不显示合计体积**（四源里只有备份文件有体积） */
+.libraryFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--cm-line-1);
+}
+
+.libraryCount {
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+}
+
+/* —— 产物库（UI v2 §6）——
+   一张混合平铺列表：四源共用一个行结构，动作由 capabilities 分派。
+   三层必须分离（DESIGN.md「可点列表行 + 行内按钮」通则）：
+   整行只响应鼠标点击展开、**不加 role/tabIndex**；展开按钮是键盘与读屏的唯一入口；
+   行内动作全部 stopPropagation，否则会出现「想展开却删了」。 */
+.artifactList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  /* 吃掉剩余高度：列表**永远占满**可用空间（哪怕只有一两行），底栏因此恒贴底；
+     否则行数少时底栏吊在半空，下面留一大片空洞（用户实测）。
+     上面那条「工具栏/底栏 flex:none」的约定与本条是成对的：只有列表参与伸展。
+     内容超出时由它自己滚动（overflow-y:auto + min-height:0），页面不整页滚。 */
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  /* 2026-11-01 视觉 pass：滚动条槽固定 + 末行留 4px 呼吸。
+     此前滚动条出现/消失会让整行宽度跳 5px，末行又紧贴底栏的 1px 横线，
+     读起来像「这一行被界面切断了」。 */
+  scrollbar-gutter: stable;
+  padding-bottom: 4px;
+}
+
+/* 空态 / 加载态：与 .artifactList 同一条契约 —— 同样吃掉剩余高度，
+   这样「没有数据」时底栏也贴底，不会退化成半空页面。内容在剩余空间里居中。 */
+.libraryListState {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* 加载骨架区：同一高度契约，但内容**顶部对齐**（行列表从上方长出来；居中会让骨架悬在
+   页面正中，数据到货时整块跳走）。必须写在 .libraryListState 之后才覆盖 justify-content。 */
+.librarySkeletonRegion {
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+/* 空态卡吃满剩余高度（2026-11-14 用户要求）：.libraryListState 已经「吃掉剩余高度」，
+   但子项 .empty 只有内容高（≈76px）居中 —— 余下的几百像素全空着，整页读成「这里坏了」。
+   只在本页把空态拉满，**不改共享 .empty 本体**（它被 30+ 处当紧凑条用）。 */
+.libraryEmptyFill > .empty {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 时间线（2026-12-08 用户定案）：竖轴取代行间分隔线，行不再画 border-bottom；
+   轴点按来源上色，与行首 Chip 同一套来源语义。首末行把竖线内缩到轴点高度。 */
+.artifactRow {
+  display: flex;
+  gap: var(--cm-sp-3);
+  transition: background var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.artifactBody {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.artifactRow[data-expanded] {
+  background: color-mix(in srgb, var(--cm-accent) 5%, transparent);
+}
+
+.artifactRow:hover {
+  background: var(--cm-hover);
+}
+
+.artifactAxis { position: relative; flex: none; display: flex; justify-content: center; width: 12px; }
+.artifactAxis::before { content: ''; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--cm-line-1); }
+.artifactRow:first-child .artifactAxis::before { top: 16px; }
+.artifactRow:last-child .artifactAxis::before { bottom: calc(100% - 16px); }
+.artifactDot { position: relative; z-index: var(--cm-z-raise); flex: none; margin-top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--cm-text-3); }
+.artifactDot[data-kind='snapshot'] { background: var(--cm-info); }
+.artifactDot[data-kind='backup-file'] { background: var(--cm-ok); }
+.artifactDot[data-kind='remote-snapshot'] { background: var(--cm-warn); }
+.artifactDot[data-kind='market'] { background: var(--cm-accent); }
+
+/* 单列统一差异（2026-12-08 定案，照同步页 .sy-rs-diff）：等宽 12.5px、左侧 20px 缩进、红减绿增 */
+.diffUnified { margin: 2px 0 8px 16px; border: 1px solid var(--cm-line-1); border-radius: var(--cm-r-1); overflow: hidden; }
+.diffUnifiedHead { padding: 4px 10px; font-size: var(--cm-fs-meta); color: var(--cm-text-3); background: color-mix(in srgb, var(--cm-text-1) 4%, transparent); }
+.diffUnifiedLine { display: flex; gap: 6px; padding: 4px 10px; font-size: var(--cm-fs-base); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.diffUnifiedSign { flex: none; width: 8px; }
+.diffUnifiedLine[data-kind='del'] { background: color-mix(in srgb, var(--cm-error) 12%, transparent); color: var(--cm-error); }
+.diffUnifiedLine[data-kind='add'] { background: color-mix(in srgb, var(--cm-ok) 12%, transparent); color: var(--cm-ok); }
+.diffUnifiedLine[data-kind='ctx'] { color: var(--cm-text-3); }
+
+/* 行高 52px = 标题 19 + 元数据 17 + 上下 padding 8（§6.2 的页面预算按它算） */
+.artifactRowHead {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 8px 10px 8px 0;
+  cursor: pointer;
+}
+
+/* 展开按钮：20×20，去掉按钮默认外观 —— 它在行首，是一个「控件」而不是一个动作 */
+/* 展开键在名称之后、淡显（定案）：hover 行 / 展开态才亮到可读亮度 */
+.artifactExpand { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: var(--cm-r-1); background: none; color: var(--cm-text-2); opacity: 0.45; cursor: pointer; }
+.artifactRow:hover .artifactExpand,
+.artifactRow[data-expanded] .artifactExpand,
+.artifactExpand:focus-visible { opacity: 1; }
+.artifactExpand:focus-visible { outline: var(--cm-focus-width) solid var(--cm-focus-color); outline-offset: 1px; }
+
+.artifactMain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.artifactTitle { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.artifactName { font-size: var(--cm-fs-base); font-weight: 600; color: var(--cm-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifactMeta { margin-top: 2px; font-size: var(--cm-fs-meta); color: var(--cm-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 行内主操作常态是 ghost（2026-11-01 视觉 pass）：八行八颗实心按钮让 accent 变成壁纸，
+   整屏最亮的元素成了 chrome，主色不再表示「哪一行值得动」。悬停该行或展开该行时才升到
+   primary —— 此刻它确实是这一行要做的事。过渡走 --cm-motion-fast，与全站一致。 */
+.artifactActions .rowPrimary {
+  transition:
+    background var(--cm-motion-fast) var(--cm-motion-ease),
+    border-color var(--cm-motion-fast) var(--cm-motion-ease),
+    color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.artifactRow:hover .artifactActions .rowPrimary,
+.artifactRow[data-expanded] .artifactActions .rowPrimary {
+  background: var(--cm-primary-fill);
+  border-color: transparent;
+  color: var(--cm-text-on-accent);
+}
+
+/* 徽章与动作 flex:none：标题先被压缩（ellipsis），不允许把按钮挤成两行 */
+.artifactBadges,
+.artifactActions { flex: none; display: flex; align-items: center; gap: 4px; }
+
+/* 展开态：完整元数据。缩进对齐标题（20px 展开按钮 + 8px gap + 10px padding）。
+   展开/收回动画：外层 grid-template-rows 0fr→1fr（内容高度未知也能过渡），
+   内层 min-height:0 + overflow:hidden 才能被压扁。
+   **始终挂载**（组件里不再条件渲染）：条件渲染会让收回一侧没有收尾帧，动画播不出来。 */
+.artifactDetailWrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--cm-motion-base) var(--cm-motion-ease);
+}
+
+.artifactRow[data-expanded] .artifactDetailWrap {
+  grid-template-rows: 1fr;
+}
+
+.artifactDetailInner {
+  min-height: 0;
+  overflow: hidden;
+  /* 内边距跟着展开态给：常驻会让未展开行多出空白；左边缘直接对齐 .artifactBody（行头标题起线） */
+  padding: 0 10px 0 0;
+  transition: padding var(--cm-motion-base) var(--cm-motion-ease);
+}
+
+.artifactRow[data-expanded] .artifactDetailInner {
+  padding: 2px 10px 10px 0;
+}
+
+/* 内容淡入/淡出。透明度不影响布局，但两侧的**延时必须对称**：
+   此前只在展开态写了 transition-delay（收回态没有），于是收回时内容还亮着、
+   高度却在缩 —— 缩到 0 的瞬间内容"啪"地消失，看起来就是**闪一下**。
+   现在：展开 → 内容延后 60ms 淡入（等高度先张开）；收回 → 内容**立刻**淡出（先于高度收合结束）。 */
+.artifactDetailInner > * {
+  opacity: 0;
+  transition: opacity var(--cm-motion-fast) var(--cm-motion-ease-in);
+}
+
+.artifactRow[data-expanded] .artifactDetailInner > * {
+  opacity: 1;
+  transition-timing-function: var(--cm-motion-ease-out);
+  transition-delay: 60ms;
+}
+
+/* 收回态：内容立即开始淡出（不设 delay），在高度收合到 0 之前就已不可见 */
+.artifactRow:not([data-expanded]) .artifactDetailInner > * {
+  transition-delay: 0ms;
+}
+
+/* —— 命令面板（⌘K，UI v2 §5.3）——
+   它挂在 Modal（Radix Dialog）里，所以遮罩/focus trap/Esc 都是现成的；这里只管内容排版。 */
+/* 浮层顶部的搜索栏容器：左侧放大镜 + 居中无框输入 + 右侧清空钮或 Esc 键帽；
+   聚焦时只点亮底部分隔线，避免外框焦点环紧贴圆角卡片产生生硬方框。 */
+.paletteSearchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--cm-line-1);
+  transition: border-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.paletteSearchBar:focus-within {
+  border-bottom-color: var(--cm-accent);
+}
+
+.paletteSearchIcon {
+  color: var(--cm-text-3);
+  transition: color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.paletteSearchBar:focus-within .paletteSearchIcon {
+  color: var(--cm-accent);
+}
+
+.paletteInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--cm-fs-title);
+  color: var(--cm-text-1);
+}
+
+.paletteInput::placeholder {
+  color: var(--cm-text-3);
+}
+
+/* 必须挂在 .section 下以压过 tokens.css 的 `.section :is(input):focus-visible`（0,2,1）：
+   否则输入条四周会被画出一圈直角蓝色焦点框。聚焦反馈改由父级 .paletteSearchBar 底线承担。 */
+.section .paletteInput:focus-visible {
+  outline: none;
+}
+
+.paletteClearBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--cm-r-1);
+  background: none;
+  color: var(--cm-text-3);
+  cursor: pointer;
+  flex: none;
+}
+
+.paletteClearBtn:hover {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.paletteKbd {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-1);
+  background: var(--cm-hover);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.25;
+  color: var(--cm-text-3);
+  user-select: none;
+}
+
+/* 限高内滚：与 planScroll / reportScroll / pickerList 同一条长列表纪律。
+   D-30：列表是浮层 Body（flex column）里唯一可伸缩的一段 —— 撑满输入条与底部提示之间，
+   浮层高度由内容决定时它按 280px 上限收口；上下各留 8px，提示行吸底后不会贴住最后一行。 */
+.paletteList {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 8px 0;
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 分组标题：**只在空查询时出现**（按组浏览）；有查询时是相关度排序的平铺结果，
+   再插分组标题会打乱排序语义。
+   **它必须一眼看出不是可选项**（历史反馈：用户把这些灰标题当成「灰掉了点不动的选项」）：
+   所以比条目更小、更淡、不可选中，且每个非首组先起一条分隔线 —— 标题与条目不再同节奏排列。 */
+.paletteGroup {
+  padding: 8px 10px 4px;
+  font-size: var(--cm-fs-meta);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--cm-text-3);
+  user-select: none;
+}
+
+.paletteGroup:not([data-first]) {
+  margin-top: 4px;
+  border-top: 1px solid var(--cm-line-1);
+}
+
+.paletteItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--cm-r-2);
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+  cursor: pointer;
+}
+
+.paletteItem[data-active] {
+  background: var(--cm-hover);
+  font-weight: 500;
+}
+
+/* 不可用的命令仍然列出（灰显）：让用户知道它存在，只是当前上下文用不了 */
+.paletteItem[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.paletteItemLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paletteItemGroup {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.paletteEmpty {
+  padding: 10px 8px;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-3);
+}
+
+/* D-30：提示行吸底 —— Body 是 flex column，列表撑满后余下的空间被 margin-top:auto 吃掉，
+   结果再少提示也压在浮层底部（设计稿的「输入 44 / 列表 280 / 提示 32」三段比例）。 */
+.paletteHint {
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--cm-line-1);
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}

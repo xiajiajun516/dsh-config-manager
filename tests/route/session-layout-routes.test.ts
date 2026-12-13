@@ -198,11 +198,11 @@ test('E1 ② 应用：location-mismatch 真搬目录 + 首帧不改写 + 索引�
     const from = await makeUnit(h, MISPLACED, 'session-move', REAL_CWD);
     const bytes = await fs.readFile(path.join(from, LOG_NAME));
 
-    // SAFE MODE：过 mutation gate 时被拦 → 423 mutation-locked，且一个字节都不动（也没去拿锁）
+    // SAFE MODE：过 mutation gate 时被拦 → 423 mutation-safe-mode，且一个字节都不动（也没去拿锁）
     h.safeMode.blocked = true;
     const blocked = await call(h, { apply: true });
     assert.equal(blocked.status, 423, JSON.stringify(blocked.json));
-    assert.equal(blocked.json['code'], 'mutation-locked');
+    assert.equal(blocked.json['code'], 'mutation-safe-mode');
     assert.equal(await fs.stat(from).then(() => true, () => false), true, 'SAFE MODE 下不得搬目录');
     assert.equal(h.lock.acquireCalls(), 0, 'SAFE MODE 判定在拿锁之前（根本没去 acquire）');
 

@@ -108,6 +108,33 @@ function unionSessionIds(local: readonly string[], remote: readonly string[]): s
 }
 
 /**
+ * 分区**顶层 id 集合**（`archivedSessionIds` / `pinnedSessionIds`）合并（issue #180）。
+ *
+ * 口径 = 与记录内 `sessionIds` 同一个并集，理由三条：
+ *  1. 这两个集合是**注册表级显示状态**，不属于任何一条工作区记录（见 `schema/types.ts` 的
+ *     `WorkspacesSection` 注释），所以它们天然是「两侧各自累积」的形态，走通用 JSON 合并会被
+ *     判成 array 冲突，于是每轮同步都要用户手工裁决一次；
+ *  2. 多出来的 id 在另一端最坏只是「看不见」（会话本身仍在 sessions 分区里），少一个却会让
+ *     已归档会话在目标机**静默复活**——两侧风险不对称，取并集是唯一不丢数据的解释；
+ *  3. 与 `unionSessionIds` 完全同序（本地在前、远端独有的按原序追加、按裸 id 去重），
+ *     不引入第二套「集合怎么合并」的语义。
+ *
+ * 已知代价（写进 known-limits，不回退口径）：并集只增不减 ⇒ **「取消归档 / 取消置顶」不跨机传播**；
+ * 置顶集因此也不保证「最近置顶在前」的全局序。这与 `restoreArchiveSet()` 只做正向归档是同一个取向。
+ *
+ * 读不到 ≠ 空：两侧都没有该字段（老包 / 宿主没暴露）⇒ 返回 `undefined`，**不出字段**，
+ * 目标机据此不做任何归档动作；一侧是空数组则如实合并（空数组是一次真实的「没有归档」声明）。
+ */
+function unionIdSet(local: unknown, remote: unknown): string[] | undefined {
+  const asList = (v: unknown): string[] | undefined =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined;
+  const l = asList(local);
+  const r = asList(remote);
+  if (l === undefined && r === undefined) return undefined;
+  return unionSessionIds(l ?? [], r ?? []);
+}
+
+/**
  * 单个记录合并：字段级三方取舍 + sessionIds 并集。
  * @returns 合并后的记录与「相对本地改动的字段数」（供 autoMerged 计数）。
  */
@@ -200,5 +227,15 @@ export const mergeWorkspacesSection: GranularMerger = (local, remote, ancestor) 
       continue;
     }
   }
-  return { merged: { version: 1, workspaces: mergedRecords }, conflicts, mergePoints };
+  // issue #180：顶层两个 id 集合按并集合并（与记录内 sessionIds 同口径），
+  // 且只在至少一侧读得到时才出字段 —— 「读不到」绝不冒充「空集」。
+  const archived = unionIdSet(local.archivedSessionIds, remote.archivedSessionIds);
+  if (archived !== undefined && !sameValue(archived, local.archivedSessionIds)) mergePoints += 1;
+  const pinned = unionIdSet(local.pinnedSessionIds, remote.pinnedSessionIds);
+  if (pinned !== undefined && !sameValue(pinned, local.pinnedSessionIds)) mergePoints += 1;
+
+  const merged: WorkspacesSection = { version: 1, workspaces: mergedRecords };
+  if (archived !== undefined) merged.archivedSessionIds = archived;
+  if (pinned !== undefined) merged.pinnedSessionIds = pinned;
+  return { merged, conflicts, mergePoints };
 };

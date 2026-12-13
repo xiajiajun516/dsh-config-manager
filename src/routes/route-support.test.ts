@@ -7,7 +7,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { buildAutosyncStatus, buildAutosyncStatusByChannel } from './route-support.ts'
+import { buildAutosyncStatus, buildAutosyncStatusByChannel, planToConfirmItems } from './route-support.ts'
+import type { ImportPlan } from '../core/types.ts'
 import { writeAutosyncConfig, type AutosyncConfig } from '../sync/autosync-config.ts'
 
 test('buildAutosyncStatus：回传最近检查组（lastRunAt/lastCheckStatus）与最近结论组（lastSyncAt/lastRunStatus/consecutiveFailures）', async (t) => {
@@ -88,4 +89,58 @@ test('buildAutosyncStatus 与 buildAutosyncStatusByChannel：autoApplySections /
   assert.deepEqual(byChannel.webdav.unlandedSections, ['sessions', 'settings'], '未落地清单与通道无关')
   assert.deepEqual(byChannel.webdav.autoApplySections, undefined, '未配置的通道不得凭空长出白名单')
   assert.equal(byChannel.webdav.rollbackOnError, true, '未配置的通道回滚开关取缺省 true')
+})
+
+test('planToConfirmItems：透传两方 conflictPreview 并出口脱敏；缺 preview 时回落 detail；Warning 不带 conflict', () => {
+  const plan = {
+    items: [
+      {
+        id: 'mcp:rea',
+        kind: 'Conflict',
+        adapter: 'mcp',
+        description: 'MCP server rea diff',
+        detail: 'current={} imported={}',
+        conflictPreview: {
+          local: { command: 'node', apiKey: 'sk-1234567890abcdef1234567890abcdef' },
+          remote: { command: 'python', token: 'ghp_1234567890abcdef1234567890abcdef1234' },
+        },
+        severity: 'warning',
+      },
+      {
+        id: 'settings:theme',
+        kind: 'Conflict',
+        adapter: 'settings',
+        description: 'settings theme diff',
+        detail: 'current="dark" imported="light"',
+        severity: 'warning',
+      },
+      {
+        id: 'mcp-connector:pencil',
+        kind: 'Warning',
+        adapter: 'mcp',
+        description: 'MCP connector requires credentials',
+        severity: 'warning',
+      },
+    ],
+  } as unknown as ImportPlan
+
+  const out = planToConfirmItems(plan)
+  assert.equal(out.length, 3)
+
+  // 1) 结构化两方 preview 透传且脱敏，无 ancestor
+  const mcp = out[0]!
+  assert.deepEqual(mcp.conflict?.local, { command: 'node', apiKey: '***REDACTED***' })
+  assert.deepEqual(mcp.conflict?.remote, { command: 'python', token: '***REDACTED***' })
+  assert.equal(mcp.conflict?.ancestor, undefined)
+  assert.equal(mcp.conflict?.diff, undefined)
+
+  // 2) 无 conflictPreview 时回落 detail 到 diff
+  const settings = out[1]!
+  assert.equal(settings.conflict?.local, undefined)
+  assert.equal(settings.conflict?.remote, undefined)
+  assert.equal(settings.conflict?.diff, 'current="dark" imported="light"')
+
+  // 3) Warning 项不生成 conflict
+  const warn = out[2]!
+  assert.equal(warn.conflict, undefined)
 })

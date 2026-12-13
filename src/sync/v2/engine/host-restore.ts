@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
 import type { HostContext } from '../../../core/types.ts'
+import { SECTION_JSON_PATHS } from '../../../schema/section-registry.ts'
 import type { ContentHash, ObjectPath } from '../contracts.ts'
 import type { SyncV2RestoreResult } from '../view-types.ts'
 import { createSyncV2LocalReaders } from './local-readers.ts'
@@ -87,6 +88,18 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
   }
 
   async function restoreVersion(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult> {
+    if (
+      path === ''
+      || path.startsWith('/')
+      || path.includes('\\')
+      || /^[A-Za-z]:/.test(path)
+      || path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
+    ) {
+      throw new SyncV2SourceError('version-record-invalid', `unsafe object path: ${path}`)
+    }
+    if (Object.values(SECTION_JSON_PATHS).includes(path)) {
+      throw new SyncV2SourceError('restore-write-failed', `json section object cannot be restored as raw file: ${path}`)
+    }
     if (!HASH_SHAPE.test(hash)) {
       throw new SyncV2SourceError('version-record-invalid', `${hash} is not a content hash`)
     }

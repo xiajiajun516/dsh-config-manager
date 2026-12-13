@@ -209,3 +209,23 @@ test('issue #76：node_modules（任意深度）整棵跳过并留痕；同名�
   assert.equal(listing.skippedLinks.length, 0, '依赖目录不是链接跳过，不得混进 skippedLinks');
 });
 
+test('pruneDirs：扫描期跳过指定目录子树，不进入遍历且不影响同前缀非目标目录', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-prune-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  await fs.mkdir(path.join(home, 'app', 'uploads', 'nested'), { recursive: true });
+  await fs.mkdir(path.join(home, 'app', 'uploads-extra'), { recursive: true });
+  await fs.mkdir(path.join(home, 'app', 'cache'), { recursive: true });
+  await fs.writeFile(path.join(home, 'app', 'config.json'), '{}');
+  await fs.writeFile(path.join(home, 'app', 'uploads', 'nested', 'big.bin'), 'big');
+  await fs.writeFile(path.join(home, 'app', 'uploads-extra', 'keep.txt'), 'keep');
+  await fs.writeFile(path.join(home, 'app', 'cache', 'tmp.dat'), 'tmp');
+
+  const listing = await listRecursiveFollowingLinks(path.join(home, 'app'), home, {
+    followLinks: false,
+    pruneDirs: ['app/uploads', 'app/cache'],
+  });
+  assert.deepEqual(listing.paths, ['app/config.json', 'app/uploads-extra/keep.txt']);
+  assert.equal(listing.unreadableDirs.length, 0);
+  assert.equal(listing.skippedLinks.length, 0);
+});
+

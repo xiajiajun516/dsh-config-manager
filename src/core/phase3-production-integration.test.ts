@@ -335,15 +335,72 @@ test('Phase4: snapshotExists 注入后正向校验（存在+READY+binding 匹配
 
 /* ---- Group A P0-1：可重试/认证传输失败不升 SAFE MODE；普通 Error 与半回滚继续 fail-closed ---- */
 
-test('Group A(a): SyncTransportError(network/timeout/server/auth) 与 circuit-open → NEEDS_ATTENTION 但不写 SAFE MODE', async (t) => {
-  const cases: Array<{ err: Error; match: RegExp }> = [
-    { err: new SyncTransportError('connect ETIMEDOUT', { kind: 'timeout' }), match: /ETIMEDOUT/ },
-    { err: new SyncTransportError('getaddrinfo EAI_AGAIN', { kind: 'network' }), match: /EAI_AGAIN/ },
-    { err: new SyncTransportError('HTTP 502 Bad Gateway', { kind: 'server', status: 502 }), match: /502/ },
-    { err: new SyncTransportError('HTTP 401 Bad credentials', { kind: 'auth', status: 401 }), match: /401/ },
-    { err: markRetryableExternalFailure(new Error('channel circuit open'), 'circuit-open'), match: /circuit open/ },
+test('Group A(a) / issue #169: 纯上传（autosync-push / model-sync-push）遇非阻断外部失败 → 记 NEEDS_ATTENTION 但直接移入 completed/，不造 incident 且重启不升 SAFE MODE', async (t) => {
+  const cases: Array<{ operationType: string; err: Error; match: RegExp }> = [
+    { operationType: 'autosync-push', err: new SyncTransportError('connect ETIMEDOUT', { kind: 'timeout' }), match: /ETIMEDOUT/ },
+    { operationType: 'autosync-push', err: new SyncTransportError('getaddrinfo EAI_AGAIN', { kind: 'network' }), match: /EAI_AGAIN/ },
+    { operationType: 'autosync-push', err: new SyncTransportError('HTTP 502 Bad Gateway', { kind: 'server', status: 502 }), match: /502/ },
+    { operationType: 'autosync-push', err: new SyncTransportError('HTTP 401 Bad credentials', { kind: 'auth', status: 401 }), match: /401/ },
+    { operationType: 'autosync-push', err: markRetryableExternalFailure(new Error('channel circuit open'), 'circuit-open'), match: /circuit open/ },
+    { operationType: 'autosync-push', err: markLocalOnlyExternalFailure(new Error('fatal: unable to auto-detect email address'), 'git-identity'), match: /auto-detect email/ },
+    { operationType: 'model-sync-push', err: new SyncTransportError('schannel: failed to receive handshake', { kind: 'network' }), match: /handshake/ },
   ];
   for (const c of cases) {
+    const dir = tmp(t);
+    const recovery = await makeRecovery(dir);
+    await assert.rejects(
+      () => recovery.runExternalIntent({
+        operationType: c.operationType,
+        lockCtx: lk(),
+        intent: { adapter: 'sync', ref: 'git', kind: 'Push' },
+        fn: async () => { throw c.err; },
+      }),
+      c.match,
+    );
+    // 不留在 active/：避免新造需人工处理的 incident、避免顶部横幅反复重现
+    const active = await recovery.store.scanActive();
+    assert.deepEqual(active, [], '纯上传非阻断失败不得留在 active/: ' + c.err.message);
+    // 审计终态仍完整保留在 completed/
+    const completedFiles = (await fs.readdir(path.join(dir, 'transactions', 'completed'))).filter((f) => f.endsWith('.json'));
+    assert.equal(completedFiles.length, 1, '必须留下一条 completed 审计 journal: ' + c.err.message);
+    const opId = completedFiles[0]!.slice(0, -'.json'.length);
+    const journal = await recovery.store.load(opId);
+    assert.equal(journal?.state, 'NEEDS_ATTENTION');
+    assert.equal(journal?.steps['ext']?.status, 'attention');
+    assert.match(String(journal?.error ?? ''), c.match);
+    assert.equal(recovery.safeModeActive, false, '不升内存 SAFE MODE: ' + c.err.message);
+    assert.equal(await recovery.store.readSafeMode(), false, '不写 durable SAFE MODE: ' + c.err.message);
+    // 模拟下次启动：绝不能把纯传输失败升级成 durable SAFE MODE
+    const restarted = await makeRecovery(dir);
+    const boot = await restarted.startup('FREE');
+    assert.equal(boot.safeModeRequired, false, '重启后不得升级成 SAFE MODE: ' + c.err.message);
+    assert.equal(boot.recoveryRequired, false, '重启后不得要求人工恢复: ' + c.err.message);
+    assert.equal(await restarted.store.readSafeMode(), false, '重启后不得落盘 SAFE MODE 标记: ' + c.err.message);
+  }
+});
+
+test('issue #169 保守边界：autosync-apply 遇网络失败仍留 active/（会写本机盘面，不放宽）；autosync-push 遇普通 Error 仍升 SAFE MODE', async (t) => {
+  // 1. autosync-apply 会写本机盘面：即使失败打过 network 标记，也仍保守留在 active/（但不升 SAFE MODE）
+  {
+    const dir = tmp(t);
+    const recovery = await makeRecovery(dir);
+    await assert.rejects(
+      () => recovery.runExternalIntent({
+        operationType: 'autosync-apply',
+        lockCtx: lk(),
+        intent: { adapter: 'sync', ref: 'git', kind: 'Apply' },
+        fn: async () => { throw new SyncTransportError('connect ECONNRESET', { kind: 'network' }); },
+      }),
+      /ECONNRESET/,
+    );
+    assert.equal((await recovery.store.scanActive()).length, 1, 'autosync-apply 必须保守留在 active/');
+    const completedFiles = (await fs.readdir(path.join(dir, 'transactions', 'completed'))).filter((f) => f.endsWith('.json'));
+    assert.equal(completedFiles.length, 0);
+    assert.equal(recovery.safeModeActive, false);
+    assert.equal(await recovery.store.readSafeMode(), false);
+  }
+  // 2. autosync-push 遇未标记普通 Error：fail-closed 不放松，留在 active/ 且升 durable SAFE MODE
+  {
     const dir = tmp(t);
     const recovery = await makeRecovery(dir);
     await assert.rejects(
@@ -351,16 +408,15 @@ test('Group A(a): SyncTransportError(network/timeout/server/auth) 与 circuit-op
         operationType: 'autosync-push',
         lockCtx: lk(),
         intent: { adapter: 'sync', ref: 'git', kind: 'Push' },
-        fn: async () => { throw c.err; },
+        fn: async () => { throw new Error('unexpected invariant violation'); },
       }),
-      c.match,
+      /unexpected invariant violation/,
     );
-    const active = await recovery.store.scanActive();
-    assert.equal(active.length, 1, '必须留下 journal: ' + c.err.message);
-    const journal = await recovery.store.loadActive(active[0]!);
-    assert.equal(journal?.state, 'NEEDS_ATTENTION');
-    assert.equal(recovery.safeModeActive, false, '不升内存 SAFE MODE: ' + c.err.message);
-    assert.equal(await recovery.store.readSafeMode(), false, '不写 durable SAFE MODE: ' + c.err.message);
+    assert.equal((await recovery.store.scanActive()).length, 1, '未标记错误必须留在 active/');
+    const completedFiles = (await fs.readdir(path.join(dir, 'transactions', 'completed'))).filter((f) => f.endsWith('.json'));
+    assert.equal(completedFiles.length, 0);
+    assert.equal(recovery.safeModeActive, true);
+    assert.equal(await recovery.store.readSafeMode(), true);
   }
 });
 

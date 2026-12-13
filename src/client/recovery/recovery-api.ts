@@ -55,9 +55,9 @@ import type {
   RollbackPurgeResult,
   RollbackStorageStatus,
 } from '../../ui/rollback-view.ts';
-import { ConfigManagerApiError, getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/http.ts';
+import { ConfigManagerApiError, getJson, LONG_REQUEST_TIMEOUT_MS, postJson, type RequestOptions } from '../common/infra/http.ts';
 import type { UiT } from '../../ui/i18n.ts';
-import { RECOVERY_API } from '../common/routes.ts';
+import { RECOVERY_API } from '../common/infra/routes.ts';
 
 /** recovery 端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持导入面。 */
 export { RECOVERY_API };
@@ -132,8 +132,11 @@ export class RecoveryApi implements RecoveryPort, RollbackPointPort {
    * 加一条子路径不新增围栏面（见 tests/route/route-parity.test.ts 的说明）。
    * `limit` 只影响返回给浏览器的行数（宿主仍会扫全量，摘要里的 total 因此是全量口径）。
    */
-  async sessions(limit?: number): Promise<SessionHealthResponse> {
-    const query = limit !== undefined && Number.isFinite(limit) && limit > 0 ? '?limit=' + String(limit) : '';
+  async sessions(limit?: number, options?: { fresh?: boolean }): Promise<SessionHealthResponse> {
+    const params: string[] = []
+    if (limit !== undefined && Number.isFinite(limit) && limit > 0) params.push('limit=' + String(limit))
+    if (options?.fresh === true) params.push('fresh=1')
+    const query = params.length > 0 ? '?' + params.join('&') : ''
     return getJson<SessionHealthResponse>(RECOVERY_API.sessions + query, this.t, RECOVERY_OPTS);
   }
 

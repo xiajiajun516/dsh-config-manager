@@ -239,3 +239,29 @@ test('hash 形状坏：抛 diff-undetermined，不静默当成不同', () => {
     (error: unknown) => error instanceof SyncV2SourceError && error.code === 'diff-undetermined',
   )
 })
+
+/**
+ * 性能护栏：三份来源必须**并发**取。
+ *
+ * 串行时一次 observe 的耗时 = 本机扫描 + 远端观测 + 基线读，三者相加；
+ * 并发后 = 三者里最慢的那个。这条测试用 40ms × 3 的假延迟量出让出量：
+ * 断言总耗时明显低于「相加」（90ms），即证明不是顺序 await。
+ */
+test('observe：本机扫描 / 远端观测 / 基线 三份来源并发取（耗时≈最慢的一份，不是相加）', async () => {
+  const delay = async <T>(ms: number, value: T): Promise<T> => {
+    await new Promise((resolve) => setTimeout(resolve, ms))
+    return value
+  }
+  const source = createSyncV2DiffSource({
+    scanLocal: async () => await delay(40, scanOf([entry('a.md', 1)])),
+    observeRemote: async () => await delay(40, obsOk([entry('a.md', 1)])),
+    encrypted: () => false,
+    baseline: { read: async () => await delay(40, null) },
+  })
+
+  const started = Date.now()
+  await source.observe('g-perf')
+  const elapsed = Date.now() - started
+
+  assert.ok(elapsed < 90, `三份来源串行需要 ~120ms，实际 ${elapsed}ms ⇒ 说明仍有一处顺序 await`)
+})

@@ -38,14 +38,37 @@ export const DEFAULT_WORKDIR_LOCK_TIMEOUT_MS = 300_000;
 export const DEFAULT_WORKDIR_LOCK_STALE_MS = 900_000;
 const POLL_INTERVAL_MS = 100;
 
+/**
+ * 锁文件里记录的 holder 身份（SYNC-LOCK-08 A）。
+ *
+ * 缺字段一律 `null`（旧格式的锁文件只有 `pid` + `workDir`）——**读不全不等于锁坏了**，
+ * 抢锁判据仍走原来的 pid 存活 / mtime 规则，身份字段只用于「说清楚是谁在占」。
+ */
+export interface WorkdirLockHolder {
+  readonly pid: number | null;
+  readonly workDir: string | null;
+  /** 该档案的作用域目录（`path.dirname(workDir)`）：`.../sync` 或 `.../sync-profiles/<name>` */
+  readonly scopeDir: string | null;
+  /** 触发这次同步的操作名（`push` / `pull` / `inspect` …）；旧锁为 null */
+  readonly op: string | null;
+  /** 持锁开始时刻（ISO）；旧锁为 null */
+  readonly startedAt: string | null;
+}
+
 /** 等锁超时（不是「同步失败」，而是「别人正在同步」）：调用方应换成可操作的提示文案 */
 export class WorkdirLockError extends Error {
   readonly code = 'workdir-busy';
   readonly workDir: string;
-  constructor(workDir: string, waitedMs: number) {
+  /** 等锁等了多久（毫秒）—— 文案要报这个数，不是「卡住了」 */
+  readonly waitedMs: number;
+  /** 超时那一刻锁文件里的 holder（尽力而为：读不到就是 null） */
+  readonly holder: WorkdirLockHolder | null;
+  constructor(workDir: string, waitedMs: number, holder: WorkdirLockHolder | null = null) {
     super(`workdir lock timeout after ${String(waitedMs)}ms: ${workDir}`);
     this.name = 'WorkdirLockError';
     this.workDir = workDir;
+    this.waitedMs = waitedMs;
+    this.holder = holder;
   }
 }
 
@@ -58,6 +81,11 @@ export interface WorkdirLockOptions {
   sleep?: (ms: number) => Promise<void>;
   /** 注入时钟（测试用） */
   now?: () => number;
+  /**
+   * 持锁方身份（SYNC-LOCK-08 A）：只用于把「谁在占」写进锁文件，供后来者与状态接口读取。
+   * 不参与任何抢锁判据——**身份字段绝不改变 stale 规则**。
+   */
+  owner?: { op?: string };
 }
 
 /** 进程内串行链：key = 归一化后的工作目录 */
@@ -103,16 +131,39 @@ export function workdirLockHolderAlive(pid: unknown): boolean | null {
   }
 }
 
-/** 读锁文件里记录的 holder（读不出 / 半写入 / 不是对象 ⇒ null，一律退回 mtime 规则） */
-async function readLockHolder(lockPath: string): Promise<{ pid: unknown; workDir: unknown } | null> {
+/**
+ * 读锁文件里记录的 holder（读不出 / 半写入 / 不是对象 ⇒ null，一律退回 mtime 规则）。
+ *
+ * 字段逐个归一：**缺字段是 null，不是判死的理由** —— 旧格式（只有 pid + workDir）读成
+ * `scopeDir/op/startedAt = null`，抢锁照旧按 pid 存活与 mtime 走。
+ */
+async function readLockHolder(lockPath: string): Promise<WorkdirLockHolder | null> {
   try {
     const parsed: unknown = JSON.parse(await fs.readFile(lockPath, 'utf8'));
     if (parsed === null || typeof parsed !== 'object') return null;
-    const holder = parsed as { pid?: unknown; workDir?: unknown };
-    return { pid: holder.pid, workDir: holder.workDir };
+    const raw = parsed as Record<string, unknown>;
+    const asNumber = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null);
+    const asText = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+    return {
+      pid: asNumber(raw['pid']),
+      workDir: asText(raw['workDir']),
+      scopeDir: asText(raw['scopeDir']),
+      op: asText(raw['op']),
+      startedAt: asText(raw['startedAt']),
+    };
   } catch {
     return null;
   }
+}
+
+/**
+ * 只读查询某工作副本当前被谁占着（SYNC-LOCK-08 A）。
+ *
+ * **不取锁、不建文件、不产生副作用**：只读一次锁文件，连调两次结果一致（`mtime` 也不变）。
+ * 没有锁 / 读不出 ⇒ `null`。状态接口与错误文案都走这里，避免两处各读一份、各归一一次。
+ */
+export async function readWorkdirLockHolder(workDir: string): Promise<WorkdirLockHolder | null> {
+  return readLockHolder(workdirLockPath(workDir));
 }
 
 const LOCK_FILE_PREFIX = 'dshcm-workdir-';
@@ -163,12 +214,28 @@ export async function pruneDeadWorkdirLocksOnce(): Promise<void> {
     }));
 }
 
-async function tryAcquire(lockPath: string, workDir: string, staleMs: number, now: () => number): Promise<(() => Promise<void>) | null> {
+async function tryAcquire(
+  lockPath: string,
+  workDir: string,
+  staleMs: number,
+  now: () => number,
+  owner: { scopeDir: string; op: string | null; startedAt: string },
+): Promise<(() => Promise<void>) | null> {
   const token = randomUUID();
   try {
     const handle = await fs.open(lockPath, 'wx');
     try {
-      await handle.writeFile(JSON.stringify({ pid: process.pid, workDir, at: new Date(now()).toISOString(), token }));
+      await handle.writeFile(JSON.stringify({
+        pid: process.pid,
+        workDir,
+        at: new Date(now()).toISOString(),
+        token,
+        // SYNC-LOCK-08 A：把「谁在占、占的是哪个档案、从什么时候开始」写进锁文件。
+        // 只给自己人看（状态接口 / 忙碌文案），**不参与抢锁判据**。
+        scopeDir: owner.scopeDir,
+        op: owner.op,
+        startedAt: owner.startedAt,
+      }));
     } catch {
       // 写不进内容不影响互斥语义（O_EXCL 已经拿到独占），照常返回释放器
     }
@@ -232,6 +299,21 @@ export async function withWorkdirLock<T>(
   // 上一个 300 s 的同步后面时，计时从轮到它那一刻才清零，超时上限形同失效（2026-10-27 现场）。
   const started = now();
 
+  // 持锁方身份（SYNC-LOCK-08 A）：scopeDir 由工作副本路径推导 —— 工作副本恒为 `<scopeDir>/work`，
+  // 所以父目录就是该档案的作用域（web → `.../sync`，其它 → `.../sync-profiles/<name>`）。
+  // 不做额外 plumbing：路径关系本身已经是事实。
+  const owner = {
+    scopeDir: path.dirname(path.resolve(workDir)),
+    op: options.owner?.op ?? null,
+    startedAt: new Date(started).toISOString(),
+  };
+
+  /** 构造「等锁超时」错误：顺手再读一次锁文件，把「谁在占」带上（读不到就是 null）。 */
+  const busyError = async (waitedMs: number): Promise<WorkdirLockError> => {
+    const holder = await readWorkdirLockHolder(workDir).catch(() => null);
+    return new WorkdirLockError(workDir, waitedMs, holder);
+  };
+
   /**
    * 是否已经**拿到锁**（timeoutMs 只约束「等锁」，拿到之后 fn 自己的耗时不受它管）。
    *
@@ -243,14 +325,14 @@ export async function withWorkdirLock<T>(
   let acquired = false;
   const run = async (): Promise<T> => {
     // 排队期间调用方已超时放弃：轮到它时直接失败，**不执行 fn**，免得被遗弃的请求稍后仍去驱动工作副本
-    if (now() - started >= timeoutMs) throw new WorkdirLockError(workDir, now() - started);
+    if (now() - started >= timeoutMs) throw await busyError(now() - started);
     // 先同步做一次尝试，再进入轮询：无竞争的常见情形零额外延迟
-    let release = await tryAcquire(lockPath, workDir, staleMs, now);
+    let release = await tryAcquire(lockPath, workDir, staleMs, now, owner);
     while (release === null) {
       const waited = now() - started;
-      if (waited >= timeoutMs) throw new WorkdirLockError(workDir, waited);
+      if (waited >= timeoutMs) throw await busyError(waited);
       await sleep(POLL_INTERVAL_MS);
-      release = await tryAcquire(lockPath, workDir, staleMs, now);
+      release = await tryAcquire(lockPath, workDir, staleMs, now, owner);
     }
     acquired = true;
     try {
@@ -274,7 +356,12 @@ export async function withWorkdirLock<T>(
   const deadline = new Promise<never>((_, reject) => { rejectDeadline = reject; });
   const timer = setTimeout(() => {
     if (acquired) return;
-    rejectDeadline?.(new WorkdirLockError(workDir, timeoutMs));
+    // 读锁文件是异步的，超时回调是同步的：先落一个不带 holder 的错误兜底，
+    // 读到之后用带 holder 的那条覆盖（拒绝只生效一次，所以这里直接择一 reject）。
+    void busyError(timeoutMs).then(
+      (err) => { rejectDeadline?.(err); },
+      () => { rejectDeadline?.(new WorkdirLockError(workDir, timeoutMs)); },
+    );
   }, timeoutMs);
   // unref：这个计时器不该拖住进程退出（缺省 300 s）
   if (typeof timer.unref === 'function') timer.unref();

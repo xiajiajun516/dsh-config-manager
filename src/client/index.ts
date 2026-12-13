@@ -47,10 +47,10 @@ import {
   startFreshSession,
   type ArchiveOutcome,
   type ChildOpenState,
-} from './chat/rollback-entry-view.ts'
+} from './rollback/rollback-entry-view.ts'
 import { CHAT_NODE_PRIORITY, CHAT_NODE_SLOT, CHAT_NODE_USER_KEY } from './chat/chat-entry-view.ts'
 import { registerChatNodeEntryWhenEnabled } from './chat/chat-node-registration.ts'
-import { isRollbackEntryEnabled, setRollbackEntryEnabled, subscribeRollbackEntryEnabled } from './recovery/rollback-enabled.ts'
+import { isRollbackEntryEnabled, setRollbackEntryEnabled, subscribeRollbackEntryEnabled } from './rollback/rollback-enabled.ts'
 import { rollbackEntryVisible } from '../ui/rollback-view.ts'
 import { RollbackDiffTab, RollbackDiffTabTitle } from './chat/RollbackDiffTab.tsx'
 import {
@@ -149,7 +149,9 @@ export function apply(ctx: ClientContext): void {
   })
   const api = new ConfigManagerApi(uiT, pickDshDirectory)
   const syncT = ctx.locale.bind(SYNC_NS)
-  const syncApi = new SyncApi(uiT)
+  // SYNC-LOCK-03：sync 域翻译器一并注入，423 出口才能按 suggestedActionKey 分开说
+  // 「SAFE MODE」与「等一会就好」（两档各有自己的文案）。不传则回退 hintKey 白名单。
+  const syncApi = new SyncApi(uiT, syncT)
   const marketT = ctx.locale.bind(MARKET_NS)
   const marketApi = new MarketApi(uiT)
   const myConfigsApi = new MyConfigsApi(uiT)

@@ -28,10 +28,16 @@ import { useEffect, useId, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { Badge, Banner, Button, Card, Checkbox, Segmented, Switch } from '../common/ui.tsx'
-import { Modal } from '../common/Modal.tsx'
-import { ContentPicker } from '../common/ContentPicker.tsx'
-import { Skeleton } from '../common/Skeleton.tsx'
+import { Badge, Banner, Button, Checkbox, Empty, Switch } from '../common/primitives/ui.tsx'
+import { SearchInput } from '../common/controls/index.ts'
+import { ExpandChevron } from '../common/primitives/Icon.tsx'
+import { Collapse } from '../common/primitives/Motion.tsx'
+import type { ConfigManagerKey } from '../locales.ts'
+import type { ExportGroup } from '../../ui/backup-schedule.ts'
+import { redact } from '../../security/redaction.ts'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { ContentPicker } from '../common/data/ContentPicker.tsx'
+import { Skeleton } from '../common/feedback/Skeleton.tsx'
 import type { SelectionSection } from '../../ui/selection-model.ts'
 import {
   initialSessionPicks, pickedSessionIds, sessionPickerSelection,
@@ -49,12 +55,25 @@ import css from '../config-manager.module.css'
 /** 弹窗内的两个页签：同步内容 / 设置（一条通道的策略全在这一页；2026-11-14 由「自动同步与密码」改名）。 */
 type SyncSettingsTab = 'content' | 'settings'
 
+/** 分组标题字典键（与 ContentPicker / BackupSectionsPicker 同一套键，确保三处弹窗分组名一致且中英双语对齐）。 */
+const SYNC_GROUP_TITLE_KEY: Record<ExportGroup, ConfigManagerKey> = {
+  general: 'group.general',
+  ai: 'group.ai',
+  extensions: 'group.extensions',
+  mcp: 'group.mcp',
+  customization: 'group.customization',
+  automation: 'group.automation',
+  workspace: 'group.workspace',
+  ui: 'group.ui',
+  optional: 'group.optional',
+}
+
 /**
  * 同步设置弹窗（Radix Modal，与通道配置弹窗同一体系）。
  * 勾选与开关**即时生效并持久化**（与导出选择器一致的弹窗语义），因此底部只有「完成」——
  * 没有「取消」（取消会让用户以为改动被丢弃）。
  */
-export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName, catalog, sections, sessionsLimit, sessionsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, onToggleSection, onSessionsLimit, onSessionsInclude, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
+export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName, catalog, catalogLoading = false, catalogError = null, sections, sessionsLimit, sessionsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, onToggleSection, onSessionsLimit, onSessionsInclude, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
   t: TranslateNS<'config-manager-sync'>
   /** ui 命名空间的翻译器（UiT）：分区描述与分组说明的**字典键**由它解析（英文界面零中文） */
   uiT: UiT
@@ -65,6 +84,10 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   initialTab?: SyncSettingsTab
   sectionName: (id: SectionId) => string
   catalog: SyncSectionOption[]
+  /** 同步状态仍在拉取中：仅此时空目录才显示骨架，避免拉取失败或空目录时骨架无限循环 */
+  catalogLoading?: boolean
+  /** 同步状态拉取失败时的错误原文（渲染前过 redact） */
+  catalogError?: string | null
   sections: readonly SectionId[]
   sessionsLimit: number
   /** 显式点名的会话单元 id（非空时优先于 sessionsLimit） */
@@ -101,21 +124,21 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
   onClearSavedPassword: () => void
   onClose: () => void
 }) {
-  /** 页签（关闭即复位到「同步内容」= 用户的心智入口） */
-  const [tab, setTab] = useState<SyncSettingsTab>('content')
-  /** 内容页内的三个视图：分区目录 / 会话逐项勾选 / 自动应用分区（同一 Modal，不嵌套第二个遮罩） */
-  const [view, setView] = useState<'sections' | 'sessions' | 'autoApply'>('sections')
+  /** 当前弹窗模式：'content' = 同步内容弹窗；'settings' = 同步设置弹窗（彼此独立，不再同窗切页签）。 */
+  const tab: SyncSettingsTab = initialTab ?? 'content'
+  /** 内容页/设置页的子视图：分区目录 / 会话逐项勾选 / 自动应用分区 / 插件数据（同一 Modal，不嵌套第二个遮罩） */
+  const [view, setView] = useState<'sections' | 'sessions' | 'autoApply' | 'pluginData'>('sections')
   /** 自动应用分区写盘在途（picker 上报）：外壳 Modal 据此 busy，Esc / 遮罩不再关闭 */
   const [autoApplyPending, setAutoApplyPending] = useState(false)
+  const [contentQuery, setContentQuery] = useState('')
+  const [sessionsExpanded, setSessionsExpanded] = useState(() => sections.includes('sessions'))
   useEffect(() => {
     if (!open) {
-      setTab('content')
       setView('sections')
       setAutoApplyPending(false)
-      return
+      setContentQuery('')
     }
-    if (initialTab !== undefined) setTab(initialTab)
-  }, [open, initialTab])
+  }, [open])
 
   const sessionIds = (sessionNode?.units ?? []).map((u) => u.id)
   const sessionNodes: SelectionSection[] = sessionNode === undefined ? [] : [sessionNode]
@@ -148,7 +171,7 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
 
   if (view === 'autoApply') {
     return (
-      <Modal open={open} onClose={back} title={t('autosync.autoApplyPickerTitle')} wide busy={autoApplyPending}>
+      <Modal open={open} onClose={back} title={t('autosync.autoApplyPickerTitle')} size="lg" busy={autoApplyPending}>
         <Modal.Header title={t('autosync.autoApplyPickerTitle')} closeLabel={t('common.close')} onClose={back} />
         <AutoApplyPickerDialog
           t={t}
@@ -171,15 +194,55 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
     )
   }
 
-  if (view === 'sessions') {
+  /**
+   * 插件数据（SY-05 的 p4）：Mockup 画的是「逐插件列目录 + 体积 + 勾选」。
+   *
+   * **不做**：同步侧选择面只有分区级（`SyncSelectionPayload` = `sections` + `sessionsInclude`），
+   * 没有 `includeItems` 维度。按目录勾选要扩契约，而它会牵动「分区级未裁决冲突」的粒度
+   * —— 那是同步引擎核心语义，不是本轮的 UI 面上能改的（已裁：诚实占位，不扩契约）。
+   *
+   * 所以这一页只做两件事：说清「本版只能按整个分区放行」，以及为什么。
+   * **不画点了没用的复选框**，也不列一个读不出的目录树。
+   */
+  if (view === 'pluginData') {
     return (
-      <Modal open={open} onClose={back} title={t('mode.sessionsPickTitle')} wide>
+      <Modal open={open} onClose={back} title={t('mode.pluginDataTitle')} size="lg">
+        <Modal.Header
+          title={t('mode.pluginDataTitle')}
+          closeLabel={t('common.close')}
+          onClose={back}
+        />
+        <Modal.Body scroll>
+          <Banner kind="info">{t('mode.pluginDataNoSource')}</Banner>
+          <div className={css.hint}>{t('mode.pluginDataReason')}</div>
+          {/* 勾选状态如实说：勾了就是「整个插件分区」，没勾就是「不同步插件数据」。 */}
+          <div className={css.settingsRow}>
+            <span className={css.settingsRowMain}>
+              <span className={css.settingsRowLabel}>{t('mode.pluginDataScope')}</span>
+            </span>
+            <span className={css.settingsRowControl}>
+              <Badge kind={sections.includes('plugins') ? 'ok' : 'info'}>
+                {sections.includes('plugins') ? t('mode.pluginDataOn') : t('mode.pluginDataOff')}
+              </Badge>
+            </span>
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button onClick={back}>{t('mode.pickerBack')}</Button>
+          <Button variant="primary" onClick={onClose}>{t('mode.pickerDone')}</Button>
+        </Modal.Footer>
+      </Modal>
+    )
+  }
+
+  if (view === 'sessions') {    return (
+      <Modal open={open} onClose={back} title={t('mode.sessionsPickTitle')} size="lg">
         <Modal.Header
           title={t('mode.sessionsPickTitle')}
           closeLabel={t('common.close')}
           onClose={back}
         />
-        <Modal.Body scroll style={{ maxHeight: '66vh' }}>
+        <Modal.Body scroll>
           {sessionFailed && <span className={css.hint}>{cmT('picker.unitsUnavailable')}</span>}
           {!sessionFailed && sessionNodes.length === 0 && sessionPending && (
             <Skeleton count={4} label={t('common.loading')} />
@@ -204,25 +267,41 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
     )
   }
 
+  const dialogTitle = tab === 'content' ? t('mode.tabContent') : t('mode.settingsTitle')
+  const trimmedContentQuery = contentQuery.trim().toLowerCase()
+  const visibleSyncGroups = syncSectionGroups(catalog, uiT)
+    .map((g) => ({
+      ...g,
+      items: trimmedContentQuery === ''
+        ? g.items
+        : g.items.filter((s) => (
+          sectionName(s.id).toLowerCase().includes(trimmedContentQuery)
+          || s.description.toLowerCase().includes(trimmedContentQuery)
+        )),
+    }))
+    .filter((g) => g.items.length > 0)
+
+  const handleSelectAllSyncSections = (): void => {
+    for (const s of catalog) {
+      if (!sections.includes(s.id)) onToggleSection(s.id, true)
+    }
+  }
+
+  const handleResetDefaultSyncSections = (): void => {
+    for (const s of catalog) {
+      const want = s.defaultIncluded
+      if (sections.includes(s.id) !== want) onToggleSection(s.id, want)
+    }
+  }
+
   return (
-    <Modal open={open} onClose={onClose} title={t('mode.settingsTitle')} wide>
+    <Modal open={open} onClose={onClose} title={dialogTitle} size="lg">
       <Modal.Header
-        title={t('mode.settingsTitle')}
+        title={dialogTitle}
         closeLabel={t('common.close')}
         onClose={onClose}
       />
-      <Modal.Body scroll style={{ maxHeight: '66vh' }}>
-        {/* 页签：两个目标都一屏装得下，用分段而不是并列的两张卡 —— 卡片会让「当前在哪一页」
-            变成依靠位置判断，而分段控件的选中态本身就在回答这个问题。 */}
-        <Segmented
-          items={[
-            { id: 'content', label: t('mode.tabContent') },
-            { id: 'settings', label: t('mode.tabAutosyncSecurity') },
-          ]}
-          active={tab}
-          onChange={(id) => { setTab(id as SyncSettingsTab) }}
-          ariaLabel={t('mode.settingsTitle')}
-        />
+      <Modal.Body scroll>
         {tab === 'settings' ? (
           /* 这条通道的全部策略一页装完（D-39）：自动同步（段头带总开关）→ 加密与密钥导出
              （段头带加密开关）→ 解密密码（段头带「已保存」）→ 插件（跟随远端删除）。
@@ -254,14 +333,160 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
               onPersistDecryptPassword={onPersistDecryptPassword}
               onClearSavedPassword={onClearSavedPassword}
             />
-            {/* issue 132：插件专属的「跟随远端删除」。原先挂在「插件」分区勾选框下面 ——
-                它是一条件随策略（勾了才会真的删），不是分区内容，所以搬到这一页。
-                仍然只在 plugins 已被勾选时出现：没勾这个分区，这条开关没有作用对象。 */}
-            {sections.includes('plugins') && (
-              <div className={css.settingsGroup}>
-                <div className={css.settingsGroupHead}>
-                  <span className={css.settingsGroupTitle} title={t('mode.pluginsGroupHint')}>{t('mode.pluginsGroup')}</span>
+          </div>
+        ) : catalog.length === 0 ? (
+          catalogLoading
+            ? <Skeleton count={4} label={t('common.loading')} />
+            : catalogError !== null
+              ? <Banner kind="error">{redact(catalogError)}</Banner>
+              : <Empty>{cmT('picker.empty')}</Empty>
+        ) : (
+          /* 分区选择树：与导出 ContentPicker、定时备份 BackupSectionsPicker 共用同一套
+             .pickerModalBody + .pickerRoot + .pickerToolbar + .pickerList + .pickerTreeRow 布局。 */
+          <div className={css.pickerModalBody}>
+            <div className={css.pickerRoot}>
+              <div className={css.pickerToolbar}>
+                <SearchInput
+                  value={contentQuery}
+                  onChange={setContentQuery}
+                  placeholder={cmT('picker.search')}
+                  label={cmT('picker.search')}
+                />
+                <Button size="sm" onClick={handleSelectAllSyncSections}>{cmT('picker.selectAll')}</Button>
+                <Button size="sm" onClick={handleResetDefaultSyncSections}>{cmT('backupSchedule.sectionsResetDefault')}</Button>
+                <span className={css.pickerCount + ' ' + css.pickerToolbarCount}>
+                  {cmT('picker.selectedOf', { selected: String(sections.length), total: String(catalog.length) })}
+                </span>
+              </div>
+
+              {visibleSyncGroups.length === 0 ? (
+                <Empty>{cmT('picker.empty')}</Empty>
+              ) : (
+                <div className={css.pickerList}>
+                  {visibleSyncGroups.map((g) => (
+                    <div key={g.group} className={css.pickerGroup}>
+                      <div className={css.pickerGroupTitle}>
+                        <span className={css.pickerGroupTitleName}>{cmT(SYNC_GROUP_TITLE_KEY[g.group])}</span>
+                      </div>
+                      {g.items.map((s) => {
+                        const checked = sections.includes(s.id)
+                        const expandable = s.id === 'sessions' && checked
+                        return (
+                          <div key={s.id}>
+                            <div className={css.pickerTreeRow}>
+                              {expandable ? (
+                                <button
+                                  type="button"
+                                  className={css.iconBtn}
+                                  data-size="sm"
+                                  aria-expanded={sessionsExpanded}
+                                  aria-label={sessionsExpanded ? cmT('picker.collapse') : cmT('picker.expand')}
+                                  title={sessionsExpanded ? cmT('picker.collapse') : cmT('picker.expand')}
+                                  onClick={() => { setSessionsExpanded((prev) => !prev) }}
+                                >
+                                  <ExpandChevron open={sessionsExpanded} />
+                                </button>
+                              ) : (
+                                <span className={css.pickerChevronSpacer} />
+                              )}
+                              <Checkbox
+                                checked={checked}
+                                onChange={(next) => {
+                                  if (s.id === 'sessions' && next) setSessionsExpanded(true)
+                                  onToggleSection(s.id, next)
+                                }}
+                                label={(
+                                  <span className={css.categoryItem} title={s.description}>
+                                    {/* 分区显示名只经 sectionLabeler（禁止在本文件另建一套名字） */}
+                                    <span className={css.categoryName}>{sectionName(s.id)}</span>
+                                    {s.defaultIncluded && <Badge kind="ok">{t('mode.sectionRecommended')}</Badge>}
+                                    {s.portability === 'portable' && <Badge kind="info">{t('mode.sectionPortable')}</Badge>}
+                                    {s.portability === 'platformSpecific' && (
+                                      <Badge kind="warn">{t('mode.sectionPlatformSpecific')}</Badge>
+                                    )}
+                                    {s.portability === 'deviceSpecific' && (
+                                      <Badge kind="warn">{t('mode.sectionDeviceSpecific')}</Badge>
+                                    )}
+                                    {isManualOnlySyncSection(s.id) && (
+                                      <Badge kind="warn">{t('mode.sectionManualOnly')}</Badge>
+                                    )}
+                                  </span>
+                                )}
+                              />
+                            </div>
+                            {/* 历史会话专属参数：折叠在会话行下（与定时备份分区选择器同结构）。 */}
+                            {expandable && (
+                              <Collapse open={sessionsExpanded}>
+                                <div className={css.pickerChildren}>
+                                  <div className={css.settingsRow}>
+                                    <span className={css.settingsRowMain}>
+                                      <span className={css.settingsRowLabel} title={t('mode.sessionsLimitHint')}>{t('mode.sessionsLimit')}</span>
+                                    </span>
+                                    <span className={css.settingsRowControl}>
+                                      <input
+                                        aria-label={t('mode.sessionsLimit')}
+                                        type="number"
+                                        min={0}
+                                        max={10000}
+                                        className={css.input + ' ' + css.settingsInput}
+                                        value={String(sessionsLimit)}
+                                        onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                                          onSessionsLimit(e.target.value === '' ? DEFAULT_SYNC_SESSIONS_LIMIT : Number(e.target.value))
+                                        }}
+                                      />
+                                    </span>
+                                  </div>
+                                  <div className={css.settingsRow}>
+                                    <span className={css.settingsRowMain}>
+                                      <span className={css.settingsRowLabel}>{t('mode.sessionsPick')}</span>
+                                      {sessionsInclude.length > 0 && (
+                                        <Badge kind="info">{t('mode.sessionsPickCount', { n: String(sessionsInclude.length) })}</Badge>
+                                      )}
+                                    </span>
+                                    <span className={css.settingsRowControl}>
+                                      {sessionsInclude.length > 0 && (
+                                        <Button size="sm" onClick={() => { onSessionsInclude([]) }}>
+                                          {t('mode.sessionsPickReset')}
+                                        </Button>
+                                      )}
+                                      <Button size="sm" onClick={() => { setView('sessions') }}>{t('mode.sessionsPick')}</Button>
+                                    </span>
+                                  </div>
+                                </div>
+                              </Collapse>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ))}
                 </div>
+              )}
+            </div>
+          </div>
+        )}
+        {tab === 'content' && catalog.length > 0 && (
+          /* 插件数据分组（Mockup 内容页 p1 的一段）：
+             「插件数据」入口行（→ p4）+ 两个条件随策略开关（issue 132）。 */
+          <div className={css.settingsGroup}>
+            <div className={css.settingsGroupHead}>
+              <span className={css.settingsGroupTitle} title={t('mode.pluginsGroupHint')}>{t('mode.pluginsGroup')}</span>
+            </div>
+            {/* 摘要只说勾没勾：Mockup 的「已选 2 个插件 · 5 个目录」需要目录级数据，本版没有 —— 不编。 */}
+            <div className={css.settingsRow}>
+              <span className={css.settingsRowMain}>
+                <span className={css.settingsRowLabel}>{t('mode.pluginData')}</span>
+              </span>
+              <span className={css.settingsRowControl}>
+                <Badge kind={sections.includes('plugins') ? 'ok' : 'info'}>
+                  {sections.includes('plugins') ? t('mode.pluginDataOn') : t('mode.pluginDataOff')}
+                </Badge>
+                <Button size="sm" onClick={() => { setView('pluginData') }}>{t('mode.pluginDataOpen')}</Button>
+              </span>
+            </div>
+            {/* 只在 plugins 已被勾选时出现：没勾这个分区，这两条开关没有作用对象。 */}
+            {sections.includes('plugins') && (
+              <>
                 <div className={css.settingsRow}>
                   <span className={css.settingsRowMain}>
                     <label className={css.settingsRowLabel} htmlFor={installPluginsId} title={t('mode.installPluginsHint')}>{t('mode.installPlugins')}</label>
@@ -288,80 +513,8 @@ export function SyncSettingsDialog({ open, initialTab, t, cmT, uiT, sectionName,
                     />
                   </span>
                 </div>
-              </div>
+              </>
             )}
-          </div>
-        ) : catalog.length === 0 ? (
-          <Skeleton count={4} label={t('common.loading')} />
-        ) : (
-          /* 分组勾选目录：与「导出备份·自定义模式」同构（分组 Card + 名称/描述/徽章），
-             分区名走 section-labels 单一映射 —— 与导出选择器显示**同一个中文名**。 */
-          <div className={css.groupList}>
-            {syncSectionGroups(catalog, uiT).map((g) => (
-              <Card key={g.group} className={css.groupCard}>
-                <div className={css.groupHeader}>
-                  <span className={css.groupLabel}>{g.label}</span>
-                </div>
-                <div className={css.groupItems}>
-                  {g.items.map((s) => (
-                    <div key={s.id} className={css.sectionOptionRow}>
-                      <Checkbox
-                        checked={sections.includes(s.id)}
-                        onChange={(checked) => { onToggleSection(s.id, checked) }}
-                        label={
-                          <span className={css.categoryItem}>
-                            {/* 分区显示名只经 sectionLabeler（禁止在本文件另建一套名字） */}
-                            <span className={css.categoryName}>{sectionName(s.id)}</span>
-                            <span className={css.categoryDesc}>{s.description}</span>
-                            {s.portability === 'portable' && <Badge kind="info">{t('mode.sectionPortable')}</Badge>}
-                            {s.portability === 'platformSpecific' && (
-                              <Badge kind="warn">{t('mode.sectionPlatformSpecific')}</Badge>
-                            )}
-                            {s.portability === 'deviceSpecific' && (
-                              <Badge kind="warn">{t('mode.sectionDeviceSpecific')}</Badge>
-                            )}
-                            {isManualOnlySyncSection(s.id) && (
-                              <Badge kind="warn">{t('mode.sectionManualOnly')}</Badge>
-                            )}
-                            {s.defaultIncluded && <Badge kind="ok">{t('mode.sectionRecommended')}</Badge>}
-                          </span>
-                        }
-                      />
-                      {/* 历史会话专属参数：数量上限 + 逐会话点名。必须放在 Checkbox **之外** ——
-                          Checkbox 内部是 label 元素，把输入控件放进去会让点输入框也切换勾选。 */}
-                      {s.id === 'sessions' && sections.includes('sessions') && (
-                        <div className={css.field}>
-                          <div className={css.field}>
-                            <span className={css.fieldLabel} title={t('mode.sessionsLimitHint')}>{t('mode.sessionsLimit')}</span>
-                            <input aria-label={t('mode.sessionsLimit')}
-                              type="number"
-                              min={0}
-                              max={10000}
-                              className={css.input}
-                              value={String(sessionsLimit)}
-                              onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                                onSessionsLimit(e.target.value === '' ? DEFAULT_SYNC_SESSIONS_LIMIT : Number(e.target.value))
-                              }}
-                            />
-                          </div>
-                          <div className={css.actionRowTop}>
-                            <Button size="sm" onClick={() => { setView('sessions') }}>{t('mode.sessionsPick')}</Button>
-                            {sessionsInclude.length > 0 && (
-                              <Badge kind="info">{t('mode.sessionsPickCount', { n: String(sessionsInclude.length) })}</Badge>
-                            )}
-                            {sessionsInclude.length > 0 && (
-                              <Button size="sm" onClick={() => { onSessionsInclude([]) }}>
-                                {t('mode.sessionsPickReset')}
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            ))}
           </div>
         )}
         {tab === 'content' && manualOnlySections.length > 0 && (

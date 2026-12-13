@@ -1,0 +1,1751 @@
+{
+  "generatedAt": "2026-12-08T23:03:49.670Z",
+  "spec": {
+    "viewport": {
+      "width": 1280,
+      "height": 800
+    },
+    "slot": "[data-slot=\"main\"]",
+    "expectedSlot": {
+      "width": 610,
+      "height": 688
+    },
+    "settleMs": 120
+  },
+  "totals": {
+    "screens": 45,
+    "shots": 131,
+    "failed": 0,
+    "emptyShots": 0,
+    "totalBytes": 4320607,
+    "totalMB": 4.12,
+    "seconds": 41.4
+  },
+  "slotSizesSeen": [
+    "610×688"
+  ],
+  "undeclaredScreens": [
+    "environment-page/env-health-attention.html",
+    "environment-page/env-health.html",
+    "environment-page/env-incident-drawer.html",
+    "environment-page/env-profile-drawer.html",
+    "environment-page/env-profiles.html",
+    "environment-page/env-repair-layout.html",
+    "environment-page/env-repair-sessions.html",
+    "environment-page/env-repair.html",
+    "environment-page/env-rollback-preview.html",
+    "environment-page/env-rollback.html",
+    "environment-page/env-space.html",
+    "sync-page/sync-banners.html",
+    "sync-page/sync-channel-menu.html",
+    "sync-page/sync-diff.html",
+    "sync-page/sync-push-preview.html",
+    "three-pages/home-recent-runs.html"
+  ],
+  "emptyShots": [],
+  "shots": [
+    {
+      "space": "environment-page",
+      "screen": "env-cleanup.html",
+      "state": "confirm",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-cleanup--confirm.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 31815,
+      "visibleNodes": 60,
+      "declared": true
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-cleanup.html",
+      "state": "done",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-cleanup--done.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 22811,
+      "visibleNodes": 47,
+      "declared": true
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-health-attention.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-health-attention.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 49552,
+      "visibleNodes": 83,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-health.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-health.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 43091,
+      "visibleNodes": 72,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-incident-drawer.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-incident-drawer.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 48637,
+      "visibleNodes": 81,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-profile-drawer.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-profile-drawer.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 40552,
+      "visibleNodes": 94,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-profiles.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-profiles.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 56530,
+      "visibleNodes": 140,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-repair-layout.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-repair-layout.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 46652,
+      "visibleNodes": 80,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-repair-sessions.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-repair-sessions.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 58630,
+      "visibleNodes": 126,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-repair.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-repair.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 25919,
+      "visibleNodes": 57,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-rollback-preview.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-rollback-preview.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 48645,
+      "visibleNodes": 114,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-rollback.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-rollback.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 50226,
+      "visibleNodes": 132,
+      "declared": false
+    },
+    {
+      "space": "environment-page",
+      "screen": "env-space.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/environment-page/env-space.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 61766,
+      "visibleNodes": 128,
+      "declared": false
+    },
+    {
+      "space": "home-page",
+      "screen": "export.html",
+      "state": "default",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/export--default.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 38386,
+      "visibleNodes": 62,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "export.html",
+      "state": "warn",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/export--warn.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 45889,
+      "visibleNodes": 67,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "export.html",
+      "state": "encrypt",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/export--encrypt.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 43677,
+      "visibleNodes": 72,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "export.html",
+      "state": "empty",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/export--empty.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 15843,
+      "visibleNodes": 26,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "export.html",
+      "state": "running",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/export--running.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 15073,
+      "visibleNodes": 25,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "export.html",
+      "state": "done",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/export--done.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 18340,
+      "visibleNodes": 28,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "export.html",
+      "state": "confirm",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/export--confirm.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 86911,
+      "visibleNodes": 94,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "foreign.html",
+      "state": "sources",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/foreign--sources.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 30894,
+      "visibleNodes": 81,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "foreign.html",
+      "state": "selected",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/foreign--selected.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 37354,
+      "visibleNodes": 111,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "foreign.html",
+      "state": "loading",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/foreign--loading.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 16249,
+      "visibleNodes": 49,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "foreign.html",
+      "state": "empty",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/foreign--empty.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 18560,
+      "visibleNodes": 37,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "foreign.html",
+      "state": "packing",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/foreign--packing.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 17970,
+      "visibleNodes": 42,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "home.html",
+      "state": "default",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/home--default.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 46169,
+      "visibleNodes": 142,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "home.html",
+      "state": "never",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/home--never.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 29553,
+      "visibleNodes": 83,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "home.html",
+      "state": "synctimeout",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/home--synctimeout.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 46319,
+      "visibleNodes": 142,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "home.html",
+      "state": "conflict",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/home--conflict.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 48321,
+      "visibleNodes": 149,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "home.html",
+      "state": "loading",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/home--loading.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 18043,
+      "visibleNodes": 103,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "home.html",
+      "state": "empty",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/home--empty.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 19659,
+      "visibleNodes": 48,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "home.html",
+      "state": "loadfail",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/home--loadfail.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 51194,
+      "visibleNodes": 145,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "home.html",
+      "state": "access",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/home--access.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 58198,
+      "visibleNodes": 145,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "home.html",
+      "state": "schedule",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/home--schedule.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 58930,
+      "visibleNodes": 196,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "import-detail.html",
+      "state": "conflicts",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/import-detail--conflicts.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 27036,
+      "visibleNodes": 54,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "import-detail.html",
+      "state": "mapping",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/import-detail--mapping.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 22898,
+      "visibleNodes": 47,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "import-detail.html",
+      "state": "secrets",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/import-detail--secrets.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 21627,
+      "visibleNodes": 47,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "import.html",
+      "state": "select",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/import--select.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 18163,
+      "visibleNodes": 35,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "import.html",
+      "state": "analyze",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/import--analyze.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 31614,
+      "visibleNodes": 69,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "import.html",
+      "state": "decide",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/import--decide.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 32582,
+      "visibleNodes": 80,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "import.html",
+      "state": "confirm",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/import--confirm.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 25845,
+      "visibleNodes": 62,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "import.html",
+      "state": "running",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/import--running.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 31918,
+      "visibleNodes": 91,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "import.html",
+      "state": "done",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/import--done.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 23289,
+      "visibleNodes": 59,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "picker.html",
+      "state": "tree",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/picker--tree.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 41066,
+      "visibleNodes": 185,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "picker.html",
+      "state": "search",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/picker--search.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 26251,
+      "visibleNodes": 46,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "picker.html",
+      "state": "none",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/picker--none.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 38543,
+      "visibleNodes": 168,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "schedule.html",
+      "state": "sections",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/schedule--sections.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 37713,
+      "visibleNodes": 151,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "schedule.html",
+      "state": "area",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/schedule--area.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 29589,
+      "visibleNodes": 89,
+      "declared": true
+    },
+    {
+      "space": "home-page",
+      "screen": "schedule.html",
+      "state": "cron",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/home-page/schedule--cron.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 13452,
+      "visibleNodes": 24,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-consult.html",
+      "state": "report",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-consult--report.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 39996,
+      "visibleNodes": 53,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-consult.html",
+      "state": "loading",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-consult--loading.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 14668,
+      "visibleNodes": 18,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-delete.html",
+      "state": "file",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-delete--file.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 21752,
+      "visibleNodes": 16,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-delete.html",
+      "state": "remote",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-delete--remote.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 29952,
+      "visibleNodes": 21,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-inspect.html",
+      "state": "result",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-inspect--result.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 39094,
+      "visibleNodes": 70,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-inspect.html",
+      "state": "encrypted",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-inspect--encrypted.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 20709,
+      "visibleNodes": 17,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-pull.html",
+      "state": "pull",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-pull--pull.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 21657,
+      "visibleNodes": 19,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-pull.html",
+      "state": "download",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-pull--download.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 21702,
+      "visibleNodes": 19,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-pull.html",
+      "state": "failed",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-pull--failed.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 21694,
+      "visibleNodes": 16,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-restore.html",
+      "state": "plan",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-restore--plan.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 39775,
+      "visibleNodes": 96,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-restore.html",
+      "state": "diff",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-restore--diff.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 32019,
+      "visibleNodes": 60,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library-restore.html",
+      "state": "report",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library-restore--report.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 25985,
+      "visibleNodes": 31,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library.html",
+      "state": "default",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library--default.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 59824,
+      "visibleNodes": 218,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library.html",
+      "state": "filtered",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library--filtered.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 20654,
+      "visibleNodes": 53,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library.html",
+      "state": "nomatch",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library--nomatch.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 20270,
+      "visibleNodes": 30,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library.html",
+      "state": "empty",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library--empty.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 22818,
+      "visibleNodes": 29,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library.html",
+      "state": "loading",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library--loading.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 16040,
+      "visibleNodes": 63,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library.html",
+      "state": "sourcefail",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library--sourcefail.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 44359,
+      "visibleNodes": 121,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library.html",
+      "state": "expanded",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library--expanded.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 61991,
+      "visibleNodes": 221,
+      "declared": true
+    },
+    {
+      "space": "library-page",
+      "screen": "library.html",
+      "state": "menu",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/library-page/library--menu.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 63788,
+      "visibleNodes": 223,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-autosync.html",
+      "state": "on",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-autosync--on.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 29220,
+      "visibleNodes": 58,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-autosync.html",
+      "state": "off",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-autosync--off.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 29431,
+      "visibleNodes": 58,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-autosync.html",
+      "state": "pick",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-autosync--pick.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 31527,
+      "visibleNodes": 85,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-banners.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-banners.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 31207,
+      "visibleNodes": 52,
+      "declared": false
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-channel-config.html",
+      "state": "git",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-channel-config--git.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 27909,
+      "visibleNodes": 46,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-channel-config.html",
+      "state": "git-pick",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-channel-config--git-pick.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 24316,
+      "visibleNodes": 37,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-channel-config.html",
+      "state": "git-new",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-channel-config--git-new.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 21141,
+      "visibleNodes": 32,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-channel-config.html",
+      "state": "webdav",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-channel-config--webdav.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 20833,
+      "visibleNodes": 29,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-channel-config.html",
+      "state": "s3",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-channel-config--s3.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 21848,
+      "visibleNodes": 38,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-channel-config.html",
+      "state": "gist",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-channel-config--gist.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 21540,
+      "visibleNodes": 31,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-channel-menu.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-channel-menu.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 32487,
+      "visibleNodes": 77,
+      "declared": false
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-confirm.html",
+      "state": "decide",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-confirm--decide.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 32573,
+      "visibleNodes": 67,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-confirm.html",
+      "state": "running",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-confirm--running.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 20980,
+      "visibleNodes": 35,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-confirm.html",
+      "state": "result",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-confirm--result.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 25717,
+      "visibleNodes": 43,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-conflict.html",
+      "state": "view",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-conflict--view.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 23303,
+      "visibleNodes": 28,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-conflict.html",
+      "state": "resolve",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-conflict--resolve.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 23613,
+      "visibleNodes": 29,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-conflict.html",
+      "state": "norender",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-conflict--norender.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 25631,
+      "visibleNodes": 34,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-diff.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-diff.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 36473,
+      "visibleNodes": 60,
+      "declared": false
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-main.html",
+      "state": "pending",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-main--pending.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 33973,
+      "visibleNodes": 98,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-main.html",
+      "state": "multi",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-main--multi.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 38835,
+      "visibleNodes": 113,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-main.html",
+      "state": "snapshot",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-main--snapshot.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 39876,
+      "visibleNodes": 113,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-main.html",
+      "state": "default",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-main--default.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 23872,
+      "visibleNodes": 66,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-main.html",
+      "state": "syncing",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-main--syncing.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 23001,
+      "visibleNodes": 69,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-main.html",
+      "state": "failed",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-main--failed.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 32367,
+      "visibleNodes": 81,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-main.html",
+      "state": "add",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-main--add.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 33068,
+      "visibleNodes": 49,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-main.html",
+      "state": "empty",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-main--empty.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 24637,
+      "visibleNodes": 28,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-push-preview.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-push-preview.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 22167,
+      "visibleNodes": 32,
+      "declared": false
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-restore.html",
+      "state": "pick",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-restore--pick.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 36260,
+      "visibleNodes": 77,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-restore.html",
+      "state": "files",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-restore--files.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 45786,
+      "visibleNodes": 153,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-restore.html",
+      "state": "filesdiff",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-restore--filesdiff.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 45169,
+      "visibleNodes": 158,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-restore.html",
+      "state": "confirm",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-restore--confirm.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 43568,
+      "visibleNodes": 75,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-restore.html",
+      "state": "result",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-restore--result.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 40703,
+      "visibleNodes": 85,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-settings.html",
+      "state": "p1",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-settings--p1.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 33731,
+      "visibleNodes": 109,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-settings.html",
+      "state": "p2",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-settings--p2.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 22870,
+      "visibleNodes": 32,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-settings.html",
+      "state": "p3",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-settings--p3.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 24481,
+      "visibleNodes": 44,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-settings.html",
+      "state": "p4",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-settings--p4.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 33419,
+      "visibleNodes": 82,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-settings.html",
+      "state": "p5",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-settings--p5.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 32850,
+      "visibleNodes": 109,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-v2-tasks.html",
+      "state": "single",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-v2-tasks--single.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 12257,
+      "visibleNodes": 38,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-v2-tasks.html",
+      "state": "multi",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-v2-tasks--multi.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 23434,
+      "visibleNodes": 65,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-v2-tasks.html",
+      "state": "log",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-v2-tasks--log.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 21017,
+      "visibleNodes": 50,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-v2-tasks.html",
+      "state": "failed",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-v2-tasks--failed.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 16475,
+      "visibleNodes": 39,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-v2-tasks.html",
+      "state": "empty",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-v2-tasks--empty.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 13740,
+      "visibleNodes": 34,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-v2-tasks.html",
+      "state": "queue",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-v2-tasks--queue.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 14439,
+      "visibleNodes": 41,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-workdir.html",
+      "state": "healed",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-workdir--healed.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 22759,
+      "visibleNodes": 57,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-workdir.html",
+      "state": "blocked",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-workdir--blocked.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 24435,
+      "visibleNodes": 63,
+      "declared": true
+    },
+    {
+      "space": "sync-page",
+      "screen": "sync-workdir.html",
+      "state": "commits",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/sync-page/sync-workdir--commits.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 47136,
+      "visibleNodes": 90,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "about-release-notes.html",
+      "state": "upToDate",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/about-release-notes--upToDate.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 57084,
+      "visibleNodes": 149,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "about-update.html",
+      "state": "available",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/about-update--available.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 52432,
+      "visibleNodes": 146,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "about.html",
+      "state": "upToDate",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/about--upToDate.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 36665,
+      "visibleNodes": 107,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "about.html",
+      "state": "available",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/about--available.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 39026,
+      "visibleNodes": 117,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "about.html",
+      "state": "loading",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/about--loading.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 32180,
+      "visibleNodes": 87,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "about.html",
+      "state": "error",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/about--error.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 34463,
+      "visibleNodes": 87,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "activity-cancel.html",
+      "state": "live",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/activity-cancel--live.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 62792,
+      "visibleNodes": 116,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "activity.html",
+      "state": "live",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/activity--live.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 35705,
+      "visibleNodes": 95,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "activity.html",
+      "state": "attention",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/activity--attention.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 38760,
+      "visibleNodes": 104,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "activity.html",
+      "state": "empty",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/activity--empty.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 20789,
+      "visibleNodes": 45,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "activity.html",
+      "state": "error",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/activity--error.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 16875,
+      "visibleNodes": 39,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "history.html",
+      "state": "ready",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/history--ready.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 44951,
+      "visibleNodes": 127,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "history.html",
+      "state": "corrupted",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/history--corrupted.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 46915,
+      "visibleNodes": 132,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "history.html",
+      "state": "empty",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/history--empty.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 23708,
+      "visibleNodes": 62,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "history.html",
+      "state": "loading",
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/history--loading.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 15588,
+      "visibleNodes": 93,
+      "declared": true
+    },
+    {
+      "space": "three-pages",
+      "screen": "home-recent-runs.html",
+      "state": null,
+      "file": "docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots/three-pages/home-recent-runs.png",
+      "slot": {
+        "w": 610,
+        "h": 688
+      },
+      "bytes": 49909,
+      "visibleNodes": 122,
+      "declared": false
+    }
+  ]
+}

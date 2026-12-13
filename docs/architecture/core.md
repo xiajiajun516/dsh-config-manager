@@ -64,7 +64,7 @@ schema/ ──► 无运行时依赖（纯类型 + 常量）
 | `src/market/` | 市场条目与安装/自更新路径 | 不自动安装 | `market/` |
 | `src/schema/` | 分区 ID、manifest 类型与版本 | 无运行时依赖 | `schema/section-registry.ts`、`schema/types.ts` |
 | `src/utils/` | 零依赖工具（原子写、递归走查、守卫、patch yaml、bundle 扫描） | 不依赖 core/ui/client，否则会把耦合引回中枢 | `utils/atomic-write.ts`、`utils/recursive-walk.ts`、`utils/guards.ts`、`utils/shared-constants.ts` |
-| `src/client/` | React 壳、页面、状态中枢、api 客户端 | 不 import `node:`，不裸 fetch | `client/run-store.ts`、`client/common/ui.tsx` |
+| `src/client/` | React 壳、页面、状态中枢、api 客户端 | 不 import `node:`，不裸 fetch | `client/run-store.ts`、`client/common/primitives/ui.tsx` |
 | `src/ui/` | 与 React 无关的纯逻辑（i18n、视图模型、比较） | 不 import react | `ui/i18n.ts` |
 | `src/cli/` | `dcm` 命令（检查/修复/救急台） | 写入必须过与救急台相同的写入门 | `cli/index.ts`、`cli/actions.ts` |
 
@@ -99,7 +99,7 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
    `src/core/analyzer.ts` 1440（导入计划纯函数外提到 `src/core/import-planning.ts`，分析期会话体检外提到 `src/core/session-analyze.ts`）。体量让「改一处要读多少」和 merge 冲突成本线性上升；
    拆分前必须先有对应回归测试，`tests/file-size-ratchet.test.ts` 只许下调上限（上调要在文件头写理由并同步 tech-debt）。
 3. **耦合中枢**（入度最高的模块，改动影响面最大）：`src/schema/types.ts`、`src/core/types.ts`、`src/client/client-types.ts`、`src/security/redaction.ts`、
-   `src/foreign/types.ts`、`src/client/common/ui.tsx`、`src/utils/guards.ts`、`src/ui/i18n.ts`。改这些文件的代价不在实现，而在**必须全仓验证**。
+   `src/foreign/types.ts`、`src/client/common/primitives/ui.tsx`、`src/utils/guards.ts`、`src/ui/i18n.ts`。改这些文件的代价不在实现，而在**必须全仓验证**。
 4. **双面共享靠零依赖模块**：client 不能碰 `node:`，所以常量/机器码放在 `src/utils/shared-constants.ts`（例如 `ENCRYPTED_CONTAINER_CODE`），
    需要跨端共享时**唯一合法去处**就是这类零依赖文件。
 5. **分区口径单一来源**：`src/schema/section-registry.ts`（`SECTION_IDS`）→ `src/adapters/index.ts`（装配）→ `src/core/backup.ts` 的 `resolveFileTarget`（落盘位置）。

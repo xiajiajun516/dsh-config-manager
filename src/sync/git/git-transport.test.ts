@@ -11,8 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 
-import { clearInspectFactsCache, defaultGitExec, GitTransport, GitTransportError } from './git-transport.ts';
+import { busyMessageParams, clearInspectFactsCache, defaultGitExec, GitTransport, GitTransportError } from './git-transport.ts';
 import type { GitExecFn, GitExecResult, GitTransportOptions } from './git-transport.ts';
+import { zhMsg } from '../../core/messages.ts';
+import { WorkdirLockError } from '../../utils/workdir-lock.ts';
 import { encryptSectionsPayload } from '../snapshot-crypto.ts';
 import { computeSnapshotMeta, DEFAULT_SYNC_TIMEOUT_MS, isEncryptedSections, SyncTransportError } from '../transport.ts';
 import type { SyncSnapshot } from '../transport.ts';
@@ -1279,7 +1281,7 @@ test('issue #122：首次 clone 走 partial clone + sparse-checkout，只 materi
   assert.ok(sparse !== undefined, '必须设置 sparse-checkout');
   assert.equal(
     stripProtocolGuards(sparse.args.join(' ')),
-    'sparse-checkout set --cone snapshots snapshots-encrypted blobs latest',
+    'sparse-checkout set --cone snapshots snapshots-encrypted blobs latest objects',
     'sparse 面必须与同步目录同源: ' + sparse.args.join(' '),
   );
   assert.equal(calls.filter((c) => c.args.includes('checkout')).length, 1, 'sparse 之后必须 checkout 一次');
@@ -1863,16 +1865,45 @@ test('只读自检有界：锁被活进程持有时报「工作副本忙」，�
   const transport = new GitTransport(makeOptions({ workDir: dir, exec: mockExec(calls) }));
 
   const t0 = Date.now();
-  await assert.rejects(transport.inspectWorkDir(), (err: unknown) => {
-    assert.ok(err instanceof GitTransportError, '必须是 GitTransportError');
-    assert.equal(err.kind, 'conflict', '等锁超时是「通道忙」，不是协议/网络故障');
-    assert.equal(err.retryable, true);
-    assert.match(err.message, /正被另一个同步任务占用/);
-    return true;
-  });
+  // SYNC-LOCK-08 B：忙是**状态**不是错误 —— 自检不再抛 GitTransportError，而是把 holder 带回来。
+  // 原断言（抛 conflict + 文案）属于写路径，已由下面 A4b 的文案用例覆盖。
+  const facts = await transport.inspectWorkDir();
   const elapsed = Date.now() - t0;
-  assert.ok(elapsed < 3_000, '自检必须在短上限内失败（实测 ' + String(elapsed) + 'ms），绝不能等缺省的 300 s');
+  assert.ok(elapsed < 3_000, '自检必须在短上限内返回（实测 ' + String(elapsed) + 'ms），绝不能等缺省的 300 s');
   assert.equal(calls.length, 0, '拿不到锁就不得 spawn 任何 git 命令');
+  assert.ok(facts.busy !== undefined, '忙必须作为状态返回');
+  assert.equal(facts.busy.pid, process.pid, '要能说出是谁在占（pid）');
+  assert.equal(facts.busy.op, null, '旧格式锁没有 op 字段 → null，不猜');
+  assert.equal(facts.busy.profile, null, '旧格式锁没有 scopeDir → null，不猜');
+  assert.ok(facts.busy.waitedMs >= 0, '要带上这次等了多久');
+  // 忙的时候一条 git 都没跑过，其余字段必须是最保守值（界面要优先看 busy）。
+  assert.equal(facts.exists, false);
+  assert.equal(facts.origin, null);
+});
+
+test('A4b 忙碌文案带身份：档案 / pid / 操作 / 等待时长全部落到位（SYNC-LOCK-08 A）', () => {
+  const lockErr = new WorkdirLockError('/data/sync/work', 1_500, {
+    pid: 1876,
+    workDir: '/data/sync/work',
+    scopeDir: '/data/sync', // 末段 sync → 档案 web
+    op: 'push',
+    startedAt: new Date(Date.now() - 12_000).toISOString(),
+  });
+  const text = zhMsg('sync.git.workdirBusy', busyMessageParams('/data/sync/work', lockErr));
+  assert.match(text, /正被另一个同步任务占用/, '原意必须保留');
+  assert.match(text, /\bweb\b/, '档案标识：scopeDir 末段 sync → web');
+  assert.match(text, /1876/, '要说出是哪个进程');
+  assert.match(text, /push/, '要说出在做什么操作');
+  assert.match(text, /1\.5s/, '要报这次等了多久');
+  assert.doesNotMatch(text, /\{profile\}|\{pid\}|\{op\}|\{waited\}|\{elapsed\}/, '占位不许漏填成原样');
+
+  // 旧格式锁（身份字段全缺）：占位填中性符号，不谎报 pid/op。
+  const legacy = new WorkdirLockError('/data/sync/work', 900, {
+    pid: null, workDir: '/data/sync/work', scopeDir: null, op: null, startedAt: null,
+  });
+  const legacyText = zhMsg('sync.git.workdirBusy', busyMessageParams('/data/sync/work', legacy));
+  assert.doesNotMatch(legacyText, /\{profile\}|\{pid\}|\{op\}/, '缺字段也要填中性占位');
+  assert.doesNotMatch(legacyText, /undefined|null/, '不许把 undefined/null 抛给用户');
 });
 
 
@@ -2201,5 +2232,86 @@ test('issue #131：adopt 只看 <subdir>/ 子树 —— 仓库根有其他工具
     assert.match(err.message, /random\.txt/, '必须点名陌生条目');
     return true;
   });
+});
+
+/* ------------------------------------------------- F-2：未推提交清单（2026-12-11） */
+
+/**
+ * F-2 判据（三条，缺一即假）：
+ * 1. `ahead > 0` 时清单与 `ahead` **同源**（同一组 `--not --remotes`），否则会出现「说有 2 个、列出 3 个」；
+ * 2. `ahead === 0` 时**不跑** `git log`（确知为空，不白开进程）；
+ * 3. `git log` 失败 → `null`（读不出 ≠ 没有）。
+ */
+test('F-2 detail 自检：ahead > 0 时给出未推提交清单（sha + subject，与 ahead 同源）', async (t) => {
+  const dir = await makeGitWorkDir(t);
+  clearInspectFactsCache();
+  const calls: CallRecord[] = [];
+  const exec: GitExecFn = async (_cmd, args): Promise<GitExecResult> => {
+    calls.push({ cmd: 'git', args });
+    const joined = args.join(' ');
+    if (joined.includes('rev-list --count')) return { stdout: '2\n', stderr: '', code: 0 };
+    if (joined.includes('status --porcelain')) return { stdout: '', stderr: '', code: 0 };
+    if (joined.includes('rev-parse --abbrev-ref')) return { stdout: 'main\n', stderr: '', code: 0 };
+    if (joined.includes('--format=')) {
+      // 字段分隔符是 U+001F（提交标题里可能带空格，用空格分隔会切错）
+      return { stdout: 'a41f9c2\u001fSync: settings 3 items\nb7e0d11\u001fSync: plugins 1 item\n', stderr: '', code: 0 };
+    }
+    return { stdout: '', stderr: '', code: 0 };
+  };
+  const transport = new GitTransport(makeOptions({ workDir: dir, exec }));
+
+  const facts = await transport.inspectWorkDir({ detail: true });
+  assert.equal(facts.ahead, 2);
+  assert.deepEqual(facts.commits, [
+    { sha: 'a41f9c2', subject: 'Sync: settings 3 items' },
+    { sha: 'b7e0d11', subject: 'Sync: plugins 1 item' },
+  ], '清单必须逐条给出 sha 与标题（标题里的空格不得被切）');
+
+  const logCall = calls.find((call) => call.args.join(' ').includes('--format='));
+  assert.ok(logCall !== undefined, 'ahead > 0 时必须真的跑一次 git log');
+  assert.ok(logCall.args.includes('--not') && logCall.args.includes('--remotes'),
+    '清单与 ahead 必须同一组 --not --remotes 判据');
+  assert.ok(logCall.args.some((arg) => /^-n\d+$/.test(arg)), '必须带条数上限（不拉全量历史）');
+});
+
+test('F-2 detail 自检：ahead = 0 → 空清单且不发 git log；非 detail → null（未查询 ≠ 没有）', async (t) => {
+  const dir = await makeGitWorkDir(t);
+  clearInspectFactsCache();
+  const calls: CallRecord[] = [];
+  const exec: GitExecFn = async (_cmd, args): Promise<GitExecResult> => {
+    calls.push({ cmd: 'git', args });
+    const joined = args.join(' ');
+    if (joined.includes('rev-list --count')) return { stdout: '0\n', stderr: '', code: 0 };
+    if (joined.includes('status --porcelain')) return { stdout: '', stderr: '', code: 0 };
+    if (joined.includes('rev-parse --abbrev-ref')) return { stdout: 'main\n', stderr: '', code: 0 };
+    return { stdout: '', stderr: '', code: 0 };
+  };
+  const transport = new GitTransport(makeOptions({ workDir: dir, exec }));
+
+  const detail = await transport.inspectWorkDir({ detail: true });
+  assert.deepEqual(detail.commits, [], 'ahead = 0 ⇒ 确知为空');
+  assert.equal(calls.some((call) => call.args.join(' ').includes('--format=')), false,
+    'ahead = 0 时不得起 git log 子进程');
+
+  clearInspectFactsCache();
+  const plain = await transport.inspectWorkDir();
+  assert.equal(plain.commits, null, '非 detail 自检不查清单 ⇒ null，不是 []');
+  assert.equal(plain.ahead, null);
+});
+
+test('F-2：git log 失败 → null（读不出清单 ≠ 没有提交）', async (t) => {
+  const dir = await makeGitWorkDir(t);
+  clearInspectFactsCache();
+  const exec: GitExecFn = async (_cmd, args): Promise<GitExecResult> => {
+    const joined = args.join(' ');
+    if (joined.includes('rev-list --count')) return { stdout: '3\n', stderr: '', code: 0 };
+    if (joined.includes('--format=')) return { stdout: '', stderr: 'fatal: bad object HEAD', code: 128 };
+    return { stdout: '', stderr: '', code: 0 };
+  };
+  const transport = new GitTransport(makeOptions({ workDir: dir, exec }));
+
+  const facts = await transport.inspectWorkDir({ detail: true });
+  assert.equal(facts.ahead, 3);
+  assert.equal(facts.commits, null, 'log 读不出必须回 null，不得回落成空数组冒充「没有」');
 });
 

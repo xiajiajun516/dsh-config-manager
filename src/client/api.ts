@@ -40,7 +40,7 @@ import type { Manifest, SectionId } from '../schema/types.ts';
 import type { BackupScheduleStatus, BackupRunResult, BackupScheduleDraft } from '../ui/backup-schedule.ts';
 import type { BackupFileMeta } from '../sync/backup-files.ts';
 import type { CoverageAuditRequest, CoverageAuditResponse, DiskUsageCleanupResult, PluginUpdateApplyResult, PluginUpdateCheckResult } from '../ui/types.ts';
-import type { SessionExportProbe } from './session-export/session-export-view.ts';
+import type { SessionExportProbe } from './recovery/session-export-view.ts';
 import type { ForeignSkip } from '../foreign/types.ts';
 import type { ForeignSourcesResponse as ForeignSourcesViewInput } from '../ui/foreign-view.ts';
 import type { DiskUsageReport } from '../core/disk-usage.ts';
@@ -50,7 +50,7 @@ import type { UiT } from '../ui/i18n.ts';
 import type { SyncPushBody } from '../ui/sync-settings-view.ts';
 import { failedSectionsFromResponse } from '../ui/export-flow.ts';
 import type { SessionFormatDisposition } from '../ui/session-format-disposition.ts';
-import { CONFIG_MANAGER_API } from './common/routes.ts';
+import { CONFIG_MANAGER_API } from './common/infra/routes.ts';
 import {
   ConfigManagerApiError,
   getJson,
@@ -58,9 +58,11 @@ import {
   openStream,
   postJson,
   requestJson,
+  uploadBinary,
   type RequestOptions,
   type StreamHandle,
-} from './common/http.ts';
+  type UploadOptions,
+} from './common/infra/http.ts';
 
 /** Host 半健康检查响应（plugin 版本 / DSH 版本 / 平台，用于主页横幅与兼容性说明） */
 export interface ServiceStatus {
@@ -291,7 +293,7 @@ export interface ReleaseNotesPromptSaveResponse {
  * 此处重导出，保持既有导入面不变（`import { CONFIG_MANAGER_API } from '../client/api.ts'` 等）。
  */
 export { CONFIG_MANAGER_API };
-export { ConfigManagerApiError } from './common/http.ts';
+export { ConfigManagerApiError } from './common/infra/http.ts';
 
 /** 长操作请求选项（15 分钟 = LONG_REQUEST_TIMEOUT_MS；超时文案走默认键 `error.requestTimeout`，导出族另有专属键）。 */
 const LONG_OPTS: RequestOptions = { timeoutMs: LONG_REQUEST_TIMEOUT_MS };
@@ -544,13 +546,13 @@ export class ConfigManagerApi {
 
   // ------------------------------------------------------------- import
   /** 上传用户选择的 ZIP 到 Host 受控临时目录，返回可引用的 zipPath（dsh-ssh 同款原始字节上传） */
-  async upload(file: File): Promise<UploadResponse> {
-    // 上传大 ZIP 可能较慢：长操作档位（15 分钟）。
-    return requestJson<UploadResponse>(
+  async upload(file: File, opts?: UploadOptions): Promise<UploadResponse> {
+    // 上传大 ZIP 可能较慢：长操作档位（15 分钟）；传入 onProgress 时走 XHR 上报真实字节进度。
+    return uploadBinary<UploadResponse>(
       CONFIG_MANAGER_API.upload + query({ name: file.name }),
-      { method: 'POST', body: file },
+      file,
       this.t,
-      LONG_OPTS,
+      { ...LONG_OPTS, ...opts },
     );
   }
 
@@ -868,9 +870,15 @@ export class ConfigManagerApi {
   }
 
   // ------------------------------------------------- 磁盘占用体检（快照 tab）
-  /** 磁盘占用体检（只读）：按子区回传字节/文件数 + 各保留期的「已到期」量。 */
-  async getDiskUsage(): Promise<DiskUsageReport> {
-    const body = await getJson<{ ok: boolean; report: DiskUsageReport }>(CONFIG_MANAGER_API.diskUsage, this.t);
+  /**
+   * 磁盘占用体检（只读）：按子区回传字节/文件数 + 各保留期的「已到期」量。
+   *
+   * `fresh=false`（缺省）走宿主缓存：命中即回；过期时宿主**先回旧值**再后台续扫。
+   * 卡头「刷新」传 true —— 用户明确要现在的数字，宿主必须重扫（整树遍历约 1.4 s 起）。
+   */
+  async getDiskUsage(fresh = false): Promise<DiskUsageReport> {
+    const url = fresh ? `${CONFIG_MANAGER_API.diskUsage}?fresh=1` : CONFIG_MANAGER_API.diskUsage;
+    const body = await getJson<{ ok: boolean; report: DiskUsageReport }>(url, this.t);
     return body.report;
   }
 
@@ -902,6 +910,8 @@ export class ConfigManagerApi {
       {
         ...(params.offset !== undefined ? { offset: params.offset } : {}),
         ...(params.limit !== undefined ? { limit: params.limit } : {}),
+        // 缺省不传：宿主的「缓存 + 过期后台续扫」就是靠这个分支生效的
+        ...(params.fresh === true ? { fresh: true } : {}),
       },
       this.t,
       LONG_OPTS,

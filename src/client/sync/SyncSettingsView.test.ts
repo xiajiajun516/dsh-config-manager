@@ -12,6 +12,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { syncStatusNotices, workdirWaitActive } from './sync-api.ts'
 
 /* ------------------------------- 结构守卫：SyncPanel.tsx 的分层边界（t42） */
 
@@ -27,8 +28,21 @@ const VIEW_PATH = fileURLToPath(new URL('./SyncPanel.tsx', import.meta.url))
 const LOGIC_PATH = fileURLToPath(new URL('../../ui/sync-settings-view.ts', import.meta.url))
 /** 统一换行（守卫要按 `\n` 跨行匹配，避免 CRLF 让断言静默失真）。 */
 const readSource = (file: string): string => fs.readFileSync(file, 'utf8').split('\r\n').join('\n')
-const viewSource = readSource(VIEW_PATH)
+const viewSource = [
+  readSource(VIEW_PATH),
+  readSource(fileURLToPath(new URL('./SyncDialogsHost.tsx', import.meta.url))),
+  readSource(fileURLToPath(new URL('./use-sync-panel-controller.ts', import.meta.url))),
+].join('\n')
 const logicSource = readSource(LOGIC_PATH)
+/**
+ * 2026-12-09（`SyncPanel` 体量下沉）：装配层现在**不是单个文件**了。
+ * `SyncPanel` 只装配页面级部件，通道卡与推送弹窗各自下沉成 `SyncChannelCard` / `SyncPushDialogs`。
+ * 所以「装配层必须渲染某单元」「某处理器必须接上」这类断言要打在**并集**上 ——
+ * 打在单文件上只会保证「它曾经在那一行」，而不是「它确实被装配」。
+ */
+const cardSource = readSource(fileURLToPath(new URL('./SyncChannelCard.tsx', import.meta.url)))
+const dialogsSource = readSource(fileURLToPath(new URL('./SyncPushDialogs.tsx', import.meta.url)))
+const assemblySource = viewSource + '\n' + cardSource + '\n' + dialogsSource
 
 /**
  * 主组件（SyncSettingsView 函数体）的源码文本：从它的定义到文件里下一个顶层 `function `（子组件都在其后）。
@@ -70,9 +84,9 @@ test('t42: 组件按职责物理拆分成独立文件（各自导出 + 主文件
     ['AddChannelCard', 'AddChannelCard.tsx'],
   ]
   for (const [name, file] of units) {
-    // 主文件：必须 import 并渲染该单元
-    assert.match(viewSource, new RegExp("from '\\./" + file.replace('.', '\\.') + "'"), name + ' 必须从独立文件导入')
-    assert.match(viewSource, new RegExp('<' + name + '[\\s/>]'), name + ' 必须被主组件渲染')
+    // 装配层（主文件 + 两个下沉件）：必须 import 并渲染该单元
+    assert.match(assemblySource, new RegExp("from '\\./" + file.replace('.', '\\.') + "'"), name + ' 必须从独立文件导入')
+    assert.match(assemblySource, new RegExp('<' + name + '[\\s/>]'), name + ' 必须被装配层渲染')
     // 单元文件：必须存在、导出该组件、且不反向 import 主文件（避免环）
     const unitSource = readSource(fileURLToPath(new URL('./' + file, import.meta.url)))
     assert.match(unitSource, new RegExp('export function ' + name + '\\('), name + ' 必须在自己的文件里导出')
@@ -152,6 +166,18 @@ test('t42: 通道卡必须是渲染函数（内联组件 = 每次渲染新类型
   assert.match(viewSource, /const renderChannelCard = \(channel: SyncChannel\): ReactNode =>/, '通道卡必须是返回 JSX 的渲染函数')
   assert.match(viewSource, /\{renderChannelCard\('git'\)\}/, 'git 通道卡必须经渲染函数调用')
   assert.match(viewSource, /\{renderChannelCard\('webdav'\)\}/, 'webdav 通道卡必须经渲染函数调用')
+})
+
+test('SYNC-DIAG-01：工作副本明细不得把状态文案当数据行（缺哪项说哪项、出口走 nextStep）', () => {
+  // 用户实测「点明细只看到同一句状态文案」的回归守卫：path / origin 两行修前都回落到 workdir.unknown。
+  // 现在缺字段用各自那句「缺」，读不出的原因用该支自己的键，重探按钮由 detail.nextStep 决定。
+  const src = readSource(fileURLToPath(new URL('./WorkDirCard.tsx', import.meta.url)))
+  assert.doesNotMatch(src, /facts\?\.path \?\? t\('workdir\.unknown'\)/, '路径行不得再用状态文案兜数据')
+  assert.doesNotMatch(src, /facts === null \|\| facts\.origin === null \? t\('workdir\.unknown'\)/, 'origin 行同理')
+  assert.match(src, /t\('workdir\.diag\.pathUnavailableReason'\)/, '缺路径要有自己那句')
+  assert.match(src, /t\('workdir\.diag\.originUnavailableReason'\)/, '缺 origin 要有自己那句')
+  assert.match(src, /t\(detail\.reasonKey\)/, '读不出的原因文案必须由该支的键决定（pending ≠ failed）')
+  assert.match(src, /detail\.nextStep\.entry === 'retryProbe'/, '重探出口必须由 nextStep 驱动')
 })
 
 test('工作副本「重建」按钮必须在请求在途时转加载态（用户报告：点了没有任何反馈）', () => {
@@ -250,16 +276,20 @@ test('审计 F-5/F-8/F-12：picker 只对 selectable 渲染勾选态、open=fals
   const shell = readSource(fileURLToPath(new URL('./SyncSettingsDialog.tsx', import.meta.url)))
   assert.match(shell, /busy=\{autoApplyPending\}/, '外壳 Modal 必须按 picker 上报的进行态 busy')
   assert.match(shell, /onPendingChange=\{setAutoApplyPending\}/, '外壳必须把 setAutoApplyPending 传给 picker')
-  assert.equal(shell.match(/<Modal\s/g)?.length, 3,
-    '三个视图（分区目录 / 会话勾选 / 自动应用分区）各自一个外层 Modal，不得再多也不得嵌套')
+  // 2026-12-09：SY-05 增加第四个视图「插件数据」（p4 的诚实占位），视图数 3 → 4。
+  // 判据不变：每个视图各自一个外层 Modal，不得再多也不得嵌套。
+  assert.equal(shell.match(/<Modal\s/g)?.length, 4,
+    '四个视图（分区目录 / 会话勾选 / 自动应用分区 / 插件数据）各自一个外层 Modal，不得再多也不得嵌套')
   assert.match(picker, /loading=\{pending\}/, '写盘期间「完成」必须 loading + disabled')
   assert.doesNotMatch(picker, /<Dialog\.Portal/, '不得另建 Portal（宿主 overlay 会把它遮成隐形弹窗）')
 })
 
 test('审计 F-6/F-11：未落地清单只给激活通道，展开态是函数式更新的纯展示状态', () => {
   const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
-  assert.match(viewSource, /unlanded=\{\{ show: channel === state\.channel/,
+  // 2026-12-09：通道卡的装配搬到 `SyncChannelCard`，绑定语句随之变成对象属性 —— 判据不变。
+  assert.match(assemblySource, /showUnlanded=\{channel === state\.channel\}/,
     '一份设备级 unlanded 状态只能给当前激活通道渲染（不得复制到四张卡）')
+  assert.match(cardSource, /unlanded=\{\{ show: showUnlanded,/, '卡片必须按传入的 show 决定是否渲染')
   assert.match(card, /unlanded\?\.show === true/, '卡片必须按传入的 show 决定是否渲染')
   assert.match(card, /setUnlandedOpen\(\(v\) => !v\)/, '展开态切换必须函数式更新（不依赖闭包里的旧值）')
   assert.match(card, /const \[unlandedOpen, setUnlandedOpen\] = useState\(false\)/, '展开态是本组件的纯展示状态')
@@ -269,8 +299,9 @@ test('审计 AC-4：未落地重试走宿主自动同步端点，不复用手动
   const card = readSource(fileURLToPath(new URL('./SyncChannelEntryCard.tsx', import.meta.url)))
   assert.match(viewSource, /const retryUnlanded = async \(channel: SyncChannel\)/, '重试必须有独立处理器')
   assert.match(viewSource, /await api\.autosyncRun\(channel\)/, '重试必须打 /sync/autosync/run（真跑一轮自动同步）')
-  assert.match(viewSource, /onRetryUnlanded=\{\(\) => \{ void retryUnlanded\(channel\) \}\}/, '卡片重试必须接这个处理器')
-  assert.match(viewSource, /busy=\{busy\}/, '调用期间复用壳层既有 busy（禁发第二套请求，也不用另造「请求中」标志）')
+  // 2026-12-09：装配下沉到 `SyncChannelCard`，绑定语句变成对象属性（判据不变：卡片的 onRetryUnlanded 就是那个处理器）
+  assert.match(assemblySource, /onRetryUnlanded: \(\) => \{ void retryUnlanded\(channel\) \},/, '卡片重试必须接这个处理器')
+  assert.match(assemblySource, /busy=\{busyAny\}/, '调用期间复用壳层既有 busy（禁发第二套请求，也不用另造「请求中」标志）')
   assert.match(viewSource, /const missing = isAutosyncUnavailable\(err\)/, '503（宿主未装配调度器）必须单独判定，不按字符串猜')
   assert.match(viewSource, /t\(missing \? 'toast\.autosyncRunUnavailable' : 'toast\.autosyncRunFailed'\)/, '失败（含 503 autosync-unavailable）必须有可见回执，且各走各的字典文案')
   assert.match(viewSource, /failureDetailSuffix\(res\.error, t\('common\.labelSeparator'\)\)/, '失败明细经纯函数：裸原因码不渲染、原文先过 redact()')
@@ -278,7 +309,8 @@ test('审计 AC-4：未落地重试走宿主自动同步端点，不复用手动
   assert.match(card, /unlandedOpen && onRetryUnlanded !== undefined/, '重试按钮只挂在未落地展开区')
   assert.match(card, /disabled=\{busy === true\}/, '请求在飞时按钮 disabled')
   assert.doesNotMatch(card, /unlandedOpen && onRunSync !== undefined/, '重试不得再回落 runSyncSmart 的手动路径')
-  assert.match(viewSource, /onRunSync=\{\(\) => \{ void runSyncSmart\(channel\) \}\}/, '「一键同步」主按钮仍走 runSyncSmart')
+  assert.match(assemblySource, /onRunSyncSmart: \(\) => \{ void runSyncSmart\(channel\) \}/, '「一键同步」主按钮仍走 runSyncSmart')
+  assert.match(assemblySource, /onRunSync=\{handlers\.onRunSyncSmart\}/, '入口卡的一键同步必须绑到那个处理器')
 })
 
 test('审计 AC2-2/AC2-4/AC2-5：隐藏存量必须可见、重试自带进行态、跳过原因不再静默', () => {
@@ -294,9 +326,9 @@ test('审计 AC2-2/AC2-4/AC2-5：隐藏存量必须可见、重试自带进行�
   assert.match(viewSource, /busy: 'sync' \| 'push' \| 'pull' \| 'rollback' \| 'retry' \| null/,
     "壳层 busy 必须有独立的 'retry' 档")
   assert.match(viewSource, /patch\(\{ busy: 'retry' \}\)/, '重试必须占用 retry 档（不再借 sync）')
-  assert.match(viewSource, /loading=\{state\.busy === 'sync'\}/,
+  assert.match(assemblySource, /loading=\{busy === 'sync'\}/,
     '主按钮只在真·一键同步时 loading —— 重试时它只该 disabled')
-  assert.match(viewSource, /retrying: state\.busy === 'retry'/, 'retry 进行态必须显式传给卡片')
+  assert.match(assemblySource, /retrying: busy === 'retry'/, 'retry 进行态必须显式传给卡片')
   assert.match(card, /loading=\{unlanded\.retrying === true\}/, '重试按钮自己转圈')
   // AC2-5：skipped 不再是零回执
   assert.match(viewSource, /if \(res\.status === 'skipped'\) toast\.info\(/, 'skipped（running / disabled / 未配置）必须有可见回执')
@@ -329,3 +361,126 @@ test('审计 AC-1：未落地展开区先给「本轮原因」行，空原因不
     '原因行必须在分区名那一行之前',
   )
 })
+
+/* ------------------------------- SYNC-UI-01：顶部「忙 / 作用域」两行 ------------------------------- */
+
+/**
+ * 用户真机反馈（SYNC-UI-02）后的口径：
+ * - 常驻的「当前同步作用域」那行**整行删除**（状态噪音）；
+ * - 横幅只在**另一个档案**占用工作副本时出现（同档案另一窗口 / 上一轮没结束属于正常等待）；
+ * - 写动作按钮在任何一方占着锁时进入等待态（横幅安静，但按钮必须诚实）。
+ * 判定在纯函数里，本文件直接调；再用源码守卫钉住渲染面。
+ */
+const LOCK_SELF = { pid: 7, profile: 'desktop', op: 'sync-push', startedAtMs: 1_766_000_000_000, waitedMs: 0 }
+/** 另一个档案（profile 与当前 scope 不同）占着锁。 */
+const LOCK_OTHER = { ...LOCK_SELF, pid: 9, profile: 'web' }
+
+function statusOf(over: Partial<Record<'workdirLock' | 'scope', unknown>> = {}) {
+  return {
+    workdirLock: null,
+    scope: { profile: 'desktop', syncDir: '/home/u/.dsh/sync', source: 'config' as const },
+    ...over,
+  } as Parameters<typeof syncStatusNotices>[0]
+}
+
+test('SYNC-UI-02：另一个档案占锁 → busy(holding) + busyHint；同档案 / 没锁 → 一条都不出现', () => {
+  const busy = syncStatusNotices(statusOf({ workdirLock: LOCK_OTHER }))
+  const busyRow = busy.find((notice) => notice.id === 'busy')
+  assert.ok(busyRow !== undefined, '跨档案必须警示');
+  assert.equal(busyRow.key, 'sync.busy.holding');
+  assert.deepEqual(busyRow.params, { profile: 'web' }, '占用者就是锁里的 profile');
+  assert.equal(busyRow.severity, 'warn', '忙是 warn 级提醒，不是 error');
+  const hint = busy.find((notice) => notice.id === 'busyHint');
+  assert.ok(hint !== undefined, '忙行后面必须紧跟「会自己恢复」那句');
+  assert.equal(hint.key, 'sync.busy.hint');
+
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: LOCK_SELF })), [],
+    '占用者就是当前档案 ⇒ 正常等待，不出横幅');
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: null })), [], '没锁 ⇒ 什么都不出');
+});
+
+test('SYNC-UI-02：waitedMs>0 且跨档案 → busy(waiting) 带 seconds', () => {
+  const busyRow = syncStatusNotices(statusOf({ workdirLock: { ...LOCK_OTHER, waitedMs: 4200 } }))
+    .find((notice) => notice.id === 'busy');
+  assert.ok(busyRow !== undefined);
+  assert.equal(busyRow.key, 'sync.busy.waiting');
+  assert.deepEqual(busyRow.params, { profile: 'web', seconds: '4' });
+});
+
+test('SYNC-UI-02：任一方缺失 → 不产出忙横幅（无法证明是「另一个实例」）', () => {
+  // 旧宿主不返回 scope：比不出「是不是自己」
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: LOCK_OTHER, scope: null })), []);
+  // 锁信息里档案名为空
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: { ...LOCK_OTHER, profile: '  ' } })), []);
+  // status 整体没到
+  assert.deepEqual(syncStatusNotices(null), []);
+  assert.deepEqual(syncStatusNotices(undefined), []);
+});
+
+test('SYNC-UI-02：scope 行已删除，source 兜底提示保留（反误报用例不放松）', () => {
+  // 任何输入都不再有 scope notice
+  for (const over of [{}, { workdirLock: LOCK_OTHER }, { scope: null }] as const) {
+    assert.equal(syncStatusNotices(statusOf(over)).some((notice) => notice.id === ('scope' as never)), false);
+  }
+  const fallback = syncStatusNotices(statusOf({
+    scope: { profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'default' as const },
+  }))
+  assert.deepEqual(fallback.map((notice) => notice.id), ['scopeFallback']);
+  assert.equal(fallback.find((notice) => notice.id === 'scopeFallback')?.severity, 'warn');
+
+  const explicit = syncStatusNotices(statusOf({
+    scope: { profile: 'web', syncDir: '/home/u/.dsh/sync', source: 'config' as const },
+  }))
+  assert.deepEqual(explicit.map((notice) => notice.id), [], '宿主确实给了档案名 ⇒ 不得弹「没提供」');
+});
+
+test('SYNC-UI-02：忙错误降级仍受档案约束 —— 有当前档案才说「同步中」，没有则静默（靠按钮等待态）', () => {
+  const withScope = syncStatusNotices(statusOf({ workdirLock: null }), { workdirBusy: true });
+  const busyRow = withScope.find((notice) => notice.id === 'busy');
+  assert.ok(busyRow !== undefined, '当前档案已知 ⇒ 给一条中性的忙提示');
+  assert.equal(busyRow.key, 'sync.busy.unknown', '错误包里没有锁信息 ⇒ 只说「同步中」');
+  assert.deepEqual(busyRow.params, {}, '不得凭空造占用者');
+  assert.ok(withScope.some((notice) => notice.id === 'busyHint'));
+
+  assert.deepEqual(syncStatusNotices(statusOf({ workdirLock: null, scope: null }), { workdirBusy: true }), [],
+    '比不出档案就别说话（按钮等待态兜底）');
+});
+
+test('SYNC-UI-02：写动作等待态判据 —— 任何一方占锁或错误降级都为真', () => {
+  assert.equal(workdirWaitActive(statusOf({ workdirLock: LOCK_SELF })), true, '同档案另一窗口也要等（点下去会失败）');
+  assert.equal(workdirWaitActive(statusOf({ workdirLock: LOCK_OTHER })), true);
+  assert.equal(workdirWaitActive(statusOf({ workdirLock: null })), false);
+  assert.equal(workdirWaitActive(statusOf({ workdirLock: null }), { workdirBusy: true }), true, '错误降级也算忙');
+  assert.equal(workdirWaitActive(null), false);
+});
+
+test('SYNC-UI-02：渲染守卫 —— 无 scope 行、按钮等待态接上、忙块仍无重试按钮', () => {
+  const panel = readSource(VIEW_PATH);
+  assert.doesNotMatch(panel, /data-sync-notice="scope"/, '常驻作用域行必须整行删除');
+  for (const id of ['busy', 'busyHint', 'scopeFallback'] as const) {
+    assert.match(panel, new RegExp(`data-sync-notice="${id}"`), '缺少锚点: ' + id);
+  }
+  assert.match(panel, /syncStatusNotices\(state\.statusInfo, \{ workdirBusy: state\.workdirBusy \}\)/,
+    '判定必须走纯函数，并把「忙错误降级」标记传进去');
+  assert.match(panel, /workdirWaitActive\(state\.statusInfo, \{ workdirBusy: state\.workdirBusy \}\)/,
+    '按钮等待态也必须走纯函数');
+  assert.match(panel, /workdirBusy=\{workdirWaiting\}/, '等待态必须传给通道卡');
+  // 忙块内不得出现重试/错误横幅：忙不是失败（用户点了也还是忙）
+  const busyBlock = panel.slice(panel.indexOf('data-sync-notice="busy"'), panel.indexOf('data-sync-notice="scopeFallback"'));
+  assert.doesNotMatch(busyBlock, /onRetry|ErrorBanner|<Button/, '忙块里不得有重试按钮或错误横幅');
+  assert.ok(busyBlock.includes("t('sync.busy.hint')"), '忙行必须紧跟 hint 那句');
+
+  // 通道卡：三个写动作都进入等待态（disabled + aria-busy + 等待文案），且动作行有稳定锚点
+  const card = readSource(fileURLToPath(new URL('./SyncChannelCard.tsx', import.meta.url)));
+  assert.match(card, /data-workdir-busy=\{waitForWorkdir \? 'true' : undefined\}/, '动作行缺等待态锚点');
+  assert.match(card, /disabled=\{busyAny \|\| waitForWorkdir\}/, '「从远端合并」必须等');
+  assert.match(card, /computeEncryptInvalid\(cs\) \|\| waitForWorkdir/, '「推送到远端」必须等');
+  assert.match(card, /aria-busy=\{waitForWorkdir \|\| undefined\}/, '等待态要给 aria-busy');
+  assert.ok(card.includes("t('sync.busy.buttonWaiting')"), '等待态要有自己的文案键');
+
+  // 控制器：忙错误不落 loadError，且重探次数有上限（不排无限定时器）
+  assert.match(viewSource, /if \(isWorkdirBusyError\(err\)\) \{\s*patch\(\{ loading: false, loadError: null, workdirBusy: true \}\)/,
+    '忙错误必须降级成状态，不得写成 loadError');
+  assert.match(viewSource, /if \(attempts < 3\)/, '后台重探必须有限次');
+  assert.match(viewSource, /workdirBusy: false,/, '成功响应必须清掉忙标记');
+});

@@ -59,27 +59,32 @@ interface LockState {
 }
 
 let state: LockState | null = null;
+/** 只读预览共享锁（`/export-preview`）：多个预览之间、以及预览与只读配置盘面的真导出之间允许共存，仅与写盘操作（import/restore）互斥。 */
+const readLocks = new Set<symbol>();
 let seqCounter = 0;
 
 /** 当前持锁方（无锁 → null）。只读，供路由层生成 409 文案与诊断。 */
 export function exportImportLockHolder(): ExportImportKind | null {
-  return state === null ? null : state.holder;
+  if (state !== null) return state.holder;
+  return readLocks.size > 0 ? 'export' : null;
 }
 
 /**
- * 是否正忙（单互斥：**任一**项持锁都算忙）。
+ * 是否正忙（任一排他锁或只读预览锁持有都算忙）。
  *
  * `kind` 只为调用方表达意图，不改变判定 —— 旧实现对白名单枚举做判断，加 `'restore'` 之后
  * `isExportImportBusy('restore')` 会**错答「不忙」**（导出持锁时恢复照跑），那正是 P1-7 要堵的洞。
  * 现在判据只有一条：有没有人持锁。
  */
 export function isExportImportBusy(_kind?: ExportImportKind): boolean {
-  return state !== null;
+  return state !== null || readLocks.size > 0;
 }
 
-/** 尝试取得锁（同步、无 IO）：成功返回 release，冲突返回 busy。 */
+/** 尝试取得排他锁（同步、无 IO）：成功返回 release，冲突返回 busy。 */
 export function tryAcquireExportLock(kind: ExportImportKind): { ok: true; release: () => void } | ExportImportBusy {
   if (state !== null) return { ok: false, code: 'busy', holder: state.holder };
+  // 写盘操作（import / restore）不得与正在读盘的只读预览并发；真导出只读源配置、只写 exports/，允许与预览共存。
+  if (kind !== 'export' && readLocks.size > 0) return { ok: false, code: 'busy', holder: 'export' };
   seqCounter += 1;
   const mine: LockState = { holder: kind, seq: seqCounter, at: Date.now() };
   state = mine;
@@ -91,6 +96,28 @@ export function tryAcquireExportLock(kind: ExportImportKind): { ok: true; releas
       if (released) return;
       released = true;
       if (state === mine) state = null;
+    },
+  };
+}
+
+/**
+ * 尝试取得只读预览共享锁（`/export-preview` 用）：
+ *  - 导入 / 恢复写盘期间一律拒绝（防止预览读到半写盘面）；
+ *  - 多个只读预览之间、以及只读预览与真导出之间允许并发（两者均不改写源配置，避免导出页并发拉清单或与真导出自撞 409）。
+ */
+export function tryAcquireExportReadLock(): { ok: true; release: () => void } | ExportImportBusy {
+  if (state !== null && state.holder !== 'export') {
+    return { ok: false, code: 'busy', holder: state.holder };
+  }
+  const token = Symbol('export-read');
+  readLocks.add(token);
+  let released = false;
+  return {
+    ok: true,
+    release: () => {
+      if (released) return;
+      released = true;
+      readLocks.delete(token);
     },
   };
 }
@@ -119,12 +146,18 @@ export async function withExportLock<T>(kind: ExportImportKind, fn: () => Promis
  * 持锁方可知时按**持锁方**说话 —— 「导入正在进行，本次导出已拒绝」，用户才知道该等谁。
  */
 export function exportImportBusyMessage(msg: MsgFunc, requested?: ExportImportKind): string {
-  const holder = state?.holder;
-  if (holder === 'import') return msg('core.lock.busyImport');
-  if (holder === 'export') return msg('core.lock.busyExport');
+  const holder = exportImportLockHolder();
+  if (holder === 'import' && (requested === undefined || requested === 'export')) return msg('core.lock.busyImport');
+  if (holder === 'export' && (requested === undefined || requested === 'import')) return msg('core.lock.busyExport');
   // holder === 'restore'：专用键（「恢复正在进行，本次导出已拒绝」）—— 通用兜底说的是
   // 「导出 / 导入正在进行」，会漏掉真正挡人的那个操作，用户不知道该等谁。
-  if (holder === 'restore') return msg('core.lock.busyRestore');
+  if (holder === 'restore' && (requested === undefined || requested === 'export')) return msg('core.lock.busyRestore');
+  if (holder !== null && requested !== undefined) {
+    return msg('core.lock.busyPair', {
+      holder: msg(`core.lock.kind.${holder}`),
+      requested: msg(`core.lock.kind.${requested}`),
+    });
+  }
   return msg('core.lock.busyGeneric', requested === undefined ? {} : { kind: requested });
 }
 
@@ -136,4 +169,5 @@ export function exportImportBusyMessage(msg: MsgFunc, requested?: ExportImportKi
  */
 export function resetExportImportLockForTests(): void {
   state = null;
+  readLocks.clear();
 }

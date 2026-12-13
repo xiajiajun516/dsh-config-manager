@@ -1,0 +1,906 @@
+/* ==== @section kind=widget id=merge-market num=18 title=同步在途活动 / 配置市场（旧称 T-ui-merge；远程合并裁决 2026-12-09 随 SyncMergeTask 整页化删除） ====
+   纪律：组件规则只写 --cm-*（结构类 --dsw-alias-* 的边框/底/文字层可直用）；字号走 --cm-fs-*；
+   间距只取 11 个允许值（9 档 + 0 + 1px 发丝线）；圆角走 --cm-r-*。
+   ========================================================================== */
+
+
+/* —— 同步在途活动条（一键同步：拉远端快照 / 正在同步） ——
+   不定态进度是**状态**而不是装饰：prefers-reduced-motion 下仍保留（见 DESIGN §5）。 */
+.syncActivity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.syncActivityTrack {
+  display: block;
+}
+
+.syncActivityMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.syncActivityLabel {
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-2);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   T-04「配置市场」/ T-05「市场·我的配置」—— 视觉稿（.stitch-refactor）落地
+   ---------------------------------------------------------------------------
+   全部是本波两屏的自有类；共享原语（.primaryButton / .card / .badge /
+   .selectTrigger / .conflictHead）不覆写全局值，需要收紧盒模型的都挂在自己的类上。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* 两屏内容体：稿里页签→标题、标题→仓库行都是 8（.viewBody 缺省 10） */
+.marketView {
+  gap: var(--cm-sp-4);
+}
+
+/* 「我的配置」内容体：与外层页签保持 10px（稿：space-y-10），内部间距沿用 .viewBody 的 10 */
+.myconfigsView {
+  margin-top: var(--cm-sp-1);
+}
+
+/* 浏览列表模式整屏定高：筛选卡 flex-1 之后条目在卡内滚动，整页不随条目数变长。
+   height: 100% + 每环 min-height: 0 与 .diffPaneFill 同一条口径（否则 flex 项的自动最小
+   尺寸 = 内容，会把卡顶出画布）。 */
+.marketFill {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* —— 页签：稿里是两个独立描边胶囊，不是「灰底容器里的一条」 —— */
+.marketView .modeTabs {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-2);
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+.marketView .modeTab {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 var(--cm-sp-5);
+  border: 1px solid transparent;
+  border-radius: var(--cm-r-2);
+  background: none;
+  font-size: var(--cm-fs-base);
+  font-weight: 500;
+  color: var(--cm-text-2);
+  box-shadow: none;
+}
+
+.marketView .modeTab:hover {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.marketView .modeTab[data-active] {
+  border-color: var(--cm-line-3);
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* 仓库行左侧标签：稿里是 12px 常规字重的次级色，不是 .groupLabel 的 11px/700 小标题 */
+.marketRepoRow .groupLabel {
+  margin-bottom: 0;
+  font-size: var(--cm-fs-table);
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--cm-text-2);
+}
+
+/* —— 筛选卡：吃满剩余高度（稿：flex-1、p12 但底边 0，列表被卡沿裁切） —— */
+.marketListCard {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--cm-sp-1);
+  padding: var(--cm-sp-6) var(--cm-sp-6) 0;
+  /* 不能 overflow:hidden：卡里的 Select 弹层是该节点的绝对定位子元素，裁掉就点不到；
+     条目仍由 .marketItemList 自己内滚。 */
+  overflow: visible;
+}
+
+/* 只在真的有条目时吃满剩余高度（空态/加载/错误态让卡贴合内容，不留一张空巨卡） */
+.marketListCardFill {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 搜索框：描边在框上、input 无边框（稿：28px / r8 / 12px 放大镜） */
+.marketSearchBox {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-3);
+  height: var(--cm-h-md);
+  padding: 0 var(--cm-sp-4);
+  /* 盒模型与 .input/.selectTrigger 同一套（0.5px / border-l4 / input-major 底） */
+  border: 0.5px solid var(--cm-line-4);
+  border-radius: var(--cm-r-2);
+  background: var(--cm-input-bg);
+  color: var(--cm-text-3);
+}
+
+.marketSearchBox:hover {
+  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
+}
+
+.marketSearchBox:focus-within {
+  border-color: var(--cm-accent);
+  color: var(--cm-text-2);
+}
+
+.marketSearchInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  outline: none;
+  font-family: inherit;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-1);
+}
+
+/* 计数行：稿里是窄行；上间距由 .marketFilterGrid 的 margin-bottom 给，这里只留下方 6px
+   （原 mb8 让列表离计数太远） */
+.marketFilterMeta {
+  margin-bottom: 0;
+  padding: 0 0 var(--cm-sp-3);
+}
+
+/* —— 条目列表：卡内滚动 + 行间 1px 分隔（稿：divide-y、行 pt8 pb8） —— */
+.marketItemList {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+  overflow-y: auto;
+}
+
+.marketItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--cm-sp-4);
+  padding: var(--cm-sp-4) 0;
+}
+
+.marketItem + .marketItem {
+  border-top: 1px solid var(--cm-line-1);
+}
+
+.marketItemMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: var(--cm-sp-4);
+}
+
+/* 名称行：12.5/600（.conflictHead 是 12；覆写在自有类上，不动共享规则） */
+.marketItemHead {
+  margin-bottom: var(--cm-sp-1);
+  font-size: var(--cm-fs-base);
+}
+
+/* 作者 · 描述：12px、单行省略（稿：mt2 / truncate） */
+.marketItemDesc {
+  display: block;
+  margin-top: var(--cm-sp-1);
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+  color: var(--cm-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.marketItemMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-sp-1);
+  margin-top: var(--cm-sp-2);
+}
+
+/* —— T-05 登录卡：三行徽章等距（稿：gap6 / px16 py12） —— */
+.marketLoginCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-3);
+  padding: var(--cm-sp-6) var(--cm-sp-8);
+}
+
+.marketLoginCard > * {
+  margin: 0;
+}
+
+.marketLoginRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-sp-2);
+  min-width: 0;
+}
+
+/* —— T-05 上传卡：单动作卡（稿：h50、px16 py10、按钮垂直居中） —— */
+.marketUploadCard {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  min-height: 50px;
+  padding: var(--cm-sp-5) var(--cm-sp-8);
+}
+
+/* —— T-05 已上传卡：列表头 + 贴在卡内的行（稿：p0 0 12、head h34 带下边框） —— */
+.marketMyListCard {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 var(--cm-sp-6);
+  overflow: hidden;
+}
+
+.marketMyListHead {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-4);
+  height: 34px;
+  margin: 0;
+  padding: 0 var(--cm-sp-6);
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+.marketMyListHead .groupLabel {
+  margin-bottom: 0;
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--cm-text-2);
+}
+
+.marketMyItemList {
+  display: flex;
+  flex-direction: column;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.marketMyItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-2);
+  padding: var(--cm-sp-3) var(--cm-sp-6);
+}
+
+.marketMyItem + .marketMyItem {
+  border-top: 1px solid var(--cm-line-1);
+}
+
+.marketMyItemTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cm-sp-4);
+  min-width: 0;
+}
+
+.marketMyItemTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-3);
+  min-width: 0;
+  font-size: var(--cm-fs-base);
+}
+
+.marketMyItemActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--cm-sp-2);
+  min-width: 0;
+}
+
+.marketMyItemMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-sp-2);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   W7「产物库 P-02」六弹窗 + D-14b —— 视觉稿落地（.stitch-refactor/out/D-0*.html）
+   ---------------------------------------------------------------------------
+   全部是**屏私有**修饰类：共享原语（.hint / .groupLabel / .actionRow / .statRow /
+   .reportList / .reportScroll / .ghostButton / .inspectGroup / .card / .dialogCard /
+   .dialogWide / .badge / .chip / .diffTable）本体一处未改，需要不同形态时叠加在下面。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* —— D-03 迁移前咨询 —— */
+
+/* 建议依据：每条一行、行首一枚 3px 圆点（稿 D-03:123-141）。
+   圆点用伪元素而不是字符「•」：字符会参与基线对齐，行首缩进随字号漂移。 */
+.reasonLine::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+/* 「将应用」自成一栏：与下方维度明细之间用底边分隔（稿 D-03:144） */
+.consultWillApply {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+/* 维度行：左名右分（稿 D-03:161-200） */
+.consultDimensionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.consultDimensionName {
+  min-width: 0;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-1);
+}
+
+/* 维度明细不再用共享的限高滚框（.consultScroll 的描边/圆角/底色/380px 限高属别的屏），
+   这里只保留滚动能力本身 —— 与 .reportView .reportScroll 同一条思路。 */
+.consultDimensionScroll {
+  max-height: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+/* —— D-04 拉取 / 下载 —— */
+
+/* 文件名 + 右侧等宽小字（稿 D-04:229 一带） */
+.pullMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* 选择器工具条末尾的「已选 N / M」：靠右（稿 D-14b:107 右侧 gap 12） */
+.pickerToolbarCount {
+  margin-left: auto;
+}
+
+.pullStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  color: var(--cm-text-1);
+}
+
+/* 标题右侧「同步中」徽章（稿 D-04:203）：4px 方角 + 同色 20% 描边，底色仍由 .badge[data-kind=info] 给 */
+.pullBadge {
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.pullName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+/* 原生不定态 <progress>：把轨道压到稿上的 4px / 药丸圆角。不定态是**状态**而非装饰：
+   reduced-motion 下保留（见 §15），不做减弱分支。 */
+.pullTrack {
+  display: block;
+  height: 4px;
+  margin-top: 10px;
+  border-radius: var(--cm-r-pill);
+}
+
+.pullTrack::-webkit-progress-bar,
+.pullTrack::-webkit-progress-value,
+.pullTrack::-moz-progress-bar {
+  border-radius: var(--cm-r-pill);
+}
+
+/* —— D-05 备份内容查看 —— */
+
+/* 条目 = 圆点 + 等宽彩色 adapter + 描述（稿 D-05:170-181） */
+.inspectItem {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 22px;
+}
+
+.inspectDot {
+  flex: none;
+  align-self: center;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+.inspectAdapter {
+  flex: none;
+  color: var(--cm-accent);
+}
+
+.inspectDesc {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 条目区不再套共享限高滚框（.reportScroll 的描边/圆角/底色/380px 限高），只留滚动 */
+.inspectItemsScroll {
+  max-height: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+/* 子分组之间 14px（稿 D-05:164；共享 .inspectGroup 仍是 10px） */
+.inspectSubGroup {
+  margin-bottom: 14px;
+}
+
+/* 徽章：同色 15% 细描边（稿 D-05:142-159）。形状之外一律不动 —— 四态色仍由 .badge/dsh Tag 给。 */
+.inspectBadge {
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+/* —— D-06 恢复报告 —— */
+
+/* 条目行：圆点 + 正文（稿 D-06:123-126） */
+.reportItem {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  line-height: 1.5;
+}
+
+.reportItem::before {
+  content: '';
+  flex: none;
+  align-self: center;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+/* 失败项的路径段（等宽 + 主文字色），原因段沿用列表的字色 */
+.reportItemPath {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--cm-text-1);
+}
+
+/* 组标题：正文档字号 + 600（裸 <strong> 在 11px 小节头里太小） */
+.reportGroupTitle {
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+}
+
+/* —— D-07 删除确认里的「当前基线」注意盒（稿 D-07:214-219） —— */
+.confirmNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--cm-warn) 35%, transparent);
+  border-radius: var(--cm-r-2);
+  background: color-mix(in srgb, var(--cm-warn) 12%, transparent);
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-2);
+}
+
+.confirmNoteIcon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--cm-warn);
+}
+
+/* —— W2 同步屏（P-03）：未配置通道卡收成单行矮态 ——
+   .cardTitleRow 是 baseline + 8px 下边距；矮态行是卡内唯一内容，按钮与徽章要居中对齐、
+   且不能把卡再撑高 8px。覆写落在自有类上，不动共享规则（四张已配置卡仍走 .cardTitleRow）。 */
+.channelCompactRow {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-4);
+  margin-bottom: 0;
+}
+
+/* —— 2026-11-14「添加通道」入口卡（同步页只留已配置的通道卡，其余通道收进这里） ——
+   整宽按钮而不是 .card：它是动作入口，不是信息面板；虚线边框沿用 .empty 的「这里还空着」
+   语义，hover 才点亮强调色。 */
+.addChannelCard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px dashed var(--cm-line-2);
+  border-radius: var(--cm-r-3);
+  background: transparent;
+  color: var(--cm-text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.addChannelCard:hover {
+  border-color: var(--cm-accent);
+  color: var(--cm-accent);
+}
+.addChannelCard:focus-visible {
+  outline: 2px solid var(--cm-accent);
+  outline-offset: 2px;
+}
+.addChannelLabel {
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+}
+/* 未配置通道名单：放不下就省略，绝不换行（换行会把虚线框撑成两块） */
+.addChannelHint {
+  margin-left: auto;
+  min-width: 0;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.channelPickList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* 选通道弹窗里的行：整行可点，通道名在上一行、用途在下一行 */
+.channelPickRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.channelPickRow:hover {
+  border-color: var(--cm-accent);
+  background: var(--cm-surface-1);
+}
+.channelPickRow:focus-visible {
+  outline: 2px solid var(--cm-accent);
+  outline-offset: 2px;
+}
+.channelPickLabel {
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+}
+.channelPickDesc {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+
+
+
+
+/* ── 行式设置页（D-39）：几段各自成 .settingsGroup，段头是 11px 小标题（右侧可挂开关或状态），
+   段内每行是「左标签（+ⓘ） / 右控件」；行高 34、行间 0.5px 细线、最后一行无线。
+   为什么是行式而不是卡内竖排：这一页有 8 个以上设置，竖排 .field（label 上、控件下）会占掉
+   480px 以上，而且每行控件宽度不一；行式把右边界对齐成一条竖线，扫读成本低一半。 */
+.settingsPage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.settingsPage > .settingsGroup + .settingsGroup {
+  padding-top: 12px;
+  border-top: 0.5px solid var(--cm-line-2);
+}
+.settingsGroup {
+  display: flex;
+  flex-direction: column;
+}
+/* 同步内容弹窗的分区行：左勾选+名称/说明两行，右对齐徽章组，避免描述与徽章挤在一起乱折行。 */
+.syncSectionRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--cm-line-2);
+}
+.syncSectionRow:last-child {
+  border-bottom: 0;
+}
+.syncSectionMain {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.syncSectionText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.syncSectionBadges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: none;
+  padding-top: 2px;
+}
+.syncSectionSub {
+  padding: 2px 0 2px 24px;
+}
+.settingsGroupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  margin-bottom: 2px;
+}
+.settingsGroupTitle {
+  font-size: var(--cm-fs-meta);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--cm-text-2);
+}
+.settingsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+}
+.settingsRow:last-child {
+  border-bottom: 0;
+}
+.settingsRowMain {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.settingsRowLabel {
+  font-size: var(--cm-fs-base);
+  line-height: 1.25;
+  color: var(--cm-text-1);
+}
+.settingsRowControl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+/* 行式页里的输入控件统一 240 宽：右边界对齐才有「一列」的观感（D-39 的 240×30）。
+   .input 自带 height 28，不带 .field ⇒ 不会被 .field > .input 的 100% 覆盖。 */
+.settingsSelect,
+.settingsInput {
+  width: 240px;
+}
+.settingsNote {
+  padding: 4px 0;
+}
+.settingsGroupFoot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 8px;
+}
+
+/* —— 差异预览弹窗（SyncDiffDialog / SyncDiffView） ——
+   去掉外层 .planScroll 嵌套滚动框（Modal.Body scroll 自身已是滚动视口，
+   再套 .planScroll + .card 会叠出双层外框与底部黑色露底条）；
+   分组按 .conflictGroup 同款卡片 + 分隔行高密度列表呈现，路径拆目录/文件名层级。 */
+.diffModalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.diffModalBody > * {
+  margin: 0;
+}
+
+.diffLoading {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+.diffSummaryBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.diffFilterBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.diffFilterBar > .segGroup {
+  margin: 0;
+  flex-wrap: wrap;
+}
+
+.diffGroupList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.diffGroupCard {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-1);
+  overflow: hidden;
+}
+
+.diffGroupCard[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--cm-error) 35%, transparent);
+}
+
+.diffGroupCard[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--cm-warn) 35%, transparent);
+}
+
+.diffGroupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  background: color-mix(in srgb, var(--cm-text-1) 3%, transparent);
+}
+
+.diffGroupTitle {
+  font-size: var(--cm-fs-table);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  line-height: 1.25;
+}
+
+.diffEntryList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.diffEntryRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  transition: background-color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.diffEntryRow:last-child {
+  border-bottom: none;
+}
+
+.diffEntryRow:hover {
+  background: var(--cm-hover);
+}
+
+.diffEntryPath {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+}
+
+.diffEntryDir {
+  color: var(--cm-text-3);
+}
+
+.diffEntryName {
+  color: var(--cm-text-1);
+  font-weight: 500;
+}
+
+.diffEntryAction {
+  flex: none;
+  margin-left: auto;
+}
+
+.diffConflictCard {
+  border: 1px solid color-mix(in srgb, var(--cm-error) 35%, transparent);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-1);
+  overflow: hidden;
+}
+
+.diffConflictRow {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  font-size: var(--cm-fs-table);
+}
+
+.diffConflictRow:last-child {
+  border-bottom: none;
+}
+
+.diffConflictLabel {
+  font-size: var(--cm-fs-meta);
+  font-weight: 500;
+  color: var(--cm-text-3);
+}
+
+.diffConflictValue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cm-text-1);
+}

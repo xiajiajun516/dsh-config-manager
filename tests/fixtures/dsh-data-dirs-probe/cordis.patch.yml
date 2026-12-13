@@ -1,0 +1,6 @@
+# Minimal Cordis bundle patch for the dsh.dataDirs contract probe plugin.
+# Installs a no-op plugin row so DeepSeek Harness registers the package in
+# the profile's node_modules and dsh-config-manager discovers its dsh.dataDirs.
+- insert:
+    - id: data-dirs-probe
+      name: 'dsh-data-dirs-probe'

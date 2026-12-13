@@ -1,0 +1,20 @@
+# 同步（`src/sync/`）：硬判据
+
+> 由 `AGENTS.md` 迁出（2026-12-11），判据语义与证据指针原样保留。
+> 改规则 = 改这里；实现形状与状态机 → `docs/architecture/sync.md`；对外协议 → `docs/contracts/sync-channel-v1.md`；实测证据 → `docs/evidence/sync-channel.md`。
+
+## 13 条
+
+- **分区放行逐分区、不是布尔**：`syncSectionCatalog` 由注册表派生；放行只看构造期 `optInSections`；自动同步与 model-tools 只传 `'auto'` 档。
+- **索引条件写**：远端改过即中止、绝不覆盖别人；gist 例外 = 不做条件头（PATCH 回 400），改写后复核、冲突报 `index-conflict`。
+- **快照不进机器专属路径**（导出剥 store/cache、写回保留本机）；S3 授权头逐字序列化；祖先副本只落密文。
+- **「本地有改动」与导出载荷须同一份字节**：`hasLocalChanges` 比 `hashSection(export())` ⇒ 比对里剔掉的易变字段须同时从载荷剔除，否则每轮轮询都真推一次；身份字节只有 `src/adapters/file-collection.ts` 的 `comparableContent()` 一处。
+- **脱敏剥空的叶子不覆盖本机明文**：patch 行带 `redactedPaths`（缺省=未知→保守）；导入为空、本机非空且未逐行确认时保留本机并告警（给行 id 与路径、不含值）；合并不得用全局 `replace` 兜底未裁决叶级 Conflict，留下的进 `review`，终态不得「成功且零告警」（判据 → `docs/evidence/sync-channel.md`）。
+- **会话管理五条**：远端保留接 GFS（刚 push 恒保留）；重定基贯通（`sourceHome`，缺则不猜）；`sessionsInclude` 优先于 `sessionsLimit`；blob 仓缺 blob 硬失败、加密快照永不外置；墓碑不删本机数据。
+- **git 工作副本**：`origin` 随 `repoUrl`（含 `--push`，不一致即 `set-url`）；同副本操作经 `GitTransport.withWorkdir()`；拉取只许 `fetch` + `merge --ff-only`，禁 `git pull`（坏 FETCH_HEAD ⇒ SAFE MODE）。
+- **git 通道只碰同步内容**：clone 走 partial+sparse（sparse 面 = `SYNC_ROOT_DIRS`，与 `ADOPT_ROOT_ALLOW` 同源），老 git 回落全量；`--filter` 只给 promisor 副本。
+- **git 通道 `latest/` 是派生视图**：与快照同一次 commit、只写不读（`list`/`download`/合并/保留/冲突都不认）、按 `createdAt` 不回退、删快照时同提交移除、加密不写且告警；须同进 `ADOPT_ROOT_ALLOW` 与 `syncDirs()`，存量 cone 由 `ensureSparseConeCoversLatest` 补齐（→ `docs/contracts/sync-channel-v1.md` §1.1）。
+- **未裁决冲突与未落地分区绝不上行**：目标 = 全量 −（点名 ∪ `pendingMerge.sections` ∪ unlanded），全扣 = `snapshotId:''` + 三种 `skipped`；隔离只认冲突类；未落地守卫拒绝自成一档 `skipped:'unlanded-dropped'`（不置 `conflict`），出口只有 `force` 与已沿用远端那份；加密快照仍拒（→ `docs/evidence/sync-channel.md`）。
+- **git 网络命令有界**：稳态靠 `ls-remote` 短路（远端 sha 与本地跟踪引用相同**且** HEAD 已合并才跳过）；网络子命令恒带低速上限；超时 kill 整棵进程树、宽限到点强制收尾（证据 → `docs/evidence/sync-channel.md`）。
+- **一键同步差异确认**：批量按钮覆盖「全部确认项」、只排除 Error（`sync-view.isBulkDecidable`）。
+- **同步快照 JSON 与密码内存态**：同步快照 JSON 读写同口径（512 MiB）；客户端 `runStore.patch()` 后须 `patchSyncPasswords()`。

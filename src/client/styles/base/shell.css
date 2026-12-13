@@ -1,0 +1,615 @@
+/* ==== @section kind=base id=shell num=2 title=Shell ==== */
+
+/* —— 顶部导航条：42px 底线导航栏（左/中页签 + 0.38s 主色短条弹簧滑块，右 ⌘K 与快捷菜单）——
+   刻意**不铺背景色**：宿主设置面板底色随主题变化（暗色面板 = #2c2c2e，
+   而 --dsw-alias-bg-base = #151517），铺底色会在导航条形成比面板更暗的通栏色块。
+   底部分界由 1px 发丝线（--cm-line-1）承担，与页面内容平滑衔接。 */
+.shellNav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  height: 42px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+.navStrip {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  /* **不得裁剪（不写 overflow: hidden）**：「更多 ▾」的弹层是它的后代（留在原地的 absolute，
+     见 common/MoreMenu.tsx 契约①）—— 分隔条一裁剪，菜单就只剩分隔条下沿那一条，
+     用户看到的是「点开『更多』什么都不显示」（2026-11-14 真机反馈，小视口下必现）。
+     溢出兜底改由 .section 的 overflow: hidden 承担（画布右边界仍然兜得住宿主布局）；
+     放不下的页签本来由 ui/nav-model.ts 移进「更多 ▾」，正常路径下这里不会溢出。 */
+}
+
+/* 页签：顶栏底线式文字页签，激活态由底部主色短条（.navIndicator）弹簧滑动标示。
+   `.navMore`（「更多 ▾」）与它**共用下面全部规则** —— 同处一个导航条，必须长得一模一样。 */
+.navTab,
+.navMore {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 100%;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--cm-r-2);
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  color: var(--cm-text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.navTab:hover:not(:disabled),
+.navMore:hover:not(:disabled) {
+  color: var(--cm-text-1);
+}
+
+/* 禁用态（产物库行内 ⋯：同一行有动作在跑时它不可点，DESIGN §8.11）——
+   与 .primaryButton:disabled 同一档视觉，避免出现第二套「灰掉」的样子 */
+.navMore:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.navTab:focus-visible,
+.navMore:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: -2px;
+  border-radius: var(--cm-r-2);
+}
+
+.navTab[data-active],
+.navMore[data-active] {
+  color: var(--cm-text-1);
+  font-weight: 600;
+}
+
+/* 激活页签下方主色短条：首次测量直落，切页时 380ms 弹簧滑到目标项 */
+.navIndicator {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: var(--cm-r-pill);
+  background: var(--cm-accent);
+  pointer-events: none;
+  transform-origin: left center;
+}
+
+.navIndicator[data-animated] {
+  transition:
+    transform var(--cm-motion-tab-slide) var(--cm-motion-tab-spring),
+    width var(--cm-motion-tab-slide) var(--cm-motion-tab-spring);
+}
+
+/* 页签上的告警点（如恢复待处理） */
+.navDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cm-error);
+  flex: none;
+}
+
+/* 导航条里的「更多 ▾」根节点：.selectRoot 缺省 `flex: 0 1 auto`（可收缩），
+   在 flex 条里空间一紧就会被压扁 —— 而 navLayout 已经算准了它能放下，被压扁就白算了。 */
+.navMoreRoot {
+  display: inline-flex;
+  align-items: stretch;
+  flex: none;
+}
+
+/* 宽度实测容器（`src/ui/nav-model.ts` 的输入就来自它）：
+   absolute + 移出视口，完全不参与布局，也不可点。
+   里面必须放**与真实页签逐字节同构**的副本（同一批 class、同一段文案），
+   否则量出来的宽度不是真实宽度 —— 布局判定就建立在假数据上。 */
+.navMeasure {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 42px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 导航条右侧图标动作（⌘K + 快捷菜单） */
+.navActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+/* 快捷下拉面板：从顶栏下方展开，收在插件画布内不出框 */
+.navQuickMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 12px;
+  z-index: var(--cm-z-pop);
+  min-width: 176px;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  border-radius: var(--cm-r-3);
+  background: var(--cm-menu-surface);
+  backdrop-filter: var(--cm-menu-backdrop);
+  box-shadow: var(--cm-shadow-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: navQuickMenuIn var(--cm-motion-fast) var(--cm-motion-ease-out);
+}
+
+@keyframes navQuickMenuIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.navQuickItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--cm-r-2);
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-table);
+  font-weight: 500;
+  color: var(--cm-text-2);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.navQuickItem:hover {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.navQuickItem[data-active] {
+  background: color-mix(in srgb, var(--cm-accent) 12%, transparent);
+  color: var(--cm-accent-label);
+  font-weight: 600;
+}
+
+/* 导航条动作按钮激活态（面板打开时对应按钮高亮） */
+.navActions .ghostButton[data-active] {
+  border-color: color-mix(in srgb, var(--cm-accent) 55%, transparent);
+  color: var(--cm-accent);
+}
+
+/* —— 图标按钮（工具栏/导航通用） —— */
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--cm-r-2);
+  background: none;
+  font: inherit;
+  font-size: var(--cm-fs-title);
+  line-height: 1.25;
+  color: var(--cm-text-2);
+  cursor: pointer;
+  align-self: center;
+}
+
+.iconBtn:hover {
+  background: var(--cm-hover);
+  color: var(--cm-text-1);
+}
+
+.iconBtn:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+}
+
+.iconBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 图标按钮小尺寸（级联树的展开/收起 chevron）：压到 18px，树缩进才不至于吃掉面板宽度。
+   命中区仍可点（图标 14px + 2px 内边距），与单元行勾选框同一视觉尺寸。 */
+.iconBtn[data-size='sm'] {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--cm-r-1);
+}
+
+.iconBtn[data-active] {
+  background: var(--cm-ghost-active-fill);
+  box-shadow: inset 0 0 0 1px var(--cm-ghost-active-border);
+  color: var(--cm-accent);
+}
+
+/* 危险语义（行内删除按钮、命令菜单里的删除项）——同一个 --cm-error，不新造语义色 */
+.iconBtn[data-danger],
+.selectOption[data-danger] {
+  color: var(--cm-error-label);
+}
+
+.selectOption[data-danger][data-active] {
+  background: var(--cm-hover-danger);
+  color: var(--cm-error);
+}
+
+.iconBtn[data-danger]:hover {
+  background: color-mix(in srgb, var(--cm-error) 12%, transparent);
+  border-color: var(--cm-error);
+  color: var(--cm-error);
+}
+
+/* —— 页面主体（滚动区）：flex 链让页面内容可伸展填满视口高度 —— */
+.shellMain {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: clip;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 页面内容统一内边距（flex 链中层：撑满 shellMain，让 viewBody 能 flex 填充） */
+.pagePad {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 16px 16px;
+  /* 页面入场：首次打开设置走柔和上浮淡入，切页签时按页签左右顺序方向感知轻滑（与顶栏滑块联动）。
+     React 侧以 key={panel} 重建本节点，因此每次换页重放一次；
+     只动 opacity/transform 且**不写 forwards**，动画结束即回到基础样式（无残留 transform）。 */
+  animation: pageEnter var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+.pagePad[data-dir='forward'] {
+  animation: pageEnterForward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+.pagePad[data-dir='backward'] {
+  animation: pageEnterBackward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+@keyframes pageEnter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pageEnterForward {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pageEnterBackward {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 列表数据到货入场（卡片列表 / 数据表）：前 4 项逐项递进 24ms，第 5 项起统一 96ms ——
+   逐项递增会让长列表的尾巴拖很久，统一延迟既能读出「一条条出现」的节奏又不会拖尾。
+   只在元素**创建**时播放：轮询刷新复用同一 DOM 节点，不会反复闪。 */
+.snapshotList > *,
+.dataTable tbody tr {
+  animation: itemEnter var(--cm-motion-base) var(--cm-motion-ease-out) both;
+}
+
+.snapshotList > *:nth-child(2),
+.dataTable tbody tr:nth-child(2) { animation-delay: 24ms; }
+
+.snapshotList > *:nth-child(3),
+.dataTable tbody tr:nth-child(3) { animation-delay: 48ms; }
+
+.snapshotList > *:nth-child(4),
+.dataTable tbody tr:nth-child(4) { animation-delay: 72ms; }
+
+.snapshotList > *:nth-child(n + 5),
+.dataTable tbody tr:nth-child(n + 5) { animation-delay: 96ms; }
+
+@keyframes itemEnter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 视图切换入场（页内子视图 / 向导步骤）：调用方给**已有容器**加 key（key 变化 = React
+   重建节点 = 动画重放），刻意不新增包装层 —— 包装 div 会切断
+   .shellMain/.pagePad/.viewBody 的纵向 flex 填充链（页面会不再撑满视口）。 */
+.viewEnter {
+  animation: itemEnter var(--cm-motion-base) var(--cm-motion-ease-out);
+  /* 透传纵向 flex 填充链：包装层不自带 flex 的话，会把子视图的 `flex: 1 1 auto`
+     （DESIGN.md「消灭底部空洞」的约定）挡在外面。面板里父容器不是 flex，故无副作用。 */
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  /* 包装层也是**纵向 flex 容器**，所以它同样要提供区块间距 —— 否则「同一子视图里的多个区块」
+     （备份页 files：磁盘占用卡 → 备份文件卡）会紧贴在一起：这两张卡是不同的组件、各自有自己的
+     .viewBody，兄弟关系发生在**这一层**，只有这里能给出间距（用户实测：两卡之间没有间距）。 */
+  gap: 10px;
+}
+
+.viewEnter[data-dir='forward'] {
+  animation: viewEnterForward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+.viewEnter[data-dir='backward'] {
+  animation: viewEnterBackward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+@keyframes viewEnterForward {
+  from { opacity: 0; transform: translateX(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes viewEnterBackward {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* —— 折叠容器（common/Motion.tsx 的 Collapse）——
+   展开/收起两端都要有高度动画：`height: auto` 不可插值，所以走 grid-template-rows
+   0fr ⇄ 1fr，内层 overflow: hidden 裁剪。内容因此**始终挂载**（组件注释里有代价说明）。
+   visibility 也参与过渡：展开时立即可见，收起时**延迟到高度动画结束**才隐藏 ——
+   否则收起过程会看到内容先消失、空白再塌陷。 */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--cm-motion-base) var(--cm-motion-ease-in),
+    visibility 0s step-end var(--cm-motion-base);
+}
+
+.collapse[data-open] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--cm-motion-base) var(--cm-motion-ease-out),
+    visibility 0s;
+}
+
+.collapseInner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* —— 流程任务层的侧滑面板（UI v2 §5.8）——
+   覆盖 .shellContent（不是整个画布）：导航条 / 全局横幅 / 状态栏保持可见可点。
+   定位必须用 absolute —— .shellContent 是 position: relative，inset: 0 自动贴合内容区；
+   用 fixed 会相对**视口**解析（v1 抽屉的 100vw 补丁就是那么来的）。 */
+.shellContent {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 底色 = **面板色**（`--cm-surface-2` = `--dsw-alias-bg-layer-2`），与 `.shellNav` 同一条坑：
+   暗色下 layer-1 = #232324 而宿主设置面板 = #2c2c2e，铺 layer-1 会让整块内容区比周围深一档
+   （2026-11-28 用户反馈「很多页面有更深的背景色」）。卡片与面板同色、靠 `border-l1` 分界，
+   与宿主原生 `settings-card-fill`（= layer-2）+ 卡描边同口径。
+   必须是**不透明**色：底下的页面不卸载（见 TaskShell 头注释），透明会露出下层页面。 */
+.taskPanel {
+  position: absolute;
+  inset: 0;
+  z-index: var(--cm-z-task);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--cm-surface-2);
+  animation: taskPanelIn var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+/* 退场：右滑淡出 + 释放指针事件（让用户无需等 150ms 就能点下层页面），forwards 防止卸载前闪回。 */
+.taskPanel[data-state='closed'] {
+  pointer-events: none;
+  animation: taskPanelOut var(--cm-motion-fast) var(--cm-motion-ease-in) forwards;
+}
+
+/* 入场只做 24px 轻位移：面板本身是满宽的，「整幅滑入」要在 180ms 内扫过 564px，看着像闪一下。
+   与动画无关的信息一个字都不加（reduced-motion 下只关动画，布局不变）。 */
+@keyframes taskPanelIn {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes taskPanelOut {
+  from { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(24px); opacity: 0; }
+}
+
+.taskHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+.taskTitle {
+  font-size: var(--cm-fs-title);
+  font-weight: 700;
+  color: var(--cm-text-1);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.taskBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: clip;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+}
+
+/* Task 面板内原地切换视图时的正文淡入（首次打开由 .taskPanel 整体滑入，不叠播）。 */
+.taskBodyEnter {
+  animation: pageEnter var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .taskPanel,
+  .taskPanel[data-state='closed'],
+  .taskBodyEnter {
+    animation: none;
+  }
+}
+
+/* —— 底部状态栏：与顶部页签条同款（圆角分段条 + 四周留白，不再通栏贴边） —— */
+.statusBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 28px;
+  margin: 0 8px 8px;
+  padding: 0 10px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* 全局横幅槽位（SAFE MODE 等）：v3 起由类提供内边距 —— 壳层里不再写内联 style。 */
+.bannerSlot {
+  padding: 8px 12px 0;
+}
+
+/* v3：通道卡折叠体（SyncPanel）—— Collapse 的内层不是 flex 容器，多张卡片直接堆叠会贴在一起，
+   这里补回与 .viewBody 一致的 10px 节奏（入口卡与折叠体之间也留 10px）。 */
+.syncChannelBody {
+  margin-top: 10px;
+}
+
+.syncChannelBody .collapseInner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 状态栏里的「进行中任务名」：弱化一档，与状态文本并排但不抢焦点。 */
+.statusTask {
+  color: var(--cm-text-2);
+  font-weight: 600;
+}
+
+/* 状态栏的细进度条：**恒为不定态** —— 本层只有「在跑 / 没跑」，真实百分比住在宿主
+   /progress 的轮询结果里。编一个百分比或画成静止满格都是在撒谎（未知不显示 0 同理）。
+   prefers-reduced-motion 下**刻意保留**：它承载「正在进行」这个状态本身。 */
+.statusProgress {
+  display: inline-block;
+  position: relative;
+  width: 60px;
+  height: 4px;
+  flex: none;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--cm-accent) 20%, transparent);
+}
+
+.statusProgress::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: 999px;
+  background: var(--cm-accent);
+  animation: statusIndeterminate 1.2s var(--cm-motion-ease-in-out) infinite;
+}
+
+@keyframes statusIndeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+.statusDot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  /* 原生 StateDot 几何：10px 槽位里画一枚 6px 实心核（inset 20%），色走 currentColor */
+  color: var(--cm-idle);
+  flex: none;
+  /* 状态色随任务起停切换（idle → info → ok）：瞬变像「闪了一下」。 */
+  transition: color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.statusDot[data-kind='ok'] {
+  color: var(--cm-ok);
+}
+
+.statusDot[data-kind='info'] {
+  color: var(--cm-accent);
+}
+
+.statusDot[data-kind='warn'] {
+  color: var(--cm-warn);
+}
+
+.statusDot[data-kind='error'] {
+  color: var(--cm-error);
+}
+
+.statusDot[data-pulse] {
+  animation: statusPulse 1.2s var(--cm-motion-ease-in-out) infinite;
+}
+
+.statusDot::after {
+  content: '';
+  display: block;
+  width: 60%;
+  height: 60%;
+  margin: 20%;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+@keyframes statusPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.statusText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* flex 行内的文本需要显式 min-width:0 才会真正省略，否则自动最小尺寸 = 内容宽度 */
+  min-width: 0;
+}
+
+.statusSpacer {
+  flex: 1 1 auto;
+}

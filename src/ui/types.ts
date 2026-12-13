@@ -407,8 +407,14 @@ export interface RecoveryLockStatus {
 /** POST /recovery/lock/recover 响应（显式回收 stale 残留锁；拒绝时 ok=false）。 */
 export interface RecoveryLockRecoverResult {
   ok: boolean;
+  /** 是否**真的**移除了 stale inode（ok=true 时才可能为 true；界面判据必须看它，不看 ok） */
   removed: boolean;
   state: string;
+  /**
+   * 拒绝时的人话原因（`core/recovery-orchestrator.ts` 的拒绝分支回传，已按界面语言本地化）。
+   * 成功时缺省。此前类型没声明它，客户端只能按可选字段硬读；env-D09 起由类型钉住。
+   */
+  reason?: string;
 }
 
 /**
@@ -508,7 +514,7 @@ export interface RecoveryPort {
    * 且宿主把它挂在既有 recovery prefix 路由下（不新增注册路由条目）。
    * `limit` 只影响回传浏览器的行数（摘要里的 total 仍是全量口径）。
    */
-  sessions(limit?: number): Promise<SessionHealthResponse>;
+  sessions(limit?: number, options?: { fresh?: boolean }): Promise<SessionHealthResponse>;
   /**
    * POST /recovery/sessions/repair（T8）：应用内修复一份会话日志。
    *
@@ -535,6 +541,13 @@ export interface CoverageAuditRequest {
   offset?: number;
   /** 单页上限（缺省 200；宿主夹到 200 —— 与 §3b 的「摘要行 ≤200」同一口径） */
   limit?: number;
+  /**
+   * 强制重算（缺省 false = 用宿主缓存，过期时先给旧值再后台续扫）。
+   *
+   * 只有卡头「重新体检」传 true：那时用户要的是**现在**的数字。
+   * 翻页、切页签回来、首次挂载都不传 —— 那些场景重走一遍整棵 home 是纯浪费（本机 ≈3.9 s）。
+   */
+  fresh?: boolean;
 }
 
 /**

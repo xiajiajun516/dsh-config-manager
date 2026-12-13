@@ -32,6 +32,9 @@ export const zh = {
   'channel.gist': 'GitHub Gist',
   // 通道入口卡（弹窗驱动：点按钮 → 弹窗内配置通道）
   'channel.open': '配置',
+  // 卡头的 `⋯` 菜单（2026-12-09 同步页主屏）：低频动作从并排按钮收进命令菜单
+  'channel.actions': '通道操作',
+  'channel.retryUnlanded': '重试未落地的 {n} 个',
   // 断开通道配置（用户实测要求：配置过就必须能删掉，否则打不通的通道会永久占位）
   'channel.expand': '展开通道详情',
   'channel.collapse': '收起通道详情',
@@ -66,6 +69,14 @@ export const zh = {
   'workdir.mismatch': '仍指向旧地址',
   'workdir.missing': '尚未创建（首次同步时克隆）',
   'workdir.unknown': '读不出工作副本状态',
+  // 2026-12-12：读不出时不许再拿「读不出」当数据填进 path / origin 两行（明细弹窗里成了同一句话两遍）。
+  // 弹窗改为「真实原因 + 出口」，这三条只在自检失败那一支被取用。
+  'workdir.reason': '读不出的原因',
+  'workdir.diag.pendingReason': '自检结果还没回来（首次加载中，或请求超时前）',
+  'workdir.unreadableHint': '工作副本自检没跑完：常见原因是另一项同步/推送正占着工作副本，或 git 命令报错。稍后点「重试探测」；一直读不出时，先结束正在进行的同步，再看 DSH 日志里的 git 报错。',
+  'workdir.retryProbe': '重试探测',
+  'workdir.diag.pathUnavailableReason': '自检回了数据，但没给出工作副本路径',
+  'workdir.diag.originUnavailableReason': '自检回了数据，但 origin 读不出（常见于空仓库，或 .git/config 里没有 remote）',
   'workdir.relink': '重指向仓库地址',
   // issue #104：换仓库 / 远端历史被重写后，本地与远端两条历史不相交，pull --ff-only 永远失败。
   // adopt = 把远端历史合并进来（不改写本地提交，可 revert；冲突自动撤销），是 reclone 的非破坏替代。
@@ -144,6 +155,14 @@ export const zh = {
   // 方向说明（悬停 title，挂在动作行）：只下行 + 双向该去哪儿；常驻成行会与按钮名重复（DESIGN.md §7）
   // 方案 A：有基线且三方合并全部 skip = 远端与本机一致，不必同步
   'syncflow.upToDate': '已是最新，无需同步',
+  // 页头副标题与概览带（2026-12-09 同步页主屏）：待推数只等于 v2/diff 的「仅本地」，
+  // 冲突与「无法判定」都不并进来（并进来就会让用户按一次必然报错的推送）
+  'syncflow.pendingCount': '{n} 个待推',
+  'syncflow.overviewUnreadable': '差异读不出',
+  // 页面级冲突条的动作（SY-08）：进入逐项裁决
+  'syncflow.alertResolve': '去处理',
+  // 失败条的「看详情」：滚到操作日志（受控 scrollTop，不是 scrollIntoView）
+  'syncflow.alertShowLog': '看详情',
   'syncflow.syncing': '正在同步…',
   // 阶段文案：一键同步先拉远端快照做只读合并预览（最慢的一步），必须有可见反馈
   'syncflow.checkingRemote': '正在检查远端变更…',
@@ -152,6 +171,21 @@ export const zh = {
   'syncflow.conflictRemote': '远端',
   'syncflow.conflictAncestor': '共同祖先',
   'syncflow.conflictDiff': '差异',
+  // SY-11 冲突详情（2026-12-09）：「读不出」必须说出来（此前整块不渲染，空白会被读成「没有内容」）
+  'syncflow.conflictUnreadable': '对比内容不可用 · 仅显示摘要',
+  // 对象级逐字段对比：数据源不存在（F-3），如实说，不画假哈希
+  'syncflow.conflictObjectLevel': '对象级逐字段对比',
+  'syncflow.conflictNoSource': '暂无数据源 · 差异引擎还没把三侧内容落到对象级，这一块读不出',
+  // SY-09 running 态（2026-12-09）：宿主没有逐条写入进度，如实说，不画假时间线
+  'syncflow.applyNoTimeline': '正在写入 · 本版不显示逐条进度（宿主一次请求跑完才返回，没有中间进度）',
+  // SY-07 推送预览（2026-12-09）：本轮载荷合计 + 远端最新快照。说「项」不说「文件」——
+  // `count` 的语义是分区内条目数，宿主没保证它是文件数。
+  'syncflow.pushPreviewTotal': '本轮约 {n} 项',
+  'syncflow.pushPreviewLatestRemote': '远端最新快照：{time}',
+  // SY-06：未推提交清单同样没有数据源（F-2 已裁：不为它在轮询端点上 spawn git）
+  'workdir.noCommitList': '未推提交清单：本版不显示',  'workdir.noCommitListWhy': '要看清单需要在 /sync/status 里跑一次 git log，而它是轮询端点 —— 按仓库规矩只读端点不在 GET 里起子进程。要做需单开 detail 端点 + 短 TTL 缓存。',
+  // SY-06 `healed`（2026-12-09）：重建成功后卡内留一句；时刻取本地（重建是本机动作，宿主不回传完成时间）
+  'workdir.healedAt': '刚刚重建成功 · {time}',
   'syncflow.syncFailed': '同步失败',
   // 快照行（2026-11-14 恢复：用户要求把「选择历史快照」下拉与刷新按钮放回页面）
   'syncflow.snapshotOption': '（{date} · {count} 分区）',
@@ -178,6 +212,7 @@ export const zh = {
   'syncflow.rollbackOnErrorHint': '关掉后，已成功写入的分区会保留，失败项见结果里的明细',
   'syncflow.confirmImport': '确认导入',
   'syncflow.cancel': '取消',
+  'syncflow.cancelling': '正在取消…',
   'syncflow.adoptRemote': '采用远端',
   'syncflow.adoptHint': '勾选 = 导入该项；取消 = 跳过',
   'syncflow.needsReviewBadge': '需人工决策',
@@ -247,6 +282,16 @@ export const zh = {
   // 同步设置弹窗（2026-11-14 用户要求：分区 / 加密 / 解密三块收进一个弹窗，页面只留摘要行）
   'mode.settingsTitle': '同步设置',
   'mode.settingsOpen': '设置',
+  // SY-05 插件数据（2026-12-09）：Mockup 的 p4/p5 只有占位可做 ——
+  // 同步侧选择面只有分区级（无 includeItems），按目录勾选要扩契约，已裁不做。
+  'mode.pluginData': '插件数据',
+  'mode.pluginDataTitle': '插件数据',
+  'mode.pluginDataOn': '跟随「插件」分区',
+  'mode.pluginDataOff': '未选',
+  'mode.pluginDataOpen': '查看明细',
+  'mode.pluginDataScope': '同步范围',
+  'mode.pluginDataNoSource': '本版不支持按目录勾选：插件数据只能随「插件」整个分区一起同步',
+  'mode.pluginDataReason': '按目录挑要扩选择契约（新增 includeItems 维度），而它会牵动「分区级未裁决冲突」的粒度 —— 那是同步引擎的核心语义，本版不做。这一页因此不画勾选框。',
   'mode.tabContent': '同步内容',
   'mode.tabAutosync': '自动同步',
   'mode.tabSecurity': '加密与密码',
@@ -297,6 +342,8 @@ export const zh = {
   'autosync.interval12h': '12 小时',
   'autosync.interval24h': '24 小时',
   'autosync.statusNever': '从未运行',
+  // SY-04 段头状态（2026-12-09）：关掉开关时标题栏也要说得出「现在停着」
+  'autosync.paused': '已暂停',
   'autosync.nextRun': '下次约 {time} 后',
   'autosync.due': '已到同步时间，即将执行',
   'autosync.success': '成功',
@@ -337,6 +384,20 @@ export const zh = {
   'channel.unlandedClose': '收起',
   'channel.unlandedDetail': '未落地分区：{sections}。这些分区的写入未能全部确认（已写入的部分留在本机，但本机不会上推这个分区）；下次同步会重试。',
   'channel.unlandedRetry': '立即同步一次',
+  // issue #178：基线过期 ⇒ 本轮不会执行「跟随远端删除」。只说得出的事实，不猜、不出现「损坏」。
+  'channel.baselineStale': '基线过期：本轮不会执行跟随远端删除（{n} 个分区连续未落地）',
+  'channel.baselineStaleDetail': '连续未落地：{sections}。基线停在这些分区上次真的落地的位置，远端这期间的删除在本机没有证据，所以这一轮一个插件都不会删。',
+  'channel.baselineStaleItem': '{section} {rounds} 轮',
+  // issue #176：恢复/同步结果的「保留的插件」一节（原因与版本方向由 ui/plugin/kept-view.ts 选键）
+  'sync.pluginKept.title': '保留的插件（{n}）',
+  'sync.pluginKept.copy': '复制这一节',
+  'sync.pluginKept.stillInRemote': '另有 {n} 个插件远端仍装着，本轮本来就没有删除动作',
+  'sync.pluginKept.versionArrow': '{from} → {to}',
+  'sync.pluginKept.reason.versionChanged': '本机版本改过，不替你删，请人工确认',
+  'sync.pluginKept.reason.self': '备份插件自身，不参与删除',
+  'sync.pluginKept.reason.bundlesOnly': '外壳层条目，由 DSH 自身安装位置解析，不按依赖删除',
+  'sync.pluginKept.reason.switchOff': '「跟随远端删除插件」未开启：已保留（开启后会删除）',
+  'sync.pluginKept.reason.notInstalled': '本机没有装它，无需卸载',
   // AC-1：未落地展开区的「本轮原因」（宿主 lastRunMessage；是整轮原因，不是每个分区的专属原因）
   'channel.unlandedReason': '本轮原因：{reason}',
   'toast.autosyncRunFailed': '自动同步失败',
@@ -364,7 +425,9 @@ export const zh = {
   'history.autosyncReasonMutationLocked': '环境锁被另一个任务占用（稍后重试即可）',
   // 宿主分档后（lockSkipToken）：残留锁 / 不可用 / SAFE MODE 各有自己的处置方向，不再挤在「被占用」一句话里
   'history.autosyncReasonLockStale': '存在残留环境锁（上次任务异常退出留下，重试与重启都不会自愈）——请到「事故恢复」回收',
-  'history.autosyncReasonLockUnavailable': '环境锁暂时不可用（锁目录读写失败或状态未知），稍后重试',
+  // 环境锁 IO/权限不可用：映射层分不出「瞬时抖动」与「权限彻底坏掉」，按 fail-closed 归 blocked（retryable=false）。
+  // 文案必须与动作键一致 —— 不能写「稍后重试」，否则用户会对着一个可能永远不会好的按钮干等。
+  'history.autosyncReasonLockUnavailable': '环境锁不可用（锁目录读写失败，或权限不足 / 状态未知）：先检查环境锁目录的权限与占用；这一档不会自己好，干等没用',
   'history.autosyncReasonSafeMode': '处于 SAFE MODE（外部操作失败后自动阻断写入）——请到「事故恢复」处理后重试',
   'history.autosyncReasonUnknown': '未知',
   'history.autosyncReasonConflictKeptLocal': '已按策略保留本机并覆盖远端',
@@ -381,6 +444,31 @@ export const zh = {
   'history.autosyncReasonUnlandedDropped': '本轮未推送：未落地分区在远端已有新版本，上传会抹掉远端那份（未改动远端与基线；重新合并至干净落地后再推）',
   'history.autosyncReasonDisabled': '自动同步未开启',
   'history.autosyncReasonRunning': '上一轮还在跑，稍后重试',
+  // 建议动作（per-kind）：键来自 docs/contracts/sync-v2-error-map.md §7 的 suggestedActionKey。
+  // 粒度是「这一档该怎么处置」，与 per-code 的 hintKey 分工：这里给出口方向，不重复宿主错误码细节。
+  // 键存在性是跨层守卫 tests/i18n/sync-error-keys.test.ts 的判据 —— 映射层加 kind 忘落键会当场红。
+  'sync.lock.retryHint': '锁被另一项写入占着：等它结束后重试，这一档通常马上就能过（不需要改设置）',
+  'sync.lock.blockedHint': '写入被环境锁挡住：先检查环境锁目录的权限与占用（残留锁到「事故恢复」回收），不要干等重试',
+  'sync.error.authHint': '凭据无效或已过期：重新保存同步令牌 / 密码后再试',
+  'sync.error.notFoundHint': '目标不存在：核对仓库地址、分支与子目录前缀',
+  'sync.error.conflictHint': '远端已被别的设备推进：先合并或裁决冲突，再重新推送',
+  'sync.error.clientHint': '请求被拒绝：检查本机同步设置（分区选择 / 加密密码）后重新发起',
+  'sync.error.serverHint': '宿主内部错误：先重试一次；反复出现时把错误码与详情交给维护者',
+  'sync.error.timeoutHint': '操作超时：确认网络与远端可达后重试；仓库大就先缩小分区范围',
+  'sync.error.networkHint': '连不上远端：检查网络 / 代理 / DNS，恢复后重试',
+  'sync.error.unknownHint': '未识别的错误：先重试一次；仍失败时把错误码与详情交给维护者',
+  // 工作副本忙 = 状态不是错误（#W220 起宿主回 workdirLock）：三档分开说，末句给「会自己恢复」的定性。
+  'sync.busy.holding': '工作副本正在同步（占用者 {profile}）',
+  'sync.busy.waiting': '工作副本被占用：已排队 {seconds}s（占用者 {profile}）',
+  'sync.busy.unknown': '工作副本正在同步中',
+  'sync.busy.hint': '另一实例或上一轮同步还没结束；结束后会自己恢复，不用改设置',
+  // 同档案另一窗口 / 跨档案占用时，写动作按钮的等待文案（横幅只在跨档案时出现，按钮必须诚实）。
+  'sync.busy.buttonWaiting': '同步中…（等占用结束）',
+  // 当前同步作用域（#W224 的只读 scope 字段）：分档没落地时用户会误以为两个 profile 各写一份。
+  'sync.scope.current': '当前同步作用域：{profile}',
+  'sync.scope.unknown': '当前同步作用域未知（宿主未返回）',
+  // 只在宿主明确回 source='default' 时出现：语义确定（谁都没给档案名），不再按路径猜。
+  'sync.scope.fallbackHint': '本次同步使用默认档案 web（宿主没拿到档案名）；若你的实例用的是别的档案，请用 --profile 启动后再同步',
   'history.autosyncConflicted': '跳过冲突分区：{sections}',
   'history.autosyncApplied': '应用分区：{sections}',
   'history.autosyncError': '错误：{error}',
@@ -428,6 +516,8 @@ export const zh = {
   'toast.syncV2Conflict': 'v2 遇到条件写冲突：该分区未记为已同步，已写入的对象不会回滚',
   'toast.syncV2Rejected': 'v2 整轮被拒绝（安全门）：未写入任何内容',
   'toast.syncV2Busy': '已有一轮 v2 同步正在跑，本轮没有启动',
+  'toast.syncV2Cancelled': '已取消本轮同步：剩余分区没有再跑，已写入的 {succeeded} 个分区不会回滚',
+  'toast.syncCancelFailed': '取消没送达',
   'toast.syncV2NotWired': 'v2 未接线：宿主没有运行入口，未执行任何同步',
   'toast.syncV2Unavailable': 'v2 未执行：{reason}',
   'toast.syncV2Idle': 'v2 没有可执行的任务（该分区可能已在排队或运行中）',
@@ -616,6 +706,57 @@ export const zh = {
   'syncflow.pushPreserved': '沿用远端',
   'syncflow.pushDroppedRemote': '这些分区这次不会出现在远端最新快照里：{sections}。历史快照仍然保留它们；要把它们继续带在新快照里，请重新勾选后再推送。',
   'syncflow.listSeparator': '、',
+  // ---- SY-10 差异预览（v2/diff，只读） ----
+  // 口径：`unknown` 是「判不了」，既不等于「一样」也不等于「改了」，文案不许含糊。
+  'syncflow.previewDiff': '先看差异',
+  'syncflow.diffTitle': '差异预览',
+  'syncflow.diffReadOnly': '只读，不改任何东西',
+  'syncflow.diffTotal': '{n} 个对象',
+  'syncflow.diffFilterLabel': '按类别筛选',
+  'syncflow.diffClass.all': '全部',
+  'syncflow.diffClass.localOnly': '仅本地',
+  'syncflow.diffClass.remoteOnly': '仅远端',
+  'syncflow.diffClass.both': '双方都有',
+  'syncflow.diffClass.new': '新增',
+  'syncflow.diffClass.conflict': '冲突',
+  'syncflow.diffClass.unknown': '无法判定',
+  'syncflow.diffUnknownHint': '{n} 个对象无法判定：引擎读不出这一项，它既不算「一样」也不算「改了」。请先查清读不出的原因，不要按「没有差异」处理。',
+  'syncflow.diffNoEntry': '本地与远端没有差异',
+  'syncflow.diffFilterEmpty': '这一类没有条目',
+  'syncflow.diffLoading': '正在读取差异',
+  'syncflow.diffRetry': '重新读取',
+  'syncflow.diffStageRequest': '请求阶段失败：没拿到应答（网络、超时，或应答不是 JSON）。',
+  'syncflow.diffStageShape': '应答阶段失败：宿主回的不是差异数据（HTTP {status}）。这通常是宿主版本或代理的问题，不是「没有差异」。',
+  'syncflow.diffStageData': '数据面阶段失败：宿主读不出差异，原因见下。',
+  // ---- SY-12 回到某一版（对象级恢复；不可逆，文案每句都要能被宿主行为证明） ----
+  'syncflow.restoreEntry': '回到某一版',
+  'syncflow.restoreTitle': '回到某一版',
+  'syncflow.restoreNoSnapshot': '这个通道还没有可用的历史快照。',
+  'syncflow.restoreDeviceUnknown': '设备未知',
+  'syncflow.restorePick': '回到这一版',
+  'syncflow.restoreLoading': '正在读取快照里的对象',
+  'syncflow.restoreObjectsUnreadable': '读不出快照 {id} 的对象清单：',
+  'syncflow.restoreObjectCount': '{n} 个可恢复对象',
+  'syncflow.restoreSelectAll': '全选',
+  'syncflow.restoreSelectNone': '清空',
+  'syncflow.restoreNoObject': '这份快照里没有可按对象恢复的条目。',
+  'syncflow.restoreSizeUnknown': '字节数读不出',
+  'syncflow.restorePartialCoverage': '这份清单不是全部内容：{sections} 个分区没有对象形态（整份存），另有 {skipped} 个条目恢复不了（脱敏 / 排除 / 路径不安全）。它们不在下面的列表里 —— 别把「没列出来」读成「不需要恢复」。',
+  'syncflow.restoreConfirmWarn': '即将把 {n} 个对象写回本机。这是写操作，不是预览。',
+  'syncflow.restoreConfirmTitle': '这次会做什么',
+  'syncflow.restoreBytesTotal': '合计 {size} 字节',
+  'syncflow.restoreBytesAtLeast': '至少 {size} 字节（有对象的字节数读不出）',
+  'syncflow.restorePerObjectWrite': '逐个对象写入，每个只改它自己；写入前各留一份安全副本。',
+  'syncflow.restoreNoRollbackOnFail': '某一项失败不影响其余项；已经成功的不会跟着回滚。',
+  'syncflow.restoreRun': '恢复 {n} 个对象',
+  'syncflow.restoreRunning': '正在写入 {done} / {total}',
+  'syncflow.restoreDoneRestored': '已写入 {n}',
+  'syncflow.restoreDoneNoop': '已是最新 {n}',
+  'syncflow.restoreDoneFailed': '失败 {n}',
+  'syncflow.restoreFailedKeptLanded': '有失败项；已经写入的 {n} 个保持已写入（没有回滚）。',
+  'syncflow.restoreFailedItems': '失败的项',
+  'syncflow.restoreSafetyCopies': '恢复前的安全副本',
+  'syncflow.restoreSafetyMissing': '没拿到副本凭证（这一项可能没写盘，或被宿主清理了）',
   // ---- Sync 2.0 视图层（WS-F：Dashboard / 真实进度 / 设备）----
   // 文案纪律：每一句都要能被数据面逐条证明。「读不出来」与「是零」必须说成两句不同的话。
   'v2.section.title': 'Sync 2.0（实验）',
@@ -631,7 +772,12 @@ export const zh = {
   'v2.common.refreshing': '刷新中',
   // 五类「说不出」各有各的去处：装引擎 / 修状态文件 / 等一等 / 改参数 / 它已经没了
   'v2.unavailable.reason.engineNotImplemented': '这个构建没有接入 Sync 2.0 引擎，数据面读不到任何东西（不等于「没有差异」）',
-  'v2.unavailable.reason.stateUnreadable': '本机同步状态读不出来（文件损坏或权限不足）',
+  // state-unreadable 不再无条件断言「文件损坏」：宿主只给 ASCII detail，四档分开说（detail 认不出才用兜底句）。
+  'v2.unavailable.reason.stateUnreadable': '本机同步状态读不出来（原因未识别）',
+  'v2.unavailable.reason.stateUnreadableTimeout': '读取本机同步状态超时：宿主繁忙，或状态文件正被其它进程占着 —— 稍后重试',
+  'v2.unavailable.reason.stateUnreadablePermission': '没有权限读取本机同步状态：检查同步状态目录的权限（属主 / 只读挂载），修好后再试',
+  'v2.unavailable.reason.stateUnreadablePath': '本机同步状态的路径不存在或形态不对：确认数据目录没被移动或裁剪，再重新加载',
+  'v2.unavailable.reason.stateUnreadableUnknown': '本机同步状态读不出来（未识别的读取失败：{code}）',
   'v2.unavailable.reason.timeout': '读取超时：本机繁忙，或状态文件被其他进程占着',
   'v2.unavailable.reason.invalidRequest': '请求参数不合法，宿主已拒绝',
   'v2.unavailable.reason.notFound': '找不到这条记录，可能已经被清理',
@@ -642,6 +788,12 @@ export const zh = {
   'v2.progress.doneTotal': '{done} / {total} 项',
   'v2.progress.outOfRange': '引擎给的进度比例超出 0–1 范围，进度条按边界显示',
   'v2.progress.failedCount': '{n} 项失败',
+  // SY-13 `log` 态（2026-12-09）：任务行下的执行日志折叠头。没有日志就不出这一块，
+  // 所以这四条只在真有日志时被取用；`{n}` 是行数，不是进度。
+  'v2.progress.logTitle': '执行日志',
+  'v2.progress.logLines': '{n} 行',
+  'v2.progress.logExpand': '展开执行日志',
+  'v2.progress.logCollapse': '收起执行日志',
   'v2.task.cancel': '取消',
   'v2.task.pause': '暂停',
   'v2.task.resume': '继续',
@@ -698,6 +850,10 @@ export const zh = {
   'v2.state.failed': '已失败',
   'v2.state.cancelled': '已取消',
   'v2.state.dead': '已放弃',
+  // F-2（2026-12-11）：工作副本卡列出「重新克隆会丢掉的那几个提交」
+  'workdir.commitsTitle': '还没上传的提交',
+  'workdir.commitsMore': '另有 {count} 个未列出',
+  'workdir.commitsUnreadable': '提交清单读不出，无法逐条列出',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -724,6 +880,9 @@ export const en: Record<keyof typeof zh, string> = {
   'channel.gist': 'GitHub Gist',
   // Channel entry card (dialog-driven: click the button → configure the channel in the dialog)
   'channel.open': 'Configure',
+  // `⋯` menu on the channel card header (2026-12-09 sync main screen)
+  'channel.actions': 'Channel actions',
+  'channel.retryUnlanded': 'Retry the {n} not landed',
   // Disconnect channel config (user report: once configured there was no way out)
   'channel.expand': 'Expand channel details',
   'channel.collapse': 'Collapse channel details',
@@ -758,6 +917,14 @@ export const en: Record<keyof typeof zh, string> = {
   'workdir.mismatch': 'Still pointing at the old address',
   'workdir.missing': 'Not created yet (cloned on first sync)',
   'workdir.unknown': 'Working-copy state unreadable',
+  // 2026-12-12: when the self-check fails, stop filling path/origin with the status label itself; the
+  // dialog shows the real reason plus the exits. These three keys are only read on that branch.
+  'workdir.reason': 'Why it could not be read',
+  'workdir.diag.pendingReason': 'The self-check result has not come back yet (first load, or before the request times out)',
+  'workdir.unreadableHint': 'The working-copy self-check did not finish: usually another sync or push holds the working copy, or a git command failed. Click "Probe again" in a moment; if it keeps failing, finish the running sync first, then check the git error in the DSH log.',
+  'workdir.retryProbe': 'Probe again',
+  'workdir.diag.pathUnavailableReason': 'The self-check returned data but no working-copy path',
+  'workdir.diag.originUnavailableReason': 'The self-check returned data, but the origin is unreadable (often an empty repository, or no remote in .git/config)',
   'workdir.relink': 'Re-point repository address',
   // issue #104: after a repository swap / rewritten remote history, local and remote histories are
   // unrelated, so pull --ff-only can never succeed. adopt merges the remote history in (no local commit
@@ -828,6 +995,14 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.button': 'Merge from remote',
   // Plan A: with a baseline, an all-skip three-way merge means local and remote already match
   'syncflow.upToDate': 'Already up to date; nothing to sync',
+  // Page-header subtitle and overview strip (2026-12-09 sync main screen): the pending count
+  // is only the `local-only` class; conflicts and "cannot determine" are never folded in.
+  'syncflow.pendingCount': '{n} pending',
+  'syncflow.overviewUnreadable': 'Changes unreadable',
+  // Action on the page-level conflict banner (SY-08)
+  'syncflow.alertResolve': 'Review',
+  // "Details" on the failure banner: scrolls to the operation log (controlled scrollTop)
+  'syncflow.alertShowLog': 'Details',
   'syncflow.syncing': 'Syncing…',
   'syncflow.checkingRemote': 'Checking remote changes…',
   // Three-way labels for conflict items (restored 2026-12-05)
@@ -835,6 +1010,21 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.conflictRemote': 'Remote',
   'syncflow.conflictAncestor': 'Common ancestor',
   'syncflow.conflictDiff': 'Diff',
+  // SY-11 conflict detail (2026-12-09): "unreadable" must be said out loud
+  'syncflow.conflictUnreadable': 'Comparison content unavailable; only this item\'s summary is shown',
+  // Per-object comparison: no data source today (F-3), say so instead of faking hashes
+  'syncflow.conflictObjectLevel': 'Per-object comparison',
+  'syncflow.conflictNoSource': 'No data source yet: the diff engine does not expose three-way content per object, so this part cannot be read',
+  // SY-09 running state (2026-12-09): no per-item write progress exists, say so instead of faking a timeline
+  'syncflow.applyNoTimeline': 'Writing · per-item progress is not shown in this build (the host returns only after the whole request finishes)',
+  // SY-07 push preview (2026-12-09): payload total + newest remote snapshot. "items", not "files"
+  'syncflow.pushPreviewTotal': 'About {n} items this run',
+  'syncflow.pushPreviewLatestRemote': 'Newest remote snapshot: {time}',
+  // SY-06: no un-pushed commit list either (F-2: not spawning git inside a polling endpoint)
+  'workdir.noCommitList': 'Un-pushed commit list: not shown in this build',
+  'workdir.noCommitListWhy': 'Listing it would mean running git log inside /sync/status, which is a polling endpoint — read-only endpoints do not spawn subprocesses here. It needs a separate detail endpoint with a short TTL cache.',
+  // SY-06 `healed` (2026-12-09): a line stays on the card after a rebuild succeeds
+  'workdir.healedAt': 'Rebuilt just now · {time}',
   'syncflow.syncFailed': 'Sync failed',
   'syncflow.snapshotOption': '({date} · {count} sections)',
   'syncflow.selectSnapshot': 'Select snapshot',
@@ -859,6 +1049,7 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.rollbackOnErrorHint': 'When off, sections already written are kept; failed items are listed in the result',
   'syncflow.confirmImport': 'Confirm import',
   'syncflow.cancel': 'Cancel',
+  'syncflow.cancelling': 'Cancelling…',
   'syncflow.adoptRemote': 'Adopt remote',
   'syncflow.adoptHint': 'Check = import item; uncheck = skip',
   'syncflow.needsReviewBadge': 'Needs decision',
@@ -927,6 +1118,15 @@ export const en: Record<keyof typeof zh, string> = {
   // Sync settings dialog (2026-11-14: sections / encryption / decryption moved into one dialog; the page keeps one summary row)
   'mode.settingsTitle': 'Sync Settings',
   'mode.settingsOpen': 'Settings',
+  // SY-05 plugin data (2026-12-09): only the placeholder is doable — selection is section-level
+  'mode.pluginData': 'Plugin data',
+  'mode.pluginDataTitle': 'Plugin data',
+  'mode.pluginDataOn': 'Follows the "Plugins" section',
+  'mode.pluginDataOff': 'Not selected',
+  'mode.pluginDataOpen': 'Details',
+  'mode.pluginDataScope': 'Sync scope',
+  'mode.pluginDataNoSource': 'Selecting per directory is not supported in this build: plugin data syncs together with the whole "Plugins" section',
+  'mode.pluginDataReason': 'Picking per directory needs a wider selection contract (an includeItems dimension), and that would change the granularity of section-level pending conflicts — core sync-engine semantics, so this build does not do it. This page therefore draws no checkboxes.',
   'mode.tabContent': 'Content',
   'mode.tabAutosync': 'Auto sync',
   'mode.tabSecurity': 'Encryption & passwords',
@@ -975,6 +1175,8 @@ export const en: Record<keyof typeof zh, string> = {
   'autosync.interval12h': '12 hr',
   'autosync.interval24h': '24 hr',
   'autosync.statusNever': 'Never run',
+  // SY-04 header status (2026-12-09): the header must still say "stopped" when the switch is off
+  'autosync.paused': 'Paused',
   'autosync.nextRun': 'Next in ~{time}',
   'autosync.due': 'Due — running soon',
   'autosync.success': 'Success',
@@ -1009,6 +1211,20 @@ export const en: Record<keyof typeof zh, string> = {
   'channel.unlandedClose': 'Hide',
   'channel.unlandedDetail': 'Sections not landed: {sections}. Their writes could not be fully confirmed (whatever was written stays on this machine, but this section is not pushed); the next sync will retry.',
   'channel.unlandedRetry': 'Sync now',
+  // issue #178: a stale baseline means follow-remote deletion does not run this round (facts only).
+  'channel.baselineStale': 'Baseline is stale: follow-remote deletion will not run this round ({n} sections have not landed)',
+  'channel.baselineStaleDetail': 'Not landed for consecutive rounds: {sections}. The baseline still sits where those sections last really landed, so deletions made remotely in the meantime leave no evidence here and no plugin is removed this round.',
+  'channel.baselineStaleItem': '{section} {rounds} rounds',
+  // issue #176: the "kept plugins" section of a restore/sync result.
+  'sync.pluginKept.title': 'Plugins kept ({n})',
+  'sync.pluginKept.copy': 'Copy this section',
+  'sync.pluginKept.stillInRemote': '{n} more plugins are still installed remotely, so there was nothing to remove this round',
+  'sync.pluginKept.versionArrow': '{from} → {to}',
+  'sync.pluginKept.reason.versionChanged': 'Changed locally, so it is kept for you to confirm',
+  'sync.pluginKept.reason.self': 'The backup plugin itself never takes part in removals',
+  'sync.pluginKept.reason.bundlesOnly': 'Shell-layer entry resolved by DSH itself, never removed as a dependency',
+  'sync.pluginKept.reason.switchOff': '"Delete plugins to follow the remote" is off: kept (it will be removed once enabled)',
+  'sync.pluginKept.reason.notInstalled': 'Not installed on this machine, so there is nothing to uninstall',
   'channel.unlandedReason': 'Reason this round: {reason}',
   'toast.autosyncRunFailed': 'Auto sync failed',
   'toast.autosyncRunUnavailable': 'Auto sync unavailable: the host has no scheduler (restart DSH or upgrade, then retry)',
@@ -1033,7 +1249,9 @@ export const en: Record<keyof typeof zh, string> = {
   'history.autosyncReasonMutationLocked': 'The environment lock is held by another task — retry shortly',
   // Host-side split (lockSkipToken): stale / unavailable / SAFE MODE each carry their own remedy
   'history.autosyncReasonLockStale': 'A stale environment lock is left on disk (an earlier task died; retrying or restarting will not clear it) — reclaim it in Incident recovery',
-  'history.autosyncReasonLockUnavailable': 'The environment lock cannot be used right now (lock directory unreadable/unwritable or unknown state) — retry later',
+  // The lock directory is unusable: the mapper cannot tell a transient IO blip from broken permissions,
+  // so it fails closed as blocked (retryable=false). The copy must match the action key — never "retry later".
+  'history.autosyncReasonLockUnavailable': 'The environment lock is unavailable (its directory cannot be read or written, or permissions are insufficient / state unknown): check the lock directory permissions and holders first — this will not clear on its own, so waiting is pointless',
   'history.autosyncReasonSafeMode': 'The plugin is in SAFE MODE (writes are blocked after an external operation failed) — clear it in Incident recovery, then retry',
   'history.autosyncReasonUnknown': 'Unknown',
   'history.autosyncReasonConflictKeptLocal': 'Kept the local version and overwrote the remote as configured',
@@ -1046,6 +1264,33 @@ export const en: Record<keyof typeof zh, string> = {
   'history.autosyncReasonUnlandedDropped': 'Nothing pushed this run: the sections that did not land already have a newer version on the remote, so uploading would erase the remote copy (remote and baseline untouched; re-merge until they land cleanly, then push)',
   'history.autosyncReasonDisabled': 'Auto sync is off',
   'history.autosyncReasonRunning': 'A run is already in progress',
+  // Suggested action per kind — keys come from docs/contracts/sync-v2-error-map.md §7 (suggestedActionKey).
+  // Per-kind exit direction; the per-code hintKey keeps the finer detail. Key presence is guarded across
+  // layers by tests/i18n/sync-error-keys.test.ts (adding a kind without its copy turns that test red).
+  'sync.lock.retryHint': 'Another write holds the lock: try again once it finishes — this tier usually clears on the next attempt with no setting changes',
+  'sync.lock.blockedHint': 'Writes are blocked by the environment lock: check the lock directory permissions and holders first (reclaim a stale lock in Incident recovery) instead of waiting to retry',
+  'sync.error.authHint': 'The credential is invalid or expired: save the sync token / password again, then retry',
+  'sync.error.notFoundHint': 'The target does not exist: check the repository address, branch and subdirectory prefix',
+  'sync.error.conflictHint': 'Another device has advanced the remote: merge or resolve the conflict, then push again',
+  'sync.error.clientHint': 'The request was rejected: review local sync settings (section selection / encryption password) and try again',
+  'sync.error.serverHint': 'Internal host error: retry once; if it keeps happening, hand the error code and details to the maintainer',
+  'sync.error.timeoutHint': 'The operation timed out: confirm the network and remote are reachable, then retry; narrow the section scope for large repositories',
+  'sync.error.networkHint': 'Cannot reach the remote: check the network / proxy / DNS, then retry once it is back',
+  'sync.error.unknownHint': 'Unrecognized error: retry once; if it still fails, hand the error code and details to the maintainer',
+  // A busy working copy is a state, not an error (the host returns workdirLock as of #W220):
+  // three tiers speak separately and the last line states that it recovers on its own.
+  'sync.busy.holding': 'The working copy is syncing right now (held by {profile})',
+  'sync.busy.waiting': 'The working copy is held: queued for {seconds}s (held by {profile})',
+  'sync.busy.unknown': 'The working copy is busy syncing',
+  'sync.busy.hint': 'Another instance or the previous sync run has not finished; it recovers on its own once that ends — no settings to change',
+  // The write buttons wait while any holder has the lock (the banner only appears across profiles).
+  'sync.busy.buttonWaiting': 'Syncing… (waiting for the current holder)',
+  // Current sync scope (the read-only scope field from #W224): without per-profile directories two
+  // profiles silently write the same place, which looks like "already separated".
+  'sync.scope.current': 'Current sync scope: {profile}',
+  'sync.scope.unknown': 'Current sync scope is unknown (the host did not report it)',
+  // Only shown when the host explicitly reports source='default', so the wording is a fact, not a guess.
+  'sync.scope.fallbackHint': 'This sync uses the default profile "web" (the host received no profile name); if your instance uses another profile, start it with --profile and sync again',
   'history.autosyncConflicted': 'Skipped conflict sections: {sections}',
   'history.autosyncApplied': 'Applied sections: {sections}',
   'history.autosyncError': 'Error: {error}',
@@ -1087,6 +1332,8 @@ export const en: Record<keyof typeof zh, string> = {
   'toast.syncV2Conflict': 'v2 hit a conditional-write conflict: that section is not marked as landed, and objects already written are not rolled back',
   'toast.syncV2Rejected': 'v2 refused the whole run (safety gate): nothing was written',
   'toast.syncV2Busy': 'A v2 sync round is already running; this run did not start',
+  'toast.syncV2Cancelled': 'Round cancelled: the remaining sections did not run, and the {succeeded} sections already written are not rolled back',
+  'toast.syncCancelFailed': 'Cancel did not reach the host',
   'toast.syncV2NotWired': 'v2 is not wired: the host has no run entry point, nothing was synced',
   'toast.syncV2Unavailable': 'v2 did not run: {reason}',
   'toast.syncV2Idle': 'No v2 task to run (that section may already be queued or running)',
@@ -1274,6 +1521,57 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.pushPreserved': 'Reused from remote',
   'syncflow.pushDroppedRemote': 'These sections will not be in the latest remote snapshot this time: {sections}. Historical snapshots still keep them; to carry them forward, select them again and push.',
   'syncflow.listSeparator': ', ',
+  // ---- SY-10 diff preview (v2/diff, read-only) ----
+  // Wording: `unknown` means "could not be classified" — never "same" and never "changed".
+  'syncflow.previewDiff': 'Preview changes',
+  'syncflow.diffTitle': 'Difference preview',
+  'syncflow.diffReadOnly': 'Read-only; nothing is written',
+  'syncflow.diffTotal': '{n} objects',
+  'syncflow.diffFilterLabel': 'Filter by class',
+  'syncflow.diffClass.all': 'All',
+  'syncflow.diffClass.localOnly': 'Local only',
+  'syncflow.diffClass.remoteOnly': 'Remote only',
+  'syncflow.diffClass.both': 'Both sides',
+  'syncflow.diffClass.new': 'New',
+  'syncflow.diffClass.conflict': 'Conflict',
+  'syncflow.diffClass.unknown': 'Cannot determine',
+  'syncflow.diffUnknownHint': '{n} objects could not be classified: the engine could not read them, so they are neither "same" nor "changed". Find out why they are unreadable before treating this as "no difference".',
+  'syncflow.diffNoEntry': 'No differences between local and remote',
+  'syncflow.diffFilterEmpty': 'No entries in this class',
+  'syncflow.diffLoading': 'Reading differences',
+  'syncflow.diffRetry': 'Read again',
+  'syncflow.diffStageRequest': 'Request stage failed: no answer was received (network, timeout, or the answer was not JSON).',
+  'syncflow.diffStageShape': 'Answer stage failed: the host did not return diff data (HTTP {status}). That usually means a host version or proxy problem, not "no difference".',
+  'syncflow.diffStageData': 'Data-plane stage failed: the host could not read the diff; the reason is below.',
+  // ---- SY-12 restore an earlier version (per-object restore; irreversible) ----
+  'syncflow.restoreEntry': 'Restore an earlier version',
+  'syncflow.restoreTitle': 'Restore an earlier version',
+  'syncflow.restoreNoSnapshot': 'This channel has no earlier snapshot yet.',
+  'syncflow.restoreDeviceUnknown': 'Unknown device',
+  'syncflow.restorePick': 'Restore this version',
+  'syncflow.restoreLoading': 'Reading the objects in this snapshot',
+  'syncflow.restoreObjectsUnreadable': 'Could not read the object list of snapshot {id}:',
+  'syncflow.restoreObjectCount': '{n} restorable objects',
+  'syncflow.restoreSelectAll': 'Select all',
+  'syncflow.restoreSelectNone': 'Clear',
+  'syncflow.restoreNoObject': 'This snapshot has no entries that can be restored per object.',
+  'syncflow.restoreSizeUnknown': 'size unknown',
+  'syncflow.restorePartialCoverage': 'This list is not the whole snapshot: {sections} sections have no object form (stored whole), and {skipped} entries cannot be restored (redacted / excluded / unsafe path). They are not in the list below — do not read "not listed" as "does not need restoring".',
+  'syncflow.restoreConfirmWarn': 'About to write {n} objects back to this machine. This writes; it is not a preview.',
+  'syncflow.restoreConfirmTitle': 'What this will do',
+  'syncflow.restoreBytesTotal': '{size} bytes in total',
+  'syncflow.restoreBytesAtLeast': 'At least {size} bytes (some object sizes are unknown)',
+  'syncflow.restorePerObjectWrite': 'Written one object at a time, each touching only itself, with a safety copy taken before each write.',
+  'syncflow.restoreNoRollbackOnFail': 'One failure does not affect the others, and objects already restored are not rolled back.',
+  'syncflow.restoreRun': 'Restore {n} objects',
+  'syncflow.restoreRunning': 'Writing {done} / {total}',
+  'syncflow.restoreDoneRestored': 'Written {n}',
+  'syncflow.restoreDoneNoop': 'Already current {n}',
+  'syncflow.restoreDoneFailed': 'Failed {n}',
+  'syncflow.restoreFailedKeptLanded': 'Some items failed; the {n} already written stay written (no rollback).',
+  'syncflow.restoreFailedItems': 'Failed items',
+  'syncflow.restoreSafetyCopies': 'Safety copies taken before restoring',
+  'syncflow.restoreSafetyMissing': 'No safety-copy token (this item may not have been written, or the host cleaned it up)',
   // ---- Sync 2.0 view layer (WS-F: dashboard / real progress / devices) ----
   // Wording discipline: every sentence must be provable from the data plane. "Cannot read" and "is zero" are two different sentences.
   'v2.section.title': 'Sync 2.0 (experimental)',
@@ -1288,7 +1586,13 @@ export const en: Record<keyof typeof zh, string> = {
   'v2.common.refresh': 'Refresh',
   'v2.common.refreshing': 'Refreshing',
   'v2.unavailable.reason.engineNotImplemented': 'This build has no Sync 2.0 engine wired in, so the data plane can read nothing (that does not mean "no differences")',
-  'v2.unavailable.reason.stateUnreadable': 'Local sync state cannot be read (corrupt file or insufficient permission)',
+  // state-unreadable never asserts a corrupt file any more: the host only sends an ASCII detail,
+  // so the four tiers speak separately and the base key stays as the no-detail fallback.
+  'v2.unavailable.reason.stateUnreadable': 'Local sync state cannot be read (cause not identified)',
+  'v2.unavailable.reason.stateUnreadableTimeout': 'Reading the local sync state timed out: the host is busy, or another process holds the state file — retry shortly',
+  'v2.unavailable.reason.stateUnreadablePermission': 'No permission to read the local sync state: check the permissions of the sync state directory (owner / read-only mount), then retry',
+  'v2.unavailable.reason.stateUnreadablePath': 'The local sync state path is missing or has the wrong shape: make sure the data directory was not moved or pruned, then reload',
+  'v2.unavailable.reason.stateUnreadableUnknown': 'The local sync state cannot be read (unrecognized read failure: {code})',
   'v2.unavailable.reason.timeout': 'Read timed out: the machine is busy, or another process holds the state file',
   'v2.unavailable.reason.invalidRequest': 'Request parameters are invalid and the host rejected them',
   'v2.unavailable.reason.notFound': 'No such record; it may have been cleaned up already',
@@ -1299,6 +1603,11 @@ export const en: Record<keyof typeof zh, string> = {
   'v2.progress.doneTotal': '{done} / {total} items',
   'v2.progress.outOfRange': 'The engine reported a progress ratio outside 0-1; the bar is clamped to the boundary',
   'v2.progress.failedCount': '{n} failed',
+  // SY-13 `log` state (2026-12-09): the execution-log header on a task row.
+  'v2.progress.logTitle': 'Execution log',
+  'v2.progress.logLines': '{n} lines',
+  'v2.progress.logExpand': 'Expand execution log',
+  'v2.progress.logCollapse': 'Collapse execution log',
   'v2.task.cancel': 'Cancel',
   'v2.task.pause': 'Pause',
   'v2.task.resume': 'Resume',
@@ -1355,6 +1664,10 @@ export const en: Record<keyof typeof zh, string> = {
   'v2.state.failed': 'Failed',
   'v2.state.cancelled': 'Cancelled',
   'v2.state.dead': 'Given up',
+  // F-2 (2026-12-11): the working-copy card lists the commits a re-clone would drop
+  'workdir.commitsTitle': 'Commits not pushed yet',
+  'workdir.commitsMore': '{count} more not listed',
+  'workdir.commitsUnreadable': 'Commit list unreadable, so it cannot be listed here',
 };
 
 /** 字典键联合（注册处 compile-time 校验） */

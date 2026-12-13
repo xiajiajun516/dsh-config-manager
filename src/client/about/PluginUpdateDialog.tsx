@@ -15,9 +15,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { ConfigManagerApi } from '../api.ts'
-import { Banner, Button } from '../common/ui.tsx'
-import { Skeleton } from '../common/Skeleton.tsx'
-import { Modal } from '../common/Modal.tsx'
+import { Banner, Button } from '../common/primitives/ui.tsx'
+import { Skeleton } from '../common/feedback/Skeleton.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { redact } from '../../security/redaction.ts'
 import { ABOUT_META } from './about-view.ts'
 import { deriveReleasesUrl, fetchReleases, findReleaseForVersion, type FormattedRelease } from './release-notes-view.ts'
@@ -117,17 +117,26 @@ export function PluginUpdateDialog({
       onClose={onClose}
       title={title}
       busy={applying}
-      cardStyle={{ width: 'min(640px, 100%)', maxHeight: '85vh' }}
     >
       <Modal.Header title={title} closeLabel={t('common.close')} onClose={onClose} closeDisabled={applying} />
 
-      <Modal.Body scroll style={{ maxHeight: '60vh' }}>
+      <Modal.Body scroll>
         {/* 版本行：当前 → 目标 */}
         <div className={css.updateVersionRow}>
           <span className={css.hint}>{t('about.update.dialog.from', { current })}</span>
           <span className={css.updateVersionArrow} aria-hidden="true">→</span>
           <span className={css.updateVersionTarget}>{latest}</span>
         </div>
+
+        {/* 稿上的「本次更新 · 日期」：日期取 release 的 publishedDateStr（同一个字段 ReleaseNotesDialog 已在用），
+            此前这里只取了 body，把日期丢了。取不到（release 拉不到 / 日期为空）就整行不渲染，不留空壳。 */}
+        {notes.kind === 'loaded' && notes.release !== null && notes.release.publishedDateStr !== '' && (
+          <div className={css.hint}>{t('about.update.dialog.published', { date: notes.release.publishedDateStr })}</div>
+        )}
+
+        {/* 稿上的「装的是 npm 上的精确版本…装完提示重启，不会自己重启」：说清安全语义
+            （不跟 latest、不装预发布、不自动重启），而不是只写一句「需重启」。 */}
+        <div className={css.hint}>{t('about.update.dialog.exactHint', { version: latest })}</div>
 
         {notes.kind === 'loading' && (
           <div className={css.updateNotesLoading}>

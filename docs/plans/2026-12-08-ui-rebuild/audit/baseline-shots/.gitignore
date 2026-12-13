@@ -1,0 +1,8 @@
+# 基准图是本地生成物（45 屏 / 131 张 / 4.12 MB），换 Mockup 或换机器要重截，不进 git。
+#
+# 进 git 的是 manifest.json —— 它记录张数、槽位尺寸、字节数、空屏清单，
+# 是「截过什么、截出来对不对」的可复核证据。图本身用下面的命令重建：
+#
+#   node docs/plans/2026-12-08-ui-rebuild/audit/capture-baseline.mjs
+#
+*.png

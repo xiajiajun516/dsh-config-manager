@@ -16,8 +16,13 @@
 # 并增加「哪个 job 才是 required」的出错面。耗时由 concurrency + timeout 控制。
 # 平台矩阵的理由见 jobs.verify 的 matrix 注释（32 处 process.platform 分支此前只有 ubuntu 覆盖）。
 # 全量测试不按目录裁剪（裁剪会漏检）。任何失败一律保持真实红灯，不做「允许失败」、不加自动重试
-# （`src/utils/env-lock.test.ts` / `src/client/run-store.test.ts` 存在负载相关的间歇性失败，
-#  但多数运行全绿；若 CI 红灯先 `gh run rerun <id> --failed` 确认是否为该间歇，再判定缺陷）。
+# 已知间歇清单（负载/平台时序相关，**不是缺陷**；红灯先 `gh run rerun <id> --failed` 复核，再判定）：
+#   · `src/utils/env-lock.test.ts`「holder pid 已死：立即回收锁，不等 staleMs」
+#     —— 本机 `npm test` 偶发，重跑即消失。
+#   · `src/client/run-store.test.ts`（负载相关；多数运行全绿）。
+#   · `src/sync/autosync-scheduler.test.ts:1749`「realtime：本地改动 → 立刻触发一轮…」
+#     —— 2026-12-13 观测：PR #182 首次运行 ubuntu 红，`gh run rerun --failed` 后同一 commit 转绿；
+#        另两平台全程绿 ⇒ 监听器时序竞争，重跑即消失。
 #
 # actions 与 publish.yml 固定到同一批 SHA（供应链口径一致）；升级时两处必须同时改。
 

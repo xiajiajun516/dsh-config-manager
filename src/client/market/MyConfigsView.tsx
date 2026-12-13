@@ -34,9 +34,9 @@ import type { MarketApi } from './market-api.ts'
 import type { MyConfigsApi, MyItemEntry } from './my-configs-api.ts'
 import type { ListingStatusResponse } from '../../market/my-repo.ts'
 import type { SyncApi, GithubPollResponse } from '../sync/sync-api.ts'
-import { Button, Card, Checkbox, SectionTitle } from '../common/ui.tsx'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { toast } from '../common/toast-store.ts'
+import { Button, Card, Checkbox, SectionTitle } from '../common/primitives/ui.tsx'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import { beginFlight, isInFlight, useFlightDetail } from '../in-flight.ts'
 import { githubPollMessage } from '../sync/sync-view.ts'
@@ -644,9 +644,11 @@ export function MyConfigsView({
     authFailed: statusFailed,
   })
 
+  /** 删除确认的目标名（弹窗正文用；读不到给空串，渲染前一律 redact） */
+  const deleteTargetName = (myItems ?? []).find((it) => it.id === confirmDeleteId)?.name ?? ''
+
   /** 已上传条目投影（Host 状态 → 徽章模型） */
-  const itemViews = (myItems ?? []).map((entry) => {
-    const status = itemStatusFromHost(entry)
+  const itemViews = (myItems ?? []).map((entry) => {    const status = itemStatusFromHost(entry)
     const view = toMyItemView(entry, status, uiT)
     return { entry, view, badge: view.badge }
   })
@@ -745,6 +747,11 @@ export function MyConfigsView({
         cmT={cmT}
         uiT={uiT}
         patchInstall={patchInstall}
+        onBack={closeInstall}
+        onRetry={() => {
+          const entry = pendingInstallEntry.current
+          if (entry !== null) void runDownload(entry)
+        }}
       />
     )
   }
@@ -753,6 +760,15 @@ export function MyConfigsView({
    *  的 myEntryRepoUrl：空串同样回落（原先 `??` 对空串不回落 → href="" 死链），唯一一处有意收紧。 */
   function entryRepoUrl(itemId: string): string {
     return myEntryRepoUrl(myItems ?? [], itemId, `https://github.com/${MARKET_UPSTREAM_OWNER}/${MARKET_UPSTREAM_REPO}`)
+  }
+
+  /**
+   * 上传 / 更新向导 = **页面级**（M-4 定稿，裁决 3）：它整块取代「我的配置」列表视图，
+   * 与「装回本地」向导页、市场条目详情同构（不再是 Modal 叠加）。所有 hooks 都在本行之前声明，
+   * 故此处提前 return 合法。
+   */
+  if (uploadOpen) {
+    return <div className={css.viewBody}>{renderWizard()}</div>
   }
 
   /**
@@ -765,7 +781,7 @@ export function MyConfigsView({
         <div className={css.headRow}>
           <SectionTitle title={t('detail.title')} subtitle={install.itemId} />
           <span className={css.statusSpacer} />
-          <Button disabled={install.importing} onClick={closeInstall}>{t('detail.back')}</Button>
+          <Button disabled={install.importing} onClick={closeInstall}>{t('myconfigs.wizard.back')}</Button>
         </div>
         {renderInstall()}
       </div>
@@ -775,8 +791,8 @@ export function MyConfigsView({
   return (
     /* .myconfigsView：与页签之间 10px（视觉稿 T-05 的 space-y-10；外层 .marketView 是 8px） */
     <div className={`${css.viewBody} ${css.myconfigsView}`}>
-      {/* 标题只留标题：登录说明紧挨着就在下面的登录卡标题 ⓘ 上，同一屏不再出现两遍 */}
-      <SectionTitle title={t('myconfigs.tab.myconfigs')} />
+      {/* 区块 h3 已删（2026-12-09 定稿）：页签已表明当前视图，同屏不再重复一遍区块标题。
+          登录说明仍由下面登录卡自己的标题承担（同一屏不出现两遍）。 */}
       {renderLoginCard()}
       {/* 已登录才允许上传 / 查看列表 / 装回本地 */}
       {loginView.kind === 'logged-in' && (
@@ -790,8 +806,6 @@ export function MyConfigsView({
             <Button variant="primary" onClick={openUpload}>{t('myconfigs.upload.run')}</Button>
           </Card>
           {renderList()}
-          {/* 弹窗：上传/更新向导（uploadOpen）—— 装回本地已改为页面级向导（见上方提前 return） */}
-          {uploadOpen && renderWizard()}
         </>
       )}
       {/* 免责弹窗（复用 ConfirmDialog + 「不再提示」勾选；三操作分开记） */}
@@ -806,12 +820,16 @@ export function MyConfigsView({
       >
         <Checkbox checked={dontAsk} onChange={setDontAsk} label={t('disclaimer.dontAsk')} />
       </ConfirmDialog>
-      {/* 删除确认弹窗（二次确认；不可恢复；确认执行中 busy 防重复提交） */}
+      {/* 删除确认弹窗（二次确认；不可恢复；确认执行中 busy 防重复提交）。
+          M-6 定稿（2026-12-09）：正文两段（后果 + 已收录会开下架 PR），删除中换成
+          「正在删除「X」…」并禁用一切关闭途径（ConfirmDialog 的 busy 已覆盖遮罩/Esc/取消）。 */}
       <ConfirmDialog
         open={confirmDeleteId !== null}
         title={t('myconfigs.delete.confirmTitle')}
-        message={t('myconfigs.delete.confirmText')}
-        confirmLabel={t('myconfigs.delete.confirm')}
+        message={deletingId !== null
+          ? t('myconfigs.delete.busyText', { name: redact(deleteTargetName) })
+          : t('myconfigs.delete.confirmText', { name: redact(deleteTargetName) })}
+        confirmLabel={deletingId !== null ? t('myconfigs.delete.busyConfirm') : t('myconfigs.delete.confirm')}
         cancelLabel={t('common.cancel')}
         danger
         busy={deletingId !== null}

@@ -440,7 +440,9 @@ test('R8-5 SAFE MODE：回退/删除被 423 拒绝；只读的列表与预览不
     h.safeMode.blocked = true
     const rewind = await server.call('/rollback-points/' + id + '/rewind', { method: 'POST', body: { userConfirmed: true } })
     assert.equal(rewind.status, 423, JSON.stringify(rewind.json))
-    assert.equal(obj(rewind.json)['code'], 'mutation-locked')
+    // SAFE MODE 的机器码是 mutation-safe-mode（SYNC-LOCK-02 起逐值下发；此前一律写 mutation-locked，
+    // 于是「保护中」被说成「另一个任务在跑」）。锁真被占用时才是 mutation-locked。
+    assert.equal(obj(rewind.json)['code'], 'mutation-safe-mode')
     assert.equal((await server.call('/rollback-points/' + id + '/delete', { method: 'POST', body: { userConfirmed: true } })).status, 423)
     assert.equal((await server.call('/rollback-points')).status, 200, '只读列表不受 SAFE MODE 影响')
     assert.equal((await server.call('/rollback-points/' + id + '/preview')).status, 200, '只读预览不受 SAFE MODE 影响')
@@ -859,11 +861,11 @@ test('R8-11 issue #88：prefs 开关 —— 缺省关闭 / 开启落盘并切 ga
     const put = await server.call('/rollback-points/prefs', { method: 'PUT', body: { rollbackEnabled: true } })
     assert.equal(put.status, 405)
 
-    // ⑤ SAFE MODE 拦着 → 423，零写入（磁盘保持 true）
+    // ⑤ SAFE MODE 拦着 → 423 + mutation-safe-mode，零写入（磁盘保持 true）
     h.safeMode.blocked = true
     const blocked = await server.call('/rollback-points/prefs', { method: 'POST', body: { rollbackEnabled: false } })
     assert.equal(blocked.status, 423, JSON.stringify(blocked.json))
-    assert.equal(obj(blocked.json)['code'], 'mutation-locked')
+    assert.equal(obj(blocked.json)['code'], 'mutation-safe-mode', 'SAFE MODE 判定必须是 safe-mode，不是锁被占用')
     assert.equal(isRollbackEnabled(), true, '被门挡住不得改 gate')
     assert.equal(JSON.parse(await readText(prefsFile))['rollbackEnabled'], true, '被门挡住不得落盘')
     h.safeMode.blocked = false

@@ -6,14 +6,14 @@
  * - 支持向下无限滚动加载更多版本（分页 pagination）
  * - 纯安全 Markdown 渲染（不使用 dangerouslySetInnerHTML，杜绝 XSS）
  * - 各版本状态徽章（最新 / 预发布）、发布日期与对应 GitHub Release 快速跳转
- * - 遵循 --dsw-* token 与 dialog 体系样式（dialogMask / dialogCard / dialogWide）
+ * - 遵循 --dsw-* token 与 dialog 体系样式（dialogMask / dialogCard，尺寸走 Modal size 档位）
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { redact } from '../../security/redaction.ts'
-import { Badge, Banner, Button, Spinner } from '../common/ui.tsx'
-import { SkeletonList } from '../common/Skeleton.tsx'
-import { Modal } from '../common/Modal.tsx'
+import { Badge, Banner, Button, Spinner } from '../common/primitives/ui.tsx'
+import { SkeletonList } from '../common/feedback/Skeleton.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { ABOUT_META } from './about-view.ts'
 import {
   deriveReleasesUrl,
@@ -188,7 +188,6 @@ export function ReleaseNotesDialog({
       open={open}
       onClose={onClose}
       title={t('about.releaseNotes.title')}
-      cardStyle={{ width: 'min(640px, 100%)', maxHeight: '85vh' }}
     >
       {/* 头部：标题与关闭按钮 */}
       <Modal.Header
@@ -202,10 +201,7 @@ export function ReleaseNotesDialog({
         scroll
         innerRef={bodyRef}
         onScroll={handleScroll}
-        /* maxHeight 走内联：Modal.Body 只暴露 style（common/Modal.tsx 不在本次改动范围），
-           而 65vh 是「让无限滚动有界」的布局值，不属 DESIGN.md 的节奏 scale。
-           原 gap: '12px' 一并去掉 —— .dialogBody 不是 flex/grid 容器，gap 从来没有生效过。 */
-        style={{ maxHeight: '65vh' }}
+        /* 无限滚动的边界由卡片 max-height 给（.dialogBody flex 填满剩余高度），不再写内联 maxHeight。 */
       >
         {loading && (
           <div>

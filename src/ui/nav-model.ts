@@ -80,3 +80,55 @@ export function navLayout(
   // 连「一个页签 + 更多」都放不下：隐藏不会让它放得下
   return allVisible(total)
 }
+
+/** 顶部导航激活态的主色短条位置与宽度（相对 .navStrip 左缘，像素整数）。 */
+export interface NavIndicatorGeometry {
+  left: number
+  width: number
+}
+
+/**
+ * 计算激活页签下方主色短条的几何（纯函数，node 可测）。
+ *
+ * 短条居中落在激活页签下方：宽度取页签宽度的 62%（下限 16px、两侧至少各留 6px 呼吸，
+ * 若页签本身极窄则贴合页签宽），避免短条比文字宽或贴满整格变成笨重通条。
+ * 度量不可信（非有限数 / 宽 ≤ 0 / 左偏为负）返回 null，由调用方隐藏指示条。
+ */
+export function computeNavIndicator(
+  tabLeft: number,
+  tabWidth: number,
+): NavIndicatorGeometry | null {
+  if (!Number.isFinite(tabLeft) || !Number.isFinite(tabWidth)) return null
+  if (tabLeft < 0 || tabWidth <= 0) return null
+  const insetMax = Math.max(0, tabWidth - 12)
+  const desired = Math.round(tabWidth * 0.62)
+  const width = tabWidth <= 16
+    ? Math.round(tabWidth)
+    : Math.min(insetMax > 0 ? Math.max(16, Math.min(desired, insetMax)) : Math.round(tabWidth), Math.round(tabWidth))
+  const left = Math.round(tabLeft + (tabWidth - width) / 2)
+  return { left, width }
+}
+
+/** 视图/页签切换方向：决定新页面横向轻滑的进入方向，或首次渲染/同页无方向淡入。 */
+export type NavDirection = 'forward' | 'backward' | 'none'
+
+/**
+ * 计算按有序列表切换时的过渡方向（纯函数，node 可测）。
+ *
+ * 规则：
+ *   - 首次渲染（`fromId === null`）或目标未变（`fromId === toId`）→ `'none'`（不横滑）；
+ *   - 任一标识不在 `order` 中 → `'none'`（无法判断左右相对位置）；
+ *   - 目标下标更大 → `'forward'`（向右切页，新页从右侧轻滑入）；
+ *   - 目标下标更小 → `'backward'`（向左切页，新页从左侧轻滑入）。
+ */
+export function resolveNavDirection(
+  fromId: string | null,
+  toId: string,
+  order: readonly string[],
+): NavDirection {
+  if (fromId === null || fromId === toId) return 'none'
+  const fromIdx = order.indexOf(fromId)
+  const toIdx = order.indexOf(toId)
+  if (fromIdx < 0 || toIdx < 0) return 'none'
+  return toIdx > fromIdx ? 'forward' : 'backward'
+}

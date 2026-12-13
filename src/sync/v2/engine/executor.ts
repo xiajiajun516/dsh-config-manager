@@ -16,21 +16,25 @@
  * 失败粒度是**分区**：任一对象抛错就往外抛，由 `sync-group` 的 catch 记成该执行单元失败
  * （`landed` 不含它、基线不推进）。本轮不做删除语义与对象库/账本，也不做 mirror 特化。
  */
-import type { ConfigAdapter, HostContext } from '../../../core/types.ts';
-import type { SectionId } from '../../../schema/types.ts';
-import type { ContentHash, DeviceId, ManifestV2, ObjectEntry, ObjectPath, RemoteObjectRef, SyncProvider } from '../contracts.ts';
+import type { ConfigAdapter, HostContext, ImportContext, PlanItem } from '../../../core/types.ts';
+import type { Manifest, SectionId } from '../../../schema/types.ts';
+import { isFileSection, jsonPathOf, SECTION_IDS } from '../../../schema/section-registry.ts';
+import { createLogger } from '../../../utils/logger.ts';
+import type { ContentHash, DeviceId, ManifestV2, MergeConflictReason, ObjectEntry, ObjectPath, RemoteObjectRef, SyncProvider } from '../contracts.ts';
+import type { StoredConflictRecord } from '../state/conflict-store.ts';
 import type { SectionExecution, SectionExecutionContext, SectionExecutor } from '../coordinator/sync-group.ts';
 import type { SectionPlanItem } from '../coordinator/types.ts';
 import { providerConflict, unsupportedCapability } from '../providers/errors.ts';
 import type { ObjectListOutcome } from '../providers/listing.ts';
-import { writeGuarded } from '../providers/write-guard.ts';
-import type { ExpectedCurrent } from '../providers/write-guard.ts';
+import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts';
+import { removeGuarded, writeGuarded } from '../providers/write-guard.ts';
 import { SyncTransportError } from '../../transport.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
+import { mergeObject } from '../core/merge.ts';
 import { createLocalScanner } from './scan.ts';
 import type { LocalScanSectionSurface } from './scan.ts';
-import { makeSectionSurfaceOf } from './section-scan.ts';
-import { resolveHomeBase } from '../migrate/home-base.ts';
+import { canonicalJsonBytes, makeSectionSurfaceOf, resolveSyncV2ObjectBase } from './section-scan.ts';
+import type { ScanScopeProvider } from './section-scan.ts';
 
 /** 三态列表的结构面：六个 provider 都实现了它（契约之外的增量，不改冻结接口）。 */
 export interface DetailedLister {
@@ -46,6 +50,35 @@ export interface LocalSectionSnapshot {
 /** 本机侧端口：生产用 `makeAdapterSectionSource`，测试可直接构造。 */
 export interface LocalSectionSource {
   scan(section: SectionId): Promise<LocalSectionSnapshot>;
+  /**
+   * 条件写入本机对象（pull / bidirectional 使用）。
+   * `expectedHash`: 写前本机预期摘要（`null` = 预期不存在）；不符时必须抛 conflict 拒写。
+   */
+  writeObject?(
+    section: SectionId,
+    path: ObjectPath,
+    body: Uint8Array,
+    expectedHash: ContentHash | null,
+  ): Promise<void>;
+  /**
+   * 条件删除本机对象（跟随远端删除时使用）。
+   * `expectedHash`: 删前本机预期摘要；不符时必须抛 conflict 拒删。
+   */
+  removeObject?(
+    section: SectionId,
+    path: ObjectPath,
+    expectedHash: ContentHash,
+  ): Promise<void>;
+}
+
+/** 本机对象变更事件（供运行时按「先写 blob → 后 append → 最后 .done」写入撤销账本）。 */
+export interface LocalObjectChangeEvent {
+  readonly path: ObjectPath;
+  readonly beforeBytes?: Uint8Array;
+  readonly beforeHash?: ContentHash;
+  readonly afterHash?: ContentHash;
+  readonly source: 'remote' | 'merge' | 'delete';
+  readonly encrypted: boolean;
 }
 
 export interface SectionExecutorOptions {
@@ -53,6 +86,16 @@ export interface SectionExecutorOptions {
   readonly local: LocalSectionSource;
   /** 对象键前缀（相对 provider 的对象根），缺省空串。 */
   readonly objectsPrefix?: string;
+  /** 读取当前同步组的基线清单（用于三方合并判定单侧改动 / 删除 / 冲突）。 */
+  readonly getBaseline?: (groupId: string) => Promise<ManifestV2 | null>;
+  /** 可选：按 (path, hash) 读取祖先对象字节（双方均改时供 `mergeObject` 做内容级三方合并）。 */
+  readonly readBaseBytes?: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>;
+  /** 本机写/删发生前后的变更记录回调（写撤销账本用）。 */
+  readonly onLocalChange?: (event: LocalObjectChangeEvent) => Promise<void>;
+  /** 检测到对象级冲突时的持久化回调（供 `POST /sync/v2/conflict` 消费）。 */
+  readonly onConflict?: (record: StoredConflictRecord) => Promise<void>;
+  /** 对象收敛成功时清除旧冲突的回调。 */
+  readonly onPathConverged?: (path: ObjectPath) => Promise<void>;
   /**
    * 逐对象进度回调。`done` 含**跳过 in-sync 的对象**（否则进度到不了 100%），
    * `line` 用 `ui/import-log.ts` 的格式（`✓ path` / `– path` / `✗ path — code`），
@@ -79,6 +122,45 @@ function objectKeyOf(prefix: string, path: ObjectPath): string {
   return prefix === '' ? path : `${prefix}${path}`;
 }
 
+function objectPathFromKey(prefix: string, key: string): ObjectPath | null {
+  if (prefix === '') return key;
+  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
+}
+
+/** 所有明确拥有专属路径/前缀的分区表（用于避免 home 根分区误领其它分区的对象）。 */
+const EXPLICIT_JSON_PATHS = new Set<string>(
+  SECTION_IDS.map((id) => jsonPathOf(id)).filter((p): p is string => p !== null),
+);
+const EXPLICIT_FILE_PREFIXES: readonly string[] = SECTION_IDS
+  .map((id) => resolveSyncV2ObjectBase(id))
+  .filter((base): base is string => typeof base === 'string' && base !== '')
+  .map((base) => `${base.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')}/`);
+
+const AGENT_INSTRUCTION_PATHS = new Set<string>(['AGENTS.md', 'CLAUDE.md']);
+
+/** 判定一个对象路径是否归属指定分区（恒排除远端清单 `manifest.json` 自身）。 */
+export function pathBelongsToSection(path: ObjectPath, section: SectionId): boolean {
+  if (path === '' || path === SYNC_V2_MANIFEST_KEY) return false;
+  const jsonPath = jsonPathOf(section);
+  if (jsonPath !== null) return path === jsonPath;
+  const base = resolveSyncV2ObjectBase(section);
+  if (base === null || base === undefined) return false;
+  const normalizedBase = base.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+  if (normalizedBase !== '') {
+    return path === normalizedBase || path.startsWith(`${normalizedBase}/`);
+  }
+  if (section === 'agentInstructions') {
+    return AGENT_INSTRUCTION_PATHS.has(path);
+  }
+  // 其它 home 根分区（pluginData / pluginFiles / pluginAssets / extras）绝不得抢领 agentInstructions 文件
+  if (AGENT_INSTRUCTION_PATHS.has(path)) return false;
+  if (EXPLICIT_JSON_PATHS.has(path)) return false;
+  for (const explicitPrefix of EXPLICIT_FILE_PREFIXES) {
+    if (path.startsWith(explicitPrefix)) return false;
+  }
+  return true;
+}
+
 function asLister(provider: SyncProvider): DetailedLister {
   const candidate = provider as Partial<DetailedLister>;
   if (typeof candidate.listDetailed !== 'function') {
@@ -90,6 +172,12 @@ function asLister(provider: SyncProvider): DetailedLister {
 function assertWritable(provider: SyncProvider): void {
   if (!provider.capabilities.has('write')) {
     throw unsupportedCapability(provider.id, 'write', 'channel does not declare write capability');
+  }
+}
+
+function assertReadable(provider: SyncProvider): void {
+  if (!provider.capabilities.has('read')) {
+    throw unsupportedCapability(provider.id, 'read', 'channel does not declare read capability');
   }
 }
 
@@ -109,23 +197,20 @@ async function listRemote(lister: DetailedLister, prefix: string): Promise<Map<s
   });
 }
 
-/**
- * 这个对象写入时可以对远端断言什么。
- *
- * 三种来源，按可信度排序：
- * 1. `ref.hash`：通道自己给的摘要，直接当条件；
- * 2. 读回远端字节自己算 hash：这是**远端真相**，不是本机 before hash；
- * 3. 两样都拿不到 ⇒ `conflict`。没有条件时写下去就是「无条件覆盖」，比失败更糟。
- */
-async function expectedFor(
+async function readRemoteObject(
   provider: SyncProvider,
-  ref: RemoteObjectRef | undefined,
-  localHash: ContentHash,
-): Promise<ExpectedCurrent | 'in-sync'> {
-  if (ref === undefined) return { kind: 'absent' };
-  if (ref.hash !== undefined) {
-    return ref.hash === localHash ? 'in-sync' : { kind: 'hash', hash: ref.hash };
-  }
+  ref: RemoteObjectRef,
+): Promise<{ readonly bytes: Uint8Array; readonly hash: ContentHash }> {
+  assertReadable(provider);
+  const bytes = await provider.read(ref.version === undefined ? { key: ref.key } : { key: ref.key, version: ref.version });
+  return { bytes, hash: hashBytes(bytes) };
+}
+
+async function resolveRemoteInfo(
+  provider: SyncProvider,
+  ref: RemoteObjectRef,
+): Promise<{ readonly hash: ContentHash; readonly bytes?: Uint8Array }> {
+  if (ref.hash !== undefined) return { hash: ref.hash };
   if (!provider.capabilities.has('read')) {
     throw providerConflict(
       provider.id,
@@ -133,17 +218,32 @@ async function expectedFor(
       'remote object has no hash and the channel cannot read it back; refusing an unconditional write',
     );
   }
-  const remoteBytes = await provider.read(ref.version === undefined ? { key: ref.key } : { key: ref.key, version: ref.version });
-  const remoteHash = hashBytes(remoteBytes);
-  return remoteHash === localHash ? 'in-sync' : { kind: 'hash', hash: remoteHash };
+  const read = await readRemoteObject(provider, ref);
+  return { hash: read.hash, bytes: read.bytes };
 }
 
-function byPath(left: ObjectEntry, right: ObjectEntry): number {
-  return left.path < right.path ? -1 : left.path > right.path ? 1 : 0;
+async function readLocalChecked(local: LocalSectionSnapshot, path: ObjectPath, expectedHash: ContentHash): Promise<Uint8Array> {
+  const body = await local.read(path);
+  const actual = hashBytes(body);
+  if (actual !== expectedHash) {
+    throw new SyncTransportError(`local object changed during sync: ${path}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'local-changed-during-sync',
+    });
+  }
+  return body;
+}
+
+function assertLocalWriter(local: LocalSectionSource): NonNullable<LocalSectionSource['writeObject']> {
+  if (typeof local.writeObject !== 'function') {
+    throw unsupportedCapability('local', 'write', 'local section source does not support writing objects');
+  }
+  return local.writeObject.bind(local);
 }
 
 /**
- * 造一个 SectionExecutor。
+ * 造一个 SectionExecutor（支持 push / pull / bidirectional）。
  *
  * 返回值只报「成功/跳过」：失败用抛错表达，让 `sync-group` 统一记账（它才是基线与部分成功的裁决者）。
  */
@@ -163,14 +263,32 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         });
       }
       const lister = asLister(provider);
-      assertWritable(provider);
+      const direction = context.direction;
+      if (direction === 'push' || direction === 'bidirectional') assertWritable(provider);
+      if (direction === 'pull' || direction === 'bidirectional') assertReadable(provider);
       await provider.connect();
 
       const local = await options.local.scan(item.sectionId);
       const remote = await listRemote(lister, prefix);
+      const baseline = options.getBaseline === undefined ? null : await options.getBaseline(context.groupId);
 
-      const entries = Object.values(local.manifest.objects).sort(byPath);
-      const total = entries.length;
+      const localMap = new Map<ObjectPath, ObjectEntry>();
+      for (const entry of Object.values(local.manifest.objects)) {
+        localMap.set(entry.path, entry);
+      }
+
+      const pathSet = new Set<ObjectPath>(localMap.keys());
+      // pull / bidirectional 纳入远端属于本分区的对象；push 也纳入基线中属于本分区且远端仍存在的对象以传播删除。
+      for (const key of remote.keys()) {
+        const path = objectPathFromKey(prefix, key);
+        if (path === null || !pathBelongsToSection(path, item.sectionId)) continue;
+        if (direction !== 'push' || baseline?.objects[path] !== undefined) {
+          pathSet.add(path);
+        }
+      }
+      const paths = [...pathSet].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+
+      const total = paths.length;
       let done = 0;
       const report = (line?: string): void => {
         options.onProgress?.({
@@ -180,42 +298,291 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           ...(line === undefined ? {} : { line }),
         });
       };
-      for (const entry of entries) {
+
+      const writeLocal = direction === 'push' ? undefined : assertLocalWriter(options.local);
+      const removeLocal = options.local.removeObject?.bind(options.local);
+      const sectionEncrypted = local.manifest.sections[item.sectionId]?.encrypted === true;
+
+      const recordConflictAndThrow = async (
+        path: ObjectPath,
+        key: string,
+        reason: MergeConflictReason,
+        message: string,
+        sides: {
+          readonly ancestorHash?: ContentHash;
+          readonly localHash?: ContentHash;
+          readonly remoteHash?: ContentHash;
+        },
+      ): Promise<never> => {
+        if (options.onConflict !== undefined) {
+          await options.onConflict({
+            path,
+            reason,
+            detectedAt: new Date().toISOString(),
+            ancestor: { hash: sides.ancestorHash ?? null, modifiedAt: null },
+            local: { hash: sides.localHash ?? null, modifiedAt: null },
+            remote: { hash: sides.remoteHash ?? null, modifiedAt: null },
+          });
+        }
+        throw providerConflict(provider.id, key, message);
+      };
+
+      for (const path of paths) {
         if (context.signal?.aborted === true) {
-          throw new SyncTransportError(`execution cancelled before ${entry.path}`, {
+          throw new SyncTransportError(`execution cancelled before ${path}`, {
             kind: 'timeout',
             retryable: false,
             code: 'provider-aborted',
           });
         }
-        const key = objectKeyOf(prefix, entry.path);
+        const key = objectKeyOf(prefix, path);
+        const localEntry = localMap.get(path);
+        const remoteRef = remote.get(key);
+        const baselineHash = baseline?.objects[path]?.hash;
+
         try {
-          const expected = await expectedFor(provider, remote.get(key), entry.hash);
-          if (expected === 'in-sync') {
-            // 跳过也算「处理过」：否则进度条永远到不了 100%（对象全在远端时一条 done 都没有）。
+          if (localEntry === undefined && remoteRef === undefined) {
             done += 1;
-            report(`\u2013 ${entry.path}`);
+            report(`\u2013 ${path}`);
             continue;
           }
 
-          const body = await local.read(entry.path);
-          // 本机在扫描与写入之间被改过：宁可报错重扫，也不把「对不上的字节」按旧条件写上去。
-          const actual = hashBytes(body);
-          if (actual !== entry.hash) {
-            throw new SyncTransportError(`local object changed during sync: ${entry.path}`, {
-              kind: 'protocol',
-              retryable: false,
-              code: 'local-changed-during-sync',
-            });
+          // 1. 仅本机有
+          if (localEntry !== undefined && remoteRef === undefined) {
+            if (baselineHash !== undefined) {
+              if (localEntry.hash !== baselineHash) {
+                await recordConflictAndThrow(
+                  path,
+                  key,
+                  'delete-vs-modify',
+                  `delete-vs-modify: remote deleted ${path} while local modified it`,
+                  { ancestorHash: baselineHash, localHash: localEntry.hash },
+                );
+              }
+              // 远端单侧删除，本机未动
+              if (direction === 'pull' || direction === 'bidirectional') {
+                if (removeLocal !== undefined) {
+                  const beforeBytes = await readLocalChecked(local, path, localEntry.hash);
+                  await options.onLocalChange?.({
+                    path,
+                    beforeBytes,
+                    beforeHash: localEntry.hash,
+                    source: 'delete',
+                    encrypted: sectionEncrypted,
+                  });
+                  await removeLocal(item.sectionId, path, localEntry.hash);
+                  await options.onPathConverged?.(path);
+                  done += 1;
+                  report(`\u2713 ${path}`);
+                  continue;
+                }
+              }
+              done += 1;
+              report(`\u2013 ${path}`);
+              continue;
+            }
+            // 无基线：本机单侧新增
+            if (direction === 'push' || direction === 'bidirectional') {
+              const body = await readLocalChecked(local, path, localEntry.hash);
+              await writeGuarded(provider, key, body, { kind: 'absent' });
+              await options.onPathConverged?.(path);
+              done += 1;
+              report(`\u2713 ${path}`);
+            } else {
+              done += 1;
+              report(`\u2013 ${path}`);
+            }
+            continue;
           }
-          await writeGuarded(provider, key, body, expected);
+
+          // 2. 仅远端有
+          if (localEntry === undefined && remoteRef !== undefined) {
+            const remoteInfo = await resolveRemoteInfo(provider, remoteRef);
+            if (baselineHash !== undefined) {
+              if (remoteInfo.hash !== baselineHash) {
+                await recordConflictAndThrow(
+                  path,
+                  key,
+                  'delete-vs-modify',
+                  `delete-vs-modify: local deleted ${path} while remote modified it`,
+                  { ancestorHash: baselineHash, remoteHash: remoteInfo.hash },
+                );
+              }
+              // 本机单侧删除，远端未动
+              if ((direction === 'push' || direction === 'bidirectional') && provider.capabilities.has('delete')) {
+                await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash });
+                await options.onPathConverged?.(path);
+                done += 1;
+                report(`\u2713 ${path}`);
+              } else {
+                done += 1;
+                report(`\u2013 ${path}`);
+              }
+              continue;
+            }
+            // 无基线：远端单侧新增
+            if (direction === 'pull' || direction === 'bidirectional') {
+              const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteRef)).bytes;
+              const afterHash = hashBytes(remoteBytes);
+              await options.onLocalChange?.({
+                path,
+                afterHash,
+                source: 'remote',
+                encrypted: sectionEncrypted,
+              });
+              await writeLocal!(item.sectionId, path, remoteBytes, null);
+              await options.onPathConverged?.(path);
+              done += 1;
+              report(`\u2713 ${path}`);
+            } else {
+              done += 1;
+              report(`\u2013 ${path}`);
+            }
+            continue;
+          }
+
+          // 3. 两侧都有
+          const localOk = localEntry!;
+          const remoteOk = remoteRef!;
+          const remoteInfo = await resolveRemoteInfo(provider, remoteOk);
+          if (remoteInfo.hash === localOk.hash) {
+            await options.onPathConverged?.(path);
+            done += 1;
+            report(`\u2013 ${path}`);
+            continue;
+          }
+
+          if (direction === 'push') {
+            // 红线（P0-01）：仅当有共同基线且远端未偏离基线时才允许单侧覆盖推送；
+            // 无基线或远端已被他机修改时必须报冲突，绝不静默覆盖远端。
+            if (baselineHash === undefined || remoteInfo.hash !== baselineHash) {
+              await recordConflictAndThrow(
+                path,
+                key,
+                'both-modified-same-region',
+                baselineHash === undefined
+                  ? `ancestor-missing: refusing to overwrite remote ${path} without baseline`
+                  : `remote-diverged: refusing to overwrite remote ${path} modified since baseline`,
+                { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+              );
+            }
+            const body = await readLocalChecked(local, path, localOk.hash);
+            await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
+            await options.onPathConverged?.(path);
+            done += 1;
+            report(`\u2713 ${path}`);
+            continue;
+          }
+
+          // pull / bidirectional：先看是否单侧改动
+          if (baselineHash !== undefined && localOk.hash === baselineHash) {
+            // 远端单侧改动 → 写本机
+            const beforeBytes = await readLocalChecked(local, path, localOk.hash);
+            const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteOk)).bytes;
+            const afterHash = hashBytes(remoteBytes);
+            await options.onLocalChange?.({
+              path,
+              beforeBytes,
+              beforeHash: localOk.hash,
+              afterHash,
+              source: 'remote',
+              encrypted: sectionEncrypted,
+            });
+            await writeLocal!(item.sectionId, path, remoteBytes, localOk.hash);
+            await options.onPathConverged?.(path);
+            done += 1;
+            report(`\u2713 ${path}`);
+            continue;
+          }
+
+          if (baselineHash !== undefined && remoteInfo.hash === baselineHash) {
+            // 本机单侧改动 → bidirectional 推远端，pull 保留本机
+            if (direction === 'bidirectional') {
+              const body = await readLocalChecked(local, path, localOk.hash);
+              await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
+              await options.onPathConverged?.(path);
+              done += 1;
+              report(`\u2713 ${path}`);
+            } else {
+              done += 1;
+              report(`\u2013 ${path}`);
+            }
+            continue;
+          }
+
+          // 双方都改了或无共同基线 → 有祖先字节才做内容级三方合并，否则按 R-07 显式报冲突
+          const baseBytes =
+            baselineHash !== undefined && options.readBaseBytes !== undefined
+              ? await options.readBaseBytes(path, baselineHash)
+              : null;
+          if (baseBytes === null) {
+            await recordConflictAndThrow(
+              path,
+              key,
+              'both-modified-same-region',
+              baselineHash === undefined
+                ? `ancestor-missing: both local and remote have different versions of ${path}`
+                : `both-modified: local and remote diverged on ${path} without base bytes`,
+              { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+            );
+          }
+
+          const localBytes = await readLocalChecked(local, path, localOk.hash);
+          const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteOk)).bytes;
+          const merged = await mergeObject({ path, base: baseBytes!, local: localBytes, remote: remoteBytes });
+          if (merged.outcome.kind === 'conflict' || merged.outcome.kind === 'unmergeable') {
+            return await recordConflictAndThrow(
+              path,
+              key,
+              merged.outcome.reason,
+              `merge-conflict(${merged.outcome.reason}): ${path}`,
+              { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+            );
+          }
+          if (merged.outcome.kind === 'deleted') {
+            if (removeLocal !== undefined) {
+              await options.onLocalChange?.({
+                path,
+                beforeBytes: localBytes,
+                beforeHash: localOk.hash,
+                source: 'delete',
+                encrypted: sectionEncrypted,
+              });
+              await removeLocal(item.sectionId, path, localOk.hash);
+            }
+            if (direction === 'bidirectional' && provider.capabilities.has('delete')) {
+              await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash });
+            }
+            await options.onPathConverged?.(path);
+            done += 1;
+            report(`\u2713 ${path}`);
+            continue;
+          }
+
+          const mergedBytes = merged.outcome.bytes;
+          const mergedHash = hashBytes(mergedBytes);
+          if (mergedHash !== localOk.hash) {
+            await options.onLocalChange?.({
+              path,
+              beforeBytes: localBytes,
+              beforeHash: localOk.hash,
+              afterHash: mergedHash,
+              source: 'merge',
+              encrypted: sectionEncrypted,
+            });
+            await writeLocal!(item.sectionId, path, mergedBytes, localOk.hash);
+          }
+          if (direction === 'bidirectional' && mergedHash !== remoteInfo.hash) {
+            await writeGuarded(provider, key, mergedBytes, { kind: 'hash', hash: remoteInfo.hash });
+          }
+          await options.onPathConverged?.(path);
           done += 1;
-          report(`\u2713 ${entry.path}`);
+          report(`\u2713 ${path}`);
         } catch (error) {
           // 失败对象也计入 done（它是「处理过」的），并先留一行 ✗ 再抛 —— 用户要看到卡在哪个对象。
           done += 1;
           const code = error instanceof SyncTransportError ? (error.code ?? error.kind) : 'write-failed';
-          report(`\u2717 ${entry.path} \u2014 ${code}`);
+          report(`\u2717 ${path} \u2014 ${code}`);
           throw error;
         }
       }
@@ -227,9 +594,160 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
 export interface AdapterSectionSourceOptions {
   readonly adapters: readonly ConfigAdapter<unknown>[];
   readonly host: HostContext;
+  /** 活取扫描作用域（与 dashboard/diff 共用 `includeItems` 白名单）。 */
+  readonly scope?: ScanScopeProvider;
   /** 缺省 `local-device`（清单里的设备身份，不参与内容判定）。 */
   readonly deviceId?: DeviceId;
   readonly now?: () => number;
+}
+
+function assertSafeRelativePath(path: ObjectPath): void {
+  if (
+    path === ''
+    || path.startsWith('/')
+    || path.startsWith('\\')
+    || /^[A-Za-z]:/.test(path)
+    || path.split(/[\\/]/).some((seg) => seg === '..' || seg === '.')
+  ) {
+    throw new SyncTransportError(`unsafe local object path: ${path}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'unsafe-object-path',
+    });
+  }
+}
+
+function buildJsonImportContext(host: HostContext, section: SectionId, data: unknown): ImportContext {
+  const sectionsRecord = Object.fromEntries(
+    SECTION_IDS.map((id) => [id, id === section]),
+  ) as Record<SectionId, boolean>;
+  const platform: Manifest['source']['platform'] =
+    host.platform === 'win32' || host.platform === 'darwin' || host.platform === 'linux'
+      ? host.platform
+      : 'linux';
+  const manifest: Manifest = {
+    schemaVersion: 1,
+    exporter: { name: 'dsh-config-manager', version: '2.0.0' },
+    source: { dshVersion: host.dshVersion ?? '0.0.0', platform, arch: process.arch },
+    exportedAt: new Date().toISOString(),
+    sourceHome: host.homeDir,
+    sections: sectionsRecord,
+    security: { containsSecrets: false, encrypted: false, encryption: null },
+  };
+  return {
+    manifest,
+    targetPlatform: host.platform,
+    target: host,
+    sections: new Map<SectionId, unknown>([[section, data]]),
+    pathMappings: [],
+    resolutions: {},
+    secretInputs: {},
+    log: createLogger({ level: 'error' }),
+    msg: (key: string) => key,
+  };
+}
+
+async function applyJsonSectionPayload(
+  adapter: ConfigAdapter<unknown>,
+  host: HostContext,
+  section: SectionId,
+  body: Uint8Array,
+  expectedHash: ContentHash | null,
+): Promise<void> {
+  // 写前条件复核：重新导出本机该分区，验证 hash 与 expectedHash 一致
+  const currentExported = await adapter.export(host, { includeSecrets: false });
+  const currentHash = currentExported.data === undefined ? null : hashBytes(canonicalJsonBytes(currentExported.data));
+  if (expectedHash !== currentHash) {
+    throw providerConflict('local', jsonPathOf(section) ?? section, `local section ${section} changed before write`);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(body));
+  } catch (error) {
+    throw new SyncTransportError(`invalid JSON payload for ${section}: ${error instanceof Error ? error.message : String(error)}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'invalid-json-payload',
+    });
+  }
+
+  const validation = await adapter.validate(parsed);
+  if (!validation.valid) {
+    const details = validation.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ');
+    throw new SyncTransportError(`validation failed for ${section}: ${details}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'json-validation-failed',
+    });
+  }
+
+  const importCtx = buildJsonImportContext(host, section, parsed);
+  const items: PlanItem[] = await adapter.analyzeImport(parsed, importCtx);
+  const errorItems = items.filter((planItem) => planItem.kind === 'Error');
+  if (errorItems.length > 0) {
+    const details = errorItems.map((entry) => `${entry.id}: ${entry.description}`).join('; ');
+    throw new SyncTransportError(`plan errors for ${section}: ${details}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'json-plan-error',
+    });
+  }
+
+  const appliedIds = new Set<string>();
+  const rollbackApplied = async (): Promise<void> => {
+    if (appliedIds.size === 0 || currentExported.data === undefined) return;
+    try {
+      const rollbackCtx = buildJsonImportContext(host, section, currentExported.data);
+      const rollbackItems = await adapter.analyzeImport(currentExported.data, rollbackCtx);
+      for (const rbItem of rollbackItems) {
+        if (!appliedIds.has(rbItem.id)) continue;
+        if (rbItem.kind === 'Skip' || rbItem.kind === 'Error' || rbItem.kind === 'MissingDependency') continue;
+        if (rbItem.kind === 'Conflict') rollbackCtx.resolutions[rbItem.id] = 'useImported';
+        await adapter.applyItem(rbItem, rollbackCtx).catch(() => undefined);
+      }
+      if (adapter.finalizeApply !== undefined) {
+        await adapter.finalizeApply(rollbackCtx).catch(() => undefined);
+      }
+    } catch {
+      // 尽力回滚；原始失败仍由调用方上抛
+    }
+  };
+
+  try {
+    for (const planItem of items) {
+      if (planItem.kind === 'Skip' || planItem.kind === 'MissingDependency') continue;
+      if (planItem.kind === 'Conflict') {
+        importCtx.resolutions[planItem.id] = 'useImported';
+      }
+      const result = await adapter.applyItem(planItem, importCtx);
+      if (!result.ok) {
+        throw new SyncTransportError(`applyItem failed for ${section}/${planItem.id}: ${result.message ?? 'unknown'}`, {
+          kind: 'protocol',
+          retryable: false,
+          code: 'local-apply-failed',
+        });
+      }
+      appliedIds.add(planItem.id);
+      if (result.warning === true) {
+        importCtx.log.warn(`sync-v2 json apply warning (${section}/${planItem.id}): ${result.message ?? 'warning'}`);
+      }
+    }
+    if (adapter.finalizeApply !== undefined) {
+      const finalized = await adapter.finalizeApply(importCtx);
+      const failed = finalized.find((entry) => !entry.ok);
+      if (failed !== undefined) {
+        throw new SyncTransportError(`finalizeApply failed for ${section}: ${failed.message ?? 'unknown'}`, {
+          kind: 'protocol',
+          retryable: false,
+          code: 'local-finalize-failed',
+        });
+      }
+    }
+  } catch (error) {
+    await rollbackApplied();
+    throw error;
+  }
 }
 
 /**
@@ -239,7 +757,13 @@ export interface AdapterSectionSourceOptions {
  * 二次 export 会让「hash 用 A 份、写入用 B 份」——那正是 R-02 要灭的错位。
  */
 export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): LocalSectionSource {
-  const surfaceOf = makeSectionSurfaceOf({ adapters: options.adapters, host: options.host });
+  const surfaceOf = makeSectionSurfaceOf({
+    adapters: options.adapters,
+    host: options.host,
+    ...(options.scope === undefined ? {} : { scope: options.scope }),
+  });
+  const adapterById = new Map<SectionId, ConfigAdapter<unknown>>();
+  for (const adapter of options.adapters) adapterById.set(adapter.id, adapter);
   const deviceId = options.deviceId ?? 'local-device';
 
   return {
@@ -265,11 +789,12 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
         groupId: 'local',
         providerId: 'local',
         surfaceOf: (candidate) => (candidate === section ? cached : undefined),
+        homeBaseOf: resolveSyncV2ObjectBase,
         ...(options.now === undefined ? {} : { now: () => new Date(options.now!()).toISOString() }),
       });
       const result = await scanner.scan({ deviceId, sections: [section] });
 
-      const homeBase = resolveHomeBase(section);
+      const homeBase = resolveSyncV2ObjectBase(section);
       const basePath = homeBase === null || homeBase === undefined ? '' : homeBase.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
       return {
         manifest: result.manifest,
@@ -281,6 +806,48 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
           return base.readBytes(relPath);
         },
       };
+    },
+
+    async writeObject(
+      section: SectionId,
+      path: ObjectPath,
+      body: Uint8Array,
+      expectedHash: ContentHash | null,
+    ): Promise<void> {
+      assertSafeRelativePath(path);
+      if (!isFileSection(section) && jsonPathOf(section) !== null) {
+        const adapter = adapterById.get(section);
+        if (adapter === undefined) {
+          throw unsupportedCapability('local', 'write', `no adapter registered for json section: ${section}`);
+        }
+        await applyJsonSectionPayload(adapter, options.host, section, body, expectedHash);
+        return;
+      }
+
+      const exists = await options.host.fs.exists(path);
+      const currentHash = exists ? hashBytes(new Uint8Array(await options.host.fs.readFile(path))) : null;
+      if (currentHash !== expectedHash) {
+        throw providerConflict('local', path, `local file ${path} changed before write`);
+      }
+      await options.host.fs.writeFile(path, body);
+    },
+
+    async removeObject(
+      section: SectionId,
+      path: ObjectPath,
+      expectedHash: ContentHash,
+    ): Promise<void> {
+      assertSafeRelativePath(path);
+      if (!isFileSection(section)) {
+        throw unsupportedCapability('local', 'delete', `cannot remove whole json section object: ${section}`);
+      }
+      const exists = await options.host.fs.exists(path);
+      if (!exists) return;
+      const currentHash = hashBytes(new Uint8Array(await options.host.fs.readFile(path)));
+      if (currentHash !== expectedHash) {
+        throw providerConflict('local', path, `local file ${path} changed before delete`);
+      }
+      await options.host.fs.remove(path);
     },
   };
 }

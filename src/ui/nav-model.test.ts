@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { NAV_OVERFLOW_EPSILON, navLayout } from './nav-model.ts'
+import { computeNavIndicator, NAV_OVERFLOW_EPSILON, navLayout, resolveNavDirection } from './nav-model.ts'
 
 /** 四个页签的实测宽度（中文：首页 / 产物库 / 同步 / 环境）。 */
 const ZH = [63, 75, 63, 63]
@@ -83,4 +83,41 @@ test('每项都超宽时不会把清单清空', () => {
   const layout = navLayout([500, 500], 300, 60, 2)
   assert.equal(layout.visible.length, 2)
   assert.deepEqual(layout.overflow, [])
+})
+
+test('computeNavIndicator：常规页签居中生成主色短条（约 62% 宽、两侧留呼吸）', () => {
+  const geo = computeNavIndicator(48, 60)
+  assert.deepEqual(geo, { left: 60, width: 37 })
+})
+
+test('computeNavIndicator：窄页签保留最小 16px 短条，极窄页签贴合自身宽不溢出', () => {
+  const narrow = computeNavIndicator(10, 24)
+  assert.ok(narrow !== null && narrow.width <= 24 && narrow.left >= 10)
+  const tiny = computeNavIndicator(4, 12)
+  assert.deepEqual(tiny, { left: 4, width: 12 })
+})
+
+test('computeNavIndicator：非法度量返回 null（不画错位短条）', () => {
+  assert.equal(computeNavIndicator(-1, 60), null)
+  assert.equal(computeNavIndicator(0, 0), null)
+  assert.equal(computeNavIndicator(0, -10), null)
+  assert.equal(computeNavIndicator(Number.NaN, 60), null)
+  assert.equal(computeNavIndicator(0, Number.POSITIVE_INFINITY), null)
+})
+
+test('resolveNavDirection：按有序页签列表判定左右滑动方向', () => {
+  const order = ['home', 'library', 'sync', 'environment']
+  assert.equal(resolveNavDirection('home', 'library', order), 'forward')
+  assert.equal(resolveNavDirection('home', 'environment', order), 'forward')
+  assert.equal(resolveNavDirection('environment', 'sync', order), 'backward')
+  assert.equal(resolveNavDirection('sync', 'home', order), 'backward')
+})
+
+test('resolveNavDirection：首次渲染、同页或未知标识退回 none（不横滑）', () => {
+  const order = ['home', 'library', 'sync', 'environment']
+  assert.equal(resolveNavDirection(null, 'home', order), 'none')
+  assert.equal(resolveNavDirection('library', 'library', order), 'none')
+  assert.equal(resolveNavDirection('unknown', 'home', order), 'none')
+  assert.equal(resolveNavDirection('home', 'unknown', order), 'none')
+  assert.equal(resolveNavDirection('home', 'library', []), 'none')
 })

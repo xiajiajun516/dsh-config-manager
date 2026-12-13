@@ -9,7 +9,7 @@
  * - 3 条 prefix 路由自造围栏（裸 isLoopbackRequest + 自判方法）。
  *
  * 计数口径（三路一致 = 92，勿再照抄旧审计初稿的计数 —— 那是计数口径 overcount）：
- *   路由快照 92 条 ＝ 现行 `endpoint()` 声明 92 条 ＝ 运行期 `buildRoutes()` 85 条 + `src/index.ts` 保留的 7 条。
+ *   路由快照 93 条 ＝ 现行 `endpoint()` 声明 93 条 ＝ 运行期 `buildRoutes()` 86 条 + `src/index.ts` 保留的 7 条。
  * 增删路由后必须同步这段计数、`src/routes/index.ts` 的头注释与 parity 快照清单；`tests/route/route-parity.test.ts`
  * 的「路由计数散文」守卫会拿真实声明数逐条对账（写错即红灯）。
  *
@@ -28,6 +28,7 @@ import { LOOPBACK_ONLY_CODE } from '../core/access-mode.ts'
 import { invalidateEngineLocale } from '../core/engine-locale.ts'
 import { TransactionRecoveryRequiredError } from '../core/phase3-host.ts'
 import { EnvironmentLockUnavailableError } from '../utils/env-lock.ts'
+import { lockCodeOf } from './sync-v2-error-map.ts'
 import { engineMsg } from './messages.ts'
 
 /* --------------------------------------------------------------- 路由形状 */
@@ -144,7 +145,10 @@ export interface MutationLogSink {
 export function writeMutationError(res: ServerResponse, host: MutationLogSink, error: unknown): boolean {
   if (error instanceof EnvironmentLockUnavailableError) {
     host.log.warn(`mutation lock blocked: op=${error.op} reason=${error.reason}${error.detail !== undefined ? ` detail=${error.detail}` : ''}`)
-    writeJsonError(res, 423, error.message, 'mutation-locked')
+    // **逐值下发分类**（SYNC-LOCK-02）：此前这里写死 'mutation-locked'，于是 SAFE MODE / 残留锁 /
+    // 锁不可用全被说成「另一个任务在跑，稍后重试」——那三类等多久都不会好，出口在「事故恢复」。
+    // 响应体仍是 `{error, code}` 两字段、顺序不变；op/reason/detail 仍只进上面这条日志。
+    writeJsonError(res, 423, error.message, lockCodeOf(error.reason))
     return true
   }
   if (error instanceof TransactionRecoveryRequiredError) {

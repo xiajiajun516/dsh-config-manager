@@ -26,6 +26,13 @@
  */
 import { redact } from '../security/redaction.ts'
 import type { DiffHunk } from '../utils/line-diff.ts'
+import { countOf, numberOrNull, redactLines, segmentAvailable } from './rollback-normalize.ts'
+import { splitRollbackPath } from './rollback-path.ts'
+import type { RollbackPathParts } from './rollback-path.ts'
+
+// 路径格式化已下沉到 rollback-path.ts（纯字符串，零 import）；这里按原样再导出，导出面不变。
+export { rollbackPreviewFileLabel, splitRollbackPath } from './rollback-path.ts'
+export type { RollbackPathParts } from './rollback-path.ts'
 
 /* ------------------------------------------------------------ 两态 / 三选一 mode */
 
@@ -255,6 +262,30 @@ export const ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION = 20
  * 数值 = 引擎 ROLLBACK_MAX_GUARDS（两侧必须同步，T17 用例逐句钉住）。
  */
 export const ROLLBACK_MAX_POINTS_GUARDS_TOTAL = 50
+
+/**
+ * 台账保留上限的**生效值**（env-D10）。
+ *
+ * 宿主 `list()` 会回传引擎真实配置（`core/rollback-point.ts` 的 list 把注入过的
+ * `maxRecords / maxRecordsPerSession / maxGuards` 一并带回）；界面此前一律用上面的编译期常量，
+ * 宿主调过上限时用户会按界面上的错数字判断该删哪些点。字段缺失（老宿主 / 未接线）才回落常量。
+ *
+ * `guardsPerSession` 没有对应字段可读 —— 引擎 `list()` 只回传**全局** `maxGuards`，
+ * 每会话 guard 上限仍取常量（两侧同值由 `recovery-locales.test.ts` 的 T17 钉住）。
+ */
+export function rollbackRetentionLimits(list: RollbackListResult | null): {
+  perSession: number
+  total: number
+  guardsPerSession: number
+  guards: number
+} {
+  return {
+    perSession: list?.maxRecordsPerSession ?? ROLLBACK_MAX_POINTS_PER_SESSION,
+    total: list?.maxRecords ?? ROLLBACK_MAX_POINTS_TOTAL,
+    guardsPerSession: ROLLBACK_MAX_POINTS_GUARDS_PER_SESSION,
+    guards: list?.maxGuards ?? ROLLBACK_MAX_POINTS_GUARDS_TOTAL,
+  }
+}
 
 /**
  * 预览不可回退时的原因键（按宿主真实形状分派；**绝不回落 rollback.code.unknown**）。
@@ -705,28 +736,6 @@ export function rollbackEntryVisible(storage: RollbackStorageStatus | null | und
   return storage.rollbackEnabled !== false
 }
 
-/* ------------------------------------------------------------ 内部小工具 */
-
-function countOf(value: RollbackCount | undefined): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return value
-  if (Array.isArray(value)) return value.length
-  return 0
-}
-
-function numberOrNull(value: number | null | undefined): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-/** 路径/事实清单：逐条脱敏（宿主技术细节不得明文上屏）。 */
-function redactLines(values: readonly string[] | undefined): string[] {
-  return (values ?? []).map((line) => redact(line))
-}
-
-/** 段可用性：显式 available/restorable 为 false 才算不可用（缺字段 = 宿主没给否定信号）。 */
-function segmentAvailable(segment: { available?: boolean; restorable?: boolean }): boolean {
-  return segment.available !== false && segment.restorable !== false
-}
-
 /* ------------------------------------------------------------ 列表 → 展示行 */
 
 export interface RollbackSegmentView {
@@ -964,43 +973,6 @@ export interface RollbackPreviewRowView {
  * 「未记录」与「会被删除」是**两件事**：会被删的只有过了安全判据的那一份
  * （`workspace.removals` / `removalsCount`），未记录清单里混着永不删除的 `.git` 等拒删项。
  */
-/**
- * 文件行的**主标签** = 文件名（Cursor「Confirm Undo」式：一眼看是哪几个文件，而不是一屏绝对路径）。
- * 完整路径由组件放进 `title`（悬停可见），**信息一个都不丢**。
- */
-export function rollbackPreviewFileLabel(filePath: string): string {
-  const trimmed = filePath.replace(/[\\/]+$/, '')
-  const at = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
-  return at < 0 ? trimmed : trimmed.slice(at + 1)
-}
-
-/**
- * 文件行的**目录前缀**（弱化色那一段）+ 基名。
- *
- * 为什么必须有它（2026-10-12 用户截图实测）：只显示基名时 `.git/index` / `.git/HEAD` /
- * `.git/COMMIT_EDITMSG` 在屏幕上就是三个孤零零的英文单词，用户第一眼读不出「这是什么、在哪」；
- * 而完整路径又太长会把 ±行数推走。折中 = **目录弱化 + 基名主色 + 完整路径仍在 title**（信息不丢）。
- *
- * 语义（两边界都是刻意的）：
- *  · 路径里没有分隔符（`AGENTS.md` 也在根目录）⇒ `dir === ''` —— 调用方**不画**那一段，
- *    不会出现一颗孤零零的 `/`；
- *  · 尾分隔符一律剥掉（`src/a/` ⇒ dir `src`、base `a`），与 rollbackPreviewFileLabel 同一口径；
- *  · 只在**最后一个**分隔符处切（Windows 盘符 `C:\\a\\b` ⇒ dir `C:\\a`）。
- */
-export interface RollbackPathParts {
-  /** 目录（含尾随分隔符）；根目录文件是空串 */
-  dir: string
-  /** 基名 */
-  base: string
-}
-
-export function splitRollbackPath(filePath: string): RollbackPathParts {
-  const trimmed = filePath.replace(/[\\/]+$/, '')
-  const at = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
-  if (at < 0) return { dir: '', base: trimmed }
-  return { dir: trimmed.slice(0, at + 1), base: trimmed.slice(at + 1) }
-}
-
 /**
  * 预览**汇总**（弹窗顶部那一条）：这次回退到底动多少东西。
  *

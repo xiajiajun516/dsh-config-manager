@@ -16,9 +16,11 @@ import {
   ELAPSED_LABEL_KEYS,
   PHASE_LABEL_KEYS,
   STATE_LABEL_KEYS,
+  STATE_UNREADABLE_TIER_KEYS,
   UNAVAILABLE_REASON_KEYS,
   phaseLabelKey,
   phaseTone,
+  stateUnreadableTier,
   unavailableReasonKey,
 } from './v2-labels.ts'
 import { en as syncEn, zh as syncZh } from '../sync-locales.ts'
@@ -101,4 +103,102 @@ test('三个写动作各自都有按钮字与确认标题/后果说明，且两�
   }
   assertKeysExist(['v2.task.confirm', 'v2.task.failed'], '动作确认与失败提示')
   assert.ok(syncEn['v2.task.failed'].length > 0)
+})
+
+/* ---------------------------------------------- state-unreadable 的 detail 分档（SYNC-DIAG-03） */
+
+/**
+ * 修前 `state-unreadable` 只有一句「本机同步状态读不出来（文件损坏或权限不足）」，
+ * 而超时 / 权限 / 路径不存在 / 未识别是被同一个 reason 包住的四种处境 —— 说成「损坏」会把用户
+ * 推去重装或重建。下面钉住：四档各有自己的键、互不相等、文案里不出现「损坏 / corrupt」。
+ */
+const STATE_UNREADABLE_TIER_CASES = [
+  ['ETIMEDOUT', 'timeout'],
+  ['TIMEOUT', 'timeout'],
+  ['ABORT', 'timeout'],
+  ['ERR_CANCELED', 'timeout'],
+  ['EACCES', 'permission'],
+  ['EPERM', 'permission'],
+  ['ENOENT', 'path'],
+  ['ENOTDIR', 'path'],
+  ['EFBIG', 'unknown'],
+  ['state file: EACCES', 'unknown'],
+] as const
+
+test('SYNC-DIAG-03：detail 的 errno 分成四档，四档各自映射到互不相同的键', () => {
+  const stateKey = UNAVAILABLE_REASON_KEYS['state-unreadable']
+  const seen = new Map<string, string>()
+  for (const [detail, tier] of STATE_UNREADABLE_TIER_CASES) {
+    assert.equal(stateUnreadableTier(detail), tier, 'detail 分档不符: ' + detail)
+    const key = unavailableReasonKey('state-unreadable', detail)
+    assert.equal(key, STATE_UNREADABLE_TIER_KEYS[tier], '键与档不一致: ' + detail)
+    assert.notEqual(key, stateKey, '有 detail 时不得再落到不分档的兜底键: ' + detail)
+    seen.set(tier, key)
+  }
+  // 四档必须四个键：合并成一句就等于又回到「一句话说四种病」的老问题
+  const tierKeys = [...seen.values()]
+  assert.equal(new Set(tierKeys).size, 4, '四档的键必须两两不同: ' + JSON.stringify([...seen]))
+  assert.equal(new Set(Object.values(STATE_UNREADABLE_TIER_KEYS)).size, 4)
+})
+
+test('SYNC-DIAG-03：大小写不敏感，且 detail 允许是纯 code 或 "CODE:xxx" 前缀', () => {
+  assert.equal(unavailableReasonKey('state-unreadable', 'eacces'), 'v2.unavailable.reason.stateUnreadablePermission')
+  assert.equal(unavailableReasonKey('state-unreadable', 'EACCES: state.json'), 'v2.unavailable.reason.stateUnreadablePermission')
+  assert.equal(unavailableReasonKey('state-unreadable', 'enoent /home/u/.dsh/sync-state.json'), 'v2.unavailable.reason.stateUnreadablePath')
+  assert.equal(unavailableReasonKey('state-unreadable', '  ETIMEDOUT  '), 'v2.unavailable.reason.stateUnreadableTimeout')
+  assert.equal(unavailableReasonKey('state-unreadable', 'ERR_CANCELED:aborted'), 'v2.unavailable.reason.stateUnreadableTimeout')
+})
+
+test('SYNC-DIAG-03：无 detail / 空 detail 仍是原键（旧的单参调用行为逐字不变）', () => {
+  const stateKey = UNAVAILABLE_REASON_KEYS['state-unreadable']
+  assert.equal(unavailableReasonKey('state-unreadable'), stateKey)
+  assert.equal(unavailableReasonKey('state-unreadable', undefined), stateKey)
+  assert.equal(unavailableReasonKey('state-unreadable', ''), stateKey)
+  assert.equal(unavailableReasonKey('state-unreadable', '   '), stateKey)
+  assert.equal(stateUnreadableTier(undefined), null)
+  assert.equal(stateUnreadableTier(''), null)
+})
+
+test('SYNC-DIAG-03：非 state-unreadable 的原因码传了 detail 也不受影响', () => {
+  assert.equal(unavailableReasonKey('timeout', 'EACCES'), 'v2.unavailable.reason.timeout')
+  assert.equal(unavailableReasonKey('not-found', 'ENOENT'), 'v2.unavailable.reason.notFound')
+  assert.equal(unavailableReasonKey('engine-not-implemented', 'ETIMEDOUT'), 'v2.unavailable.reason.engineNotImplemented')
+  assert.equal(unavailableReasonKey('weird-code', 'EACCES'), 'v2.unavailable.reason.unknown')
+})
+
+test('SYNC-DIAG-03：四档键在 zh 与 en 字典里都存在且非空', () => {
+  assertKeysExist(Object.values(STATE_UNREADABLE_TIER_KEYS), 'STATE_UNREADABLE_TIER_KEYS')
+  assertKeysExist([UNAVAILABLE_REASON_KEYS['state-unreadable']], 'state-unreadable 兜底键')
+})
+
+test('SYNC-DIAG-03：四档文案里不出现「损坏 / corrupt」，且四句互不相同', () => {
+  const forbidden = ['损坏', 'corrupt']
+  const zhTexts: string[] = []
+  for (const key of Object.values(STATE_UNREADABLE_TIER_KEYS)) {
+    const zh = syncZh[key]
+    const en = syncEn[key]
+    for (const bad of forbidden) {
+      assert.ok(!zh.includes(bad), key + ' 的 zh 文案不得出现「' + bad + '」：' + zh)
+      assert.ok(!en.toLowerCase().includes(bad), key + ' 的 en 文案不得出现「' + bad + '」：' + en)
+    }
+    assert.ok(zh.trim() !== '' && en.trim() !== '')
+    zhTexts.push(zh)
+  }
+  assert.equal(new Set(zhTexts).size, 4, '四档 zh 文案必须互不相同')
+  // 兜底句同样不许断言「损坏」（它现在只说「原因未识别」）
+  const baseZh = syncZh[UNAVAILABLE_REASON_KEYS['state-unreadable']]
+  const baseEn = syncEn[UNAVAILABLE_REASON_KEYS['state-unreadable']]
+  for (const bad of forbidden) {
+    assert.ok(!baseZh.includes(bad), '兜底 zh 文案不得出现「' + bad + '」：' + baseZh)
+    assert.ok(!baseEn.toLowerCase().includes(bad), '兜底 en 文案不得出现「' + bad + '」：' + baseEn)
+  }
+})
+
+test('SYNC-DIAG-03：未识别档带 {code} 占位，其余三档不带（占位只能出现在真的需要 code 的那句）', () => {
+  assert.ok(syncZh[STATE_UNREADABLE_TIER_KEYS.unknown].includes('{code}'), 'unknown 档必须带 {code} 占位')
+  assert.ok(syncEn[STATE_UNREADABLE_TIER_KEYS.unknown].includes('{code}'))
+  for (const tier of ['timeout', 'permission', 'path'] as const) {
+    assert.ok(!syncZh[STATE_UNREADABLE_TIER_KEYS[tier]].includes('{code}'), tier + ' 档不该要 code')
+    assert.ok(!syncEn[STATE_UNREADABLE_TIER_KEYS[tier]].includes('{code}'))
+  }
 })

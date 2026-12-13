@@ -22,11 +22,19 @@ import path from 'node:path';
 
 import { parseJsonSafe, stringifyJsonSafe } from '../utils/json.ts';
 import { atomicWriteFile } from '../utils/atomic-write.ts';
+import { isSectionId, SECTION_IDS } from '../schema/section-registry.ts';
+import type { SectionId } from '../schema/types.ts';
 import { DEFAULT_RETENTION_POLICY, isDefaultRetentionPolicy, validateRetentionPolicy } from './retention-policy.ts';
 import type { RetentionPolicy } from './retention-policy.ts';
 
 export const BACKUP_SCHEDULE_FILE = 'backup-schedule.json';
 export const BACKUP_SCHEDULE_SCHEMA_VERSION = 1;
+export const BACKUP_SESSIONS_LIMIT_MIN = 1;
+export const BACKUP_SESSIONS_LIMIT_MAX = 10000;
+
+/** 定时备份支持按区域细选（includeItems）的分区集合 */
+export type BackupIncludeItemsSection = Extract<SectionId, 'pluginData' | 'pluginAssets'>;
+export type BackupScheduleIncludeItems = Partial<Record<BackupIncludeItemsSection, string[]>>;
 
 /** 定时备份间隔档位（全量备份无需太频繁；默认 24h）。
  *  - '6h' | '12h' | '24h' | '7d'：固定间隔；
@@ -71,6 +79,20 @@ export interface BackupScheduleConfig {
    * 非法值 → 回退缺省（读取宽容，绝不崩——见 readBackupSchedule 的 warning 语义）。
    */
   retention?: RetentionPolicy;
+  /**
+   * 自定义定时备份分区列表；缺省（undefined）= 默认按各 adapter.defaultIncluded 全量推荐导出。
+   * 安全不变量：永不含 `'secrets'`；`'attachments'` 仅在同时包含 `'sessions'` 时有效。
+   */
+  sections?: SectionId[];
+  /**
+   * 勾选 `sessions` 时的最近会话数量上限（正整数 1..10000）；缺省（undefined）= 全部会话。
+   */
+  sessionsLimit?: number;
+  /**
+   * 插件数据分区（`pluginData` / `pluginAssets`）的区域级白名单；
+   * 缺省或对应键缺席 = 备份该分区的全部区域；非空数组 = 仅备份指定的区域单元 id。
+   */
+  includeItems?: BackupScheduleIncludeItems;
   /** 连续失败计数（用于通知判定） */
   consecutiveFailures: number;
   /** 最近一次执行时间（ISO-8601 UTC）；''/undefined = 从未执行 */
@@ -101,6 +123,53 @@ export function parseRetentionPolicy(raw: unknown): RetentionPolicy {
   const parsed = validateRetentionPolicy(raw);
   if (!parsed.ok) return { ...DEFAULT_RETENTION_POLICY };
   return parsed.value;
+}
+
+/** 定时备份是否允许选择该分区：已注册 SectionId 且绝不含 secrets。 */
+export function isSelectableBackupSection(v: unknown): v is SectionId {
+  return isSectionId(v) && v !== 'secrets';
+}
+
+/**
+ * 宽容解析持久化的自定义备份分区（读盘绝不崩）：
+ * - 非数组 / 过滤后为空 → undefined（回退默认推荐导出）；
+ * - 剔除非法值与 `'secrets'`，按 `SECTION_IDS` 顺序去重；
+ * - 若不含 `'sessions'`，自动剥离 `'attachments'`（附件只随会话存在）。
+ */
+export function parseBackupSections(raw: unknown): SectionId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const picked = new Set<SectionId>();
+  for (const item of raw) {
+    if (isSelectableBackupSection(item)) picked.add(item);
+  }
+  if (!picked.has('sessions')) picked.delete('attachments');
+  if (picked.size === 0) return undefined;
+  return SECTION_IDS.filter((id) => picked.has(id));
+}
+
+/** 宽容解析持久化的会话数量上限：仅 1..10000 的整数有效，其余回退 undefined（全部会话）。 */
+export function parseBackupSessionsLimit(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isInteger(raw)) return undefined;
+  if (raw < BACKUP_SESSIONS_LIMIT_MIN || raw > BACKUP_SESSIONS_LIMIT_MAX) return undefined;
+  return raw;
+}
+
+/** 宽容解析持久化的区域级白名单（仅 pluginData / pluginAssets 且对应分区已在 sections 内）。 */
+export function parseBackupIncludeItems(
+  raw: unknown,
+  sections: readonly SectionId[] | undefined,
+): BackupScheduleIncludeItems | undefined {
+  if (sections === undefined || raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: BackupScheduleIncludeItems = {};
+  for (const key of ['pluginData', 'pluginAssets'] as const) {
+    if (!sections.includes(key)) continue;
+    const arr = obj[key];
+    if (!Array.isArray(arr)) continue;
+    const ids = [...new Set(arr.filter((x): x is string => typeof x === 'string' && x.trim() !== ''))];
+    if (ids.length > 0) out[key] = ids;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** 间隔 → ms 换算（固定间隔档；'custom' 无固定周期 → NaN，调用方改用 nextBackupDelayMs） */
@@ -171,6 +240,16 @@ function parsePayload(obj: Record<string, unknown>): BackupScheduleConfig {
   }
   // m-retention：保留策略（缺字段/非法 → 缺省；读取宽容不抛错）
   cfg.retention = parseRetentionPolicy(obj['retention']);
+  const sections = parseBackupSections(obj['sections']);
+  if (sections !== undefined) {
+    cfg.sections = sections;
+    if (sections.includes('sessions')) {
+      const limit = parseBackupSessionsLimit(obj['sessionsLimit']);
+      if (limit !== undefined) cfg.sessionsLimit = limit;
+    }
+    const includeItems = parseBackupIncludeItems(obj['includeItems'], sections);
+    if (includeItems !== undefined) cfg.includeItems = includeItems;
+  }
   if (typeof obj['consecutiveFailures'] === 'number' && Number.isFinite(obj['consecutiveFailures']) && obj['consecutiveFailures'] >= 0) {
     cfg.consecutiveFailures = obj['consecutiveFailures'];
   }
@@ -225,6 +304,17 @@ export async function writeBackupSchedule(dir: string, cfg: BackupScheduleConfig
   // schemaVersion **保持 1 不变**（加可选字段不升版本；升版本会让已存在用户的配置整体回退缺省）。
   if (cfg.retention !== undefined && !isDefaultRetentionPolicy(cfg.retention)) {
     payload['retention'] = cfg.retention;
+  }
+  // 自定义分区：仅在非缺省（用户显式自定义）时写入，默认模式不落键（零 diff 噪音，向后兼容）。
+  const normalizedSections = parseBackupSections(cfg.sections);
+  if (normalizedSections !== undefined) {
+    payload['sections'] = normalizedSections;
+    if (normalizedSections.includes('sessions')) {
+      const normalizedLimit = parseBackupSessionsLimit(cfg.sessionsLimit);
+      if (normalizedLimit !== undefined) payload['sessionsLimit'] = normalizedLimit;
+    }
+    const normalizedItems = parseBackupIncludeItems(cfg.includeItems, normalizedSections);
+    if (normalizedItems !== undefined) payload['includeItems'] = normalizedItems;
   }
   if (cfg.lastRunAt !== undefined && cfg.lastRunAt !== '') payload['lastRunAt'] = cfg.lastRunAt;
   if (cfg.lastRunStatus !== undefined) payload['lastRunStatus'] = cfg.lastRunStatus;

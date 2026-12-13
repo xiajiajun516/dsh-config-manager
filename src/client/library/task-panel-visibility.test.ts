@@ -16,8 +16,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
-const SECTION = fs.readFileSync(path.join(ROOT, 'src', 'client', 'ConfigManagerSection.tsx'), 'utf8')
-const ACTIONS = fs.readFileSync(path.join(ROOT, 'src', 'client', 'library', 'LibraryActions.tsx'), 'utf8')
+const SECTION = [
+  fs.readFileSync(path.join(ROOT, 'src', 'client', 'ConfigManagerSection.tsx'), 'utf8'),
+  fs.readFileSync(path.join(ROOT, 'src', 'client', 'shell', 'use-nav-overflow.ts'), 'utf8'),
+].join('\n')
+const ACTIONS = [
+  fs.readFileSync(path.join(ROOT, 'src', 'client', 'library', 'LibraryActions.tsx'), 'utf8'),
+  fs.readFileSync(path.join(ROOT, 'src', 'client', 'library', 'use-library-actions.ts'), 'utf8'),
+].join('\n')
 const RUN_STORE = fs.readFileSync(path.join(ROOT, 'src', 'client', 'run-store.ts'), 'utf8')
 
 test('流程面板：PanelId 与导航项集合一致（页面枚举里不得有「导航进不去」的中间态）', () => {

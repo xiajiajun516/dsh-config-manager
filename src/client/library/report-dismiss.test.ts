@@ -22,7 +22,9 @@ import { fileURLToPath } from 'node:url'
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 // UI v2：旧的 snapshots 面板已解散，恢复报告改由产物库的动作层以 Modal 呈递 ——
 // 退出入口从「报告块内的按钮」变成「Modal.Footer 的完成按钮」，语义不变（必须显式退出）。
-const PANEL = path.join(ROOT, 'src', 'client', 'library', 'LibraryActions.tsx')
+const PANEL_FILES = ['LibraryActions.tsx', 'use-library-actions.ts']
+  .map((f) => path.join(ROOT, 'src', 'client', 'library', f))
+const readPanel = (): string => PANEL_FILES.map((p) => fs.readFileSync(p, 'utf8')).join('\n')
 // 字典已按页面域拆成 src/client/locales/*.ts（聚合器只剩 import/展开，没有字面量）——守卫跟着扫目录。
 const LOCALES_DIR = path.join(ROOT, 'src', 'client', 'locales')
 
@@ -37,7 +39,7 @@ function stripComments(src: string): string {
 }
 
 // issue #70：下面的窗口按字符数切片，CRLF 会多出 71 个 \r 把锚点挤出窗口 ⇒ 先折 LF。
-const panelSrc = stripComments(fs.readFileSync(PANEL, 'utf8').replace(/\r\n/g, '\n'))
+const panelSrc = stripComments(readPanel().replace(/\r\n/g, '\n'))
 
 test('恢复报告：必须以 Modal 呈递，且退出按钮在 Modal.Footer 里', () => {
   // 锚点 = 恢复报告**自己的 Modal 开标签**。不能按 `report !== null` 定位：
@@ -69,7 +71,7 @@ test('恢复报告：snapshots.reportDone 在 zh / en 两套字典中都必须�
 })
 
 test('issue #70（CRLF 检出）：报告守卫必须与换行风格解耦', () => {
-  const raw = fs.readFileSync(PANEL, 'utf8');
+  const raw = readPanel();
   // 两侧都从归一 LF 的同一份文本派生（否则对已是 CRLF 的输入会得到 \r\r\n → 归一后变双换行）
   const lf = raw.replace(/\r\n?/g, '\n');
   // 剥注释结果必须与换行风格无关（原实现保留 \r，按行切分与定长窗口都会失真）

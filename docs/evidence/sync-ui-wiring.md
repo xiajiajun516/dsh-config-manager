@@ -4,12 +4,25 @@
 > 目的：回答一个具体问题 —— **同步页上每一个能点的东西，后面到底接了什么；哪些点下去没有后端**。与 `sync-v2-audit-ui.md` 的分工：那份判「缺什么能力」，本份判「已有什么接线、断在哪」，可直接用于排期与验收。
 > 方法：`code-investigation` 口径 —— grep 定位 + 定点读；未运行 `npm test` / `npm run build`；未改任何源码；**未在真机上逐个点击**（见 §4）。
 > 证据口径：每条带 `路径:行号`。行号 = 2026-12-04 工作副本（`main`，快照 `refs/agent-checkpoints/20261204-193548-docs-evidence-sync-ui-wiring.md`）。**行号会随重排漂移，复核时按符号名 grep 而不是按行号定位。**
+>
+> **2026-12-11 复核（夜间自主）**：本文件 §3 的「没接」清单已被后续提交推进，**读 §3 前先看这张表**。
+>
+> | 项 | 2026-12-04 判定 | 2026-12-11 实测 | 证据 |
+> | --- | --- | --- | --- |
+> | `v2/diff` | 客户端连方法都没有 | **已接**：`previewDiff()` + SY-10 一屏（`SyncDiffDialog`/`SyncDiffView`） | `sync-api.ts` 的 `previewDiff`、`sync-diff-wiring.test.ts` |
+> | `v2/restore` | 同上 | **已接**：`snapshotObjects()` + `restoreObject()` + SY-12 五步（`SyncRestoreDialog`/`SyncRestoreViews`） | `sync-restore-wiring.test.ts` |
+> | `v2/conflict` | 同上 | **仍空**，路由侧如实回 `capability-missing`（对象级三侧无数据源，F-3 已裁） | `assemble.ts` 文件头、`SyncConflictDetail.tsx` |
+> | `v2/undo` | 引擎缺账本 | **仍空**：`readChangeRecords` 无生产者 ⇒ 端点 `capability-missing`；客户端零方法 | `engine/assemble.ts` 装配注释 |
+> | `SyncApi.pull()` / `applyMerge()` | 有方法、界面零调用 | **方法已删除**（不是「未接」），`mergePreview()` 由主按钮经 `sync-entry.ts` 使用 | 全仓 grep 零命中 |
+> | `v2` 任务三动作 | 半接（缺 executor） | **已接**：`engine/executor.ts` 有生产实现（`groups.ts` 装配），`/sync/v2/run` 由 `runner.ts` 产任务 | `engine/{executor,groups,runner}.ts` |
+>
+> 结论订正：**§3.A 的「后端有路由、客户端连方法都没有」现在只剩 `undo` 与 `conflict` 两条，且都是数据源缺失而非接线活。**
 
 ---
 
 ## 0 结论
 
-**51 个可点项里 45 个已接线，6 个没接。**
+**51 个可点项里 45 个已接线，6 个没接。**（2026-12-04 时点；**2026-12-11 复核后只剩 `v2/undo` 与 `v2/conflict` 两条数据源缺口 —— 见文件顶部复核表**。）
 
 没接的 6 项分四类（§3 详表）：
 

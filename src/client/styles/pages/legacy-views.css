@@ -1,0 +1,503 @@
+/* ==== @section kind=legacy id=legacy-views num=10-13 title=Legacy: 历史 / 关于 / 档案（旧称「过渡页」；**无 Sync、无 Market**） ==== */
+
+/* 组头（§3-8 / 稿 hiGroup）：小标题 + 细线 + 计数。计数是分类不是状态 —— 用灰字，不借四态色。 */
+.historyGroupHead { display: flex; align-items: center; gap: var(--cm-sp-3); margin-bottom: var(--cm-sp-2); }
+.historyGroupTitle { font-size: var(--cm-fs-meta); font-weight: 500; letter-spacing: 0.04em; color: var(--cm-text-2); }
+.historyGroupRule { flex: 1 1 auto; height: 1px; background: var(--cm-line-1); }
+.historyGroupCount { font-size: var(--cm-fs-meta); color: var(--cm-text-3); font-variant-numeric: tabular-nums; }
+
+.historyGroup {
+  margin-bottom: 12px;
+}
+
+/* 最后一组不再留底距：卡片 padding 已经给了 12px，再叠加会看起来「列表被截断」。 */
+.historyGroup:last-child {
+  margin-bottom: 0;
+}
+
+.historyRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  /* 行直接在卡片里（没有内嵌描边滚动盒），所以只留纵向内距 —— 横向内距由卡片 padding 给，
+     再加一层会把时间列推得离卡片边缘两倍远。 */
+  padding: 8px 0;
+  border-bottom: 1px solid var(--cm-line-1);
+  font-size: var(--cm-fs-table);
+}
+
+.historyRow:last-child {
+  border-bottom: none;
+}
+
+.historyRowMain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 迁移历史行：元信息（时间 · 结果 · 分区）一行 + 摘要独占一行（窄面板里摘要不再与元信息抢宽） */
+.historyMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.historySummary {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--cm-text-1);
+}
+
+.historyTime {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  padding-top: 1px;
+}
+
+.historySections {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+/* —— 迁移历史加载骨架（2026-11-14）——
+ * 骨架**复用真实页的容器类**（.statRow / .historyTightCard / .historyControlRow /
+ * .historyGroup / .historyRow / .historyMeta），这里只定义占位条的宽高。
+ * 为什么这么做：旧骨架是独立的 SkeletonTable（3 列 5 行的表格盒），而真实页是
+ * 「徽章行 + 两张单行控件卡 + 分组两行式行卡」—— 两套几何 ⇒ 数据到货时整页重排
+ * （用户反馈「占位动画大小不对、加载后页面形变」）。容器类共用后几何不可能再漂移。 */
+.historySkeletonBadge {
+  flex: none;
+  width: 64px;
+  height: 18px;
+  border-radius: var(--cm-r-2);
+}
+
+.historySkeletonBadgeSm {
+  flex: none;
+  width: 28px;
+  height: 18px;
+  border-radius: var(--cm-r-2);
+}
+
+.historySkeletonLabel {
+  flex: none;
+  width: 96px;
+  height: 11px;
+}
+
+/* 下拉 / 输入框的占位：与 .historySearch 同高（28px）、同圆角，读起来是「一个控件位」 */
+.historySkeletonControl {
+  flex: none;
+  width: 104px;
+  height: 28px;
+  border-radius: var(--cm-r-2);
+}
+
+/* 搜索框位：不吃满整行（真实搜索框 flex:1，但加载态没有「地址/关键词语义」可表达） */
+.historySkeletonSearch {
+  flex: 1 1 120px;
+  min-width: 120px;
+  height: 28px;
+  border-radius: var(--cm-r-2);
+}
+
+/* 按钮位：与 sm 文字按钮同高（26px） */
+.historySkeletonButton {
+  flex: none;
+  width: 68px;
+  height: 26px;
+  border-radius: var(--cm-r-2);
+}
+
+.historySkeletonTime {
+  flex: none;
+  width: 58px;
+  height: 11px;
+}
+
+.historySkeletonSections {
+  flex: none;
+  width: 88px;
+  height: 11px;
+}
+
+.historySkeletonSummary {
+  display: block;
+  width: 78%;
+  height: 11px;
+}
+
+/* 历史页的控件行：第一行「筛什么」（三个维度下拉 + 搜索框），第二行「拿到之后做什么」。
+   不用 .actionRow 的理由是它 margin 0 0 10px，两行时会多出一段不均匀的空隙。 */
+.historyControlRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.historyControlRowEnd {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0 0;
+}
+
+/* 策略卡 / 过滤卡：单行控件的卡，纵向内距比通用 .card 收一档（设计稿 10px）。 */
+.historyTightCard {
+  padding: 10px 12px;
+}
+
+/* 搜索框：统一对齐全局搜索（.paletteSearchBar）的无框底线样式 ——
+   聚焦时底线与左侧图标同步亮起主色，内层 input 压掉全局焦点外框，避免双层蓝框。 */
+.historySearch, .searchRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 120px;
+  height: 28px;
+  padding: 0 4px;
+  border: none;
+  border-bottom: 1px solid var(--cm-line-1);
+  border-radius: 0;
+  background: transparent;
+  color: var(--cm-text-3);
+  transition:
+    border-color var(--cm-motion-fast) var(--cm-motion-ease),
+    color var(--cm-motion-fast) var(--cm-motion-ease);
+}
+
+.historySearch:focus-within, .searchRow:focus-within {
+  border-bottom-color: var(--cm-accent);
+  color: var(--cm-accent);
+}
+
+.historySearchInput, .searchRowInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+}
+
+.section .historySearchInput:focus-visible,
+.section .searchRowInput:focus-visible {
+  outline: none;
+}
+
+.historySearchInput::placeholder, .searchRowInput::placeholder {
+  color: var(--cm-text-3);
+}
+
+.profileRow {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  /* 行距由父级 .snapshotList 的 gap 统一给：此处再写 margin-bottom 会双计成 16px（规格 8px）。 */
+  padding: 10px 14px;
+}
+
+.profileRow[data-selected] {
+  border-color: var(--cm-accent);
+  background: color-mix(in srgb, var(--cm-accent) 7%, transparent);
+}
+
+.profileRowHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--cm-fs-table);
+}
+
+.profileRowMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 档案行信息区按钮重置（透明、左对齐）+ 两行结构：
+   第一行 = 档案名 + 徽章组，第二行 = 计数摘要（完整清单只在详情弹窗里展开 ——
+   行内铺开 13 个包名会把元信息挤成窄列，实测回归）。 */
+button.profileRowMain {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--cm-text-1);
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* 第一行：名字 + 徽章组（名字过长省略，徽章不压缩） */
+.profileRowTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.profileRowName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 第二行：计数摘要（层数 / patch 条目 / 依赖数 / node_modules / patchReload / 更新时间） */
+.profileRowMeta {
+  display: block;
+  max-width: 100%;
+  font-size: var(--cm-fs-meta);
+  font-weight: 400;
+  color: var(--cm-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 详情弹窗内的清单（bundle 层 / 依赖）：逐行、等宽、可缩 */
+.detailLines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--cm-fs-meta);
+  min-width: 0;
+}
+
+button.profileRowMain:hover {
+  color: var(--cm-accent);
+}
+
+/* 档案列表表头行（标题 + 统计 + 刷新）：与档案行同宽，标题不占满整行 */
+.listHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.listHeaderRow .groupLabel {
+  margin-bottom: 0;
+}
+
+.listHeaderRow .cellMeta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 档案行内的徽章组（当前运行 / 运行中实例 / 形态 / 损坏）：不收缩、不与档案名抢宽 */
+.badgeRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+/* 档案行内的操作按钮组：与主行同排，去掉 .actionRow 的块级外边距 */
+.actionRow[data-inline] {
+  margin: 0;
+  flex: none;
+}
+
+.aboutLinkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 作者名外链（AboutPanel）：该组件一直在引用本类，但此前从未定义 ——
+   作者名因此落回浏览器默认 <a> 样式（下划线 + 字号/行高与相邻标签不一致）。 */
+.aboutAuthor {
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+  color: var(--cm-accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.aboutAuthor:hover {
+  text-decoration: underline;
+}
+
+.aboutAuthor:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+  border-radius: var(--cm-r-1);
+}
+
+/* —— 更新日志（ReleaseBody 结构化 Markdown 块 / ReleaseNotesDialog 卡片流） ——
+   2026-11（tech-debt #11）：此前这些样式全写在组件的 style={{…}} 里（11 处裸 var(--dsw-*) +
+   一排字面量 px），CSS 侧的 token/scale 守卫完全看不见。现在逐条迁到类，
+   颜色只走 --cm-text-* / --cm-line-*，字号只走 --cm-fs-*，间距只取 9 档。 */
+.releaseBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-3);
+  font-size: var(--cm-fs-title);
+  line-height: 1.5;
+  color: var(--cm-text-1);
+}
+
+/* 标题层级：块级 Markdown 的 h1/h2/h3 —— 只有边距与一级标题的字号差，
+   其余层级共用一条规则（三级标题层级再细分就是给 changelog 做排版了，不值得）。 */
+.releaseHeading {
+  margin-top: var(--cm-sp-4);
+  margin-bottom: var(--cm-sp-2);
+  font-weight: 600;
+  color: var(--cm-text-1);
+}
+
+.releaseHeading[data-level='1'] {
+  margin-top: var(--cm-sp-6);
+}
+
+/* 列表项：项目符号列 + 正文列（flex，符号不参与折行） */
+.releaseListItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cm-sp-3);
+  padding-left: var(--cm-sp-2);
+}
+
+.releaseBullet {
+  color: var(--cm-text-3);
+  user-select: none;
+}
+
+.releaseItemBody {
+  flex: 1;
+}
+
+/* 引用块：左侧 3px 竖线（发丝线用 3px 是为了在淡色下仍可辨，--cm-line-1 已是最浅档） */
+.releaseQuote {
+  border-left: 3px solid var(--cm-line-1);
+  padding-left: var(--cm-sp-4);
+  color: var(--cm-text-2);
+  font-style: italic;
+}
+
+/* 代码块：复用 .cliCommand（等宽 + 折行），这里只补块级留白与表格档字号 */
+.releaseCode {
+  margin: var(--cm-sp-2) 0;
+  padding: var(--cm-sp-4);
+  font-size: var(--cm-fs-table);
+}
+
+/* 分隔线：Markdown 的 --- 是「段落级断点」，不承担信息 */
+.releaseRule {
+  margin: var(--cm-sp-4) 0;
+  border-bottom: 1px solid var(--cm-line-2);
+}
+
+.releaseEmpty {
+  color: var(--cm-text-3);
+  font-style: italic;
+}
+
+/* 版本卡片流（ReleaseNotesDialog）：卡片 = 表面 + 描边 + 12px 内距 */
+.releaseCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-sp-4);
+  padding: var(--cm-sp-6);
+  background: var(--cm-surface-1);
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-2);
+}
+
+.releaseCardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--cm-sp-4);
+  flex-wrap: wrap;
+}
+
+.releaseTitleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-4);
+  flex-wrap: wrap;
+}
+
+.releaseTitle {
+  font-size: var(--cm-fs-title);
+  font-weight: 600;
+  color: var(--cm-text-1);
+}
+
+.releaseDate {
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-3);
+}
+
+.releaseNotesEmpty {
+  padding: var(--cm-sp-9) 0;
+  text-align: center;
+  color: var(--cm-text-2);
+}
+
+.releaseNotesLoadingMore {
+  display: flex;
+  justify-content: center;
+  padding: var(--cm-sp-6) 0;
+}
+
+.releaseNotesAllLoaded {
+  padding: var(--cm-sp-4) 0;
+  text-align: center;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-3);
+}
+
+/* 底部操作条：沿用 .actionRow，只补与正文区的分隔与内距 */
+.releaseNotesFoot {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cm-sp-4);
+  border-top: 1px solid var(--cm-line-1);
+  padding: var(--cm-sp-5) var(--cm-sp-8) var(--cm-sp-7);
+}
+
+.releaseNotesFootActions {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-4);
+}
+
+.consultDimension {
+  padding: 6px 0;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  font-size: var(--cm-fs-table);
+}
+
+.consultDimension:last-child {
+  border-bottom: none;
+}
+
+.severityError {
+  color: var(--cm-error);
+  font-weight: 600;
+}

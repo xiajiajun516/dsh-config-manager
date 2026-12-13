@@ -27,20 +27,23 @@ import { Component, Fragment, createElement, useCallback, useEffect, useMemo, us
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { TranslateNS } from '../client-types.ts'
 import type { RollbackPointPort } from '../../ui/rollback-view.ts'
-import { CopyStateIcon, RefreshIcon } from '../common/Icon.tsx'
-import { isRollbackEntryEnabled, subscribeRollbackEntryEnabled } from '../recovery/rollback-enabled.ts'
-import { copyTextToClipboard } from '../common/clipboard.ts'
+import { CopyStateIcon, RefreshIcon } from '../common/primitives/Icon.tsx'
+import { isRollbackEntryEnabled, subscribeRollbackEntryEnabled } from '../rollback/rollback-enabled.ts'
+import { copyTextToClipboard } from '../common/infra/clipboard.ts'
 import { RollbackReviewDialog } from './RollbackReviewDialog.tsx'
 import type { RollbackDiffOpenResult } from './rollback-diff-tab.ts'
 import {
   buildChatEntrySafeRow,
   buildChatEntryView,
   chatEntryButtonState,
+  chatEntryRollbackSlot,
+  formatChatEntryClock,
   projectChatEntryTextWithHost,
   chatEntryTurnPhase,
   planChatEntryAttachments,
   lookupPointForTurn,
   rawBlockText,
+  readChatEntryNodeData,
   CHAT_ENTRY_WARN_PREFIX,
   CHAT_USER_CONTENT_FACTORY,
   type ChatEntryBubbleView,
@@ -49,10 +52,10 @@ import {
   type ChatPointLookup,
 } from './chat-entry-view.ts'
 import { ChatPointWindowController, type ChatPointWindowState } from './chat-point-window.ts'
-import { hostFileTypeIcon, hostIcon, hostUserTextProjector } from '../common/host-primitives.ts'
-import type { ArchiveOutcome } from './rollback-entry-view.ts'
-import type { ChildOpenState } from './rollback-entry-view.ts'
-import type { RollbackFileIconRenderer } from './RollbackFileIcon.tsx'
+import { hostFileTypeIcon, hostIcon, hostUserTextProjector } from '../common/primitives/host-primitives.ts'
+import type { ArchiveOutcome } from '../rollback/rollback-entry-view.ts'
+import type { ChildOpenState } from '../rollback/rollback-entry-view.ts'
+import type { RollbackFileIconRenderer } from '../rollback/RollbackFileIcon.tsx'
 // 槽位契约的类型镜像（SlotMap 的 conversation.chat.node entry），见该文件头部说明。
 import type {} from './chat-slots.ts'
 import css from '../config-manager.module.css'
@@ -340,6 +343,8 @@ function ChatEntryBody({ node, sessionId, openFile, openSkill, renderMessageImag
     openSkill,
   })
   const reasonKey = button.kind === 'disabled' ? button.key : null
+  /** ↺ 槽的形态（C-1 定稿）：`hidden` = 已证实没有可回退的点，只剩复制 */
+  const rollbackSlot = chatEntryRollbackSlot(button)
 
   /**
    * **自绘气泡**（= 0.2.1 之前那条路径，style 与宿主 .userStack/.bubble 逐条对齐见本文件头注释）。
@@ -436,8 +441,10 @@ function ChatEntryBody({ node, sessionId, openFile, openSkill, renderMessageImag
           <button
             type="button"
             className={css.chatActionBtn}
-            disabled={button.kind !== 'enabled'}
-            aria-label={t('chat.entry.label')}
+            disabled={rollbackSlot !== 'enabled'}
+            /* 原因两处都要有（稿的 caption 位置）：悬停读 title、读屏读 aria-label ——
+               置灰而不说原因，用户只会反复点一颗点不动的按钮 */
+            aria-label={reasonKey === null ? t('chat.entry.label') : t(reasonKey as 'chat.entry.disabled.noTurn')}
             title={reasonKey === null ? t('chat.entry.label') : t(reasonKey as 'chat.entry.disabled.noTurn')}
             onClick={openDialog}
             /* 只读判据（零样式、零文案）：重试窗口开着时置位 —— 排障时一眼看出「正在读取」是暂态还是终态 */
@@ -518,13 +525,24 @@ export class ChatEntryErrorBoundary extends Component<ChatEntryBoundaryProps, Ch
     if (!this.state.failed) return this.props.children
     const text = this.state.row === null ? '' : this.state.row.text
     const names = this.state.row === null ? [] : this.state.row.fileNames
+    /**
+     * 稿 fallback 态（C-1 第六屏）：动作行**只留「时刻 + 复制」**，↺ 不出现 —— 这里已经证伪了
+     * 整条渲染路径，再去谈「有没有回退点」没有意义。时刻从节点 data.time 现算（不依赖已崩的投影），
+     * 读不到就整段不显示（与正常路径同一口径）。
+     */
+    const clock = formatChatEntryClock(readChatEntryNodeData(this.props.node).time)
     return (
-      <div
-        className={`${css.chatEntryScope} ${css.chatEntryRow} ${css.chatBubble} ${css.chatFallbackBubble}`}
-        data-chat-entry-fallback=""
-      >
-        <span className={css.chatBubbleText}>{text}</span>
-        {names.length > 0 && <span className={css.chatFileMeta}>{names.join(' / ')}</span>}
+      <div className={css.chatEntryScope}>
+        <div className={css.chatEntryRow}>
+          <div className={`${css.chatBubble} ${css.chatFallbackBubble}`} data-chat-entry-fallback="">
+            <span className={css.chatBubbleText}>{text}</span>
+            {names.length > 0 && <span className={css.chatFileMeta}>{names.join(' / ')}</span>}
+          </div>
+          <div className={css.chatEntryActions}>
+            {clock !== null && <span className={css.chatEntryTime}>{clock}</span>}
+            <ChatEntryCopyAction text={text} t={this.props.t} />
+          </div>
+        </div>
       </div>
     )
   }

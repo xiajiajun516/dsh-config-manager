@@ -25,5 +25,7 @@
   // AGENTS.md 不进本工具面：它有 ≤28 KiB 硬预算（scripts/check-agents-budget.mjs），
   // markdownlint 的「标题后加空行」会把它挤爆（实测 +10 B 即超限）；它的排版由预算脚本单独钉。
   // CHANGELOG.md 是历史记录（与 check-doc-paths 的既有豁免一致）：只追加、不重排旧条目。
-  "ignores": ["node_modules/**", "outputs/**", ".tmp/**", ".qa/**", "docs/archive/**", "AGENTS.md", "CHANGELOG.md"]
+  // docs/plans/**/audit/out/** 是 UI 重建审计脚本的**生成产物**（每次跑重写，含大量自动表格与
+  // 裸列表）：它不是文档，排版不归本守卫管；已在 .gitignore 中排除入库。
+  "ignores": ["node_modules/**", "outputs/**", ".tmp/**", ".qa/**", "docs/archive/**", "AGENTS.md", "CHANGELOG.md", "docs/plans/**/audit/out/**"]
 }

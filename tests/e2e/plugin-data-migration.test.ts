@@ -342,9 +342,16 @@ test('E2E 6：真盘父子扣除 + manifest.areas[] + report.diagnostics（含�
           name: 'dsh-tree',
           dsh: {
             dataDirs: [
-              { path: '.dsh-tree', id: 'root', role: 'config', exculde: ['tmp'] },
-              { path: 'media/assets', parent: 'root', role: 'assets' },
-              { path: 'cache', parent: 'root', role: 'cache' },
+              {
+                path: '.dsh-tree',
+                id: 'root',
+                role: 'config',
+                exculde: ['tmp'],
+                children: [
+                  { path: 'media/assets', role: 'assets' },
+                  { path: 'cache', role: 'cache' },
+                ],
+              },
             ],
           },
         }),
@@ -360,8 +367,8 @@ test('E2E 6：真盘父子扣除 + manifest.areas[] + report.diagnostics（含�
 
     const zip = path.join(root, 'e2e6-dedup.zip');
     const dedupAdapters = [
-      new PluginDataAdapter('pluginData', { env: {}, ownerDeduction: true }),
-      new PluginDataAdapter('pluginAssets', { env: {}, ownerDeduction: true }),
+      new PluginDataAdapter('pluginData', { env: {} }),
+      new PluginDataAdapter('pluginAssets', { env: {} }),
     ];
     const exported = await new Exporter({ ctx: diskCtx(homeA), adapters: dedupAdapters }).export({
       includeSecrets: false,
@@ -505,13 +512,13 @@ test('E2E 9：真盘 25 条声明告警溢出展示 +5，且同文件经 runDoct
       { positionals: [pkgPath], json: true },
       { log: (s) => outLines.push(s), error: () => undefined },
     );
-    assert.equal(code, 0, '只有 pattern 警告（无 drop）时 doctor 退出码为 0');
+    assert.equal(code, 1, '离线 doctor 对非法 exclude 模式严格报 error（退出码 1）');
     const doc = JSON.parse(outLines.join('\n')) as DoctorReport;
     assert.equal(doc.validAreas, 1);
-    assert.equal(doc.issues.length, 20);
+    assert.equal(doc.issues.length, 25);
     assert.equal(doc.issues[0]?.index, 1);
     assert.equal(doc.issues[0]?.field, 'exclude');
-    assert.equal(doc.issues[0]?.code, 'pattern-ignored');
+    assert.equal(doc.issues[0]?.code, 'declaration.pattern-ignored');
     assert.ok(doc.issues[0]!.fix.length > 0);
   });
 });

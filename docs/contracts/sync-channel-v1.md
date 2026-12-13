@@ -477,3 +477,83 @@ push 被前置检查拒绝或上传失败时，**基线字段与远端都零变�
 - **不阻止推送**：窄化是用户的显式意图，只要求如实报数（与 G-35 的「沿不了才拒」不同）。
 - **文案归属**：push 报告走 `warnings`；预览只给结构化字段，界面文案由 UI 从该字段生成（`syncflow.pushDroppedRemote`），
   同一事实不在 `message` 里再说一遍。
+
+## 8. 插件数据分区（`pluginData`）：归档形态与收录面
+
+> **状态分两截**：§8.1–§8.4 是**已落地**的离线形态（HEAD `c93ba609`），可当契约读；
+> §8.5 是**已裁定但尚未实现**的同步侧口径，代码今天**不支持**它（判据见该节）。
+
+### 8.1 归档条目命名（已落地）
+
+分区元数据：`payload.kind = 'files'`、`filePrefix = 'plugin-data/'`（`src/schema/section-registry.ts:399`）。
+条目名在 `filePrefix` 之后**再带一段 root**：
+
+```text
+plugin-data/<root>/<relPath>/<file>
+root ∈ { osHome, dshHome }
+```
+
+**为什么要 root 段**：区域身份是 `root + relPath` —— `osHome` 是系统主目录拼接、`dshHome` 是 `$DSH_HOME`，
+两个根下的同名 `relPath` 是**两个不同区域**。只写 `plugin-data/<relPath>/…` 会让它们在包内撞名。
+实现见 `src/core/backup-plan.ts:516-545`（归档名 = `filePrefix` + `area.root` + `/` + 相对该 root 的路径，拼在 `:538`）。
+
+`absolute` 根（`allowOutsideHome` 解析到主目录外）**不进离线归档**：这个 root 在包内没有可重建语义
+（目标机的绝对路径不是「按主目录推出来」的），离线侧跳过并告警（§8.2）。
+
+**实测锚点**：`src/core/plugin-data-offline.test.ts:54-68` —— 两个 home 下同名 `.demo/data` 产出
+`plugin-data/osHome/.demo/data/a.json` 与 `plugin-data/dshHome/...` 两条互不覆盖的条目；同用例断言
+`included` 里带 `pluginData`（即 `manifest.sections.pluginData=true`）。
+
+### 8.2 收录面的三条边界（已落地）
+
+区域表**不是手抄的静态清单**：它来自「已安装插件 `package.json` 的 `dsh.dataDirs` 自述声明」，
+扫描器只有一份实现 —— `src/core/plugin-data-declared.ts:131` 的 `scanDeclaredDataSourcesVia(read, profile)`；
+GUI 走 `:123` 的 `ctx.fs` 包装，离线 CLI 直接传 `node:fs/promises`。两侧因此**不会因为「谁抄了一份表」而漂移**
+（CLI 的硬约束是绝不 import DSH 门面，抽端口正是为了避开抄表）。
+
+离线解析区域时按三条边界处理，且**逐区域告警、不静默**（`src/core/backup-plan.ts:391-427`）：
+
+| 边界 | 行为 | 告警键 |
+|---|---|---|
+| 根是 `absolute` | 不收该区域 | `core.backupPlan.pluginDataAbsoluteSkipped` |
+| 声明了 `envOverrides`，且该环境变量确实被设置（非空） | 不收该区域（位置由环境决定，离线不复现） | `core.backupPlan.pluginDataEnvOverridden` |
+| 声明本身非法（形状 / 协议版本 / 保留前缀 / 重复 id … 见 `adapter.pluginDataDropReason.*`） | 只丢那一条声明，同一插件的其它区域照收 | `core.backupPlan.pluginDataDropped` |
+
+区域内部还有一层同口径筛选：保留内部路径与 `isSensitivePluginFile` 命中的文件
+（凭据 / 私钥 / `dsh-ssh.json` 等）即便区域被显式选中也不收（`src/core/backup-plan.ts:529`，
+判据定义在 `:155`）。
+
+### 8.3 GUI 与 CLI 的收录面差异（已落地，故意如此）
+
+| 面 | `absolute` 区域 | 被 `envOverrides` 覆盖的区域 | 代码依据 |
+|---|---|---|---|
+| GUI（导出 / 导入 / 体检） | **收**（按区域取受限门面 `ctx.absoluteFsOf`，另做符号链接 / junction 逃逸校验） | **收**（按环境变量值重定位后再读） | `src/adapters/plugin-data.ts:375`、`:1326-1345` |
+| 离线 CLI（`dcm backup`） | **跳过 + 告警** | **跳过 + 告警** | `src/core/backup-plan.ts:409-422` |
+
+差异的成因不是「忘了做」，而是位置解析（绝对路径授权、环境变量归一化）住在 adapter 里、要读 `HostContext`；
+离线侧不复现它，只如实报「这块没带」。同一条边界在别处还有两个同族事实：`pluginAssets` 仍只走 GUI、
+`extras` 同样不进离线（`OFFLINE_EXCLUDED_SECTIONS`，`src/core/backup-plan.ts:92`）。
+
+### 8.4 离线 CLI 的参数（已落地）
+
+| 参数 | 语义 | 判据 |
+|---|---|---|
+| `--sections pluginData` | 收该 profile 的**全部**声明区域（`pluginData` 已在 `OPT_IN_BACKUP_SECTIONS`，`src/core/backup-plan.ts:73`） | `src/core/plugin-data-offline.test.ts:48-52` |
+| `--include-items pluginData:<relPath>` | 区域级白名单（逗号分隔）；裸 `relPath` 自动补 `pluginData:` 前缀；**只到区域、不到文件** | `src/cli/index.ts:1368-1374` |
+| 键形非法（含冒号但不以 `pluginData:` 开头） | **参数解析期**就拒，不留到收集阶段 | `src/cli/index.ts:415-417` |
+| `--profile <name>` | 决定读哪个档案装的插件（缺省 `web`）；backup 自 `c93ba609` 起接受 | `src/cli/index.ts:161` |
+
+### 8.5 同步侧口径（规划中，当前不支持）
+
+> `pluginData.syncOptIn` 今天仍是 `'off'`（`src/schema/section-registry.ts:406`），
+> 因此 `buildSyncSectionCatalog` 的 `portable ∪ OPT_IN_SYNC_SECTIONS` 不含它（`src/schema/section-catalog.ts:46`），
+> 同步设置页也就没有这一行。下列语义是用户已裁定的目标，**不是已实现行为**。
+
+1. **白名单键形与粒度沿用备份那一套**（`pluginData:<relPath>`），但同步侧**存自己的一份副本**
+   （新字段 `pluginDataInclude`）；首启从备份的 `includeItems.pluginData` 复制一次，之后两份互不影响。
+2. **自动同步不带** `pluginData`（与 `sessions` 同档：只有用户显式勾选的手动同步才带）。
+3. **勾掉某个区域时远端那份保留**，不新增任何删除语义（删除只走既有「跟随远端删除」开关）。
+4. **单包 64 MiB 硬上限**：超限**报码**，不静默截断、不静默跳过。
+5. **区域内容不做三方合并**：按区域**整块哈希**，冲突只能整区域取舍（保留本机 / 用远端），没有文件级裁决。
+
+落地后的实测与复跑记录进 `docs/evidence/plugin-data-sync.md`；在那之前不要把本节当成「已支持」引用。

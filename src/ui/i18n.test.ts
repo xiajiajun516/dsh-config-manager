@@ -29,7 +29,7 @@ import {
   openStream,
   REQUEST_TIMEOUT_MS,
   timeoutMessage,
-} from '../client/common/http.ts';
+} from '../client/common/infra/http.ts';
 
 const enT = makeUiT('en');
 

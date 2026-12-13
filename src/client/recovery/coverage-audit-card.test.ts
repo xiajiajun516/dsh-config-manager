@@ -18,6 +18,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs';
 
 const CARD_PATH = 'src/client/recovery/CoverageAuditCard.tsx';
 const PANEL_PATH = 'src/client/recovery/RecoveryPanel.tsx';
@@ -25,7 +26,7 @@ const CSS_PATH = 'src/client/config-manager.module.css';
 
 const CARD = readFileSync(CARD_PATH, 'utf8');
 const PANEL = readFileSync(PANEL_PATH, 'utf8');
-const CSS = readFileSync(CSS_PATH, 'utf8');
+const CSS = loadBundledCss(CSS_PATH);
 
 /**
  * 卡片**组件体**（去掉文件头注释与 import）：顺序类断言只在这个窗口里找，
@@ -112,13 +113,11 @@ test('S8 失败口径：业务码走既有字典键，传输错误走 ErrorBanne
   assert.ok(CARD.includes('setReport(null)'), '失败必须清掉旧报告（不许把上一次数据挂在失败横幅下）');
 });
 
-test('S8 挂载位置：磁盘占用之后、会话体检之前，props 与 DiskUsageCard 同构', () => {
-  const disk = PANEL.indexOf('<DiskUsageCard api={props.diskApi} />');
-  const coverage = PANEL.indexOf('<CoverageAuditCard api={props.diskApi} />');
-  const sessions = PANEL.indexOf('<SessionHealthCard ');
-  assert.ok(disk >= 0 && coverage >= 0 && sessions >= 0, '三块诊断卡都必须挂载');
-  assert.ok(disk < coverage, '覆盖面体检必须挂在磁盘占用之后');
-  assert.ok(coverage < sessions, '覆盖面体检必须挂在会话体检之前');
+test('S8 挂载位置：空间子视图挂载 DiskUsageCard，健康下钻视图挂载 CoverageAuditCard 与 SessionHealthDialog', () => {
+  const spaceView = readFileSync('src/client/environment/EnvironmentSpaceView.tsx', 'utf8');
+  assert.ok(spaceView.includes('<DiskUsageCard api={api}'), '空间子视图必须挂载 DiskUsageCard');
+  assert.ok(PANEL.includes('<CoverageAuditCard') && PANEL.includes('api={diskApi}'), '健康下钻视图必须挂载 CoverageAuditCard');
+  assert.ok(PANEL.includes('<SessionHealthDialog'), '健康下钻视图必须挂载 SessionHealthDialog');
   assert.ok(PANEL.includes("from './CoverageAuditCard.tsx'"), 'RecoveryPanel 必须 import 体检卡');
 });
 

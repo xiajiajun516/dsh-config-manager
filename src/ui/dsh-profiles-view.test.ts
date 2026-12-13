@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import {
   bundleLines, canLaunchProfile, copyWarningKey, dependencyLines, formatBytes, formatProfileTime,
   isProfileRunning, issueLabelKey, launchBlockReason, launchState, launchWarningKey, profileInstallCommand, profileRowAction,
-  profileRowFacts, profileVersionFacts, profilesPanelPhase, restartCommand, runningRecordFor, sessionFormatRisk,
+  profileRowCapabilities, profileRowFacts, profileVersionFacts, profilesPanelPhase, restartCommand, runningRecordFor, sessionFormatRisk,
   shapeLabelKey, sortProfilesForDisplay, stopResultKey, suggestCopyName, summarizeProfiles, validateProfileNameInput,
 } from './dsh-profiles-view.ts'
 import type { DshProfileLaunchResult, DshProfileMeta, DshProfileRunningView } from '../profiles/dsh-profile-shared.ts'
@@ -106,6 +106,20 @@ test('profileRowAction：没在跑 → launch；别人在跑 → stop；自己�
   assert.equal(profileRowAction('web', [view('web')]), 'stop', '手动/别的实例启动的 web 同样不能再启动，但可以停')
   assert.equal(profileRowAction('work', [view('work', { owned: true, current: true })]), 'current')
   assert.equal(profileRowAction('work', [view('work', { current: true })]), 'current', '当前实例优先于 owned')
+})
+
+test('profileRowCapabilities：当前运行中的档案不给改名（点了必然 currentProfile，等于一排注定失败的按钮）', () => {
+  const normal = profileRowCapabilities({ isCurrent: false })
+  assert.equal(normal.rename, true, '普通档案可改名')
+  assert.equal(normal.launchOrStop, true)
+
+  const current = profileRowCapabilities({ isCurrent: true })
+  assert.equal(current.rename, false, '当前档案改名必然被宿主以 currentProfile 拒绝 —— 不给按钮')
+  assert.equal(current.detail, true, '只读详情保留')
+  assert.equal(current.delete, true, '删除保留：删除自己的出口是 P07 的修复点，别连带关掉')
+
+  const incomplete = profileRowCapabilities({ incomplete: true, isCurrent: false })
+  assert.equal(incomplete.rename, false, '残留行原本就不给改名')
 })
 
 test('stopResultKey：优雅退出 / 强制终止 / 早已不在 分开说（不许把强杀说成优雅）', () => {

@@ -23,11 +23,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncApi, SyncProbeResult, SyncPushPayload } from './sync-api.ts'
-import { Badge, Banner, Button, Spinner } from '../common/ui.tsx'
-import { ProbeIcon } from '../common/Icon.tsx'
+import { Badge, Banner, Button, Spinner } from '../common/primitives/ui.tsx'
+import { ProbeIcon } from '../common/primitives/Icon.tsx'
 import { projectProbeResult } from './probe-view.ts'
-import { toast } from '../common/toast-store.ts'
-import { ErrorBanner } from '../common/ErrorBanner.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
+import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 
@@ -113,7 +113,7 @@ export function SyncProbeRow({ api, t, body, remoteReady, busy, presentation = '
       aria-busy={loading || undefined}
       title={t('probe.run')}
     >
-      {loading ? <Spinner /> : <ProbeIcon size={16} />}
+      {loading ? <Spinner decorative /> : <ProbeIcon size={16} />}
     </button>
   )
   const button = (

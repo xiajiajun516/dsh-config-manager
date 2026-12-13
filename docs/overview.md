@@ -8,7 +8,7 @@
 
 - 用途：DSH 配置的备份/导出/导入/迁移/远程同步/配置市场，双面 Cordis 插件。
 - 技术栈：TS 5.9（strict + `verbatimModuleSyntax` + `noUncheckedIndexedAccess`）、Node≥22、React 18 + CSS Modules、`node:test` 零依赖、tsdown + lightningcss。
-- 样式：唯一 CSS Modules 表 `src/client/config-manager.module.css`；颜色/字体/阴影走 DSH `--dsw-*`；默认不引入第二套视觉体系（→ `DESIGN.md §6`）。
+- 样式：唯一 CSS Modules 入口清单 `src/client/config-manager.module.css`（样式分片按层/域位于 `src/client/styles/{base,pages,widgets,global}/*.css`）；颜色/字体/阴影走 DSH `--dsw-*`；默认不引入第二套视觉体系（→ `DESIGN.md §6`）。
 
 ## 目录结构（下移自 AGENTS.md §🗂️ 结构与分层）
 
@@ -41,7 +41,7 @@ npm run bundle                   # 仅重建 client bundle
 ```
 
 - 无 lint/format 脚本，只以 typecheck 兜底（历史 `eslint-disable` 是遗留）。
-- CSS Modules 由 tsdown+lightningcss 编译为内联注入，单文件 `lib/client.js` 自带样式（硬规则「新增样式只能在 `config-manager.module.css`」在 AGENTS.md §🎨）。
+- CSS Modules 由 tsdown+lightningcss 按 `config-manager.module.css` 的 `@import` 清单拼接编译为内联注入，单文件 `lib/client.js` 自带样式（分片结构由 `css-structure-guard.test.ts` 守卫，硬规则见 `docs/architecture/client-ui-rules.md`）。
 
 ## 本机环境注意（下移自 AGENTS.md §✅ Verification）
 

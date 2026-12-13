@@ -8,9 +8,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { UiT } from '../../ui/i18n.ts'
-import { Badge, Banner, Button, Checkbox } from '../common/ui.tsx'
-import { Modal } from '../common/Modal.tsx'
-import { Select } from '../common/Select.tsx'
+import { Badge, Banner, Button, Checkbox } from '../common/primitives/ui.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { Select } from '../common/primitives/Select.tsx'
 import { SYNC_CREDENTIAL_REF, SYNC_WEBDAV_CREDENTIAL_REF } from './sync-api.ts'
 import type { SyncApi, SyncStatusResponse } from './sync-api.ts'
 import { SyncRepositoryPicker } from './SyncRepositoryPicker.tsx'
@@ -115,7 +115,7 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
       open={open}
       onClose={onClose}
       title={t('channel.title')}
-      wide
+      size="lg"
       busy={savingConfig}
     >
       <Modal.Header
@@ -477,6 +477,9 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
       )}
 
       </Modal.Body>
+      <Modal.Footer>
+        <Button variant="primary" onClick={onClose} disabled={busy}>{t('mode.pickerDone')}</Button>
+      </Modal.Footer>
     </Modal>
   )
 }

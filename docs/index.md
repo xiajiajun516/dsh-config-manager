@@ -20,9 +20,11 @@
 | 改同步通道、合并、自动同步 | `docs/architecture/sync.md` |
 | 改 agent 工具面 / 判断某能力该不该给模型 | `docs/architecture/agent-tools.md` |
 | 改回退、回滚点、救援台、CLI 写入门 | `docs/architecture/recovery.md` |
+| 查恢复域那 13 条硬判据（从 `AGENTS.md` 迁出的原文） | `docs/architecture/recovery-rules.md` |
+| 查同步 / 会话导入导出 / Profile 打包 / 客户端 UI 域硬判据 | `docs/architecture/sync-rules.md`、`sessions-import-export-rules.md`、`profiles-and-packaging-rules.md`、`client-ui-rules.md` |
 | 改外部来源导入（30 个来源） | `docs/architecture/foreign-import.md` |
-| 改 React 壳、页面、状态、i18n、样式 | `docs/architecture/client-ui.md` + `docs/architecture/client-dependencies.md` + `DESIGN.md` |
-| 改离线救急台（`dcm web`） | `docs/architecture/cli-rescue-console.md` + `DESIGN.md` |
+| 改 React 壳、页面、状态、i18n、样式 | `docs/architecture/client-ui.md` + `docs/architecture/client-dependencies.md` + `DESIGN.md` + `docs/ui/` |
+| 改离线救急台（`dcm web`） | `docs/architecture/cli-rescue-console.md` + `DESIGN.md` + `docs/ui/pages-and-wizards.md` |
 | 照着实现一个兼容本仓格式的第三方工具 | `docs/contracts/` |
 | 知道「为什么当初这么定」 | `docs/architecture/*.md` 对应小节（裁决口径 → `core.md` §7） |
 | 判断「这能力能不能做 / 还欠什么」 | `docs/known-issues/` |
@@ -40,6 +42,7 @@
 |---|---|---|---|
 | `docs/overview.md` | 这是什么仓库 | — | 参考材料，随代码更新 |
 | `docs/architecture/` | 我要改这块代码 | `docs/architecture/README.md` | 活文档（当前实现） |
+| `docs/ui/` | 我要改某个 UI 组件 / 页面细则 | `docs/ui/README.md` | 活文档（`DESIGN.md` 按模块拆分） |
 | `docs/contracts/` | 外部要照着实现什么 | `docs/contracts/README.md` | 活文档（对外契约） |
 | `docs/known-issues/` | 能不能做 / 还欠什么 | `docs/known-issues/README.md` | 活台账 |
 | `docs/evidence/` | 这条规则凭什么 | `docs/evidence/README.md` | 活证据库 |

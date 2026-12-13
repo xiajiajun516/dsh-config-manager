@@ -137,3 +137,25 @@ test('通道未配置：enqueue 抛 channel-unconfigured，且队列里一条任
     await fs.rm(syncDir, { recursive: true, force: true })
   }
 })
+
+test('触发档透传：enqueue 的 trigger 原样交给运行时（本层不自己猜档位）', async () => {
+  const seen: Array<{ sections: readonly string[]; trigger?: string }> = []
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-trigger-unused')),
+    runtimeFactory: async () =>
+      fakeRuntime({
+        async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
+          seen.push({ sections: intent.sections, ...(intent.trigger === undefined ? {} : { trigger: intent.trigger }) })
+          return intent.sections.map((sectionId, index) => ({ id: `task-${index}-${sectionId}` }) as SyncTask)
+        },
+      }),
+  })
+
+  await host.enqueue({ sections: ['sessions'], trigger: 'manual' })
+  await host.enqueue({ sections: ['settings'] })
+
+  assert.deepEqual(seen, [
+    { sections: ['sessions'], trigger: 'manual' },
+    { sections: ['settings'] },
+  ], '显式档位原样下传；没给就保持未设置（由引擎按缺省口径判）')
+})

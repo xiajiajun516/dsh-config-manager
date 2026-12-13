@@ -119,6 +119,26 @@ test('diskUsageViewModel：可立即清理清单只含可重建区；过期导�
   assert.equal(tmpRow.expired, null);
 });
 
+test('diskUsageViewModel：按占用大小降序排列，未统计区排在末尾', () => {
+  const vm = diskUsageViewModel(makeReport({
+    exports: { sizeBytes: 500 },
+    sync: { sizeBytes: 2000 },
+    'rollback-points': { sizeBytes: 50_000 },
+    tmp: { sizeBytes: 500 },
+    vault: { unreadable: true, sizeBytes: 99_999 },
+    logs: { unreadable: true },
+  }), { t: zh, formatBytes });
+  assert.ok(vm !== null);
+  assert.equal(vm.rows[0]?.id, 'rollback-points', '最大占用排第一');
+  assert.equal(vm.rows[1]?.id, 'sync', '次大占用排第二');
+  // 同大小（500）保持原声明顺序：exports 在 tmp 前
+  assert.equal(vm.rows[2]?.id, 'exports');
+  assert.equal(vm.rows[3]?.id, 'tmp');
+  // 未统计区排在末尾，不受原始 sizeBytes 影响
+  const lastTwo = vm.rows.slice(-2).map((r) => r.id);
+  assert.deepEqual(lastTwo, ['logs', 'vault'], '未统计区排在末尾且保持原声明顺序');
+});
+
 test('diskUsageViewModel：过期提示只在有超期项时出现', () => {
   const noExpired = diskUsageViewModel(makeReport(), { t: zh, formatBytes });
   assert.ok(noExpired !== null);
@@ -221,7 +241,7 @@ test('t6：英文界面下新 area 与遗留数据同样来自 en 字典（不�
 });
 
 test('源码级：DiskUsageCard.tsx 不 import node:*（client 半禁止 node 内置）', () => {
-  const src = readFileSync(join(process.cwd(), 'src/client/environment/maintenance/DiskUsageCard.tsx'), 'utf8');
+  const src = readFileSync(join(process.cwd(), 'src/client/recovery/DiskUsageCard.tsx'), 'utf8');
   const specs = [...src.matchAll(/from\s+'([^']+)'/g)].map((m) => m[1] ?? '');
   assert.ok(specs.length > 0, '解析不到 import 说明断言自身失效（假绿）');
   assert.deepEqual(specs.filter((s) => s.startsWith('node:')), [], '客户端组件不得 import node 模块');

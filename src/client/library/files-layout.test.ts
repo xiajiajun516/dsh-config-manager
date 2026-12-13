@@ -15,11 +15,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs';
 
 // 本文件位于 src/client/library/ → 仓库根是上三级（v3：随 DiskUsageCard 搬移一并从 snapshots/ 迁出）
 const ROOT = path.resolve(import.meta.dirname, '../../..');
-const CSS = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8');
-const DISK = fs.readFileSync(path.join(ROOT, 'src/client/environment/maintenance/DiskUsageCard.tsx'), 'utf8');
+const CSS = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'));
+const DISK = fs.readFileSync(path.join(ROOT, 'src/client/recovery/DiskUsageCard.tsx'), 'utf8');
 const LIBRARY = fs.readFileSync(path.join(ROOT, 'src/client/library/LibraryPanel.tsx'), 'utf8');
 
 /** 取一条 CSS 规则的声明块（找不到 → null）。 */
@@ -59,15 +60,15 @@ test('布局-03 产物库的纵向 flex 链：列表可伸展填充、工具栏�
   assert.match(list, /flex:\s*1 1 auto/, '列表必须吃掉剩余高度（否则行数少时底栏吊在半空、下面一大片空洞）');
   assert.match(list, /overflow-y:\s*auto/, '列表自己滚动（页面不整页滚）');
   assert.match(list, /min-height:\s*0/, 'flex 子项必须可收缩，否则溢出而不是滚动');
-  // 工具栏（筛选 + 搜索）与底栏是 flex:none，只有列表吃掉剩余高度
-  for (const selector of ['.libraryFilters', '.librarySearch', '.libraryFooter']) {
+  // 工具栏（Toolbar/.actionRow）与底栏（PageFooter/.pageFooter）是 flex:none，只有列表吃掉剩余高度
+  for (const selector of ['.actionRow', '.pageFooter']) {
     const body = ruleBody(selector);
     assert.ok(body !== null, `${selector} 规则必须存在`);
     assert.match(body, /flex:\s*none/, `${selector} 不得参与伸展（它们不该被列表挤扁）`);
   }
   // 组件确实把它们用上了（规则存在但没接线 = 空守卫）
-  for (const cls of ['css.artifactList', 'css.libraryFilters', 'css.libraryFooter']) {
-    assert.ok(LIBRARY.includes(cls), `LibraryPanel 必须真的挂上 ${cls}`);
+  for (const token of ['css.artifactList', '<Toolbar', '<PageFooter']) {
+    assert.ok(LIBRARY.includes(token), `LibraryPanel 必须真的挂上 ${token}`);
   }
   // 空态 / 加载态与列表同一条高度契约（否则「没有数据」时页面塌成半截、底栏吊在半空）
   const state = ruleBody('.libraryListState');

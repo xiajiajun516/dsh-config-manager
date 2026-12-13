@@ -74,8 +74,16 @@ export type SyncV2RunSummary =
   | { kind: 'unavailable'; reason: string }
   | { kind: 'busy' }
   | { kind: 'idle' }
+  | { kind: 'remote-missing' }
   | { kind: 'rejected'; failed: number }
   | { kind: 'conflict'; failed: number }
+  /**
+   * 用户在途点了「取消」（`report.stopped === 'aborted'`）。
+   *
+   * 与 `succeeded` 分开：取消时剩下的分区**没跑**，而已经写进去的对象**不会回滚** ——
+   * 报成成功会让用户以为整轮都落地了；报成失败又会让用户以为出了故障。
+   */
+  | { kind: 'cancelled'; succeeded: number }
   | { kind: 'failed'; succeeded: number; failed: number; retried: number }
   | { kind: 'partial'; succeeded: number; failed: number; retried: number }
   | { kind: 'succeeded'; succeeded: number }
@@ -121,6 +129,11 @@ export function summarizeSyncV2Run(signal: SyncV2RunSignal): SyncV2RunSummary {
     }
     return { kind: 'failed', succeeded: report.succeeded, failed: report.failed, retried: report.retried }
   }
+  // 取消排在「有没有失败」之后：真出过错的分区必须照实报错，不能被一句「已取消」盖掉。
+  // 但**必须排在 `remoteMissing` 之前**：取消的轮次也可能刚好看过「远端还没有 v2 清单」，
+  // 那时若先命中 remote-missing，调用方会顺手拉起 v1 合并向导 —— 用户刚按了取消却又开了新流程。
+  if (report.stopped === 'aborted') return { kind: 'cancelled', succeeded: report.succeeded }
+  if (report.remoteMissing === true) return { kind: 'remote-missing' }
   if (report.succeeded > 0) return { kind: 'succeeded', succeeded: report.succeeded }
   return { kind: 'idle' }
 }
@@ -162,10 +175,11 @@ async function errorKindsOf(api: SyncApi, ids: readonly string[]): Promise<reado
 export async function runV2SyncAndClassify(
   api: SyncApi,
   sections: readonly SectionId[],
+  options?: { readonly direction?: 'pull' | 'push' | 'bidirectional' },
 ): Promise<SyncV2RunCall> {
   if (sections.length === 0) return { summary: { kind: 'empty-sections' }, enqueued: [] }
 
-  const answer = await api.runSyncV2(sections)
+  const answer = options === undefined ? await api.runSyncV2(sections) : await api.runSyncV2(sections, options)
   if (!answer.available) {
     return { summary: summarizeSyncV2Run({ available: false, reason: answer.reason }), enqueued: [] }
   }
@@ -203,6 +217,8 @@ export function describeSyncV2Run(
       return { tone: 'info', text: t('toast.syncV2Busy') }
     case 'idle':
       return { tone: 'info', text: t('toast.syncV2Idle') }
+    case 'remote-missing':
+      return { tone: 'info', text: t('toast.syncV2Idle') }
     case 'rejected':
       return { tone: 'error', text: t('toast.syncV2Rejected') }
     case 'conflict':
@@ -227,5 +243,8 @@ export function describeSyncV2Run(
       }
     case 'succeeded':
       return { tone: 'ok', text: t('toast.syncV2Succeeded', { succeeded: String(summary.succeeded) }) }
+    case 'cancelled':
+      // 中性语气：取消是用户自己按的，不是故障；但「已写入的不回滚」必须说清楚。
+      return { tone: 'info', text: t('toast.syncV2Cancelled', { succeeded: String(summary.succeeded) }) }
   }
 }

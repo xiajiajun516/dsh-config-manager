@@ -240,8 +240,8 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
 - **界面只做映射**：`src/ui/import-wizard.ts` 的 `compatibilityNotes(reasons)` → `{ key, params }[]`（五类原因 → 五条字典键），
   导入向导渲染「来源与兼容性」卡；原因里的平台 / 版本字符串来自**包内**，渲染前一律过 `redact()`（B1 教训）。
 - **禁止渲染裸枚举**：同步确认页此前直接显示 `{compatibility}`（中文界面里出现 `partial`）且 Badge 恒 `info`；现在两处都走
-  `src/ui/import-wizard.ts` 的 `compatibilityLevel` / `compatibilityBadgeKind`，评分标签映射只有 `src/client/common/compat-label.ts` 一份
-  （`src/client/common/compat-label.test.ts` 用源码级断言禁止第二份与裸枚举回归）。
+  `src/ui/import-wizard.ts` 的 `compatibilityLevel` / `compatibilityBadgeKind`，评分标签映射只有 `src/client/common/infra/compat-label.ts` 一份
+  （`src/client/common/infra/compat-label.test.ts` 用源码级断言禁止第二份与裸枚举回归）。
 - 测试：`src/core/compatibility-reasons.test.ts`（8 例，含「评分 = 原因的函数」跨用例校验）、`src/ui/import-wizard.test.ts`（`compatibilityNotes` 3 例）。
 
 ## 📥 从 AGENTS.md 下移的细则（2026-09）
@@ -255,8 +255,8 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
 - 首页 `src/client/home/`（`HomePanel` + `BackupScheduleCard`）；环境页 `src/client/environment/`（`EnvironmentPanel` + 维护/诊断）
 - 产物库 `src/client/library/`（`LibraryPanel` + `ArtifactRow`/`ArtifactDetail`/`LibraryActions`/`BackupInspectView`/`RestorePlanView`：备份、快照、恢复与各类产物的混合入口）；同步页 `src/client/sync/`（`SyncPanel`/`SyncSettingsView`/`SyncConfirmView`）
 - 导出 `src/client/export/ExportView.tsx`；导入九步 `src/client/import/ImportWizardView.tsx`（外层包装 Stepper 步骤条 + `ImportWizardBody` 本体；纯函数 `src/ui/import-stepper.ts`；+`ConflictList/PathMappingForm/import-file-select`）
-- 历史 `history/HistoryPanel.tsx`；同步 `sync/SyncSettingsView.tsx`(+`SyncConfirmView/SyncHistoryView/sync-view`)；市场 `market/MarketPanel.tsx`(+`MyConfigsView/my-configs-view/my-configs-api`)；咨询 `consult/ConsultCard.tsx`
-- 共享原语 **`common/ui.tsx`**（Button/Badge/Banner/Card/Spinner/Field/SectionTitle/Empty/Checkbox/Stepper）+`common/ErrorBanner.tsx`/`ProgressBar.tsx`/`ReportView.tsx`/`ConfirmDialog.tsx`（含 focus trap）/`Skeleton.tsx`（加载骨架 `Skeleton`/`SkeletonList`/`SkeletonTable`；与 Spinner 的分工见 `DESIGN.md §6`）/`Motion.tsx`（`Collapse` 折叠容器 + `ViewSwitch` 视图切换入场）
+- 历史 `history/HistoryPanel.tsx`；同步 `sync/SyncSettingsView.tsx`(+`SyncConfirmView/SyncHistoryView/sync-view`)；市场 `market/MarketPanel.tsx`(+`MyConfigsView/my-configs-view/my-configs-api`)；咨询 `common/data/ConsultCard.tsx`
+- 共享原语 **`common/primitives/ui.tsx`**（Button/Badge/Banner/Card/Spinner/Field/SectionTitle/Empty/Checkbox/Stepper）+`common/feedback/ErrorBanner.tsx`/`ProgressBar.tsx`/`ReportView.tsx`/`ConfirmDialog.tsx`（含 focus trap）/`Skeleton.tsx`（加载骨架 `Skeleton`/`SkeletonList`/`SkeletonTable`；与 Spinner 的分工见 `DESIGN.md §6`）/`Motion.tsx`（`Collapse` 折叠容器 + `ViewSwitch` 视图切换入场）
 - 状态中枢 `run-store.ts`（模块级单例+sessionStorage 白名单）；数据访问 `api.ts`/`sync/sync-api.ts`/`market/market-api.ts`；文案字典 `locales.ts`/`sync-locales.ts`/`market-locales.ts`（zh 源/en 镜像）
 - 样式全在 `src/client/config-manager.module.css`
 
@@ -364,7 +364,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 
 #### 第三方 UI 库准入（按需追加）
 
-默认不引入第二套视觉体系；当现有原语(`common/ui.tsx`)和 DESIGN.md token 无法满足需求时，按以下流程评估后落地：
+默认不引入第二套视觉体系；当现有原语(`common/primitives/ui.tsx`)和 DESIGN.md token 无法满足需求时，按以下流程评估后落地：
 
 1. **必要性**：确认 `common/*` → `src/ui/*` → `src/core/*` 无等价方案；能扩展先扩展(加 variant/props)。
 2. **Token 对齐**：库必须能消费 `--dsw-*` token（颜色/字体/阴影），不允许 hardcode；tint 仍走 `color-mix`。亮暗主题与皮肤切换下表现一致。
@@ -378,7 +378,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 
 **已落地（2026-09 Visual Polish，按上述 7 步评估通过）**：
 
-- `lucide-react`（图标）+ `@radix-ui/react-dialog`（弹窗 a11y）——均为**无样式/行为级**原语，视觉仍走 `--dsw-*` token，不引入第二套视觉体系。**devDependencies**（经 `tsdown.config.ts` 的 `deps.alwaysBundle` 打进单文件 cjs，已被内联故非运行时依赖；放 dependencies 会迫使 headless 消费者安装整套 React UI 栈）。bundle +136KB raw / +30KB gzip。封装层 `common/Icon.tsx`、`common/Modal.tsx`；细节与未迁移弹窗清单见 `DESIGN.md §6`。护栏：`src/client/bundle-selfcontained.test.ts`（build 后跑）；消费方式见 `docs/contracts/headless-consumption.md`。
+- `lucide-react`（图标）+ `@radix-ui/react-dialog`（弹窗 a11y）——均为**无样式/行为级**原语，视觉仍走 `--dsw-*` token，不引入第二套视觉体系。**devDependencies**（经 `tsdown.config.ts` 的 `deps.alwaysBundle` 打进单文件 cjs，已被内联故非运行时依赖；放 dependencies 会迫使 headless 消费者安装整套 React UI 栈）。bundle +136KB raw / +30KB gzip。封装层 `common/primitives/Icon.tsx`、`common/primitives/Modal.tsx`；细节与未迁移弹窗清单见 `DESIGN.md §6`。护栏：`src/client/bundle-selfcontained.test.ts`（build 后跑）；消费方式见 `docs/contracts/headless-consumption.md`。
 
 **追加（2026-09 图标形变试点，同样按 7 步评估通过）**：
 
@@ -389,8 +389,8 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
   故按前者记账；量法：隔离探针只打新增模块，与 `npm run build` 前后对比 `lib/client.js` 互相印证）。
   **为什么还要 vanilla `lucide`**：`MorphIcon` 消费 IconNode **数据**，而 `lucide-react` 只导出**组件**；
   两包并存是 morphicons 的既定设计，但**版本必须与 `lucide-react` 相同**，否则静态/形变两套图形。
-  封装层：`common/Icon.tsx` 的 `ExpandChevron` + `common/morph-icons.ts`（数据表）。
-  护栏：`src/client/common/morph-icons.test.ts`（形变必须是纯 90° 旋转、无缩放 + 端点恰好落在两个图标上 + 两包版本相等）。
+  封装层：`common/primitives/Icon.tsx` 的 `ExpandChevron` + `common/primitives/morph-icons.ts`（数据表）。
+  护栏：`src/client/common/primitives/morph-icons.test.ts`（形变必须是纯 90° 旋转、无缩放 + 端点恰好落在两个图标上 + 两包版本相等）。
   使用边界与两条硬约定（`reducedMotion="user"` / `spring="smooth"`）见 `DESIGN.md §6`。
 
 ## 🧭 路由围栏 / adapter / 同步心智（下移自 AGENTS.md §🏗️ 架构心智）

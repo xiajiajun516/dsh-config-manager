@@ -7,15 +7,16 @@
  * 批量修复期间只占一个槽（session-repair-all）：逐行 spinner 退化为整体禁用，哪几条成了看批量结果，
  * 不为了一个瞬态高亮把「一个动作一个槽」的模型拆掉。
  */
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Empty, IconButton, Spinner, StatusDot } from '../common/ui.tsx'
-import { Modal } from '../common/Modal.tsx'
-import { Icon } from '../common/Icon.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
-import { SkeletonTable } from '../common/Skeleton.tsx'
-import { ConfirmDialog } from '../common/ConfirmDialog.tsx'
-import { toast } from '../common/toast-store.ts'
+import { Badge, Banner, Button, Empty, FoldToggle, IconButton, Spinner, StatusDot } from '../common/primitives/ui.tsx'
+import { Collapse } from '../common/primitives/Motion.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
+import { Icon } from '../common/primitives/Icon.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
+import { SkeletonTable } from '../common/feedback/Skeleton.tsx'
+import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import {
   formatSessionBytes,
   sessionHealthEmpty,
@@ -40,9 +41,9 @@ import {
   sessionExportEntryState,
   sessionExportReasonText,
   type SessionExportProbe,
-} from '../session-export/session-export-view.ts'
+} from './session-export-view.ts'
 import { redact } from '../../security/redaction.ts'
-import { WRITE_KEY, useRecoveryWriteKey, withRecoveryWrite } from './use-recovery-write.ts'
+import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
 import { formatRecoveryTime } from './recovery-view.ts'
 import { SessionLayoutSection } from './SessionLayoutSection.tsx'
 import type { LayoutRecoveryApi } from './recovery-api.ts'
@@ -75,9 +76,13 @@ export interface SessionHealthDialogProps {
   zipProbe: SessionExportProbe | null
   /** 供「下载原始日志 (ZIP)」拼下载地址（同一份 api 实例，别新起一个）。 */
   api: import('../api.ts').ConfigManagerApi
+  /** 页内下钻模式：直接渲染正文，不包 Modal 外壳（2026-12 环境页健康重构）。 */
+  inline?: boolean
+  /** 隐藏内嵌的布局归位块（当布局归位已有独立下钻视图时为 true）。 */
+  hideLayoutSection?: boolean
 }
 export function SessionHealthDialog(props: SessionHealthDialogProps) {
-  const { open, onClose, recoveryApi, t, clipboardT, response, loading, error, onScan, zipProbe, api } = props
+  const { open, onClose, recoveryApi, t, clipboardT, response, loading, error, onScan, zipProbe, api, inline = false, hideLayoutSection = false } = props
   /**
    * F-2：「下载原始日志 (ZIP)」入口的三态判定（**唯一**判定点在 ui/ 纯函数里，组件只映射）。
    *
@@ -109,15 +114,15 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
   /**
    * 进行中的写盘动作（预览 / 应用 / 批量 / 回滚）。
    *
-   * 住在 runStore 的 recovery.write 切片（tech-debt #7）：**关掉弹窗或切页再回来，仍看得出「还在写」**，
+   * 住在 runStore 的 recovery.writes 切片（tech-debt #7）：**关掉弹窗或切页再回来，仍看得出「还在写」**，
    * 也点不了第二次。此前它只是组件 useState，一卸载就没了。
-   * 只占一个槽：这些动作本就互斥（都在同一个弹窗里），单槽让「当前在写什么」永远只有一个答案。
+   * 读集合：本弹窗的动作同属 `session` 族（同一棵会话树），族内互斥、跨族不挡（env-I11）。
    */
-  const writeKey = useRecoveryWriteKey()
-  const anyWrite = writeKey !== null
-  const batchRunning = writeKey === WRITE_KEY.sessionRepairAll
+  const writeKeys = useRecoveryWriteKeys()
+  const anyWrite = writeKeys.length > 0
+  const batchRunning = writeKeys.includes(WRITE_KEY.sessionRepairAll)
   /** 该会话是否正被单条动作（预览 / 应用 / 回滚）占着 */
-  const isBusy = (unitId: string): boolean => writeKey === WRITE_KEY.sessionRepair(unitId)
+  const isBusy = (unitId: string): boolean => writeKeys.includes(WRITE_KEY.sessionRepair(unitId))
   /**
    * F-2：正在下载原始日志的会话 id（进行中态住组件内 —— 弹窗不跨页签，无需进 runStore）。
    *
@@ -159,6 +164,8 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
    * 「哪几条成了、哪几条为什么没成」，绝不只给一个计数。
    */
   const [batch, setBatch] = useState<{ ok: number; failed: number; results: SessionRepairBatchEntryView[] } | null>(null)
+  const [offlineOpen, setOfflineOpen] = useState(false)
+  const offlineBodyId = useId()
 
   const startRepair = (unitId: string): void => {
     setPlan(null)
@@ -187,7 +194,7 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
     let failed = 0
     const results: SessionRepairBatchEntryView[] = []
     const done: string[] = []
-    await withRecoveryWrite(WRITE_KEY.sessionRepairAll, async () => {
+    const outcome = await withRecoveryWrite(WRITE_KEY.sessionRepairAll, async () => {
       for (const unitId of targets) {
         try {
           const plan = await recoveryApi.repairSession(unitId, false)
@@ -243,6 +250,8 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
         }
       }
     })
+    // 被全局互斥拒绝（另一个写盘动作在飞）：任务体没跑，绝不把「零结果」当成「跑完了零失败」。
+    if (!outcome.ran) return
     setBatch({ ok, failed, results })
     // **就地更新**：把修好的行标成「已修复」并从列表移除，不再整屏重扫（用户要最新全貌时自己点体检）
     if (done.length > 0) setRepairedUnits((prev) => new Set([...prev, ...done]))
@@ -293,31 +302,8 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
     })
   }
 
-  return (
+  const bodyContent = (
     <>
-      <Modal open={open} onClose={onClose} title={t('sessions.title')} wide busy={anyWrite}>
-        <Modal.Header
-          title={t('sessions.title')}
-          onClose={onClose}
-          closeLabel={t('common.close')}
-          trailing={(
-            <span className={css.shHeaderTrailing}>
-              {/* 机制说明（扫什么 / 四档严重级 / 哪些能在应用内修）—— 与入口卡片同一条键，挂在这颗扫描按钮的 title 上 */}
-              {/* 主操作搬进标题行：旧实现是正文左上角孤零零一颗按钮（要先滚过摘要才找得到） */}
-              <Button
-                size="sm"
-                variant={response === null ? 'primary' : 'ghost'}
-                loading={loading}
-                disabled={loading}
-                onClick={onScan}
-                title={t('sessions.desc')}
-              >
-                {loading ? t('sessions.scanning') : response === null ? t('sessions.scan') : t('sessions.rescan')}
-              </Button>
-            </span>
-          )}
-        />
-        <Modal.Body scroll>
           {zipHint !== null && <Banner kind="warn">{zipHint}</Banner>}
 
           {phase === 'error' && <Banner kind="error">{error ?? t('common.unknownError')}</Banner>}
@@ -362,23 +348,27 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
                       </div>
                     )}
                     {/* 数据口径：这次统计覆盖了多少（未深度校验 / 被隐藏的正常会话 / 超上限 / 读不出条目）。
-                        全部常驻可见 —— 「未验证 ≠ 没问题」「绝不静默少显示」是本面板的既定口径。 */}
-                    <div className={css.shNotes}>
-                      {summary.deepUnverified > 0 && <Badge kind="info">{t('sessions.unverified', { count: String(summary.deepUnverified), verified: String(summary.deepVerified) })}</Badge>}
-                      {summary.hiddenHealthy > 0 && <Badge kind="info">{t('sessions.hidden.healthyShort', { count: String(summary.hiddenHealthy) })}</Badge>}
-                      {summary.untested > 0 && <Badge kind="info">{t('sessions.untested', { count: String(summary.untested) })}</Badge>}
-                      {summary.unreadableEntries > 0 && <Badge kind="warn">{t('sessions.unreadableEntries', { count: String(summary.unreadableEntries) })}</Badge>}
-                    </div>
+                        仅在至少有一条事实时渲染，避免空容器画出孤立分隔线。 */}
+                    {(summary.deepUnverified > 0 || summary.hiddenHealthy > 0 || summary.untested > 0 || summary.unreadableEntries > 0) && (
+                      <div className={css.shNotes}>
+                        {summary.deepUnverified > 0 && <Badge kind="info">{t('sessions.unverified', { count: String(summary.deepUnverified), verified: String(summary.deepVerified) })}</Badge>}
+                        {summary.hiddenHealthy > 0 && <Badge kind="info">{t('sessions.hidden.healthyShort', { count: String(summary.hiddenHealthy) })}</Badge>}
+                        {summary.untested > 0 && <Badge kind="info">{t('sessions.untested', { count: String(summary.untested) })}</Badge>}
+                        {summary.unreadableEntries > 0 && <Badge kind="warn">{t('sessions.unreadableEntries', { count: String(summary.unreadableEntries) })}</Badge>}
+                      </div>
+                    )}
                   </div>
 
                   {/* E2：本档（blocksStartup 的 location-mismatch / duplicate-id）的**应用内写入口**。
                       只在有候选行或手上有计划/结果时渲染；判定与键映射全在 ui/session-layout-view.ts。 */}
-                  <SessionLayoutSection
-                    recoveryApi={recoveryApi}
-                    t={t}
-                    response={response}
-                    onScan={onScan}
-                  />
+                  {!hideLayoutSection && (
+                    <SessionLayoutSection
+                      recoveryApi={recoveryApi}
+                      t={t}
+                      response={response}
+                      onScan={onScan}
+                    />
+                  )}
 
                   {/* ② 需要处理的会话：列表与「一键修复全部」同屏，动作恒在区块头右侧 */}
                   <div className={css.shSectionHead}>
@@ -521,7 +511,7 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
                   {rows.length === 0
                     ? <div className={css.statusLine} role="status"><StatusDot kind="ok" /><span>{t('sessions.section.attentionNone')}</span></div>
                     : (
-                      <div className={`${css.snapshotList} ${css.reportScroll} ${css.shScroll}`}>
+                      <div className={`${css.snapshotList} ${css.reportScroll} ${css.shScroll}${inline && plan === null && applied === null && batch === null ? ' ' + css.shScrollInline : ''}`}>
                         {rows.map((row) => {
                           /** 问题 chip：最多 2 条进屏、其余折叠（条数如实给出，全文进 title） */
                           const issueChips = sessionIssueChips(row.issueCodes)
@@ -556,7 +546,7 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
                                   {/* F-2：下载该会话的原始日志 ZIP（**只读**；由 DSH 自己打包，含子会话与附件）。
                                       不可用时**禁用并给出原因**（不静默消失）—— 三态判定在 session-export-view.ts。 */}
                                   <IconButton
-                                    icon={zipBusy === row.sessionId ? <Spinner /> : <Icon name="download" />}
+                                    icon={zipBusy === row.sessionId ? <Spinner decorative /> : <Icon name="download" />}
                                     label={t('sessions.zip.action')}
                                     title={zipHint ?? t('sessions.zip.hint')}
                                     disabled={!zipState.enabled || zipBusy !== null}
@@ -586,18 +576,46 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
                     )}
                   {truncated > 0 && <div className={css.hint}>{t('sessions.truncated', { count: String(truncated) })}</div>}
 
-                  {/* 应用内不动的问题类别：离线出路（命令逐条可复制） */}
-                  <div className={css.shSectionHead}>
-                    <span className={css.shSectionTitle} title={t('sessions.repair.desc')}>{t('sessions.repair.title')}</span>
-                  </div>
-                  <ul className={css.shCommands}>
-                    {sessionRepairCommands().map((entry) => (
-                      <li key={entry.command} className={css.shCommand}>
-                        <code className={css.mono}>{entry.command}</code>
-                        <CopyButton text={entry.command} label={t('sessions.repair.copy')} t={clipboardT} />
-                      </li>
-                    ))}
-                  </ul>
+                  {/* 应用内不动的问题类别：离线出路（命令逐条可复制）。下钻页中收进轻量折叠块避免抢占主视觉 */}
+                  {inline ? (
+                    <div className={css.shOfflineCard}>
+                      <div className={css.shOfflineHead}>
+                        <span className={css.shSectionTitle} title={t('sessions.repair.desc')}>{t('sessions.repair.title')}</span>
+                        <span className={css.statusSpacer} />
+                        <FoldToggle
+                          open={offlineOpen}
+                          controls={offlineBodyId}
+                          expandLabel={t('common.expand')}
+                          collapseLabel={t('common.collapse')}
+                          onToggle={() => { setOfflineOpen((v) => !v) }}
+                        />
+                      </div>
+                      <Collapse open={offlineOpen} id={offlineBodyId}>
+                        <ul className={css.shCommands + ' ' + css.shCommandsInline}>
+                          {sessionRepairCommands().map((entry) => (
+                            <li key={entry.command} className={css.shCommand}>
+                              <code className={css.mono}>{entry.command}</code>
+                              <CopyButton text={entry.command} label={t('sessions.repair.copy')} t={clipboardT} />
+                            </li>
+                          ))}
+                        </ul>
+                      </Collapse>
+                    </div>
+                  ) : (
+                    <>
+                      <div className={css.shSectionHead}>
+                        <span className={css.shSectionTitle} title={t('sessions.repair.desc')}>{t('sessions.repair.title')}</span>
+                      </div>
+                      <ul className={css.shCommands}>
+                        {sessionRepairCommands().map((entry) => (
+                          <li key={entry.command} className={css.shCommand}>
+                            <code className={css.mono}>{entry.command}</code>
+                            <CopyButton text={entry.command} label={t('sessions.repair.copy')} t={clipboardT} />
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
                 </>
               )}
               {/* 本机修复台账（可回滚）。回滚只认 repairId —— 界面拿不到也传不了路径 */}
@@ -642,8 +660,40 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
               )}
             </>
           )}
-        </Modal.Body>
-      </Modal>
+    </>
+  )
+
+  return (
+    <>
+      {inline ? (
+        <div className={css.envDrillContent}>{bodyContent}</div>
+      ) : (
+        <Modal open={open} onClose={onClose} title={t('sessions.title')} size="lg" busy={anyWrite}>
+          <Modal.Header
+            title={t('sessions.title')}
+            onClose={onClose}
+            closeLabel={t('common.close')}
+            trailing={(
+              <span className={css.shHeaderTrailing}>
+                <Button
+                  size="sm"
+                  variant={response === null ? 'primary' : 'ghost'}
+                  loading={loading}
+                  disabled={loading}
+                  onClick={onScan}
+                  title={t('sessions.desc')}
+                >
+                  {loading ? t('sessions.scanning') : response === null ? t('sessions.scan') : t('sessions.rescan')}
+                </Button>
+              </span>
+            )}
+          />
+          <Modal.Body scroll>{bodyContent}</Modal.Body>
+          <Modal.Footer>
+            <Button variant="primary" onClick={onClose} disabled={anyWrite}>{t('common.done')}</Button>
+          </Modal.Footer>
+        </Modal>
+      )}
       {/*
         回滚确认（danger）：会把日志换回修复前的备份内容 —— 与其它危险动作同规，
         必须走显式确认弹窗（Radix Dialog 承载 a11y），绝不内联一键回滚。

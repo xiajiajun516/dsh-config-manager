@@ -1,0 +1,59 @@
+/* ==== @section kind=base id=responsive num=14 title=Responsive ==== */
+
+/* 设置弹窗收缩（<900px 视口：弹窗变 100vw-48px，内容列变窄） */
+@media (max-width: 900px) {
+  .secretFields {
+    grid-template-columns: 1fr;
+  }
+
+  .pagePad {
+    padding: 10px 12px 12px;
+  }
+}
+
+/* ------------------------------------------------------------------
+   市场导入审阅向导（页面级分步，P2 2026-09）：统一高度的步内内容区
+   为什么：市场条目实测 3 分区 / 61 个计划项，「警示 + 级联树 + 逐项摘要 + 冲突 + 按钮」同屏
+   会产生三重滚动。现在它是**页面**（不再是弹窗），滚动只发生在步内那一个区域。
+   高度（2026-09 用户要求：所有步骤 min 200px / max 800px，且各步观感一致）：
+   每个步骤的**内容区**（预览/确认/冲突/结果的 .marketReviewScroll，选择步的 .pickerList）
+   共用同一条规则：`flex: 1 1 auto; min-height: 200px; max-height: 800px` ——
+   **高度随可用空间自适应**，下限 200px 保证它永远不会再被压成一条缝（选择步的树此前被 flex
+   收缩压到 ~85px），上限 800px 防止超长内容把步骤撑爆。
+   空间不足时整页由 .shellMain 滚动（溢出内容仍可达，不会被裁掉）。
+   类清单（勿在别处另起）：.marketReviewPage / .marketReviewScroll
+   ------------------------------------------------------------------ */
+.marketReviewPage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* **只许长大、不许被压扁**（flex: 1 0 auto）。为什么 shrink 必须是 0：本页内容超出可用高度时，
+     shrink:1 会让它被压到比内容矮，内容于是**视觉溢出**自己的盒子 —— 溢出的最后一行按钮正好盖住
+     .viewBody 末尾那个 8px 呼吸区（::after），滚动到底时按钮就贴着底部状态栏（用户实测：市场页
+     「上一步 / 下一步」与状态栏零间距）。shrink:0 时盒子始终包住内容，末尾呼吸区照常生效。 */
+  flex: 1 0 auto;
+  min-height: 200px;
+}
+
+/* 选择步：树是弹性高度，因此外层 pickerRoot 同样弹性；**刻意不写 min-height: 0** ——
+   保留 flex 项的自动最小尺寸（= 内容），否则树在空间不足时会溢出根盒、把底部按钮顶到重叠位置。 */
+.marketReviewPage .pickerRoot {
+  flex: 1 1 auto;
+}
+
+/* 所有步骤的内容区共用同一套高度（选择步是树列表，其余步是 .marketReviewScroll） */
+.marketReviewScroll,
+.marketReviewPage .pickerList {
+  flex: 1 1 auto;
+  min-height: 200px;
+  max-height: 800px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.marketReviewScroll {
+  border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-bg-base);
+  padding: 6px 10px;
+}

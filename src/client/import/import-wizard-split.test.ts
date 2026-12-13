@@ -18,13 +18,15 @@ const read = (rel: string): string =>
   fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8').split('\r\n').join('\n')
 
 const view = read('./ImportWizardView.tsx')
+const outcomeSteps = read('./import-wizard-outcome-steps.tsx')
 /** t50：日志面板（含两条脱敏登记点）拆到独立模块，主文件只 import + 渲染 */
 const logPanel = read('./ImportLogPanel.tsx')
 const steps = read('./import-wizard-steps.tsx')
 const controller = read('./use-import-wizard-controller.ts')
 const logic = read('../../ui/import-wizard.ts')
-/** client 侧三文件合并文本（判断「某规则是否在 client 侧重新实现」）。 */
-const clientSide = [view, steps, controller].join('\n')
+/** client 侧合并文本（判断「某规则是否在 client 侧重新实现」）。 */
+const clientSide = [view, outcomeSteps, steps, controller].join('\n')
+const viewAndOutcome = [view, outcomeSteps].join('\n')
 
 test('t45: 纯逻辑在 src/ui/import-wizard.ts，client 侧不得重新实现', () => {
   const moved = [
@@ -64,14 +66,16 @@ test('t45: 物理拆分 —— 步骤视图与控制器各成文件，主文件�
   ]) {
     assert.match(view, new RegExp('<' + name + '\\b'), name + ' 必须被主组件渲染')
   }
-  // 主文件自持的渲染段（受 out-of-scope 源码守卫约束，见下一条测试）
-  for (const name of ['ContentSelectStage', 'CompatibilityStep', 'ImportingStep', 'ResultStep', 'NextStepsCard']) {
-    assert.match(view, new RegExp('function ' + name + '\\b'), name + ' 必须定义在主文件（受登记点/调用点守卫约束）')
+  // ContentSelectStage 留在主文件，其余 4 个步骤已拆到 import-wizard-outcome-steps.tsx
+  assert.match(view, /function ContentSelectStage\b/, 'ContentSelectStage 必须定义在主文件（受 ContentPicker 调用点守卫约束）')
+  for (const name of ['CompatibilityStep', 'ImportingStep', 'ResultStep', 'NextStepsCard']) {
+    assert.match(outcomeSteps, new RegExp('export function ' + name + '\\b'), name + ' 必须在 import-wizard-outcome-steps.tsx 导出')
   }
+  assert.doesNotMatch(outcomeSteps, /from '\.\/ImportWizardView\.tsx'/, '结果步骤文件不得反向 import 主文件（避免环）')
   // t50：日志面板自成模块（import-log-view 拆分）—— 两条脱敏登记点在那边，主文件只装配
   assert.match(logPanel, /export const ImportLogPanel = memo\(ImportLogPanelBase/, '日志面板必须以 memo 形式导出（其脱敏登记点被 plan-text-redaction 钉死）')
   for (const name of ['ContentSelectStage', 'CompatibilityStep', 'ImportingStep', 'ResultStep', 'NextStepsCard', 'ImportLogPanel']) {
-    assert.match(view, new RegExp('<' + name + '\\b'), name + ' 必须被主组件渲染')
+    assert.match(viewAndOutcome, new RegExp('<' + name + '\\b'), name + ' 必须被真正渲染')
   }
   assert.match(steps, /<SecretsForm\b/, 'SecretsForm 必须被 SecretsStage 渲染')
 })
@@ -82,8 +86,8 @@ test('t45/t50: 脱敏登记渲染点必须留在主文件（或日志面板模�
     /import \{ redact \} from '\.\.\/\.\.\/security\/redaction\.ts'/,
     'tests/client/import-wizard-redaction.test.ts 要求主文件 import redact',
   )
-  assert.match(view, /\{sectionLabel\(item\.adapter as SectionId, t\)\}: \{redact\(item\.description\)\}<\/li>/, '收尾清单登记点必须留在主文件')
-  assert.match(view, /\{analysis\.warnings\.map\(\(w, i\) => <div key=\{i\}>\{redact\(w\)\}<\/div>\)\}/, '分析告警登记点必须留在主文件')
+  assert.match(outcomeSteps, /\{sectionLabel\(item\.adapter as SectionId, t\)\}: \{redact\(item\.description\)\}<\/li>/, '收尾清单登记点必须过 redact')
+  assert.match(outcomeSteps, /\{analysis\.warnings\.map\(\(w, i\) => <div key=\{i\}>\{redact\(w\)\}<\/div>\)\}/, '分析告警登记点必须过 redact')
   // 2026-09：日志改为「合并后的项状态行 + 明细行」，两处脱敏渲染点在日志面板模块内
   // （同点登记见 src/client/common/plan-text-redaction.test.ts 的 import-log-* 两条）
   assert.match(logPanel, /className=\{css\.logLine\} data-level=\{entry\.level\}>\{redact\(logEntryTitle\(entry\)\)\}<\/div>/, '执行日志项状态行必须在日志面板模块过 redact')
@@ -103,3 +107,18 @@ test('t45: 主文件行数棘轮（拆分后 ≈750 行 / 拆分前 1075 行）+
   assert.doesNotMatch(view, /#[0-9a-fA-F]{3,8}\b/, '不得硬编码颜色（DESIGN.md：走 --dsw-* token）')
   assert.doesNotMatch(view, /rgba?\(/, '不得硬编码 rgb/rgba 颜色')
 })
+
+test('t45-接线：分析页两行（条目数 / 体积）必须真的接上，且未知时不渲染 0', () => {
+  // ① 值的来源：条目数走纯函数（下拉求和），体积走 store 里选文件时留下的 File.size
+  assert.match(view, /itemCount=\{importItemCount\(imp\.plan\)\}/, '条目数必须由 importItemCount(plan) 提供')
+  assert.match(view, /sizeBytes=\{imp\.selectedSize\}/, '体积必须来自 imp.selectedSize（选文件时留存的 File.size）')
+  // ② 两者都必须走字典键（禁硬编码文案）且只在有值时渲染（null ≠ 0）
+  assert.match(outcomeSteps, /itemCount !== null &&[\s\S]{0,120}import\.compatibility\.items/, '条目数行必须在 itemCount 非 null 时渲染')
+  assert.match(outcomeSteps, /sizeBytes !== null &&[\s\S]{0,120}import\.compatibility\.size/, '体积行必须在 sizeBytes 非 null 时渲染')
+  // ③ 体积必须格式化（禁裸字节数）：只允许 formatBytes 包一层
+  assert.match(outcomeSteps, /import\.compatibility\.size', \{ size: formatBytes\(sizeBytes\) \}/, '体积必须经 formatBytes 格式化')
+  assert.doesNotMatch(outcomeSteps, /compatibility\.size', \{ size: String\(sizeBytes\)/, '不得把裸字节数写给用户')
+  // ④ 分区卡已按「超了下沉」搬到步骤文件；必须仍然渲染它
+  assert.match(steps, /export function CompatibilitySectionsCard\(/, '分区卡必须搬到步骤文件导出')
+  assert.match(outcomeSteps, /<CompatibilitySectionsCard\b/, '必须渲染 CompatibilitySectionsCard（搬走不等于删掉）')
+});

@@ -27,7 +27,8 @@
  */
 import type { ReactNode } from 'react'
 import type { RollbackPointPort, RollbackPointSummary } from '../../ui/rollback-view.ts'
-import { findPointForTurn } from './rollback-entry-view.ts'
+import { findPointForTurn } from '../rollback/rollback-entry-view.ts'
+import { subscribeRollbackPointsInvalidated } from '../rollback/rollback-enabled.ts'
 
 /* ------------------------------------------------------------ 槽位常量 */
 
@@ -657,6 +658,24 @@ export function chatEntryButtonState(options: {
   return { kind: 'enabled', turn: turn.turn }
 }
 
+/**
+ * 动作行第三个槽（↺ 回退）该以什么形态出现（C-1 定稿 2026-12-09，同日二次修订）。
+ *
+ * **稿是唯一依据**：稿（`chat-entry.html`）六个状态画的全是「↺ 留在原位」——
+ * 可点时正常、五种禁用码**逐条置灰并在 `title`/`aria-label` 里写原因**（「正在读取回退点…」
+ * 「这个回合没有回退点」「回合还没结束…」「回合收尾状态未知…」）。入口可见性不随判据漂移，
+ * 用户要能看见「为什么现在不能回退」。
+ *
+ * `hidden` 只留给**错误边界降级**（渲染已崩，那一支根本不渲染这行内的 ↺，不经过本函数）。
+ * 保留这个值是为了让「hidden 只能由降级产出」成为可断言的事实：任何 `ChatEntryDisabledCode`
+ * 都不得映射到 hidden（`chat-entry-view.test.ts` 钉住）。
+ */
+export type ChatEntryRollbackSlot = 'enabled' | 'disabled' | 'hidden'
+
+export function chatEntryRollbackSlot(button: ChatEntryButton): ChatEntryRollbackSlot {
+  return button.kind === 'enabled' ? 'enabled' : 'disabled'
+}
+
 import {
   retryChatPointUntilHit,
   ChatPointWindowController,
@@ -889,6 +908,7 @@ export function resetChatPointCache(): void {
   pointListCache.clear()
   pointListInflight.clear()
 }
+subscribeRollbackPointsInvalidated(resetChatPointCache)
 
 /**
  * 读该会话的回滚点列表 → 匹配（**复用** `findPointForTurn`：同会话 + 同回合 + 优先 auto，单一实现）。

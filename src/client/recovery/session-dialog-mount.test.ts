@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadBundledCss } from '../../../scripts/css-bundle.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const DIR = path.join(ROOT, 'src/client/recovery');
@@ -19,16 +20,16 @@ const DIALOG = path.join(DIR, 'SessionHealthDialog.tsx');
  * 拆分后（tech-debt #7）面板的源码分布在 4 个文件里：入口卡 / 弹窗 / 布局归位 / 主面板。
  * 「整块 UI 是否还在」按**目录并集**断言，判据逐条不变 —— 只会因为组件真的消失才红灯。
  */
-const SPLIT_FILES = ['RecoveryPanel.tsx', 'SessionHealthCard.tsx', 'SessionHealthDialog.tsx', 'SessionLayoutSection.tsx'];
+const SPLIT_FILES = ['RecoveryPanel.tsx', 'SessionHealthDialog.tsx', 'SessionLayoutSection.tsx'];
 const panelSources = (): string => SPLIT_FILES.map((f) => fs.readFileSync(path.join(DIR, f), 'utf8')).join('\n');
 
 test('T13：会话体检弹窗只在 open 时挂载（关闭即卸载）', () => {
   const source = panelSources();
   const at = source.indexOf('<SessionHealthDialog');
   assert.ok(at > 0, '找不到 SessionHealthDialog 的挂载点');
-  // 挂载点上方 400 字符内必须出现条件渲染（{open && …）
+  // 挂载点上方 400 字符内必须出现条件渲染（{detailView === 'sessions' && ( 或 {open && (）
   const before = source.slice(Math.max(0, at - 400), at);
-  assert.match(before, /\{open && \(/, '弹窗必须条件挂载（真机：常驻会让设置页变空白）');
+  assert.match(before, /\{(?:open|detailView === 'sessions') && \(/, '弹窗/下钻视图必须条件挂载（真机：常驻会让设置页变空白）');
   assert.equal(/<SessionHealthDialog[^>]*\/>/.test(source), false, '不得再出现无条件自闭合挂载');
 });
 
@@ -52,7 +53,7 @@ test('T14：SessionHealthDialog 的 state 声明必须在被使用之前（TDZ �
 });
 
 test('T15：会话体检的卡片与容器必须留白（真机反馈「挤在一起」）', () => {
-  const css = fs.readFileSync(path.join(ROOT, 'src/client/config-manager.module.css'), 'utf8');
+  const css = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'));
   // 卡片自身内边距：不再是 9px 12px
   const row = /\.snapshotRow \{[^}]*\}/.exec(css)?.[0] ?? '';
   assert.match(row, /padding: 12px 14px/, '卡片内边距必须加大');

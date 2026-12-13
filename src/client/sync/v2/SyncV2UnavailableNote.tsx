@@ -7,7 +7,7 @@
  */
 
 import type { TranslateNS } from '../../client-types.ts'
-import { Banner } from '../../common/ui.tsx'
+import { Banner } from '../../common/primitives/ui.tsx'
 import css from '../../config-manager.module.css'
 import { unavailableReasonKey } from './v2-labels.ts'
 import type { SyncV2Unavailable } from '../../../ui/sync-v2/availability.ts'

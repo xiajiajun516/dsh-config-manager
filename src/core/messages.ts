@@ -514,7 +514,9 @@ export const zh = {
   'sync.git.workDirNotRepo': 'workDir 不是 git 仓库（缺少 .git）且目录非空，无法 clone: {dir}',
   'sync.git.pullFailed': 'git pull 失败: {err}',
   // 工作副本锁等锁超时（并发同步 / 另一个 DSH 实例正在用同一个工作副本）
-  'sync.git.workdirBusy': '同步工作副本 {dir} 正被另一个同步任务占用（另一个 DSH 实例，或上一轮同步还没结束）：已等待超时。请稍后重试。',
+  'sync.git.workdirBusy': '同步工作副本 {dir} 正被另一个同步任务占用（档案 {profile}，进程 {pid}，操作 {op}；已等待 {waited}，对方已持锁 {elapsed}）：另一个 DSH 实例，或上一轮同步还没结束。请稍后重试。',
+  // SYNC-SCOPE-01：三级来源全空、兜底成默认档案时留痕（不阻断启动，只是让「没分档」可见）。
+  'sync.scope.profileFallback': '宿主未提供同步档案名，已兜底为 {profile}（来源 {source}）：当前同步作用域是 {syncDir}。若你期望不同档案分开同步，请用 --profile 启动或配置 profile。',
   // issue #79：主机密钥与「换仓库地址」两类失败此前只透出 git 原始 stderr，用户无从下手
   'sync.git.hostKeyUnverified': 'SSH 主机密钥校验失败：本机 known_hosts 里没有 {host} 的密钥（或密钥已变更），git 因此拒绝连接。请先核对主机指纹，再在本机执行 ssh-keyscan -p <端口> {host} >> ~/.ssh/known_hosts（或直接 ssh {host} 按提示确认）后重试 —— 插件不会自动信任任何主机。',
   'sync.git.hostKeyUnverifiedNoHost': 'SSH 主机密钥校验失败：本机 known_hosts 里没有该主机的密钥（或密钥已变更），git 因此拒绝连接。请先核对主机指纹，再在本机用 ssh-keyscan 把该主机写入 ~/.ssh/known_hosts（或直接 ssh 该主机按提示确认）后重试 —— 插件不会自动信任任何主机。',
@@ -1127,7 +1129,9 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.git.repoUnreachable': 'Repository unreachable or authentication failed: {url}',
   'sync.git.workDirNotRepo': 'workDir is not a git repository (no .git) and the directory is not empty; cannot clone: {dir}',
   'sync.git.pullFailed': 'git pull failed: {err}',
-  'sync.git.workdirBusy': 'The sync working copy {dir} is in use by another sync task (another DSH instance, or a previous sync that has not finished yet): the wait timed out. Please retry later.',
+  'sync.git.workdirBusy': 'The sync working copy {dir} is in use by another sync task (profile {profile}, pid {pid}, op {op}; waited {waited}, held for {elapsed}): another DSH instance, or a previous sync that has not finished yet. Please retry later.',
+  // SYNC-SCOPE-01: the host provided no profile name, so it fell back to the default (no startup block).
+  'sync.scope.profileFallback': 'The host did not provide a sync profile name, so it fell back to {profile} (source {source}): the current sync scope is {syncDir}. To keep profiles separate, start with --profile or set the profile config.',
   // issue #79: host-key and "repository address changed" failures previously leaked raw git stderr
   'sync.git.hostKeyUnverified': 'SSH host key verification failed: this machine has no key for {host} in known_hosts (or the key changed), so git refused to connect. Verify the host fingerprint first, then run ssh-keyscan -p <port> {host} >> ~/.ssh/known_hosts on this machine (or just ssh {host} and confirm the prompt), then retry — the plugin never trusts a host automatically.',
   'sync.git.hostKeyUnverifiedNoHost': 'SSH host key verification failed: this machine has no key for that host in known_hosts (or the key changed), so git refused to connect. Verify the host fingerprint first, then add the host to ~/.ssh/known_hosts with ssh-keyscan (or just ssh the host and confirm the prompt), then retry — the plugin never trusts a host automatically.',

@@ -95,6 +95,7 @@ export const TASK_PAYLOAD_ALLOWED_KEYS: readonly string[] = [
   'snapshotId',
   'sectionId',
   'trigger',
+  'direction',
   'objectPath',
   'hash',
   'size',
@@ -131,6 +132,11 @@ export const TASK_TRIGGER_PATTERN = /^[a-z][a-z0-9-]{2,23}$/;
 /** `trigger` 形状违规的提示（ASCII，不含值）。 */
 const TRIGGER_SHAPE_VIOLATION =
   "'trigger' must match /^[a-z][a-z0-9-]{2,23}$/ (see TriggerSource in coordinator/types.ts)";
+
+/** `direction` 枚举白名单（与 `SyncDirection` 同源，只放三档，不回显违禁值）。 */
+const TASK_DIRECTION_VALUES = new Set(['pull', 'push', 'bidirectional']);
+const DIRECTION_SHAPE_VIOLATION =
+  "'direction' must be one of pull | push | bidirectional (see SyncDirection in coordinator/types.ts)";
 
 const TASK_PAYLOAD_KEY_SET: ReadonlySet<string> = new Set(TASK_PAYLOAD_ALLOWED_KEYS);
 
@@ -830,6 +836,7 @@ function describeValueViolation(key: string, value: unknown): string | null {
     }
     // `trigger` 是枚举身份：形状不对就是内容搬运，长度合规也不放行（提示语只写形状，不回显值）。
     if (key === 'trigger' && !TASK_TRIGGER_PATTERN.test(value as string)) return TRIGGER_SHAPE_VIOLATION;
+    if (key === 'direction' && !TASK_DIRECTION_VALUES.has(value as string)) return DIRECTION_SHAPE_VIOLATION;
     return null;
   }
   if (type === 'number') {

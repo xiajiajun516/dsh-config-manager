@@ -21,7 +21,7 @@
  * 纯函数（node 单测覆盖），本组件只做装配。
  * 安全：历史摘要渲染前 redact()（宿主侧已脱敏，此处仅做 [REDACTED] 可读化显示）。
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type { SnapshotMeta } from '../../core/restore.ts'
 import { midEllipsis } from '../../ui/mid-ellipsis.ts'
@@ -38,8 +38,8 @@ import { runStore } from '../run-store.ts'
 import { beginFlight, isInFlight, useFlight } from '../in-flight.ts'
 import { requestMergeDecision } from '../sync/merge-request.ts'
 import type { ArtifactKind } from '../../ui/artifact-view.ts'
-import { toast } from '../common/toast-store.ts'
-import { isAccessModeError } from '../common/access-mode.ts'
+import { toast } from '../common/feedback/toast-store.ts'
+import { isAccessModeError } from '../common/infra/access-mode.ts'
 import { toRecoveryView } from '../recovery/recovery-view.ts'
 import {
   buildOverviewMetrics,
@@ -51,11 +51,12 @@ import {
   type OverviewMetaKey,
   type OverviewMetricKey,
 } from '../../ui/overview-view.ts'
-import { Badge, Banner, Button, Card, StatusDot, Stepper } from '../common/ui.tsx'
-import { SkeletonActivityRows } from '../common/Skeleton.tsx'
-import { BackupIcon, ExportIcon, ImportIcon } from '../common/Icon.tsx'
-import { CopyButton } from '../common/CopyButton.tsx'
-import { Modal } from '../common/Modal.tsx'
+import { Badge, Banner, Button, Empty, StatusDot, Stepper } from '../common/primitives/ui.tsx'
+import { SectionCard, Toolbar } from '../common/layout/index.ts'
+import { SkeletonActivityRows } from '../common/feedback/Skeleton.tsx'
+import { BackupIcon, ExportIcon, ImportIcon } from '../common/primitives/Icon.tsx'
+import { CopyButton } from '../common/primitives/CopyButton.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { BackupScheduleCard } from './BackupScheduleCard.tsx'
 import css from '../config-manager.module.css'
 
@@ -90,7 +91,6 @@ export interface HomePanelProps {
   t: TranslateNS<'config-manager'>
   /** 同步命名空间翻译器（透传给自动备份卡：跳过原因文案走 sync 字典；client-F1） */
   syncT: TranslateNS<'config-manager-sync'>
-  /** 「活动」入口打开 Shell 的只读面板（完整迁移历史） */
   /**
    * 打开导入面板并**直接停在「从其它 agent 导入」**（t17；由壳层注入）。
    * 不传 → 该按钮不渲染（老调用方零改动）。
@@ -114,6 +114,19 @@ const initialData: OverviewData = {
   sync: null,
   history: null,
 }
+
+/**
+ * 上一次进入首页时成功拿到的数据（模块级，跟随页面生命周期，不落盘）。
+ *
+ * 为什么需要：首页在切页时是**整棵重建**的（壳层以 key={panel} 重挂），每次回来都从 null 起跑 ——
+ * 于是每次进首页都要再看一遍骨架，哪怕上一秒刚看过。真机实测：进入首页 → 骨架清空 431 ms，
+ * 其中接口只占 40 ms，其余是重新发请求 + 重挂 + 重排。有了这份快照，第二次起进入首页**立即有数**
+ * （0 ms 骨架），后台照常刷新（stale-while-revalidate），只有本次会话第一次进来才等接口。
+ *
+ * 只放内存、不放 sessionStorage：里面是备份文件名、快照名与同步通道信息，属设备相关展示数据，
+ * 没必要落盘（也就不用再过一遍 run-store 的持久化白名单）。
+ */
+let homeCache: OverviewData | null = null
 
 /**
  * 指标段点击直达页（UI v2 §7 按新 IA 重写）。
@@ -162,14 +175,25 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
    */
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const store = useSyncExternalStore(runStore.subscribe, runStore.getSnapshot)
-  const [data, setData] = useState<OverviewData>(initialData)
-  /** 首屏 3 个毫秒级只读接口（backups/snapshots/schedule）是否仍在飞（决定状态条骨架）。 */
-  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<OverviewData>(() => homeCache ?? initialData)
+  /** 首屏 3 个毫秒级只读接口（backups/snapshots/schedule）是否仍在飞（决定状态条骨架）。
+   *  有上次快照时**不算在飞** —— 数据已经在屏幕上，骨架只会闪一下。 */
+  const [loading, setLoading] = useState(() => homeCache === null)
   /** 最近活动的独立加载态：/history 是**目录全量扫描**（真机冷 9.7s / 2360 条），
    *  绝不能再参与首屏骨架 —— 它没到之前活动卡自己铺骨架，其余页面照常可用。 */
   const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading')
   /** 同步状态的独立加载态：'failed' 时指标段显示「读取超时」（绝不冒充「未配置」）。 */
   const [syncState, setSyncState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  /** 每次数据变化就更新快照，供下一次进入首页直接复用。 */
+  useEffect(() => { homeCache = data }, [data])
+  /**
+   * 有上次快照时，在**首次绘制前**把两个独立通道标成 ready（`useLayoutEffect` 早于 paint，
+   * 不会闪一帧骨架）；没快照就保持 'loading'，首屏行为与改造前逐字一致。
+   */
+  useLayoutEffect(() => {
+    if (homeCache?.history != null) setHistoryState('ready')
+    if (homeCache?.sync != null) setSyncState('ready')
+  }, [])
   /** 首屏 5 个只读请求（3 个快请求 + 同步状态 + 最近活动）的失败情况（null = 全部成功 / 还没跑过）。
    *  为什么必须有它：此前 allSettled 把失败一律吞成 null，而健康判定对 null 不降级 ——
    *  宿主接口整体不可达时，用户看到的是绿色「配置健康」+「暂无操作记录」，
@@ -222,7 +246,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
     runFast(api.backupSchedule(), (value) => { setData((prev) => ({ ...prev, schedule: value })) })
     // 最近活动**独立通道**：/history 要按文件名扫历史目录，条目多时是秒级（真机冷 9.7s / 2360 条）。
     // 同桶时它把整页按在骨架上 —— 首页只会用到最近 30 条，所以按 limit 只读尾部，且绝不参与首屏骨架。
-    setHistoryState('loading')
+    setHistoryState(homeCache?.history != null ? 'ready' : 'loading')
     void historyApi.list({ limit: HOME_ACTIVITY_LIMIT }).then(
       (value) => {
         if (!aliveRef.current) return
@@ -240,7 +264,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
     // 同步状态**独立加载、绝不参与首屏骨架**：/sync/status 会碰 DSH credentials 服务与 git 工作副本
     // 自检，真机出现过 300 秒不返回。此前它与其余 4 个请求同桶 allSettled，一个挂住就把整页按在骨架上。
     // 超时取 30 秒档（客户端超时文案按时长插值，读作「30 秒」，与实测一致）。
-    setSyncState('loading')
+    setSyncState(homeCache?.sync != null ? 'ready' : 'loading')
     // workDirDetail: false —— 首页只用这一份填指标段，不渲染 WorkDirCard；关掉 ahead/dirty/
     // 远端快照数可省 5 次 git 子进程启动（Windows 每次约 80 ms，实测 730 ms → 170 ms）。
     void syncApi.status({ timeoutMs: HOME_SYNC_TIMEOUT_MS, workDirDetail: false }).then(
@@ -267,7 +291,8 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
    * 去掉它同时修掉「首屏被最慢请求拖住」的结构性隐患。
    */
   const load = useCallback(async (): Promise<void> => {
-    setLoading(true)
+    // 有上次快照时不回骨架：数据已经在屏幕上，闪一下骨架只会让页面看起来更慢
+    if (homeCache === null) setLoading(true)
     await loadFast()
   }, [loadFast])
 
@@ -392,23 +417,47 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
   const emptyState = overviewEmptyState(inputs)
 
 
-  /** 指标段渲染模型（名词在前：label dim + 值 bold；附注仅时间/告警）。 */
+  /** 指标段渲染模型（名词在前：label dim + 值 bold；附注**四段都给**，只放「上次那件事」）。
+   *
+   *  2026-12-07：附注此前只在「告警类 4 个 key」和「备份文件段」渲染，于是 scheduleOn /
+   *  scheduleOff / syncOn / syncOff / never 五个 key 永远不显示（模型算了、文案写了、没人用）。
+   *  现在只要模型给出 metaKey 就渲染；无附注的状态由模型返回 metaKey=null 表达。 */
   const segModels = metrics.map((m) => {
-    const value = m.kind === 'state'
-      ? (m.valueKey === 'state.on' ? t('overview.state.on') : t('overview.state.off'))
+    const value = m.kind === 'state' && m.valueKey !== undefined
+      ? t(STATE_KEY[m.valueKey])
       : m.value
-    let dim: string | null = null
-    if (m.metaKey === 'meta.scheduleFail' || m.metaKey === 'meta.autosyncFail' || m.metaKey === 'meta.autosyncFailCount' || m.metaKey === 'meta.autosyncPending') {
-      dim = renderMetaShort(m.metaKey, m.metaParams['time'] !== undefined ? Number(m.metaParams['time']) : null, t, m.metaParams)
-    } else if (m.key === 'backups' && m.metaParams['time'] !== undefined) {
-      dim = renderRelTime(Number(m.metaParams['time']), t)
-    }
-    // 同步状态读取失败（超时/不可用）：值留空、附注如实写「读取超时」——
-    // 落到 sync=null 的「无值」上会读成「没配置」，与真实原因相反。
     if (m.key === 'sync' && syncState === 'failed') {
-      return { key: m.key, label: t(METRIC_LABEL[m.key]), value: '—', dim: t('overview.meta.syncUnavailable') }
+      // 同步状态读取失败（超时/不可用）：值留空、附注如实写「读取超时」——
+      // 落到 sync=null 的「无值」上会读成「没配置」，与真实原因相反。
+      const unavailable = t('overview.meta.syncUnavailable')
+      return {
+        key: m.key,
+        label: t(METRIC_LABEL[m.key]),
+        title: `${t(METRIC_LABEL_FULL[m.key])} · ${unavailable}`,
+        value: '—',
+        dim: unavailable,
+        dimTone: 'warn' as const,
+      }
     }
-    return { key: m.key, label: t(METRIC_LABEL[m.key]), value, dim }
+    const dimRaw = m.metaKey === null
+      ? null
+      : renderMetaShort(
+        m.metaKey,
+        m.metaParams['time'] !== undefined ? Number(m.metaParams['time']) : null,
+        t,
+        m.metaParams,
+      )
+    const dim = dimRaw === '' ? null : dimRaw
+    const fullLabel = t(METRIC_LABEL_FULL[m.key])
+    return {
+      key: m.key,
+      label: t(METRIC_LABEL[m.key]),
+      /** 两字简称只是状态条单行的宽度妥协；全称与附注挂 title，窄屏收起时间附注时悬停与读屏仍能拿到完整信息。 */
+      title: dim !== null ? `${fullLabel} · ${dim}` : fullLabel,
+      value,
+      dim,
+      dimTone: m.metaTone,
+    }
   })
 
   /** 某指标段是否仍在等数据：同步段只看自己的加载态，其余三段/四段看首屏快请求。 */
@@ -485,6 +534,9 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
             key={seg.key}
             type="button"
             className={css.statSeg}
+            title={seg.title}
+            aria-label={seg.title}
+            aria-busy={segLoading(seg.key) || undefined}
             onClick={() => { navMetric(seg.key) }}
           >
             <span>{seg.label}</span>
@@ -493,7 +545,11 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
             {segLoading(seg.key)
               ? <span className={css.skeletonBar + ' ' + css.statValueSkeleton} aria-hidden="true" />
               : <b>{seg.value}</b>}
-            {!segLoading(seg.key) && seg.dim !== null && <span className={css.statSegDim}>· {seg.dim}</span>}
+            {!segLoading(seg.key) && seg.dim !== null && (
+              <span className={css.statSegDim} data-tone={seg.dimTone === 'warn' ? 'warn' : undefined}>
+                · {seg.dim}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -501,7 +557,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
       {/* 2. 动作工具栏：立即备份 + 三张「任务域」入口（带走 / 装进 / 回去）。
            「立即备份」按用户要求放在**最左**（导出 ZIP 的左边）：它与「导出」是同一件事的
            两种强度 —— 先备份、再带走 —— 相邻放置比放在状态行右端更符合作业顺序。 */}
-      <div className={css.toolRow}>
+      <Toolbar>
         <Button
           variant="primary"
           loading={backupRunning}
@@ -522,13 +578,12 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
             <ImportIcon size={14} /> {t('foreign.source.title')}
           </Button>
         )}
-      </div>
+      </Toolbar>
 
       {emptyState ? (
         /* 首用空态：只交代顺序（备份 → 导出 → 导入），动作全交给上方工具栏 ——
            此前这里又放了一遍「立即备份 / 远程同步」，等于同一屏两个入口。 */
-        <Card className={css.activityCard + ' ' + css.activityCardFill}>
-          <span className={css.groupLabel}>{t('overview.empty.title')}</span>
+        <SectionCard title={t('overview.empty.title')} fill>
           <div className={css.emptySteps}>
             <Stepper
               steps={overviewFirstSteps().map((s, i) => ({
@@ -538,19 +593,11 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
               }))}
             />
           </div>
-        </Card>
+        </SectionCard>
       ) : (
         <>
-          {/* 3. 最近活动表（**首页最后一个数据块**）。2026-11-14：卡片重新吃满剩余高度 ——
-              用户要求「骨架铺满整页、加载完成后不位移」：高度随内容时，骨架（5 行）只占半页，
-              数据一到卡片长高、整页被推下去。现在卡片边界恒等于可用空间，行数多时列表内滚；
-              卡内空带由行本身铺满（骨架按一屏行数生成），不再是「下半截空一条」。 */}
-          <Card className={css.activityCard + ' ' + css.activityCardFill}>
-            <div className={css.activityHeader}>
-              <span className={css.activityTitle}>{t('overview.activity.title')}</span>
-              {/* 加载态不写字（2026-11-04 用户第二条）：列头右侧原先挂「加载中…」，
-                  现在骨架就是唯一反馈；加载语义仍由骨架的 role="status" + aria-busy + aria-label 承担。 */}
-            </div>
+          {/* 3. 最近活动表（**首页最后一个数据块**）。吃满剩余高度，行数多时列表内滚。 */}
+          <SectionCard title={t('overview.activity.title')} fill busy={historyState === 'loading'}>
             {/* 列头提到三元之外（2026-11-04）：加载态与完成态共用同一行表头 ⇒ 列位、行高、
                 滚动条槽全部一致；数据到达时是「占位条原位换成文字」，不是整块重排。
                 空态/失败态不渲染表头（没有列可对，留着只会多一条空行）。 */}
@@ -568,13 +615,12 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
               ? (
                 <div className={css.activityRows}>
                   {/* 骨架行与真实行同一 grid / 行高 / 分隔线，装在同一个滚动容器里。
-                      行数按**一屏**给（16 × 38.5px ≈ 616px，覆盖 564×720 画布的活动区），
-                      多出来的部分被滚动容器裁掉 —— 占位因此铺满整张卡，而不是只铺半页。 */}
-                  <SkeletonActivityRows count={16} label={t('common.loading')} />
+                      行数按可视视口给（10 × 38.5px ≈ 385px，铺满 564×720 画布的活动区且不额外堆积屏外动画层）。 */}
+                  <SkeletonActivityRows count={10} label={t('common.loading')} />
                 </div>
               )
               : activity.length === 0
-                ? <div className={css.activityEmpty}>{historyState === 'failed' || data.history === null ? t('overview.activity.unavailable') : t('overview.activity.empty')}</div>
+                ? <Empty>{historyState === 'failed' || data.history === null ? t('overview.activity.unavailable') : t('overview.activity.empty')}</Empty>
                 : (
                 /* 列头（含「时间 / 事件 / 详情 / 结果」四列，app-screens §7.2：有表头才读得懂列）
                    已在三元之外渲染，这里只剩数据行。 */
@@ -625,7 +671,7 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
                   })}
                 </div>
               )}
-          </Card>
+          </SectionCard>
         </>
       )}
 
@@ -636,25 +682,24 @@ export function HomePanel({ api, syncApi, historyApi, t, syncT, openForeignImpor
         open={scheduleOpen}
         onClose={() => { setScheduleOpen(false) }}
         title={t('home.schedule.title')}
-        wide
+        size="lg"
       >
         <Modal.Header
           title={t('home.schedule.title')}
           closeLabel={t('common.close')}
           onClose={() => { setScheduleOpen(false) }}
         />
-        <Modal.Body scroll>
-          <BackupScheduleCard
-            api={api}
-            t={t}
-            syncT={syncT}
-            onBackupDone={() => {
-              // 备份完成后刷新状态行与最近活动（它们都在本页的数据里）
-              setScheduleOpen(false)
-              void load()
-            }}
-          />
-        </Modal.Body>
+        <BackupScheduleCard
+          api={api}
+          t={t}
+          syncT={syncT}
+          onClose={() => { setScheduleOpen(false) }}
+          onBackupDone={() => {
+            // 备份完成后刷新状态行与最近活动（它们都在本页的数据里）
+            setScheduleOpen(false)
+            void load()
+          }}
+        />
       </Modal>
     </div>
   )
@@ -685,12 +730,28 @@ function renderMetaShort(
   }
 }
 
-/** 指标段标签 key 映射（overview-view 的 key → locale key）。 */
-const METRIC_LABEL: Record<OverviewMetricKey, `overview.metric.${OverviewMetricKey}`> = {
+/** 指标段标签 key 映射（overview-view 的 key → locale key）。两字简称：状态条单行用。 */
+const METRIC_LABEL: Record<OverviewMetricKey, `overview.metricShort.${OverviewMetricKey}`> = {
+  backups: 'overview.metricShort.backups',
+  snapshots: 'overview.metricShort.snapshots',
+  schedule: 'overview.metricShort.schedule',
+  sync: 'overview.metricShort.sync',
+}
+
+/** 全称（title / 读屏）：两字简称在单行里够读，但「定时」「同步」离开上下文会含糊。 */
+const METRIC_LABEL_FULL: Record<OverviewMetricKey, `overview.metric.${OverviewMetricKey}`> = {
   backups: 'overview.metric.backups',
   snapshots: 'overview.metric.snapshots',
   schedule: 'overview.metric.schedule',
   sync: 'overview.metric.sync',
+}
+
+/** 状态值 key 映射：开关类 on/off，连接类 configured/unconfigured。 */
+const STATE_KEY: Record<'state.on' | 'state.off' | 'state.configured' | 'state.unconfigured', ConfigManagerKey> = {
+  'state.on': 'overview.state.on',
+  'state.off': 'overview.state.off',
+  'state.configured': 'overview.state.configured',
+  'state.unconfigured': 'overview.state.unconfigured',
 }
 
 /** 活动行 kind key → locale 文案（kindKey 由 overview-view.ts 归一，全部键在字典登记）。 */

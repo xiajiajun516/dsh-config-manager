@@ -23,6 +23,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Dirent, Stats } from 'node:fs'
+import { mapLimit } from '../utils/map-limit.ts'
 
 /**
  * 回滚点库目录名（`dataDir/rollback-points`）。
@@ -253,6 +254,47 @@ interface WalkResult {
 }
 
 /**
+ * 每个文件一次 `lstat` 的并发上限。
+ *
+ * 实测（Windows / NTFS，19,295 个文件）：串行 3.0–5.3 s；8/32/128 路都是 1.25–1.35 s
+ * —— 天花板是 libuv 线程池（默认 4 条），所以这里取中庸值即可，取大只会堆队列。
+ * 真正的「秒开」靠 `core/scan-cache.ts` 的缓存，不靠把并发堆到天上。
+ */
+const WALK_STAT_CONCURRENCY = 16
+/** 一批并行 stat 的文件数：够填满并发，又不把几万条路径攒在内存里 */
+const WALK_STAT_BATCH = 256
+/** 子区之间也并行（多数子区很小或不存在，串行排队纯属浪费） */
+const WALK_AREA_CONCURRENCY = 4
+
+/**
+ * 统计一批文件并累加进结果（并行 stat，逐条失败只跳过该条目）。
+ *
+ * 排序无关：这里只做加和与取最大值，与遍历顺序无关，所以可以乱序完成。
+ */
+async function accumulateFiles(files: string[], out: WalkResult, retentionMs: number | null, nowMs: number): Promise<void> {
+  if (files.length === 0) return
+  const batch = files.slice()
+  files.length = 0
+  const stats = await mapLimit(batch, WALK_STAT_CONCURRENCY, async (file): Promise<Stats | null> => {
+    try {
+      return await fs.lstat(file)
+    } catch {
+      return null // 竞态删除/不可读：跳过该条目
+    }
+  })
+  for (const st of stats) {
+    if (st === null || !st.isFile()) continue
+    out.sizeBytes += st.size
+    out.fileCount += 1
+    if (out.newestMtimeMs === null || st.mtimeMs > out.newestMtimeMs) out.newestMtimeMs = st.mtimeMs
+    if (retentionMs !== null && nowMs - st.mtimeMs > retentionMs) {
+      out.expiredBytes += st.size
+      out.expiredCount += 1
+    }
+  }
+}
+
+/**
  * 递归统计一个目录：字节数 / 文件数 / 最新 mtime / 已超期文件。
  *
  * 规则：
@@ -260,6 +302,9 @@ interface WalkResult {
  *  - 缺 `stat` 信息的条目按 0 字节计（但计入文件数，宁可多算条目也不少算文件）；
  *  - 子项 readdir/stat 失败只跳过该子项；根目录失败**或根本不是目录**才标 unreadable
  *    （非目录 = 未统计，不是 0 字节；验收 F4）。
+ *
+ * 性能：`readdir` 串行（目录数远少于文件数），文件 `lstat` **按批并行**
+ * （见 `WALK_STAT_CONCURRENCY`）。语义与串行版本逐条一致，只是不再一条条等 syscall。
  */
 async function walkDirectory(root: string, retentionMs: number | null, nowMs: number): Promise<WalkResult> {
   const result: WalkResult = { sizeBytes: 0, fileCount: 0, unreadable: false, newestMtimeMs: null, expiredBytes: 0, expiredCount: 0 }
@@ -279,6 +324,7 @@ async function walkDirectory(root: string, retentionMs: number | null, nowMs: nu
   }
 
   const stack: string[] = [root]
+  const pending: string[] = []
   while (stack.length > 0) {
     const dir = stack.pop()
     if (dir === undefined) break
@@ -297,22 +343,12 @@ async function walkDirectory(root: string, retentionMs: number | null, nowMs: nu
         stack.push(target)
         continue
       }
-      let st: Stats
-      try {
-        st = await fs.lstat(target)
-      } catch {
-        continue // 竞态删除/不可读：跳过该条目
-      }
-      if (!st.isFile()) continue
-      result.sizeBytes += st.size
-      result.fileCount += 1
-      if (result.newestMtimeMs === null || st.mtimeMs > result.newestMtimeMs) result.newestMtimeMs = st.mtimeMs
-      if (retentionMs !== null && nowMs - st.mtimeMs > retentionMs) {
-        result.expiredBytes += st.size
-        result.expiredCount += 1
-      }
+      pending.push(target)
+      // 攒够一批就并行 stat：内存占用有界，且读目录与 stat 交替进行，线程池不会空转
+      if (pending.length >= WALK_STAT_BATCH) await accumulateFiles(pending, result, retentionMs, nowMs)
     }
   }
+  await accumulateFiles(pending, result, retentionMs, nowMs)
   return result
 }
 
@@ -340,20 +376,24 @@ async function expiredExports(dir: string, retentionMs: number, exemptPrefix: st
   } catch {
     return { bytes: 0, count: 0 }
   }
+  const targets = entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.zip')
+      && !(exemptPrefix !== undefined && entry.name.startsWith(exemptPrefix)))
+    .map((entry) => path.join(dir, entry.name))
+  const stats = await mapLimit(targets, WALK_STAT_CONCURRENCY, async (target): Promise<Stats | null> => {
+    try {
+      return await fs.lstat(target)
+    } catch {
+      return null
+    }
+  })
   let bytes = 0
   let count = 0
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith('.zip')) continue
-    if (exemptPrefix !== undefined && entry.name.startsWith(exemptPrefix)) continue
-    const target = path.join(dir, entry.name)
-    try {
-      const st = await fs.lstat(target)
-      if (nowMs - st.mtimeMs > retentionMs) {
-        bytes += st.size
-        count += 1
-      }
-    } catch {
-      continue
+  for (const st of stats) {
+    if (st === null) continue
+    if (nowMs - st.mtimeMs > retentionMs) {
+      bytes += st.size
+      count += 1
     }
   }
   return { bytes, count }
@@ -419,7 +459,8 @@ export async function scanDiskUsage(options: DiskUsageScanOptions): Promise<Disk
   let reclaimableBytes = 0
   let expiredBytes = 0
 
-  for (const area of DISK_USAGE_AREAS) {
+  // 子区之间并行（有界）：多数子区很小或根本不存在，串行排队纯属浪费；汇总口径与顺序无关。
+  const scanned = await mapLimit(DISK_USAGE_AREAS, WALK_AREA_CONCURRENCY, async (area): Promise<DiskUsageAreaReport> => {
     const dir = diskUsageDirOf(dirs, area)
     const walk = await walkDirectory(dir, retention[area], nowMs)
     const entry: DiskUsageAreaReport = {
@@ -440,11 +481,19 @@ export async function scanDiskUsage(options: DiskUsageScanOptions): Promise<Disk
         entry.expiredCount = walk.expiredCount
       }
     }
+    return entry
+  })
+
+  // 报告字段顺序仍按 `DISK_USAGE_AREAS` 落位（并行结果乱序完成，这里按规范顺序组装）
+  for (let index = 0; index < DISK_USAGE_AREAS.length; index += 1) {
+    const area = DISK_USAGE_AREAS[index]
+    const entry = scanned[index]
+    if (area === undefined || entry === undefined) continue
     areas[area] = entry
-    totalBytes += walk.sizeBytes
-    totalFiles += walk.fileCount
+    totalBytes += entry.sizeBytes
+    totalFiles += entry.fileCount
     expiredBytes += entry.expiredBytes ?? 0
-    if (entry.policy === 'regenerable') reclaimableBytes += walk.sizeBytes
+    if (entry.policy === 'regenerable') reclaimableBytes += entry.sizeBytes
   }
 
   /**

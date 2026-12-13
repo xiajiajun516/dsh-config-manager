@@ -27,8 +27,8 @@
 import { useId, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { Badge, Button, Switch } from '../common/ui.tsx'
-import { Modal } from '../common/Modal.tsx'
+import { Badge, Button, Switch } from '../common/primitives/ui.tsx'
+import { Modal } from '../common/primitives/Modal.tsx'
 import { autoApplyHiddenPicked, autoApplyOptionState, autoApplyScopeSummary, autoApplySelectableIds, autoApplyVisibleOptions } from './sync-view.ts'
 import type { SyncSectionOption } from './sync-view.ts'
 import type { AutosyncAutoApplyTier } from './sync-api.ts'
@@ -103,7 +103,7 @@ export function AutoApplyPickerDialog({
   // 不自渲染 Modal：外壳（SyncSettingsDialog）已有一个，这里只给它的 Body + Footer（见文件头）
   return (
     <>
-      <Modal.Body scroll style={{ maxHeight: '66vh' }}>
+      <Modal.Body scroll>
         <div className={css.settingsPage}>
           <div className={css.settingsGroup}>
             <div className={css.settingsGroupHead}>

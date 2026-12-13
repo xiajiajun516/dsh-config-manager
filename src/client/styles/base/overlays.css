@@ -1,0 +1,838 @@
+/* ==== @section kind=base id=overlays num=6 title=Overlays ==== */
+
+/* —— 确认弹窗 —— */
+.dialogMask {
+  position: fixed;
+  inset: 0;
+  z-index: var(--cm-z-mask);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cm-mask);
+  backdrop-filter: var(--cm-mask-blur);
+  /* 遮罩淡入：Radix Dialog 只在 open 时挂载 Overlay/Content，元素创建即播放一次。 */
+  animation: maskIn var(--cm-motion-fast) var(--cm-motion-ease-out);
+}
+
+@keyframes maskIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Radix Dialog.Content 自居中定位（Portal 下与 Overlay 平级，需自身 fixed 居中；
+   旧内联弹窗里 .dialogCard 是 .dialogMask(flex) 的子元素，无需此类——两者并存兼容）。 */
+.dialogContentCenter {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: var(--cm-z-modal);
+  /* 弹窗卡片入场：**只淡入，零几何位移**。
+     为什么连 translateY 也去掉（2026-10-21 用户反馈「弹窗出现的时候有时候动画会发生形变」）：
+     ① scale 会改变可见尺寸（真机「先在偏下出现再闪到中心」的根因，早已去掉）；
+     ② 4px 上浮虽然不改中心，但它让**每一帧**都落在一个非整数像素位置上 —— 卡片内容
+        （1px 边框、0.5px 分隔线、11~13px 字）在这些亚像素位置上重采样，边框会一会儿粗一点、
+        一会儿糊一点，看起来就是「形变」；帧率抖动时尤其明显（不是每次都复现）。
+     ③ 弹窗尺寸由内容 + max-height 决定，入场期间若内滚条出现/消失，宽度还会跳一次 ——
+        这条交给滚动容器上的 scrollbar-gutter: stable 解决（见 .dialogBodyScroll）。
+     纯 opacity 的合成层变化不触碰布局与栅格，按下即最终位置，任何帧率下都不形变。
+     注：keyframes 里的 translate 已移除，静止态定位仍由本类的 transform 负责。 */
+  animation: dialogIn var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+@keyframes dialogIn {
+  /* 只做透明度：不加 scale、也不加 translateY（理由见 .dialogContentCenter 的注释）。
+     另注：这条动画此前**根本没跑**过一次 —— `--cm-motion-base` 在 token 迁移时被丢掉，
+     整个 animation 短手在 computed-value 阶段失效（见 body 里的动效令牌注释）。 */
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* 关闭退场：Radix Dialog 的 Presence 在 present=false 时**保持节点挂载**并等动画结束
+   （它读 computed animation-name 后监听 animationend），所以只要给 data-state='closed'
+   一条动画，关闭就有淡出；不支持时退化为原来的瞬时关闭，功能不受影响。
+   注意这些规则的特异性高于基础类，prefers-reduced-motion 块里必须**再点名一次**。 */
+.dialogMask[data-state='closed'] {
+  animation: maskOut var(--cm-motion-fast) var(--cm-motion-ease-in);
+}
+
+.dialogContentCenter[data-state='closed'] {
+  animation: dialogOut var(--cm-motion-fast) var(--cm-motion-ease-in);
+}
+
+@keyframes maskOut {
+  to { opacity: 0; }
+}
+
+@keyframes dialogOut {
+  to { opacity: 0; transform: translate(-50%, -50%) scale(0.98); }
+}
+
+.dialogCard {
+  /* 尺寸三档（2026-12-11 统一，`<Modal size>` → `data-size`）：本规则是缺省的 md 档。
+     此前调用点各写内联宽高（640/85vh 写了三遍、正文 56~70vh 五种值），正文又被
+     .dialogBodyScroll 写死 460px —— 卡片还有余量时正文就开始内滚、下方留白。
+     现在高度只由卡片 max-height 收口，正文 flex 填满剩余空间。
+     680 上限：宿主设置弹窗 800 高，留出上下余量；矮窗口由 100vh - 64px 兜底。 */
+  width: min(640px, calc(100vw - 48px), 95%);
+  max-width: calc(100vw - 48px);
+  max-height: min(680px, calc(100vh - 64px), 92%);
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-surface-2);
+  box-shadow: var(--cm-shadow-2);
+}
+
+/* sm：确认框 / 单列选择 / 命令面板。一句话放在 640 宽的卡片里会拉成一条长线、右侧大片空白。 */
+.dialogCard[data-size='sm'] {
+  width: min(420px, calc(100vw - 48px), 95%);
+  max-height: min(480px, calc(100vh - 64px), 92%);
+}
+
+/* lg：计划预览 / 差异 / 分区勾选等密集内容。高度与 md 同档。 */
+.dialogCard[data-size='lg'] {
+  width: min(720px, calc(100vw - 48px), 96%);
+}
+
+.dialogHeader {
+  padding: 14px 16px 0;
+  font-size: var(--cm-fs-title);
+  font-weight: 500;
+  color: var(--cm-text-1);
+}
+
+.dialogHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* 左右 16 与正文 / 底栏对齐（此前 14，带 ✕ 的标题比正文向左偏 2px）；
+     上 12：行内含 26px 图标按钮，文字垂直居中后与独立标题行（上 14）落在同一高度。 */
+  padding: 12px 16px 0;
+}
+
+/* 标题行里的标题：`.dialogHeader` 原本是**独立块级标题行**（自带 padding），
+   在行内复用时内边距会与父级 row 叠加 → 标题比正文多缩进 16px、下沉 12px（UI-10）。
+   行内标题归零 padding，由 .dialogHeaderRow 统一提供缩进。 */
+.dialogHeaderRow .dialogHeader {
+  padding: 0;
+}
+
+.dialogClose {
+  margin-left: auto;
+}
+
+/* 弹窗正文区：padding 拆分为上下与左右，便于给「迁移前咨询」这类内嵌卡片
+   单独收窄左右内边距（见 .dialogBodyConsult）。 */
+.dialogBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 16px 12px;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-2);
+}
+
+/* 确认弹窗正文：调用点用 \n\n 分段（如 P-04「删除当前档案」的后果说明分两段）。
+   裸 div 下换行被折叠成空格，两段并成一句读起来像同一条件的补充说明；pre-line 只保留
+   显式换行，不把调用方无意带进来的连续空格变成缩进。 */
+.confirmMessage {
+  white-space: pre-line;
+}
+
+/* 确认弹窗正文：说明 + 调用方附加的输入框 / 勾选 / 注意盒按 10px 纵向节奏排布。
+   此前它们直接堆在正文里：说明与输入框 / 勾选紧贴，只有自带 margin 的注意盒有间距。
+   间距只由 gap 给，子项自带外边距归零（flex 不折叠 margin）。 */
+.confirmStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.confirmStack > * {
+  margin: 0;
+}
+
+.dialogBodyScroll {
+  overflow-y: auto;
+  /* 不写 max-height：高度由 .dialogCard 收口、.dialogBody flex 填满（旧的 460px 会在卡片还有
+     余量时就内滚、下方留白）。 */
+  /* 内滚条出现/消失时不再挤压内容宽度（否则弹窗入场那一瞬间会「横向抖一下」）。 */
+  scrollbar-gutter: stable;
+}
+
+/* 顶部锚定变体（<Modal placement="top">，2026-11-14 D-30 命令面板）：
+   与默认的居中定位互斥 —— Modal 按 placement 二选一装配类名，所以这里**自带**整套定位与
+   入场动画，不依赖 .dialogContentCenter 的属性（两者叠挂会争同一批属性）。
+   顶距按居中 800px 宿主设置弹窗上缘（50% - 400px）向下缩进 100px（即 50% - 300px），
+   并由 max(56px, ...) 兜底矮视口：大屏下完整落在设置弹窗中上部、不再越出弹窗上缘。 */
+.dialogTop {
+  position: fixed;
+  top: max(56px, calc(50% - 300px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--cm-z-modal);
+  animation: dialogIn var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+/* 顶部变体的高度收口：给矮视口留出上下余量，同时保持命令面板紧凑比例。 */
+.dialogCard.dialogTop[data-size] {
+  max-height: min(460px, calc(100vh - 112px));
+}
+
+/* 关闭退场必须自带一条：居中变体的 dialogOut 收尾把 transform 拉回 translate(-50%,-50%)，
+   顶部变体直接套用会在关闭的那一帧瞬移到屏幕中央。 */
+.dialogTop[data-state='closed'] {
+  animation: dialogOutTop var(--cm-motion-fast) var(--cm-motion-ease-in);
+}
+
+/* —— 右滑抽屉（layout/Drawer，2026-12-09） ——
+   与居中弹窗共用 .dialogCard 的表面 / 阴影 / flex 列，只换定位与尺寸：贴右缘、满高、固定宽。
+   宽度跟 TwoColumn 同一套档位思路（sm 180 / md 200 / lg 240），抽屉默认取「一栏表单」的 380。
+   入场**做位移**，与居中弹窗「零几何位移」的决定相反 —— 理由不同：
+   抽屉从边缘滑入本身就是它的语义（「从右边拉出来的一层」），且它贴边不居中，
+   不会像居中弹窗那样让每一帧落在非整数像素上把 1px 边框糊掉。 */
+.dialogDrawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(380px, 92vw);
+  max-width: 92vw;
+  max-height: none;
+  border-radius: 0;
+  border-left: 0.5px solid var(--cm-line-1);
+  z-index: var(--cm-z-modal);
+  animation: drawerIn var(--cm-motion-slow) var(--cm-motion-ease-out);
+}
+
+.dialogDrawer[data-state='closed'] {
+  animation: drawerOut var(--cm-motion-base) var(--cm-motion-ease-in);
+}
+
+@keyframes drawerIn {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@keyframes drawerOut {
+  from { transform: none; opacity: 1; }
+  to { transform: translateX(100%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialogDrawer,
+  .dialogDrawer[data-state='closed'] {
+    animation: none;
+  }
+}
+
+@keyframes dialogOutTop {
+  to {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialogTop,
+  .dialogTop[data-state='closed'] {
+    animation: none;
+  }
+}
+
+/* 弹窗底部按钮区：右对齐，顶部分隔线，与正文区分 */
+.dialogFooter {
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  margin: 0;
+  border-top: 0.5px solid var(--cm-line-2);
+}
+
+/* —— 插件自更新弹窗（「新版本 → 立即更新」，2026-10）——
+   版本行 + 更新说明（正文排版由共享原语 ReleaseBody 提供）+ 状态横幅；
+   成功态在此提示「请重启 DSH 生效」。 */
+.updateVersionRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.updateVersionArrow {
+  color: var(--cm-text-3);
+}
+
+.updateVersionTarget {
+  font-size: var(--cm-fs-title);
+  font-weight: 600;
+  color: var(--cm-text-1);
+}
+
+.updateNotesLoading {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+/* —— 全局通知（右下角堆叠） ——
+   定位：absolute 贴合 .section（非 fixed/Portal），确保落在宿主弹窗层叠上下文内；
+   容器不吃指针事件，避免遮挡右下角的页面点击（状态栏/列表），仅卡片自身可交互。 */
+.toastViewport {
+  position: absolute;
+  right: 10px;
+  bottom: 42px; /* 让开 28px 状态栏 + 8px 外边距 */
+  /* 高于页面内容、状态栏(无)、弹窗遮罩(100)与卡片(101)：弹窗打开期间触发的通知
+     不能落在遮罩之下（否则被 55% 不透明遮罩盖住而严重褪色）。
+     仍留在插件层叠上下文内，因此不会越过宿主 overlay(z-index: 1000)。 */
+  z-index: var(--cm-z-toast);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100% - 20px);
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: fit-content;
+  max-width: 420px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--cm-r-surface);
+  background: var(--cm-toast-bg);
+  box-shadow: var(--cm-shadow-2);
+  font-size: var(--cm-fs-title);
+  line-height: 1.5;
+  color: var(--cm-toast-fg);
+  animation: toastIn var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+@keyframes toastIn {
+  from { transform: translateY(6px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* 四态语义：左侧色条 + 图标着色（复用 Badge/Banner 的 --dsw-* 状态色） */
+.toast[data-kind='ok'] .toastGlyph {
+  color: var(--cm-ok);
+}
+
+.toast[data-kind='info'] .toastGlyph {
+  color: var(--cm-accent);
+}
+
+.toast[data-kind='warn'] .toastGlyph {
+  color: var(--cm-warn-label);
+}
+
+.toast[data-kind='error'] .toastGlyph {
+  color: var(--cm-error);
+}
+
+.toastGlyph {
+  display: inline-flex;
+  flex: none;
+  /* 与首行文字对齐（图标 14px 对 12px 正文，上移 1px 视觉居中） */
+  margin-top: 1px;
+}
+
+.toastText {
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* 关闭按钮：与 IconButton 尺寸一致但更贴合通知条（26px → 18px 视觉内缩） */
+.toast > button {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-left: 2px;
+}
+
+/* v1 的右侧抽屉（.drawerMask/.drawerPanel/.drawerHeader/.drawerTitle/.drawerBody + drawerIn 关键帧）
+   已随 §5.9 整体删除：活动 / 历史 / 关于改由内容区上的 .taskPanel 承载。
+   删它的直接理由是三条 —— ① 它带遮罩却只占画布 71%（564px 里的 400px），
+   遮罩之下那 164px 没有实际价值；② 宽度绑的是**视口**（fixed + 媒体查询 100vw），
+   而插件画布恒为 564px，同一个插件在不同窗口尺寸下是两副样子；
+   ③ 运行中心与迁移历史都是数据表，400px 一直在挤。 */
+/* ------------------------------------------------------------------
+   运行中心（task 面板的「进行中」视图，2026-09）
+   为什么在这里：运行任务是**跨页面**的 —— 状态栏那句「N 个任务进行中」现在可点
+   （.statusAction），task 面板的「进行中」是正文。二者共用同一入口语义，样式也共用一套。
+   长列表纪律：日志尾部限高内滚（runsLogTail），禁止把面板撑成整页长条。
+   ------------------------------------------------------------------ */
+.statusAction {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  /* v3 修正（真机反馈「进度条与文字紧贴着」）：按钮里并排三段 —— 状态文本 / 任务名 /
+     细进度条。它们此前是普通内联内容，没有任何间距。inline-flex + gap 给出一致的行内
+     节奏（flex 会把连续文本包成匿名 flex 项，所以「1 个任务进行中」与任务名之间也有间距）。 */
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.statusAction:hover {
+  color: var(--cm-text-1);
+  text-decoration: underline;
+}
+
+.statusAction:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+  border-radius: var(--cm-r-1);
+}
+
+.runsCenter {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* .card 自带 margin-bottom:10px，与上面的 gap 会叠成 20px；间距只由 gap 决定（设计稿 10px）。 */
+.runsCenter > * {
+  margin: 0;
+}
+
+.runsSummary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+}
+
+.runsSummaryTitle { font-weight: 600; color: var(--cm-text-2); }
+
+/* 汇总项（设计稿 tp-breakdown / tp-bd）：圆点 + 文字横排，**不套 Badge** —— Badge 自带边框与底色，
+   一个汇总行挂两枚就是两圈框，把「一眼看数」变成「一眼看两个小卡片」。圆点 5×5 是可辨识下限。 */
+.runsSummaryItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.runsSummaryDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cm-text-2);
+  flex: none;
+}
+
+.runsSummaryItem[data-k='ok'] .runsSummaryDot { background: var(--cm-ok); }
+.runsSummaryItem[data-k='warn'] .runsSummaryDot { background: var(--cm-warn); }
+
+/* 设计稿第三段（数字单独着色）**裁定不做**（2026-12-09，总队长）：拆数字要改「{count} 个运行中」
+   的阅读顺序，联动 locales / RunsCenter / CSS 三处，还占 1 行预算；换来的只是 12px 摘要行里
+   一个 400→500 的字重差。不成立 —— 这里不是待办，别再补 `.runsSummaryCount`。 */
+
+.runsCardHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+}
+
+.runsCardTitle {
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+  color: var(--cm-text-1);
+}
+
+/* 终止请求「等不到安全点」的提示：一行警示色文字（时钟图标 + 文案），
+   超阈值时第二行给「出路」文案。不再做成带框告警块 —— 它是卡片内的状态说明，
+   不是需要独立落位的系统消息。 */
+.runsWarnNote {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-warn);
+}
+
+.runsWarnNoteDetail { width: 100%; margin: 0; color: var(--cm-text-3); }
+
+/* 环境锁卡片的说明行：11px/1.5 次级色（.hint 是三级色，这里是「你需要知道原因」，
+   不是可有可无的脚注）。 */
+.runsLockDesc {
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-2);
+}
+
+.runsCardTime { margin-left: auto; font-size: var(--cm-fs-meta); color: var(--cm-text-3); white-space: nowrap; }
+
+.runsCounts {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-2);
+}
+
+.runsLogTail {
+  margin: 0;
+  max-height: 152px;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: var(--cm-r-2);
+  /* 中性凹陷面（设计稿 #EBEEF2）：不用 bg-base（那是页面底色，深色主题下与卡片同层），
+     用描边色混出比卡片暗一档的灰，两套主题都成立。 */
+  background: color-mix(in srgb, var(--cm-line-1) 55%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-table);
+  /* 设计稿写 1.65；本仓库行高只有 1.25 / 1.5 两档（css-scale-guard 的 scale-03），
+     1.5 与 1.65 在 12px 下差 1.8px、多行块里不可辨，不为它开第三档。 */
+  line-height: 1.5;
+  color: var(--cm-text-2);
+}
+
+/* 一行一条日志：不折行（折了就看不出「最后一行是哪条」），超出用省略号。 */
+.runsLogLine { overflow: hidden; white-space: pre; text-overflow: ellipsis; }
+
+/* 日志行级别着色（设计稿 tp-rl[data-k]，2026-12-09）：词表来自 `src/ui/runs-view.ts`
+   的 `RunLogLineKind`，本文件只给 4 个**有语义**的级别上色。
+   `skip` / `step` / `note` 刻意留空 —— 「跳过 / 正在做 / 普通输出」不需要第三种红绿，
+   全部继承 .runsLogTail 的次级文字色；给它们上色会让一屏日志变成彩色噪声。
+   注意词表里是 `err` 不是 `fail`（与设计稿同字，改词表要同步 runs-view 的单测）。 */
+.runsLogLine[data-k='cmd'] { color: var(--cm-text-1); }
+.runsLogLine[data-k='ok'] { color: var(--cm-ok); }
+.runsLogLine[data-k='warn'] { color: var(--cm-warn); }
+.runsLogLine[data-k='err'] { color: var(--cm-error); }
+
+.runsCardActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+/* 卡片内部纵向节奏统一 8px（设计稿卡内 gap 8）：子项既有 margin 全部清零，避免 8/10px 混叠。 */
+.runsCardStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.runsCardStack > * { margin: 0; }
+
+/* 进度条与右端状态标签同排：条撑满剩余宽度，标签固定右侧并与条底对齐。 */
+.runsProgressRow { display: flex; align-items: flex-end; gap: 10px; }
+
+.runsProgressRow > * { margin: 0; min-width: 0; }
+
+.runsProgressRow > *:first-child { flex: 1 1 auto; }
+
+.runsProgressStatus {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.runsProgressStatus[data-status='running'] { color: var(--cm-accent); }
+.runsProgressStatus[data-status='done'] { color: var(--cm-ok); }
+/* 失败档用 `--cm-error`：本仓库四态词表是 ok / warn / error / accent，
+   设计稿的 `--cm-danger` 在这个 token 层不存在（`css-token-guard` 只认既有四态）。 */
+.runsProgressStatus[data-status='failed'] { color: var(--cm-error); }
+
+.runsOption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--cm-line-2);
+  border-radius: var(--cm-r-3);
+  background: var(--cm-surface-2);
+  font: inherit;
+  color: var(--cm-text-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.runsOption:hover {
+  border-color: var(--cm-accent);
+}
+
+.runsOption:focus-visible {
+  outline: var(--cm-focus-width) solid var(--cm-focus-color);
+  outline-offset: 1px;
+}
+
+.runsOption[data-active] {
+  border-color: var(--cm-accent);
+  background: color-mix(in srgb, var(--cm-accent) 8%, transparent);
+}
+
+.runsOptionTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--cm-fs-base);
+  font-weight: 600;
+}
+
+.runsOptionDesc {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.runsOptionTag {
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: var(--cm-fs-meta);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--cm-accent) 14%, transparent);
+  color: var(--cm-accent);
+}
+
+
+/* 通用操作行 */
+.actionRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: none;
+  margin: 0 0 10px;
+}
+
+/* 紧跟说明/错误条的动作行：上边补 8px，否则按钮贴着 Banner 下沿。
+   必须定义在 .actionRow 之后：两者同为单类选择器，靠顺序取胜（margin 简写会覆盖 margin-top）。 */
+.actionRowSpaced {
+  margin-top: var(--cm-sp-4);
+}
+
+/* 平分整行的动作行（2026-11-01 同步页）：两个方向按钮各占一半，右边缘与卡内其余行齐平 ——
+   宽度各随文案时，三个按钮排一行会形成左对齐锯齿，且窄的那个看起来更次要（显得随意）。
+   主次靠 primary 底色表达，不靠宽度。 */
+.actionRow[data-split] {
+  flex-wrap: nowrap;
+}
+
+.actionRow[data-split] > .splitBtn {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+}
+
+
+
+/* 上方有说明文案的操作行（如「通道配置」按钮紧跟在 hint 之后）：
+   补一点上边距，避免按钮与说明文字贴在一起。 */
+.actionRowTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 10px;
+}
+
+/* —— 两栏（layout/TwoColumn，2026-12-09） ——
+   环境页 / 同步页的骨架：左窄列（分区、通道）+ 右正文（当前项详情）。
+   宽度只有三档，不接受像素值 —— 一旦允许传数字，每个调用点都会挑一个「看着合适」的宽度，
+   两栏节奏立刻散掉（同字号 4 档、字重 4 档的纪律）。
+   纵向 gap 分两档：侧栏 8（卡片之间）、正文 10（区块之间，与 .viewBody 一致）——
+   正文那栏本身就是「一个页面」，不跟侧栏共用节奏。 */
+.twoCol {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.twoCol[data-width='sm'] {
+  grid-template-columns: 180px minmax(0, 1fr);
+}
+
+.twoCol[data-width='lg'] {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+.twoCol[data-side='right'] {
+  grid-template-columns: minmax(0, 1fr) 200px;
+}
+
+.twoCol[data-side='right'][data-width='sm'] {
+  grid-template-columns: minmax(0, 1fr) 180px;
+}
+
+.twoCol[data-side='right'][data-width='lg'] {
+  grid-template-columns: minmax(0, 1fr) 240px;
+}
+
+.twoColSide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.twoColMain {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* —— 行列表（layout/RowList，2026-12-09） ——
+   与 .activityRow 的分工：那是首页活动表专用的四列 grid（72/96/描述/动作，列宽写死），
+   只有两列的列表用它会左侧空一大片。这里是 flex 行：内容吃剩余宽度、动作贴右。
+   行高由 padding 给（§5「密度按行高 + 内边距一起调，不单独缩字号」）：
+   normal 8px 纵内边距 ≈ 36 行、compact 4px ≈ 28 行。 */
+.rowList {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowListItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 0.5px solid var(--cm-line-2);
+  background: none;
+  color: inherit;
+  font-size: var(--cm-fs-table);
+  font-family: inherit;
+  line-height: 1.5;
+  text-align: left;
+  min-width: 0;
+}
+
+.rowListItem[data-density='compact'] {
+  padding: 4px 10px;
+}
+
+.rowListItem:last-child {
+  border-bottom: none;
+}
+
+button.rowListItem {
+  cursor: pointer;
+}
+
+button.rowListItem:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cm-accent) 8%, transparent);
+}
+
+.rowListItem[data-selected] {
+  background: color-mix(in srgb, var(--cm-accent) 10%, transparent);
+}
+
+.rowListItem:disabled {
+  cursor: default;
+  color: var(--cm-text-2);
+}
+
+.rowListItemMain {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rowListItemAction {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cm-sp-1);
+}
+
+/* 独占一行的分段/页签行：与上方说明文案分行，自身作为独立行块。
+   （2026-09：同步页的「默认 / 高级」模式分段已移除 —— 分区恒为手动勾选；本类当前无调用点，
+   保留为原语，供后续需要独占一行的分段控件使用。）
+   注意：本类必须**自带分段控件外壳**（border/radius/padding/bg-base），
+   否则 `.modeTab[data-active]` 的选中底色（layer-2）会与 Card 底色相同而「隐形」。 */
+
+/* 卡头单行（标题 + 右侧动作/徽章）：标题左、其余右。
+   与 .groupHeader 的区别：本类不做 baseline 对齐（按钮组需要居中），
+   且内嵌 .groupLabel 不保留底部外边距（否则整行会被撑高）。 */
+.headRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+}
+
+.headRow .groupLabel {
+  margin-bottom: 0;
+}
+
+/* 作者行（关于页）：标签与作者名基线对齐 */
+.authorRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.authorRow .groupLabel {
+  margin-bottom: 0;
+}
+
+/* 市场条目筛选区：搜索框跨整行，其下 4 个下拉两两一行（2×2）。
+   用 grid 而非 flex：列宽严格等分，窄画布下也不会出现「每行只放得下 1 个」
+   或「控件被内容宽度挤歪」。 */
+.marketFilterGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.marketFilterSearch {
+  grid-column: 1 / -1;
+}
+
+/* 市场操作行：标题在左、动作在右，同一行（原为一张只有标题 + 两按钮的卡，
+   右侧永远空着 —— 这张卡没有任何独立内容，改成一行即省掉整块死空间）。 */
+.marketRepoRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.marketRepoRow > .groupLabel {
+  margin-bottom: 0;
+}
+
+/* 筛选区下方的元信息行（分区未知提示 + 条目计数徽章） */
+.marketFilterMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}

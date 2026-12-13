@@ -19,6 +19,7 @@ import type { PackLocalPluginsResult } from '../core/local-plugin-pack.ts';
 import { msgOf, zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { engineMsg } from './messages.ts';
+import { getEngineLocale } from '../core/engine-locale.ts';
 import { stringifyJsonSafe } from '../utils/json.ts';
 import { isPathSafe, normalizePath } from '../utils/paths.ts';
 import { isENOENT } from '../utils/guards.ts';
@@ -38,9 +39,10 @@ import type {
   ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, PluginAreaRef, SectionPreview, SensitiveHit, ValidationResult,
 } from '../core/types.ts';
-import { BUILTIN_PLUGIN_DATA_SOURCES, areasForSection } from '../core/plugin-data-registry.ts';
+import { areasForSection, resolveAreaLabel } from '../core/plugin-data-registry.ts';
 import type { PluginDataArea, PluginDataSource } from '../core/plugin-data-registry.ts';
-import { declaredProfileName, scanDeclaredDataSources } from './plugin-data-declared.ts';
+import { PluginDataAdapter } from './plugin-data.ts';
+import { declaredProfileName } from '../core/plugin-data-declared.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
 
@@ -196,28 +198,15 @@ const previewTarballBytes = new WeakMap<object, Map<string, number>>();
  */
 const relatedAreasByData = new WeakMap<object, Map<string, PluginAreaRef[]>>();
 
-/** 内置来源 + 自述声明的扫描缓存（TTL 内的同一 home/profile 只扫一次；/export-preview 一趟会问两次） */
-const declaredSourcesMemo: { key: string; at: number; sources: readonly PluginDataSource[] } =
-  { key: '', at: 0, sources: [] };
-const DECLARED_MEMO_TTL_MS = 5_000;
-
 /**
- * 本机可归属的插件数据来源 = 内置来源表 + 已安装插件自述声明。
- *
- * 缓存键必须带 homeDir + profile：同一台机器换 profile 就是另一批已安装插件，拿旧声明画树
- * 会让用户看到不属于当前 profile 的数据区域。
+ * 复用 `PluginDataAdapter` 的完整来源解析链路（P1-02）：
+ * 包含 `applyPosition`（`env` / `resolve` / `allowOutsideHome`）、内置阴影与三阶段非父子重叠检测，
+ * 保证 GUI 插件树展示的区域路径/单元与实际导出/导入完全同源。
  */
+const sharedPluginDataResolver = new PluginDataAdapter('pluginData');
+
 async function pluginDataSources(ctx: HostContext): Promise<readonly PluginDataSource[]> {
-  const key = ctx.homeDir + '|' + declaredProfileName(ctx.profile);
-  const now = Date.now();
-  if (declaredSourcesMemo.key === key && now - declaredSourcesMemo.at < DECLARED_MEMO_TTL_MS) {
-    return declaredSourcesMemo.sources;
-  }
-  const sources = [...BUILTIN_PLUGIN_DATA_SOURCES, ...(await scanDeclaredDataSources(ctx)).sources];
-  declaredSourcesMemo.key = key;
-  declaredSourcesMemo.at = now;
-  declaredSourcesMemo.sources = sources;
-  return sources;
+  return sharedPluginDataResolver.resolveEffectiveSources(ctx);
 }
 
 /**
@@ -230,8 +219,8 @@ async function pluginDataSources(ctx: HostContext): Promise<readonly PluginDataS
  * 只产出「注册表说它应该在哪儿」，不代表磁盘上真有 —— 界面必须把两者分开渲染。
  */
 function resolvedLabel(area: PluginDataArea): string | undefined {
-  // 内置来源给字典键（跟随界面语言），声明方给字面量（原样呈现）
-  if (area.label !== undefined) return area.label;
+  // 内置来源给字典键（跟随界面语言），声明方给字面量或多语言映射（按当前语言解析）
+  if (area.label !== undefined) return resolveAreaLabel(area.label, getEngineLocale());
   return area.labelKey !== undefined ? engineMsg(area.labelKey) : undefined;
 }
 
@@ -250,7 +239,7 @@ async function relatedAreasOf(ctx: HostContext): Promise<Map<string, PluginAreaR
             section,
             root: entry.area.root,
             relPath: entry.area.relPath,
-            role: entry.area.role === 'assets' ? 'assets' : entry.area.role === 'memory' ? 'memory' : 'config',
+            role: section === 'pluginAssets' ? 'assets' : 'config',
             ...(resolvedLabel(entry.area) !== undefined ? { label: resolvedLabel(entry.area) } : {}),
             ...(entry.area.areaId !== undefined ? { areaId: entry.area.areaId } : {}),
             ...(declared ? { source: { packageName: pkg, profile } } : {}),
@@ -914,12 +903,17 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
 
     // 插件：包名唯一键；同版本 Skip / 未装 Install / 版本不同 Conflict
     const targetInstalled = await ctx.target.plugins.listInstalled();
+    // 与导出预览同源：把本机已知的数据目录声明（内置来源 + 插件自述 dsh.dataDirs）挂到对应
+    // plugin:<包名> 计划项上，导入预览页的插件树才能把 pluginData / pluginAssets 单元挂到插件名下。
+    const related = await relatedAreasOf(ctx.target);
     // issue #95：只在 dsh.profile.bundles 里声明的层（源机没有依赖声明）**不装 npm 包** ——
     // 它的名字只声明进目标机的 bundles，由 DSH 从自己的安装位置解析。只在真出现这类条目时才读
     // 目标清单（其余场景零额外 I/O，行为与改造前逐字一致）。
     const bundleView = data.plugins.some((p) => isBundlesOnlyEntry(p)) ? await this.targetBundles(ctx) : null;
     for (const p of data.plugins) {
       const id = `plugin:${p.name}`;
+      const areas = related.get(p.name);
+      const relatedField = areas !== undefined && areas.length > 0 ? { relatedAreas: areas } : {};
       if (isBundlesOnlyEntry(p)) {
         if (bundleView !== null && bundleView.state === 'ok' && bundleView.names.has(p.name)) {
           items.push({
@@ -927,6 +921,7 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
             description: msg('adapter.pluginHostBundleSame', { name: p.name }),
             detail: msg('adapter.pluginHostBundleDetail'),
             severity: 'info',
+            ...relatedField,
           });
         } else if (bundleView !== null && bundleView.state === 'ok') {
           items.push({
@@ -935,6 +930,7 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
             detail: msg('adapter.pluginHostBundleDetail'),
             severity: 'info',
             target: { adapter: 'plugins', ref: PLUGIN_PROFILE_MANIFEST_REF },
+            ...relatedField,
           });
         } else {
           // 清单缺 / 读不到 / 形态不符：**不猜也不重建**，如实告警（非致命，其余分区照常导入）
@@ -960,15 +956,17 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
           description: msg('adapter.pluginInstall', { name: p.name, version: p.version }),
           detail: p.isBundle ? msg('adapter.pluginBundleMember') : tarballHint,
           severity: 'info',
+          ...relatedField,
         });
       } else if (tp.version === p.version) {
-        items.push({ id, kind: 'Skip', adapter: 'plugins', description: msg('adapter.pluginSame', { name: p.name }), severity: 'info' });
+        items.push({ id, kind: 'Skip', adapter: 'plugins', description: msg('adapter.pluginSame', { name: p.name }), severity: 'info', ...relatedField });
       } else {
         items.push({
           id, kind: 'Conflict', adapter: 'plugins',
           description: msg('adapter.pluginDiff', { name: p.name }),
           detail: msg('adapter.pluginVersionDetail', { current: tp.version, imported: p.version }),
           severity: 'warning',
+          ...relatedField,
         });
       }
     }

@@ -34,6 +34,50 @@ import { isNonBlockingExternalFailure } from './external-failure.ts';
  */
 const RESTORE_WAL_ADAPTER = 'restore';
 
+/**
+ * 纯上传外部操作（不写本机配置盘面、无本机回滚快照）：
+ * 遇到明确判定的非阻断外部失败（network / timeout / server / auth / config / circuit-open / localOnly）
+ * 时，journal 照旧记录终态 NEEDS_ATTENTION + 脱敏错误原因以留审计，但直接移入 completed/，
+ * 不留在 active/（否则每次网络抖动都会新造一条必须人工 dismiss 的 incident，且下次启动
+ * reconcile 会把 active/ 里的 NEEDS_ATTENTION 升级成 durable SAFE MODE 锁死全站写操作；issue #169）。
+ * 其余操作（含 autosync-apply、reinstall）以及任何未标记失败保持 fail-closed。
+ */
+export const PURE_UPLOAD_OPERATION_TYPES: ReadonlySet<string> = new Set([
+  'autosync-push',
+  'model-sync-push',
+]);
+
+/**
+ * 只读导出（定时 / 手动备份）的 operationType 集合。
+ *
+ * 与 `PURE_UPLOAD_OPERATION_TYPES` 同属「**失败也不会把本机磁盘停在半写状态**」：备份只读本机
+ * 配置、往 exports 目录新写一个 ZIP，失败时既没改用户配置，也没有半途改写的目标文件。
+ *
+ * 为什么要单独列（issue #174）：ZIP 条目超限这类错误不带 external-failure 的 Symbol 标记，
+ * 旧判据只能 fail-closed —— 于是「导出包太大」会让整库写入升进 durable SAFE MODE 并留下
+ * 一条必须人工 dismiss 的 active incident。分档之后，它只记审计、不阻断、不留 active。
+ */
+export const READ_ONLY_EXPORT_OPERATION_TYPES: ReadonlySet<string> = new Set([
+  'backup-schedule',
+  'backup-manual',
+]);
+
+/** 可自动结案（不需要人工看）的 operationType 并集：纯上传 ∪ 只读导出。 */
+const SETTLEABLE_OPERATION_TYPES: ReadonlySet<string> = new Set([
+  ...PURE_UPLOAD_OPERATION_TYPES,
+  ...READ_ONLY_EXPORT_OPERATION_TYPES,
+]);
+
+/**
+ * 「只读导出意图」判据：**只看 intent 的 adapter / kind 组合**，绝不猜错误文本。
+ *
+ * `{ adapter: 'backup', ref: 'exports', kind: 'Backup' }` 是 backup-scheduler 唯一的 intent 形状
+ * （见 `src/sync/backup-scheduler.ts` 的 runExternalIntent 调用）。
+ */
+function isReadOnlyExportIntent(intent: { adapter: string; kind: string }): boolean {
+  return intent.adapter === 'backup' && intent.kind === 'Backup';
+}
+
 /** 存在未收敛的 active transaction → 拒绝创建第二个（active≤1）。 */
 export class TransactionRecoveryRequiredError extends Error {
   constructor(opId: string) {
@@ -694,6 +738,9 @@ export class Phase3Recovery {
         return { ...next, commit: { at: new Date().toISOString(), validated: true, validationWarnings: [] } };
       });
       await this.store.moveToCompleted(opId).catch(() => undefined);
+      // issue #174 收尾：这一轮成功说明外部通道本身是通的 —— 顺手结案同家族的旧 incident，
+      // 否则一条早期的 NEEDS_ATTENTION 会一直躺在 active/ 里，被启动 reconcile 反复升级成阻断。
+      await this.settleRecoverableIncidents(operationType).catch(() => undefined);
       return { operationId: opId, result };
     } catch (err) {
       // 本地可修的配置类失败（如本机没设 git 身份）不升全局阻断：它由本机配置直接修好，
@@ -701,7 +748,12 @@ export class Phase3Recovery {
       // 放大成「全部写入 423，直到手动解除阻断」，而界面还说是「环境锁被占用」——
       // 真机 issue 的链路就是这样（locks 目录为空却报锁，见 core/external-failure.ts）。
       // 除该判据之外的一切失败保持 fail-closed（照旧 durable SAFE MODE，跨重启生效）。
-      if (!isNonBlockingExternalFailure(err)) {
+      const nonBlocking = isNonBlockingExternalFailure(err);
+      // issue #174：只读导出（备份）失败同样不升全局阻断 —— 它只读本机配置、只往 exports 新写
+      // 一个 ZIP，失败时没有半写盘面。判据只看 intent（adapter/kind），不看错误文本。
+      const readOnlyExport = isReadOnlyExportIntent(intent);
+      const blocking = !nonBlocking && !readOnlyExport;
+      if (blocking) {
         this.safeModeActive = true;
         await this.store.writeSafeMode(true).catch(() => undefined);
       }
@@ -728,8 +780,55 @@ export class Phase3Recovery {
             return transitionJournalState({ ...withStep, error: failure }, 'NEEDS_ATTENTION');
           }).catch(() => undefined);
         }
+        // issue #169 + #174：非阻断失败（纯上传 / 只读导出）→ 保留 NEEDS_ATTENTION 审计终态，
+        // 直接移出 active/，避免网络抖动或「导出包太大」不断新造需人工处理的 incident，
+        // 并在重启后升级成 durable SAFE MODE。判定用 blocking（= 既非 external-failure 标记、
+        // 也不是只读导出意图），与上面置 SAFE MODE 的那一处同源。
+        if (!blocking && (PURE_UPLOAD_OPERATION_TYPES.has(operationType) || READ_ONLY_EXPORT_OPERATION_TYPES.has(operationType))) {
+          await this.store.moveToCompleted(opId).catch(() => undefined);
+        }
       }
       throw err;
     }
+  }
+
+  /**
+   * 自动结案「可恢复的旧 incident」（issue #174 / #169 的收尾）。
+   *
+   * 只处理**同时满足**三条的 active 记录：
+   *  1. `state === 'NEEDS_ATTENTION'`
+   *  2. `steps.ext?.status === 'attention'`（外部步骤结论未知 —— 这类记录的唯一形状）
+   *  3. `operationType` 属于「纯上传 ∪ 只读导出」
+   *
+   * 为什么可以自动结案：这些 operation 失败时**不会改本机盘面**，没有半写状态需要人工确认；
+   * 留着只会让启动 reconcile 一直看到 NEEDS_ATTENTION（要求人工 dismiss，甚至升级 durable
+   * SAFE MODE）。**不新增 journal 字段**：判据全部取自既有字段；`import` / `restore` /
+   * `reinstall` / `autosync-apply` 的记录一律不碰 —— 它们可能真的半写，必须人工看。
+   *
+   * 只在 `operationType` 本身可结案时才扫描：一次 import 成功不该顺手清掉别家的备份 incident。
+   * 单条失败不放大（清理是尽力而为，不能挡住本次操作的返回）。
+   */
+  async settleRecoverableIncidents(operationType: string): Promise<number> {
+    if (!SETTLEABLE_OPERATION_TYPES.has(operationType)) return 0;
+    let activeIds: readonly string[];
+    try {
+      activeIds = await this.store.scanActive();
+    } catch {
+      return 0;
+    }
+    let settled = 0;
+    for (const operationId of activeIds) {
+      try {
+        const j = await this.store.loadActive(operationId);
+        if (j === null || j.state !== 'NEEDS_ATTENTION') continue;
+        if (!SETTLEABLE_OPERATION_TYPES.has(j.operationType)) continue;
+        if (j.steps.ext?.status !== 'attention') continue;
+        await this.store.moveToCompleted(operationId);
+        settled += 1;
+      } catch {
+        // 单条坏记录不放大：继续看下一条。
+      }
+    }
+    return settled;
   }
 }

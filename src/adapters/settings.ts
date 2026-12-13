@@ -154,6 +154,7 @@ export async function planNamespaceItems(
       items.push({
         id, kind: 'Conflict', adapter, description: msg('adapter.settingsDiff', { name }),
         detail: `current=${JSON.stringify(current.value)} imported=${JSON.stringify(rec.value)}`.slice(0, 200),
+        conflictPreview: { local: current.value, remote: rec.value },
         severity: 'warning', target: { adapter, ref: name },
       });
     }
