@@ -47,6 +47,7 @@ function succeedResult(groupId: string): SyncRunResult {
     notLanded: [],
     baselineAdvance: [],
     baselineComplete: true,
+    landedObjects: [],
     retries: [],
     diagnostics: [],
   }

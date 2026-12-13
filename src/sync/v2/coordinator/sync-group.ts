@@ -98,8 +98,11 @@ export interface SyncRunResult {
   /**
    * 逐对象落地记录（R1 冻结面，BUG-02）：本轮执行器如实报上来的对象级结果合集。
    * 分区级 `landed` 只说明「没抛错」；**推进基线只认这一份**。
+   *
+   * **必填**：执行器不上报就是协议错误（调用方按 `landed-objects-missing` 抛），
+   * 绝不把「没上报」当成「本轮零落地」——那会推进出一条没有依据的基线。
    */
-  landedObjects?: readonly LandedObjectRecord[];
+  landedObjects: readonly LandedObjectRecord[];
   /** 未落地：失败 + 跳过 + 被取消。**一律不推进基线**。 */
   notLanded: SectionPlanItem[];
   /** 本轮可推进基线的项 —— 只含 `landed`。 */

@@ -311,9 +311,9 @@ test('e) runner 把事件里的 sectionId 一起写回任务进度（不拿 payl
       verdict: 'PASS',
       outcomes: [{ sectionId: 'skills', providerId: 'provider-p', status: 'succeeded' }],
       landed: [{ sectionId: 'skills', providerId: 'provider-p' }],
-      notLanded: [],
-      baselineAdvance: [{ sectionId: 'skills', providerId: 'provider-p' }],
+      notLanded: [],      baselineAdvance: [{ sectionId: 'skills', providerId: 'provider-p' }],
       baselineComplete: true,
+      landedObjects: [],
       retries: [],
       diagnostics: [],
     }

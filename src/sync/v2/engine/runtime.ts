@@ -206,6 +206,25 @@ function toOrchestratorObservation(
  * 未配置通道 ⇒ 抛 `channel-unconfigured`：这是配置错误，不是「暂时没有可同步的东西」。
  * 用一个默认通道跑起来，等于往用户没配的地方写数据。
  */
+/**
+ * C3：`landedObjects` 是协议必填项。
+ *
+ * 为什么不能默认成 `[]`：「执行器没上报」与「本轮确实一个对象都没落地」是两件完全不同的事。
+ * 前者意味着协议被破坏（旧执行器 / 桩实现漏填），把它当零落地会让基线在毫无依据的情况下
+ * 升一个代次，并让后续的清单提交基于一份空增量。宁可在这里显式失败。
+ */
+function requireLandedObjects(result: SyncRunResult, taskId: string): readonly LandedObjectRecord[] {
+  const landed = result.landedObjects
+  if (!Array.isArray(landed)) {
+    throw new SyncTransportError(`sync run reported no landedObjects: ${taskId}`, {
+      kind: 'protocol',
+      retryable: false,
+      code: 'landed-objects-missing',
+    })
+  }
+  return landed
+}
+
 export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<SyncV2Runtime> {
   const providerSpec = await resolveHostProviderSpec({
     syncDir: options.syncDir,
@@ -557,11 +576,13 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
             if (sectionId === null) return
             const existingGroup = pendingByGroup.get(task.groupId)
             const current = existingGroup?.localManifest ?? (await store.read(task.groupId))
+            // C3：执行器没上报落地记录 = 协议错误，绝不当成「本轮零落地」。
+            const landed = requireLandedObjects(result, task.id)
             const computed = await computeNextBaseline(
               current,
               task.groupId,
               sectionId,
-              result.landedObjects ?? [],
+              landed,
               remoteObs,
             )
             const sections = { ...(existingGroup?.sections ?? {}) } as ManifestV2['sections']
@@ -569,7 +590,7 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
             pendingByGroup.set(task.groupId, {
               localManifest: computed.manifest,
               // BUG-08：同一批落地记录必须原样留到收尾（412 重算要用它，不能拿清单反推）。
-              committed: [...(existingGroup?.committed ?? []), ...(result.landedObjects ?? [])],
+              committed: [...(existingGroup?.committed ?? []), ...landed],
               baseline: existingGroup?.baseline ?? (await store.read(task.groupId)),
               observed: existingGroup?.observed ?? remoteObs,
               sections,
