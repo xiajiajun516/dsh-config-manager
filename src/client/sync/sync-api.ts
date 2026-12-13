@@ -39,9 +39,10 @@ import type { ConsultReport } from '../../core/migration-consult.ts';
 import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
 import { redact } from '../../security/redaction.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';
-// 唯一解析口径（SYNC-LOCK-02）：宿主错误应答 → 可判别形状。纯函数、零 runtime 依赖、无 node 内置，
-// 所以浏览器半可以直接引用，不会把宿主侧实现拖进产物。
-import { describeHostError, type HostErrorView } from '../../routes/sync-v2-error-map.ts';
+// 唯一解析口径（SYNC-LOCK-02）：宿主错误应答 → 可判别形状。
+// **直接指 ui 层**（SYNC-BUSY-03）：该模块是纯函数、零 node 运行时依赖；此前经由
+// `routes/sync-v2-error-map.ts` 值导入，把一整片服务端模块（23 个）拖进了浏览器包。
+import { describeHostError, type HostErrorView } from '../../ui/sync-v2/host-error.ts';
 // sync 域字典（SYNC-LOCK-03）：只用来判断「这个键是否真的存在」，不拿来做语言探测。
 // 运行时它早就在包里了（`client/index.ts` 为了注册 SYNC_NS 已经 import 同一份 zh/en）。
 import { zh as syncZh, type SyncKey } from './sync-locales.ts';
