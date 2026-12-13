@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 路由组共享的纯工具与请求体校验（route support）。
  *
  * 为什么单独一层：这些函数原先定义在 `src/index.ts`（宿主组合根），而
@@ -537,13 +537,27 @@ export function isAutosyncInterval(v: unknown): v is AutosyncInterval {
  * 只读 + 失败即空：status 是高频只读端点，状态文件缺失/损坏绝不能让整张卡片失败；
  * 也刻意不打印 —— 读不到是常态，日志留给调度器。读坏与「没有」在这里同义（都不上徽章）。
  * 判据与调度器默认实现同源：`loadSyncState(...).unlandedSections ?? []`（S2 可抽成公共函数）。
+ *
+ * issue #178：与轮数是**同一份盘面快照**，所以两件事一起读（`readUnlandedLedger`）——
+ * 分两次读会在**两次读之间恰好落一轮**时得到自相矛盾的一对（集合里没有、轮数表里有）。
  */
-async function readUnlandedSections(dir: string): Promise<SectionId[]> {
+
+/**
+ * issue #178：各分区**连续未落地轮数**（`sync-state.json` 的 `unlandedRounds`）。
+ *
+ * **读不到 / 老文件没有这字段 ⇒ `undefined`（未知），绝不回落 `{}`**：面板据此判「基线是否过期」，
+ * 回落空表等于把「说不准」报成「新鲜」——正是 #178 要消灭的谎报。同一个文件只读一次，
+ * 与 `unlandedSections` 一起取（两件事实必须来自同一份盘面快照，否则交集会自相矛盾）。
+ */
+async function readUnlandedLedger(dir: string): Promise<{
+  sections: SectionId[]
+  rounds: Partial<Record<SectionId, number>> | undefined
+}> {
   try {
     const state = await loadSyncState(dir)
-    return [...(state.unlandedSections ?? [])]
+    return { sections: [...(state.unlandedSections ?? [])], rounds: state.unlandedRounds }
   } catch {
-    return []
+    return { sections: [], rounds: undefined }
   }
 }
 
@@ -555,7 +569,7 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
     : Math.max(0, Date.now() - Date.parse(cfg.lastRunAt))
   // issue #105：只有本轮真的失败才回传错误原文（success/skipped/partial 不得带上一轮的旧错误）
   const failureMessage = lastRunFailureMessage(cfg)
-  const unlandedSections = await readUnlandedSections(dir)
+  const unlanded = await readUnlandedLedger(dir)
   return {
     enabled: cfg.enabled,
     interval: cfg.interval,
@@ -567,7 +581,9 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
     // 自动应用白名单（undefined = 仍按 autoApplyTier 分流）/ 失败回滚开关 / 未落地分区
     autoApplySections: cfg.autoApplySections,
     rollbackOnError: cfg.rollbackOnError ?? true,
-    unlandedSections,
+    unlandedSections: unlanded.sections,
+    // issue #178：连续未落地轮数（缺席 = 未知，面板据此「不出提示」而不是报「新鲜」）
+    ...(unlanded.rounds !== undefined ? { unlandedRounds: unlanded.rounds } : {}),
     ...(cfg.lastRunAt !== undefined ? { lastRunAt: cfg.lastRunAt } : {}),
     ...(cfg.lastCheckStatus !== undefined ? { lastCheckStatus: cfg.lastCheckStatus } : {}),
     ...(cfg.lastSyncAt !== undefined ? { lastSyncAt: cfg.lastSyncAt } : {}),
@@ -586,8 +602,8 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
 /** 全部通道的自动同步状态（status 路由一次返回；UI 按当前 tab 取对应通道）。 */
 export async function buildAutosyncStatusByChannel(dir: string): Promise<Record<SyncTransportType, AutosyncStatusResponse>> {
   const all = await readAllAutosyncConfigs(dir)
-  // 未落地分区与通道无关（同一份 sync-state.json）→ 整个响应只读一次
-  const unlandedSections = await readUnlandedSections(dir)
+  // 未落地分区与通道无关（同一份 sync-state.json）→ 整个响应只读一次（清单与轮数同一快照）
+  const unlanded = await readUnlandedLedger(dir)
   const build = async (channel: SyncTransportType): Promise<AutosyncStatusResponse> => {
     const cfg = all[channel]
     const elapsedMs = cfg.lastRunAt === undefined || cfg.lastRunAt === ''
@@ -604,7 +620,9 @@ export async function buildAutosyncStatusByChannel(dir: string): Promise<Record<
       conflictPolicy: cfg.conflictPolicy ?? DEFAULT_AUTOSYNC_CONFLICT_POLICY,
       autoApplySections: cfg.autoApplySections,
       rollbackOnError: cfg.rollbackOnError ?? true,
-      unlandedSections,
+      unlandedSections: unlanded.sections,
+      // issue #178：同 buildAutosyncStatus —— 缺席 = 未知，不造空表
+      ...(unlanded.rounds !== undefined ? { unlandedRounds: unlanded.rounds } : {}),
       ...(cfg.lastRunAt !== undefined ? { lastRunAt: cfg.lastRunAt } : {}),
       ...(cfg.lastCheckStatus !== undefined ? { lastCheckStatus: cfg.lastCheckStatus } : {}),
       ...(cfg.lastSyncAt !== undefined ? { lastSyncAt: cfg.lastSyncAt } : {}),
@@ -646,6 +664,13 @@ export interface AutosyncStatusResponse {
   rollbackOnError?: boolean
   /** 尚未落地到本机的分区（`sync-state.json` 的 unlandedSections；读不到 = []） */
   unlandedSections?: SectionId[]
+  /**
+   * issue #178：各分区**连续未落地轮数**（与 `unlandedSections` 同一份 `sync-state.json` 快照）。
+   *
+   * **缺席 = 未知**（老 state 没这字段 / 状态读不到）：界面必须落到「说不准」而不是「新鲜」——
+   * 这条字段的唯一用途就是让面板能说出「基线停了几轮」，缺了它 #178 的静默失效无法提示。
+   */
+  unlandedRounds?: Partial<Record<SectionId, number>>
   lastRunAt?: string
   lastCheckStatus?: 'upToDate' | AutosyncRunStatus
   lastSyncAt?: string

@@ -110,7 +110,7 @@ import { ROLLBACK_ACTIVITY_FILE_NAME, RollbackSessionActivity } from './core/rol
 import { isRollbackEnabled, onRollbackEnabledChange, setRollbackEnabled } from './core/rollback-gate.ts'
 // t3：宿主斜杠命令 /rollback（与 HTTP 路由同一道写入门；命令服务惰取，未组合时安静跳过）。
 import { agentSessionFactsOf, registerRollbackCommand, type CommandServiceLike, type RollbackCommandHost } from './core/command-rollback.ts'
-import { cleanupAbortedInstall, hasDshBundlePatch, installAnchorFromProfileContext, installErrorFor, uninstallViaCli, readInstalledVersion, reconcileBundlesAfterInstall, listInstalledPlugins, profileNameFromArgv, profileNameFromProfileContext, resolveProfileDir, resolveProfileNameFromEnv, readProfileManifest, runDshPlugin, validateProfileName } from './core/plugin-cli.ts'
+import { cleanupAbortedInstall, hasDshBundlePatch, installAnchorFromProfileContext, installErrorFor, uninstallViaCli, readInstalledVersion, reconcileBundlesAfterInstall, listInstalledPlugins, resolveProfileDir, readProfileManifest, runDshPlugin } from './core/plugin-cli.ts'
 import { ImportUserSkippedError, type ConfigAdapter, type CredentialsFacade, type DataDirHint, type ExportUnit, type FileSystemFacade, type HostContext, type ImportDecisions, type ImportPlan, type NamedNamespaceInfo, type NamespaceInfo, type PatchFileFacade, type PluginInfo, type PluginsFacade, type SecretScanner, type SessionFormatDisposition, type SessionMoveResult, type SessionParentRelation, type SessionRewriteResult, type SessionStoreFacade, type SettingsFacade, type SkillDefinitionView, type SkillStoreFacade, type SkillSummaryView, type WorkspaceFacade } from './core/types.ts'
 import { mergeIdentityMigrationPreviews, type IdentityMigrationPreview } from './core/selection-model.ts'
 import { PLUGIN_NPM_PACKAGE } from './core/update-check.ts'
@@ -183,7 +183,7 @@ import { parseGitHubRepoUrl } from './market/repo-url.ts'
 import { StarCache } from './market/star-cache.ts'
 import { createConfiguredSecretScanner, type ConfiguredSecretPatterns } from './security/secret-scanner.ts'
 import { createTtlAsyncCache } from './utils/ttl-cache.ts'
-import { isFileSection, SECTION_IDS } from './schema/config.ts'; import { buildSyncSectionCatalog } from './schema/section-catalog.ts'  // 体量棘轮（3796）只剩 1 行余量：新 import 一律并入本行，别新起一行
+import { isFileSection, SECTION_IDS } from './schema/config.ts'; import { buildSyncSectionCatalog } from './schema/section-catalog.ts'  // 体量棘轮（3782）已零余量：新 import 一律并入本行，别新起一行
 import { stringifyJsonSafe } from './utils/json.ts'
 import type { SectionId } from './schema/types.ts'
 import { isSameOrChild } from './utils/paths.ts'
@@ -196,7 +196,8 @@ import { sessionActiveDenied, sessionActiveGateApplies } from './routes/recovery
 // P4：路由组共享的纯工具已下沉到 routes/route-support.ts —— 组文件不再反向 import 本文件。
 import { ROUTE_TIMEOUT_MS, credentialRef, decryptErrorText, executeRestorePlan, isControlledPath, makeRestoreExecutor, safeCredentialRef, settleThenRemove, syncPasswordRef, tryDecryptCredentials, withImportReadTimeout, withTimeout } from './routes/route-support.ts'
 // per-profile 同步作用域：单一实现见 src/sync/sync-scope.ts
-import { syncScopeFor, type SyncScope } from './sync/sync-scope.ts'
+import type { SyncScope } from './sync/sync-scope.ts'
+import { profileFallbackWarning, resolveProfileNameWithSource, syncScopeWithSourceFor } from './sync/sync-scope-status.ts'
 import { bootSyncScope, makeSyncCredentialViews } from './sync/sync-scope-boot.ts'
 export { ROUTE_TIMEOUT_MS, REVIEW_KINDS, SYNC_CREDENTIAL_REF, SYNC_ENCRYPT_PASSWORD_REF_PREFIX, SYNC_DECRYPT_PASSWORD_REF_PREFIX, SYNC_WEBDAV_CREDENTIAL_REF, SyncRouteError, buildAutosyncStatus, buildAutosyncStatusByChannel, buildFileDiffBody, buildRestoreBody, credentialRef, decryptErrorText, executeRestorePlan, extractSyncSections, extractSyncSessions, isAutosyncInterval, isControlledPath, isGitHubAuthMissing, isToolchainChangeItem, makeRestoreExecutor, parseMeForm, planToConfirmItems, safeCredentialRef, sessionHealthNextSteps, syncPasswordRef, tryDecryptCredentials, withTimeout, writeProfileError, writeRequestBodyToFile, writeSyncRouteError } from './routes/route-support.ts'
 export type { AutosyncStatusResponse, BuildFileDiffBodyResult, BuildRestoreBodyResult, RestoreExecutor, SyncConfirmItem } from './routes/route-support.ts'
@@ -346,52 +347,6 @@ export function resolveDshVersion(home: string, profile?: string, installAnchor?
     if (version !== null) return version
   }
   return 'unknown'
-}
-
-/* ------------------------------------------------------------ profile name */
-
-/**
- * 档案名的来源（SYNC-SCOPE-01）。
- *
- * 存在的唯一理由：`'default'` 与其它三者**语义完全不同** —— 前三级是「有人告诉我们是哪个档案」，
- * `'default'` 是「谁都没说，我们兜底成 web」。只有后者会让不同档案静默落到同一个
- * `.../dsh-config-manager/sync` 作用域（用户以为分了档，其实没分）。
- */
-export type ProfileNameSource = 'config' | 'profileContext' | 'env' | 'default'
-
-/**
- * 解析档案名**并带上来源**（`resolveProfileName` 的内部实现）。
- *
- * 优先级与既有实现逐条一致，只是把最后一级拆成「env 显式指定」与「兜底」：
- *   ① `config.profile`（显式配置，运维覆盖入口）
- *   ② 宿主 `profileContext` 服务（DSH ≥ 0.1.7 在 boot 时 provide）—— Desktop 外壳不传 `--profile`，
- *      只有它知道真正启动的是哪个档案（issue #52）
- *   ③ `--profile` 启动参数 / `DSH_PROFILE` / `DSH_PROFILE_DIR`
- *   ④ 兜底 `'web'`（`source: 'default'`，调用方要留痕）
- * 全程不抛错：任一来源非法即继续回退（启动期绝不允许因 profile 名崩掉 apply）。
- */
-function resolveProfileNameWithSource(
-  config: Config | undefined,
-  ctx: Context,
-  argv: readonly string[] = process.argv.slice(2),
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): { name: string; source: ProfileNameSource } {
-  const configured = config?.profile
-  if (configured !== undefined && configured !== '') {
-    return { name: validateProfileName(configured), source: 'config' }
-  }
-  const booted = profileNameFromProfileContext(readService<unknown>(ctx, 'profileContext'))
-  if (booted !== null) return { name: booted, source: 'profileContext' }
-  const fromArgv = profileNameFromArgv(argv)
-  if (fromArgv !== null) return { name: fromArgv, source: 'env' }
-  const fromEnv = resolveProfileNameFromEnv(env)
-  if (fromEnv !== null) return { name: fromEnv, source: 'env' }
-  return { name: 'web', source: 'default' }
-}
-
-/** 既有导出面：仍然只返回名字（既有调用方不需要来源）。 */
-function resolveProfileName(config: Config | undefined, ctx: Context): string {
-  return resolveProfileNameWithSource(config, ctx).name
 }
 
 /* ------------------------------------------------------- HostContext facades */
@@ -3292,15 +3247,10 @@ export function apply(ctx: Context, config?: Config): void {
   const exportsDir = join(dataDir, 'exports')
   const tmpDir = join(dataDir, 'tmp')
   const snapshotsDir = join(dataDir, 'snapshots')
-  // 同步作用域按档案分（dataDir 不拆：写锁 / SAFE MODE / 事务日志都长在那棵树上）—— src/sync/sync-scope.ts
-  //
-  // SYNC-SCOPE-01：解析结果**带来源**。`source === 'default'` 是唯一会让不同档案静默落到同一个
-  // `.../sync` 作用域的路径（桌面外壳不传 --profile、旧外壳没有 profileContext），必须在启动期留痕。
+  // 同步作用域按档案分（dataDir 不拆：写锁 / SAFE MODE / 事务日志都长在那棵树上）。
+  // 档案名解析、来源判定、来源随 scope 下发、兜底留痕都在 src/sync/sync-scope-status.ts（SYNC-SCOPE-01）。
   const profileResolution = resolveProfileNameWithSource(config, ctx)
-  const syncScope = syncScopeFor(dataDir, profileResolution.name)
-  // 来源随 scope 一起下发给路由层（只用于 status 透出）。`SyncScope` 的形状定义在只读文件，
-  // 所以用附加属性而不是改接口 —— 结构兼容，路由侧按可选字段读。
-  const syncScopeWithSource = Object.assign({}, syncScope, { profileSource: profileResolution.source })
+  const syncScope = syncScopeWithSourceFor(dataDir, profileResolution)
   const syncDir = syncScope.dir
   const syncRootDir = syncScope.rootDir
   /**
@@ -3338,22 +3288,12 @@ export function apply(ctx: Context, config?: Config): void {
   mkdirSync(marketDir, { recursive: true })
   mkdirSync(historyDir, { recursive: true })
 
-  const host = new ConfigManagerHostContext(ctx, homeDir, resolveProfileName(config, ctx))
+  const host = new ConfigManagerHostContext(ctx, homeDir, profileResolution.name)
   // 非默认档案首次启动继承历史同步根（配置 + 凭据值，best-effort；见 src/sync/sync-scope-boot.ts）
   bootSyncScope(syncScope, ctx.credentials, (line) => host.log.warn(line))
-  // SYNC-SCOPE-01：档案名兜底必须留痕。
-  //
-  // 为什么只对 'default' 告警：前三级都是「有人告诉我们档案名」，落到这里说明**谁都没说** ——
-  // 桌面外壳不传 `--profile`、旧外壳没有 `profileContext` 时，不同档案会静默共用同一个
-  // `.../dsh-config-manager/sync` 作用域（用户以为分了档，其实没分）。**不抛错、不阻断启动**：
-  // 档案名解析永远不该让插件起不来。
-  if (profileResolution.source === 'default') {
-    host.log.warn(engineMsg('sync.scope.profileFallback', {
-      profile: profileResolution.name,
-      source: profileResolution.source,
-      syncDir: syncScope.dir,
-    }))
-  }
+  // SYNC-SCOPE-01：档案名兜底必须留痕（不抛错、不阻断启动；判定与文案在 sync-scope-status.ts）。
+  const fallbackWarning = profileFallbackWarning(profileResolution, syncScope.dir)
+  if (fallbackWarning !== null) host.log.warn(fallbackWarning)
   // issue #30：出站代理（插件私有，不改全局）。仅在检测到 HTTP(S)_PROXY 时生效；未配置则完全直连。
   // 打一条脱敏日志，便于用户确认「插件当前到底走没走代理」（凭据不进日志）。
   const proxySummary = activeProxySummary()
@@ -3578,8 +3518,8 @@ export function apply(ctx: Context, config?: Config): void {
     runs,
     syncDir,
     syncRootDir,
-    // RoutesEnv.syncScope 的类型是 SyncScope；这里附加 `profileSource` 供 status 透出来源。
-    syncScope: syncScopeWithSource,
+    // RoutesEnv.syncScope 的类型是 SyncScope；附加的 `profileSource` 供 status 透出来源。
+    syncScope,
     marketDir,
     dataDir,
     runtimePort: () => webPort.value,

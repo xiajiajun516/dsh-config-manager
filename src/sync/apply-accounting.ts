@@ -136,6 +136,48 @@ export async function clearApplyingSections(deps: StateStoreDeps, only: readonly
 }
 
 /**
+ * issue #178：本轮之后的「连续未落地轮数」。
+ *
+ * 判据（与 `nextUnlandedSections` 同一条时间轴，不另造口径）：
+ *  - 本轮结算后**仍在**未落地集合里 ⇒ 轮数 +1（它这一轮又没落地）；
+ *  - 不在集合里 ⇒ **删键**（干净落地 / 不再跟踪），绝不写 0 —— `{"plugins": 0}` 与「从未记过」
+ *    在判定层是两种结论，盘上只留「有轮数」一种形状；
+ *  - 集合为空 ⇒ 整表 `undefined`（`sync-state.ts` 的 `withoutEmptyLists` 因此不写这个键）。
+ *
+ * 为什么「本轮没碰过的分区」也要 +1：`nextUnlandedSections` 会保留它们（没碰过就证不了完整），
+ * 而基线同样没为它们推进 —— 「连续未落地轮数」数的正是「基线停了几轮」，不是「失败了几次」。
+ *
+ * 纯函数：不读盘、不写盘，直接吃 `SyncState` 里的两件事实。
+ */
+export function nextUnlandedRounds(
+  prev: Partial<Record<SectionId, number>> | undefined,
+  unlanded: readonly SectionId[],
+): Partial<Record<SectionId, number>> | undefined {
+  const ids = [...new Set<string>(unlanded)].sort() as SectionId[];
+  if (ids.length === 0) return undefined;
+  const out: Record<string, number> = {};
+  for (const id of ids) out[id] = (prev?.[id] ?? 0) + 1;
+  return out;
+}
+
+/**
+ * 把轮数落盘（issue #178）。写盘走 `updateSyncStateKeys`：进程内串行链 + 写前重读 + 只覆盖
+ * `unlandedRounds` 这一个键，绝不整份 save（那会抹掉并发写者的 `pendingMerge` / `sections`）。
+ *
+ * 失败一律吞掉：轮数只是**提示的证据**，写不进去等于面板说「说不准」（`undefined`），
+ * 既不改变本轮落地结论，也不许把已经成功的 apply 变成失败。
+ */
+async function advanceUnlandedRounds(deps: StateStoreDeps): Promise<void> {
+  try {
+    await updateSyncStateKeys(deps, (latest) => ({
+      unlandedRounds: nextUnlandedRounds(latest.unlandedRounds, latest.unlandedSections ?? []),
+    }));
+  } catch {
+    // 见函数注释：证据缺失 ≠ 落地失败
+  }
+}
+
+/**
  * 成功路径的「落地记账」：先记未落地（按未生效项收窄），**再**摘 applying 标记，最后导出本机现状。
  *
  * 返回 null = 重新导出失败 ⇒ 调用方**不推进基线**（远端指针保持原值，下一轮重新合并收敛）。
@@ -150,6 +192,8 @@ export async function settleLandedSections(
     { stateDir: deps.stateDir, fsx: deps.fsx, msg: deps.msg },
     { applied, ineffective },
   );
+  // issue #178：清单落定后再数轮数（`unlandedSections` 是唯一事实源，轮数只跟着它走）
+  await advanceUnlandedRounds(deps);
   await clearApplyingSections(deps, applied);
   return await exportApplied(landedAfterUnlanded(applied, unlanded));
 }
@@ -237,6 +281,11 @@ export async function convergeApplyingResidue(
     const cls = await classifyResidue(ids, base, opts.exportApplied);
     const unlanded = [...new Set<string>([...(base.unlandedSections ?? []), ...cls.unlanded])].sort() as SectionId[];
     const next: SyncState = { ...base, unlandedSections: unlanded };
+    // issue #178：崩溃残留转未落地也是一轮「没落地」，轮数跟着同一次结算前进（干净落地的那批
+    // 不在 unlanded 里，自然被删键）。dryRun 下只改内存形态，口径与真实落盘一致。
+    const rounds = nextUnlandedRounds(base.unlandedRounds, unlanded);
+    if (rounds !== undefined) next.unlandedRounds = rounds;
+    else delete next.unlandedRounds;
     delete next.applyingSections;
     return { cls, next };
   };
@@ -254,7 +303,7 @@ export async function convergeApplyingResidue(
       recovered = latest.applyingSections ?? [];
       const settled = await settle(latest, recovered);
       cls = settled.cls;
-      return { applyingSections: undefined, unlandedSections: settled.next.unlandedSections };
+      return { applyingSections: undefined, unlandedSections: settled.next.unlandedSections, unlandedRounds: settled.next.unlandedRounds };
     });
   } catch {
     const settled = await settle(state, recovered);

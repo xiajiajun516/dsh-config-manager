@@ -8,11 +8,12 @@ import assert from 'node:assert/strict';
 import { ConfigManagerApiError } from '../api.ts';
 import {
   SYNC_API, SYNC_WEBDAV_CREDENTIAL_REF, SyncApi, describeSyncScope, describeWorkdirBusy, isWorkdirBusyError,
-  workdirBusyFromStatus, type WorkdirLockInfo,
+  unlandedRoundsOf, workdirBusyFromStatus, type WorkdirLockInfo,
 } from './sync-api.ts';
 import { SYNC_V2_API } from '../common/infra/routes.ts';
 import { zhUiT } from '../../ui/i18n.ts';
 import { en as syncEn, zh as syncZh, type SyncKey } from './sync-locales.ts';
+import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts';
 
 interface FetchCall {
   url: string;
@@ -1175,4 +1176,68 @@ test('SYNC-DIAG-06：三句作用域文案在 zh / en 里都存在、非空，�
   // fallbackHint 必须给出可执行的出口（--profile）
   assert.match(syncZh['sync.scope.fallbackHint'], /--profile/);
   assert.match(syncEn['sync.scope.fallbackHint'], /--profile/);
+});
+
+/**
+ * issue #178：轮数表 → 逐轮观测的还原（面板判定「基线过期」的唯一入口）。
+ *
+ * 三条判据（缺一条 #178 就会以另一种形式复发）：
+ *  1. **缺席 = 未知**：老 state / 状态读不到时返回 `undefined`，绝不返回 `[]`（空数组会被顺手
+ *     当成「没有历史 = 干净」，又变成谎报「新鲜」）；
+ *  2. **只信仍在未落地集合里的 id**：轮数表比清单旧的每一对都是崩溃窗口残留，用了只会虚增轮数；
+ *  3. 映射唯一：count=c 的分区出现在最后 c 轮里，阈值仍由判定层判（这里不复制 2）。
+ */
+test('issue #178：unlandedRoundsOf —— 缺席=未知、坏值丢弃、陈旧 id 不虚增、count=c 落最后 c 轮', () => {
+  // 1) 未知：计数表缺席 / 空表 / 全是坏值 ⇒ undefined（不是 []）
+  assert.equal(unlandedRoundsOf(undefined, ['plugins']), undefined);
+  assert.equal(unlandedRoundsOf(null, ['plugins']), undefined);
+  assert.equal(unlandedRoundsOf({}, ['plugins']), undefined);
+  assert.equal(unlandedRoundsOf({ plugins: 0 }, ['plugins']), undefined, '0 不是证据');
+  assert.equal(unlandedRoundsOf({ plugins: -1, settings: 1.5 }, ['plugins', 'settings']), undefined);
+  assert.equal(unlandedRoundsOf({ plugins: 2 }, []), undefined, '清单已空 ⇒ 计数作废');
+
+  // 2) 陈旧 id：不在当前未落地清单里 ⇒ 丢弃，不许把轮数加给别人
+  assert.deepEqual(
+    unlandedRoundsOf({ plugins: 2, ghost: 5 }, ['plugins']),
+    [{ unlandedSections: ['plugins'] }, { unlandedSections: ['plugins'] }],
+    'ghost 已不在清单里 ⇒ 只剩 plugins 的 2 轮',
+  );
+
+  // 3) 映射：count=c 出现在最后 c 轮（升序 = 判定层要求的「按时间升序」）
+  assert.deepEqual(unlandedRoundsOf({ plugins: 1 }, ['plugins']), [{ unlandedSections: ['plugins'] }], '1 轮');
+  assert.deepEqual(
+    unlandedRoundsOf({ plugins: 2 }, ['plugins']),
+    [{ unlandedSections: ['plugins'] }, { unlandedSections: ['plugins'] }],
+    '2 轮',
+  );
+  assert.deepEqual(
+    unlandedRoundsOf({ plugins: 3, settings: 1 }, ['plugins', 'settings']),
+    [
+      { unlandedSections: ['plugins'] },
+      { unlandedSections: ['plugins'] },
+      { unlandedSections: ['plugins', 'settings'] },
+    ],
+    'settings 刚失败一轮 ⇒ 只出现在最近一轮；plugins 连续三轮',
+  );
+});
+
+test('issue #178：1 轮不报、2 轮报、缺席落未知（真实判定层口径，不在适配层复制阈值）', () => {
+  const verdictOf = (unlanded: string[], rounds: ReturnType<typeof unlandedRoundsOf>): string => {
+    const r = evaluateBaselineStaleness({ state: { unlandedSections: unlanded as never }, rounds });
+    return String(r.stale);
+  };
+  // 1 轮未落地：刚失败一次是正常重试路径 —— 既不报「过期」，也不能反过来说「新鲜」
+  // （判定层给 unknown，面板照纪律不出提示；这正是「1 轮不报」的实现形态）
+  assert.equal(verdictOf(['plugins'], unlandedRoundsOf({ plugins: 1 }, ['plugins'])), 'undefined');
+  // 1 轮且最近一轮干净：这是唯一能证明「新鲜」的形态
+  assert.equal(verdictOf([], unlandedRoundsOf(undefined, [])), 'false');
+  // 2 轮：连续没落地 ⇒ 基线必然停在旧版本，跟随删除不可信
+  assert.equal(verdictOf(['plugins'], unlandedRoundsOf({ plugins: 2 }, ['plugins'])), 'true');
+  // 3 轮：仍然只报过期，不清零也不加倍
+  const three = unlandedRoundsOf({ plugins: 3 }, ['plugins']);
+  assert.equal(verdictOf(['plugins'], three), 'true');
+  assert.equal(three?.length, 3);
+  // 轮数缺席 ⇒ 未知（undefined），**不是** false —— 这条是 #178 的命门
+  assert.equal(verdictOf(['plugins'], undefined), 'undefined');
+  assert.equal(verdictOf(['plugins'], unlandedRoundsOf({ ghost: 2 }, ['plugins'])), 'undefined', '陈旧计数不能拿来报过期');
 });

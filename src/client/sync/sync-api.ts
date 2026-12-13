@@ -317,6 +317,46 @@ export function workdirWaitActive(
   return (status?.workdirLock ?? null) !== null;
 }
 
+/**
+ * issue #178：把「连续未落地轮数」还原成判定层直接吃的逐轮观测。
+ *
+ * 映射只有一条规则（多说一条就是第二套口径）：**轮数 c 的分区出现在最后 c 轮里**。于是最近一轮
+ * 恒含全部计数分区，往前每退一轮少一批 —— 判定层的「尾部连续段」数的正是这个。
+ * 阈值不在这里复制：过期与否仍由 `evaluateBaselineStaleness` 判。
+ *
+ * 一律返回 `undefined`（= 未知）的情形：计数表缺席 / 空表 / 全是坏值。**不返回 `[]`** ——
+ * 空数组在判定层是「没有历史」，但调用方容易顺手当「干净」，那就又变成谎报「新鲜」。
+ *
+ * 只信 `unlandedSections` 里仍在场的 id：轮数表比集合旧的每一对都是崩溃窗口的残留，拿它数
+ * 只会虚增轮数。宁可少报「说不准」，也不虚报「基线过期」（后者会让用户去查一个不存在的故障）。
+ */
+export function unlandedRoundsOf(
+  counts: Record<string, number> | null | undefined,
+  sections: readonly SectionId[] | null | undefined,
+): { unlandedSections: SectionId[] }[] | undefined {
+  if (counts === null || counts === undefined || typeof counts !== 'object') return undefined;
+  const live = new Set<string>(sections ?? []);
+  const valid: [SectionId, number][] = [];
+  for (const [id, rounds] of Object.entries(counts)) {
+    if (!live.has(id)) continue;
+    if (typeof rounds !== 'number' || !Number.isInteger(rounds) || rounds < 1) continue;
+    valid.push([id as SectionId, rounds]);
+  }
+  if (valid.length === 0) return undefined;
+  const max = Math.max(...valid.map(([, rounds]) => rounds));
+  const out: { unlandedSections: SectionId[] }[] = [];
+  // 从最旧的一轮（还剩 max 轮）到最近一轮（还剩 1 轮）：升序 = 判定层要求的「按时间升序」
+  for (let remaining = max; remaining >= 1; remaining--) {
+    out.push({
+      unlandedSections: valid
+        .filter(([, rounds]) => rounds >= remaining)
+        .map(([id]) => id)
+        .sort() as SectionId[],
+    });
+  }
+  return out;
+}
+
 export interface SyncStatusResponse {
   ok: boolean;
   /**
@@ -1041,6 +1081,13 @@ export interface AutosyncStatusResponse {
   rollbackOnError?: boolean;
   /** 尚未落地到本机的分区（host 读 sync-state.json；读不到 = 空数组） */
   unlandedSections?: SectionId[];
+  /**
+   * issue #178：各分区**连续未落地轮数**（host 读 `sync-state.json` 的 `unlandedRounds`）。
+   *
+   * **缺省 = 未知**（老 state / 状态读不到）：面板必须按「说不准」处理，绝不回落成 0 ——
+   * 0 会被读成「本轮干净」，也就是「跟随远端删除可信」这句谎话。
+   */
+  unlandedRounds?: Record<string, number>;
   lastRunAt?: string;
   lastCheckStatus?: 'upToDate' | AutosyncRunStatus;
   lastSyncAt?: string;

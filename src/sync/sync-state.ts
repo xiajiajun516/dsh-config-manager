@@ -1,4 +1,4 @@
-/**
+﻿/**
  * m-sync-transport：sync-state.json 模型。
  * 记录上次同步时间与各分区内容 hash，供变更检测（与远端快照对比决定是否重传）。
  * 纯逻辑 + 可注入 fs；不触碰真实 ~/.dsh。
@@ -115,6 +115,20 @@ export interface SyncState {
    */
   unlandedSections?: SectionId[];
   /**
+   * issue #178：每个分区**连续未落地轮数**（从最近一轮往前数）。
+   *
+   * 为什么必须单独记：`unlandedSections` 只是**集合**，说得出「现在没落地」，说不出「连续几轮
+   * 回不来」。而「跟随远端删除」只对基线里那一版条目生效 —— 基线停了几轮，远端这期间的删除就
+   * 静默失效几轮。轮数是这条判据的唯一证据，集合本身推不出来。
+   *
+   * 写入侧唯一落点：`apply-accounting.ts` 的 `nextUnlandedRounds`（本轮仍未落地 ⇒ +1；
+   * 不在未落地集合里 ⇒ 删键，**不写 0**）。消费方：同步面板的基线过期判定。
+   *
+   * **可选字段，缺席 = 未知（不是 0）**：老文件没有这个字段时，面板必须说「说不准」而不是
+   * 「新鲜」—— 把未知当成 0 就等于又开始谎报「本轮跟随删除可信」，这正是 issue #178 的病根。
+   */
+  unlandedRounds?: Partial<Record<SectionId, number>>;
+  /**
    * ADV-1（issue #155 的崩溃窗口）：**此刻正在被写**的分区 —— apply 动第一个字节**之前**落盘，
    * apply 走完（记完未落地）再摘掉。判据与读写规则见 `sync/apply-accounting.ts`。
    *
@@ -202,6 +216,25 @@ function readStringArray(raw: unknown): string[] {
 }
 
 /**
+ * issue #178：读「连续未落地轮数」。
+ *
+ * **缺席 / 畸形一律 `undefined`（= 未知），绝不回落成 `{}` 或 0**：这份读数是面板判「基线是否
+ * 过期」的唯一证据，把未知读成空表等于宣告「本轮跟随删除可信」——正是要消灭的那句谎。
+ * 单条坏值只丢它自己（键名空 / 非正整数），不影响其余已记录的轮数。
+ */
+function readUnlandedRounds(raw: unknown): Record<SectionId, number> | undefined {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [sid, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (sid === '' || typeof value !== 'number' || !Number.isInteger(value) || value < 1) continue;
+    out[sid] = value;
+  }
+  const keys = Object.keys(out).sort();
+  if (keys.length === 0) return undefined;
+  return Object.fromEntries(keys.map((key) => [key, out[key]!])) as Record<SectionId, number>;
+}
+
+/**
  * 读取可选 pendingMerge（基线纪律）。
  *
  * 形状不符（损坏/被篡改/分区清单为空）→ undefined = 按「无待裁决冲突」处理：
@@ -274,6 +307,9 @@ export async function loadSyncState(dir: string, fsx: SnapshotFs = createSnapsho
   const rawUnlanded = readStringArray(obj['unlandedSections']).sort() as SectionId[];
   // ADV-1：正在写盘的分区（可选字段，同一套形状校验）—— 缺席/空 = 没有进行中的 apply。
   const rawApplying = readStringArray(obj['applyingSections']).sort() as SectionId[];
+  // issue #178：连续未落地轮数（可选字段）。**缺席/畸形 = 未知**（`undefined`），读成 `{}` 就等于
+  // 把「说不准」冒充成「本轮跟随删除可信」——判定层靠这个区分「新鲜」与「未知」。
+  const rawRounds = readUnlandedRounds(obj['unlandedRounds']);
   const state: SyncState = {
     schemaVersion: SYNC_STATE_SCHEMA_VERSION,
     lastSyncAt: obj['lastSyncAt'],
@@ -295,6 +331,8 @@ export async function loadSyncState(dir: string, fsx: SnapshotFs = createSnapsho
     // issue #155：未落地分区「写过才回填」—— 缺席 = 空集（视同没有任何扣留，绝不当作「全都不完整」）
     ...(rawUnlanded.length > 0 ? { unlandedSections: rawUnlanded } : {}),
     ...(rawApplying.length > 0 ? { applyingSections: rawApplying } : {}),
+    // issue #178：只有真的读到轮数才回填 —— 缺席 = 未知，**不补 0**（补 0 就是谎报「新鲜」）。
+    ...(rawRounds !== undefined ? { unlandedRounds: rawRounds } : {}),
     // issue #140：远端观测同样「写过才回填」—— 缺席/空 = 未知（判定层回落 id 比较）
     ...(readSectionHashes(obj['lastRemoteSections']) !== undefined
       ? { lastRemoteSections: readSectionHashes(obj['lastRemoteSections'])! }
@@ -338,6 +376,9 @@ function withoutEmptyLists(state: SyncState): SyncState {
   const payload: SyncState = { ...state };
   if (payload.unlandedSections?.length === 0) delete payload.unlandedSections;
   if (payload.applyingSections?.length === 0) delete payload.applyingSections;
+  // issue #178：轮数表空对象同样不写键 —— 干净落地是**删键**，不写 `0`
+  // （`{"plugins": 0}` 与「从未记过」在判定层是两种结论：前者会被读成坏值丢弃，但盘上没有理由留它）。
+  if (payload.unlandedRounds !== undefined && Object.keys(payload.unlandedRounds).length === 0) delete payload.unlandedRounds;
   return payload;
 }
 

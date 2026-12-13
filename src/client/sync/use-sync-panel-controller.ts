@@ -11,7 +11,7 @@ import type {
   AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, AutosyncStatusResponse, SyncApi,
   SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
 } from './sync-api.ts'
-import { isWorkdirBusyError } from './sync-api.ts'
+import { isWorkdirBusyError, unlandedRoundsOf } from './sync-api.ts'
 import { describeSyncV2Run, runV2SyncAndClassify } from './sync-entry.ts'
 import { skipReasonKey } from './history-model.ts'
 import { consumeMergeDecision } from './merge-request.ts'
@@ -225,8 +225,9 @@ export function formOfSyncUiState(s: SyncUiState): SyncFormSnapshot {
 /**
  * issue 178：把判定层的结论翻成卡片要的两行文案（`src/sync/baseline/staleness.ts` 只给事实）。
  *
- * 数据只走真实链路：`autosync.unlandedSections` 由宿主读 `sync-state.json` 回传
- * （`route-support.ts:558` 读盘 → `:570` 回包）。本函数**不**自己数轮、不补字段。
+ * 数据只走真实链路：`autosync.unlandedSections` / `unlandedRounds` 由宿主读 `sync-state.json`
+ * 回传（`route-support.ts` 的 `readUnlandedLedger` 在同一份快照里一起取）。轮数经 `unlandedRoundsOf`
+ * 还原成逐轮观测（count=c ⇒ 出现在最后 c 轮）；本函数**不**自己数轮、不补字段、不复制阈值。
  *
  * 三条纪律（与判定层同一口径）：
  *  1. `stale !== true` ⇒ `undefined`：未知与新鲜都不出提示 —— 绝不把「说不准」画成「正常」；
@@ -239,7 +240,11 @@ export function baselineStaleNoticeOf(
   sectionName: (id: SectionId) => string,
 ): BaselineStaleNotice | undefined {
   if (auto === undefined || auto === null) return undefined
-  const verdict = evaluateBaselineStaleness({ state: { unlandedSections: auto.unlandedSections } })
+  const verdict = evaluateBaselineStaleness({
+    state: { unlandedSections: auto.unlandedSections },
+    // issue 178：轮数缺席 ⇒ undefined ⇒ 判定层落 unknown ⇒ 不出提示（绝不回落成「干净」）
+    rounds: unlandedRoundsOf(auto.unlandedRounds, auto.unlandedSections),
+  })
   if (verdict.stale !== true) return undefined
   return {
     message: t('channel.baselineStale', { n: String(verdict.sections.length) }),

@@ -44,7 +44,10 @@ const CEILINGS: Record<string, number> = {
   // 下沉到 src/core/unit-enrichment.ts，路由只留两行调用。
   // 3806 → 3796（2026-11-21，导入侧附件）：计划项的「会话标题 + 子代理父子链接」合并到
   // src/core/session-meta.ts 的 annotateSessionsPlanItems()，路由只留一行调用。
-  'src/index.ts': 3796,
+  // 3796 → 3782（2026-12-13，SYNC-SCOPE-01 回线内）：档案名解析/来源判定、来源随 scope 下发、
+  // 兜底留痕文案整体下沉到 src/sync/sync-scope-status.ts，宿主入口只留一处解析 + 三处调用；
+  // 同时把「第二次 resolveProfileName 解析」换成复用同一次结果（值相同，少算一次回落链）。
+  'src/index.ts': 3782,
   // 2213 → 2209（2026-11-14，同步缺陷 P2）：待裁决的纯状态写入下沉到 src/sync/pending-merge.ts，
   // 引擎只留 3 行委托（recordPendingMerge / pendingMergeFor / writeMergeBaseline）。
   // 2209 → 2237（2026-11-25，issue #155 / D-4）：未落地分区不得回推 —— 纯逻辑全部下沉到

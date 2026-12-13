@@ -348,3 +348,68 @@ test('unlanded-state-roundtrip: unlandedSections 落盘 → 读回 → 缺席即
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });
+
+/**
+ * issue #178：连续未落地轮数的持久化。
+ *
+ * 这层的判据只有一条：**「没记过」必须读成 `undefined`，不能读成 `{}` 或 0**。面板拿它判
+ * 「基线是否过期」，把未知读成空表就等于报「本轮跟随删除可信」——#178 要消灭的正是这句谎话。
+ */
+test('sync-state: unlandedRounds 往返 —— 缺席=未知（不是空表）、坏值只丢自己、干净落地删键', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-state-rounds-'));
+  try {
+    // 1) 老文件（没有该字段）⇒ undefined：调用方必须当「说不准」，不许自行补 0
+    await fs.writeFile(
+      path.join(tmp, SYNC_STATE_FILE),
+      JSON.stringify({ schemaVersion: 3, lastSyncAt: '', sections: {}, lastSnapshotId: '', ancestorId: '' }),
+      'utf8',
+    );
+    const legacy = await loadSyncState(tmp);
+    assert.equal(legacy.unlandedRounds, undefined, '老文件读回 undefined（绝不当成「0 轮」）');
+
+    // 2) 正常往返：键序稳定（写入侧恒排序，人工编辑过的乱序文件也读回稳定序）
+    const base: SyncState = {
+      ...legacy,
+      unlandedSections: ['plugins', 'settings'] as SyncState['unlandedSections'],
+      unlandedRounds: { settings: 2, plugins: 1 } as SyncState['unlandedRounds'],
+    };
+    await saveSyncState(tmp, base);
+    const raw = JSON.parse(await fs.readFile(path.join(tmp, SYNC_STATE_FILE), 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(raw['unlandedRounds'], { plugins: 1, settings: 2 }, '盘上必须是按键名排序的形态');
+    assert.equal(raw['schemaVersion'], 3, '可选字段不得提升 schemaVersion');
+    const back = await loadSyncState(tmp);
+    assert.deepEqual(back.unlandedRounds, { plugins: 1, settings: 2 });
+    assert.deepEqual(Object.keys(back.unlandedRounds ?? {}), ['plugins', 'settings'], '读回键序稳定');
+
+    // 3) 坏值：非对象 / 数组 ⇒ undefined；单条坏值只丢自己（0 / 负数 / 小数 / 字符串 / 空键名）
+    for (const bad of [null, 42, 'plugins', ['plugins'], []]) {
+      await fs.writeFile(
+        path.join(tmp, SYNC_STATE_FILE),
+        JSON.stringify({ schemaVersion: 3, lastSyncAt: '', sections: {}, lastSnapshotId: '', ancestorId: '', unlandedRounds: bad }),
+        'utf8',
+      );
+      assert.equal((await loadSyncState(tmp)).unlandedRounds, undefined, `坏形态 ${JSON.stringify(bad)} 必须落未知`);
+    }
+    await fs.writeFile(
+      path.join(tmp, SYNC_STATE_FILE),
+      JSON.stringify({
+        schemaVersion: 3, lastSyncAt: '', sections: {}, lastSnapshotId: '', ancestorId: '',
+        unlandedRounds: { plugins: 3, settings: 0, mcp: -1, prompts: 1.5, skills: '2', '': 4 },
+      }),
+      'utf8',
+    );
+    assert.deepEqual(
+      (await loadSyncState(tmp)).unlandedRounds,
+      { plugins: 3 },
+      '只有正整数被接受，其余单条丢弃（不是整份作废、也不虚增轮数）',
+    );
+
+    // 4) 干净落地 = 删键：空对象不写进盘面，读回 undefined（判定层因此不会把「已清空」读成「未知」以外的东西）
+    await saveSyncState(tmp, { ...back, unlandedRounds: {} as SyncState['unlandedRounds'] });
+    const rawEmpty = JSON.parse(await fs.readFile(path.join(tmp, SYNC_STATE_FILE), 'utf8')) as Record<string, unknown>;
+    assert.equal('unlandedRounds' in rawEmpty, false, '空轮数表不写键');
+    assert.equal((await loadSyncState(tmp)).unlandedRounds, undefined);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
