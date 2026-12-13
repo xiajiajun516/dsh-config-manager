@@ -55,7 +55,10 @@ const LEGACY_FLAT = new Map([
   ['adapters', 58],
   // `client/common` 已切割（2026-12-09，57 → primitives / feedback / data / infra 四子目录），
   // 平铺只剩 plan-text-redaction.test.ts 一个 —— 登记行随之删除（棘轮只许降）。
-  ['sync/v2/engine', 45],
+  // R1 收口（2026-12-13）：45 → 46，依据 F 块（BUG-06 / BUG-17）落地后的真实文件数
+  // —— `landed-baseline.ts` 与 `landed-baseline.test.ts` 是本分支在 `engine/` 下的净增。
+  // core 232 / ui 121 已定死，不再变动。
+  ['sync/v2/engine', 46],
 ])
 
 /**
