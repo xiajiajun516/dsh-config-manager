@@ -288,8 +288,8 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 
 - **什么时候会遇到**：从快照恢复 `pluginData` 或 `pluginAssets` 里的文件。这两个分区的文件根是**系统 home**，不是 `$DSH_HOME`（`src/core/backup.ts:218` 的 `OS_HOME_FILE_SECTIONS`）。
 - **症状**：文件被写进 `$DSH_HOME` 下同名相对路径，而不是系统 home；目标机的插件读不到自己的数据，且 `$DSH_HOME` 里可能被同名文件占位。
-- **为什么本轮不修**：`makeRestoreExecutor` 的实现不在 `host-restore.ts`，在 `src/core/restore-exec.ts:189`；两个调用点是 `src/index.ts:1532` 与 `src/routes/snapshots.ts:136`，两处都在 R1 冻结面（`index.ts` 有 file-size 棘轮，`routes/**` 会在 R2 由裁决通道重写）。
-- **正确口径已经在别处落地**：`fsForSection`（`src/core/backup.ts:236`）按 `sectionFileRoot` 选门面 —— `dsh` 分区用 `ctx.fs`、`osHome` 分区用 `ctx.homeFs`。同步写 / 删侧已改走 `localTargetOf`（`src/sync/v2/engine/executor.ts:1078`，调用点 `:1185`、`:1202`，commit `68dcfed1`）；恢复侧仍是 `host.fs` 直达（`restore-exec.ts:217-219` 的 `existsHome` / `writeHome` / `removeHome`，`absPath` 固定 `join(host.homeDir, …)` `:216`）。
+- **为什么本轮不修**：`makeRestoreExecutor` 的实现不在 `host-restore.ts`，在 `src/core/restore/exec.ts:189`；两个调用点是 `src/index.ts:1532` 与 `src/routes/snapshots.ts:136`，两处都在 R1 冻结面（`index.ts` 有 file-size 棘轮，`routes/**` 会在 R2 由裁决通道重写）。
+- **正确口径已经在别处落地**：`fsForSection`（`src/core/backup.ts:236`）按 `sectionFileRoot` 选门面 —— `dsh` 分区用 `ctx.fs`、`osHome` 分区用 `ctx.homeFs`。同步写 / 删侧已改走 `localTargetOf`（`src/sync/v2/engine/executor.ts:1078`，调用点 `:1185`、`:1202`，commit `68dcfed1`）；恢复侧仍是 `host.fs` 直达（`core/restore/exec.ts:217-219` 的 `existsHome` / `writeHome` / `removeHome`，`absPath` 固定 `join(host.homeDir, …)` `:216`）。
 - **判据**：`node --test src/sync/v2/engine/host-restore.test.ts`（现有七条：文件类写后读回 hash、noop、写失败回滚、真锁单次 acquire、JSON 分区适配器写回、远端第二字节源与篡改硬拒、`removeLocalObject` 前置校验）。**尚未**覆盖 osHome 分区的落位，所以这条限制目前没有测试钉住，只有本文件登记。
 - **将来怎么办**：R3 给 `makeRestoreExecutor` 接 `fsForPath`（根来源就是 `fsForSection`），补一条「`pluginData` 恢复到系统 home、`$DSH_HOME` 下零写入」的用例；在那之前不要在恢复侧「顺手」改 `host.fs` 的语义。
 
