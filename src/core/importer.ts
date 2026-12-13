@@ -43,6 +43,8 @@ export interface ImporterOptions {
   msg?: MsgFunc;
   /** 会话格式探针（宿主注入；core 只消费结果，见 types.ts 的 SessionFormatProbeResult） */
   sessionFormatProbe?: (files: readonly { relativePath: string; data: Uint8Array }[]) => SessionFormatProbeResult;
+  /** 可选已知分区白名单注入点（透传给 Analyzer；缺省 = `SECTION_IDS`） */
+  knownSectionIds?: readonly string[];
 }
 
 export interface ExecuteOptions {

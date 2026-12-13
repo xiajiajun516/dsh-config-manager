@@ -13,10 +13,7 @@
  * 用例编号 `EX-*`，与 `roundtrip.test.ts` 的 `RT-*` / `FC-*` 不重叠；定义与判据见
  * `tests/conformance/README.md` §3.3。
  *
- * 两个**故意跳过**的用例（`test.skip`）记录「计划要求但当前实现没做到」的事，理由写在用例体里：
- *  - `EX-09`：旧版本读带 `extras` 的包时必须告警 —— 当前架构没有「知识版本」开关，无法在进程内构造；
- *  - `EX-10`：嵌套私钥（`notes/id.pem`）不该进包 —— 收集侧只按 `isSensitiveHomeRel` 过滤。
- * 跳过的用例**不代表通过**：它们是缺口登记，修好后应改成正式断言（README §4 的纪律）。
+ * 所有 `EX-*` 用例均为正式断言（无 `test.skip`）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -777,20 +774,41 @@ test('EX-08 互操作（§3i）：未知分区只告警、其余照常；无 ext
   });
 });
 
-test.skip('EX-09 旧版本读带 extras 的包 → 零计划项 + 恰好一条 unsupportedSections（含 extras）', () => {
-  /*
-   * 缺口（计划 §3i ②，未实现）：**无法在进程内构造**「认识旧分区、不认识 extras」的读侧。
-   *
-   * 证据：`src/core/analyzer.ts:323` 的 `knownIds = new Set<string>(SECTION_IDS)` 是**编译期常量**，
-   * 不随 adapter 列表变化；因此「去掉 extras adapter」并不会让旧包告警，而是让 extras 分区被
-   * `extractSections` 正常解出、却没有任何 adapter 消费它 —— 静默丢弃（比旧版本更糟）。
-   * 也就是说：这条断言要求的「知识版本」概念在当前架构里**不存在**，
-   * 需要一个显式的 `knownSectionIds?: readonly string[]` 注入点（或读侧版本闸门）才能测。
-   *
-   * 修好后本用例应改为：`analyzer with knownSectionIds = SECTION_IDS - ['extras']`
-   *   ⇒ `plan.items.length === 0`；`analysis.unsupportedSections` 深等于 `['extras']`；
-   *   ⇒ `analysis.warnings` 恰好一条且含 `extras`。
-   */
+test('EX-09 旧版本读带 extras 的包 → 零计划项 + 恰好一条 unsupportedSections（含 extras）', async () => {
+  await withTmp(async (dir) => {
+    const src = await makeHome(SRC_HOME, { 'notes/a.md': '# a\n' });
+    const outPath = path.join(dir, 'extras-only.zip');
+    await exportBundle(src, outPath, ['extras']);
+
+    const dst = await makeHome(DST_HOME, {});
+    const store = new MemSnapshotStore();
+    const oldKnownIds = SECTION_IDS.filter((id) => id !== 'extras');
+    const oldAdapters = adaptersFor(dst).filter((a) => a.id !== 'extras');
+    const importer = new Importer({
+      ctx: dst,
+      adapters: oldAdapters,
+      snapshotStore: store,
+      knownSectionIds: oldKnownIds,
+    });
+
+    const analysis = await importer.analyzeImport(outPath);
+    assert.deepEqual(analysis.unsupportedSections, ['extras']);
+    const unsupportedWarnings = analysis.warnings.filter((w) => w.includes('extras'));
+    assert.equal(
+      unsupportedWarnings.length,
+      1,
+      `旧版本读带 extras 的包必须产出恰好一条含 extras 的告警（实际：${analysis.warnings.join(' | ')}）`,
+    );
+    assert.equal(
+      analysis.warnings.length,
+      1,
+      `旧版本读纯 extras 包不应混入其他噪音告警（实际：${analysis.warnings.join(' | ')}）`,
+    );
+
+    const plan = await importer.createImportPlan(outPath, DECISIONS);
+    assert.equal(plan.items.length, 0, '旧版本对未知分区 extras 不应产出任何计划项');
+    assert.deepEqual(await targetTree(dst), [], 'Dry-run 不得向目标盘面写入任何文件');
+  });
 });
 
 test('EX-10 嵌套私钥（notes/id.pem）不得进包 —— 收集侧也按 isSensitiveFileName 过滤且理由可见', async () => {

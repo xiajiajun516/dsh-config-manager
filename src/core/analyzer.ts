@@ -117,6 +117,8 @@ export interface AnalyzerOptions {
   sessionFormatProbe?: (files: readonly { relativePath: string; data: Uint8Array }[]) => SessionFormatProbeResult;
   /** SEC-05：按分区豁免「表外条目阻断」（缺省空 = 严格）；判据见 security/unverified-file-blocks.ts */
   extraEntryExemptSections?: readonly SectionId[];
+  /** 可选已知分区白名单注入点（缺省 = `SECTION_IDS`；用于模拟旧版本读新分区包） */
+  knownSectionIds?: readonly string[];
 }
 
 /** m1：每完成一个计划项的进度回调信息（Host 侧 run 状态更新用） */
@@ -198,6 +200,7 @@ export class Analyzer {
   private readonly msg: MsgFunc;
   private readonly sessionFormatProbe?: (files: readonly { relativePath: string; data: Uint8Array }[]) => SessionFormatProbeResult;
   private readonly extraEntryExemptSections: readonly string[];
+  private readonly knownSectionIds?: readonly string[];
   /**
    * 会话内 bundle 缓存（zipPath → { 身份, 解析结果 }）。
    *
@@ -223,6 +226,7 @@ export class Analyzer {
     this.msg = opts.msg ?? msgOf(opts.ctx);
     this.sessionFormatProbe = opts.sessionFormatProbe;
     this.extraEntryExemptSections = opts.extraEntryExemptSections ?? [];
+    this.knownSectionIds = opts.knownSectionIds;
   }
 
   /* ---------------- 第 1-6 步：ZIP 读入 → 安全解析 → manifest → 完整性 → schema ---------------- */
@@ -348,6 +352,7 @@ export class Analyzer {
       externalizable: new Set(this.adapters.filter((a) => a.supportsExternalEntries === true).map((a) => a.id)),
       msg: this.msg,
       tap,
+      knownSectionIds: this.knownSectionIds,
     });
     const externalEntries = extraction.externalEntries;
     const { sections } = extraction;

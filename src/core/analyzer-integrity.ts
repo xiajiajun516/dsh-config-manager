@@ -143,6 +143,8 @@ export interface MergedExtractionInput {
   syncInflateMax?: number;
   /** 文件分区条目字节的旁路消费者（缺省 null = 只做提取与校验） */
   tap?: EntryByteTap | null;
+  /** 可选已知分区白名单注入点（缺省 = `SECTION_IDS`；用于模拟旧版本读新分区包） */
+  knownSectionIds?: readonly string[];
 }
 
 /** 合并扫描的产出：分区提取结果 + 完整性结论 + 反向覆盖名单。 */
@@ -203,10 +205,10 @@ function planScan(
   manifest: Manifest,
   externalDir: string | null,
   externalizable: ReadonlySet<string>,
+  knownIds: ReadonlySet<string>,
 ): ScanPlan {
   const names = entries.map((m) => m.name);
   const presentNames = new Set(names);
-  const knownIds = new Set<string>(SECTION_IDS);
   const declaredFileSections = new Set<string>();
   const declaredJsonSections = new Set<string>();
   const unsupportedSections: string[] = [];
@@ -241,7 +243,7 @@ function planScan(
         break;
       }
     }
-    if (owner === undefined) continue;
+    if (owner === undefined || !knownIds.has(owner)) continue;
     const bucket = byPrefix.get(owner);
     if (bucket === undefined) byPrefix.set(owner, [name]);
     else bucket.push(name);
@@ -327,8 +329,9 @@ export async function extractSectionsMerged(input: MergedExtractionInput): Promi
   const { archive, manifest, checksums, externalDir, externalizable, msg } = input;
   const yieldEvery = input.yieldEvery ?? YIELD_EVERY;
   const syncInflateMax = input.syncInflateMax ?? SYNC_INFLATE_MAX;
+  const knownIds: ReadonlySet<string> = new Set<string>(input.knownSectionIds ?? SECTION_IDS);
   const entries = archive.entries();
-  const plan = planScan(entries, manifest, externalDir, externalizable);
+  const plan = planScan(entries, manifest, externalDir, externalizable, knownIds);
   /** 表存在且非空才做正向校验 —— 旧实现同样如此（空表 ⇒ 一次整包解压都不做）。 */
   const verifying = checksums !== null && Object.keys(checksums).length > 0;
 
@@ -436,7 +439,6 @@ export async function extractSectionsMerged(input: MergedExtractionInput): Promi
   const sections = new Map<SectionId, unknown>();
   const unsupportedVersions: { section: SectionId; version: number }[] = [];
   const warnings: string[] = [];
-  const knownIds = new Set<string>(SECTION_IDS);
   const unsupported = new Set<string>(plan.unsupportedSections);
   for (const [sectionId, enabled] of Object.entries(manifest.sections) as [string, boolean][]) {
     if (!enabled || unsupported.has(sectionId) || !knownIds.has(sectionId)) continue;
