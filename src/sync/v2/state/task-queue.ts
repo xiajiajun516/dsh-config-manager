@@ -434,8 +434,20 @@ export class PersistentTaskQueue implements TaskQueue {
   }
 
   private serialWrite<T>(op: () => Promise<T>): Promise<T> {
-    const wrapped = this.withWriteLock === undefined ? op : () => this.withWriteLock!(op);
-    return this.serial(wrapped);
+    if (this.withWriteLock === undefined) return this.serial(op);
+    return this.serial(() =>
+      this.withWriteLock!(async () => {
+        // BUG-27：跨进程持锁写前必须从盘面刷新快照与账本，防止多进程各自缓存旧内存态互相覆盖（lost update）。
+        if (this.loaded) {
+          this.loaded = false;
+          this.tasks.clear();
+          this.seq = 0;
+          this.journalLinesSinceSnapshot = 0;
+          this.warnedNotes.clear();
+        }
+        return await op();
+      }),
+    );
   }
 
   // ── 入队 / 去重合并 ────────────────────────────────────────
