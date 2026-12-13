@@ -54,7 +54,7 @@
 
 判定口径（`integrity.ts` 的 `compareDomainHash` `:86`、`assertSameHashDomain` `:95`）：
 
-- `hash` **只有**在 `hashDomain === 'plaintext'` 时才是对象身份；`hashDomain` 缺失按明文域处理（历史引用形状；实现见 `src/sync/v2/engine/executor.ts:253` 与 `src/sync/v2/security/provider-stack.ts:113`）。
+- `hash` **只有**在 `hashDomain === 'plaintext'` 时才是对象身份；`hashDomain` 缺失按明文域处理（历史引用形状；判据在 `executor.ts:335`，写回统一在 `asStackWritten`：`provider-stack.ts:113`）。
 - 比较先看域再看值：跨域即使两个摘要字符串碰巧相等，也返回 `{ "verdict": "mismatch", "reason": "hash-domain-mismatch" }`，不判 `ok`。「碰巧相等」不可依赖。
 - 调用方拿错域是**实现错误**：`assertSameHashDomain` 直接抛 `SyncTransportError`（`kind: "protocol"`、`retryable: false`、`code: "hash-domain-mismatch"`），而不是静默比较。
 
@@ -73,7 +73,7 @@
 
 ### 4.3 包装栈的唯一装配点与层序
 
-`composeProviderStack(inner, { objectsPrefix?, encryption?, chunking? })`（`src/sync/v2/security/provider-stack.ts:131`）是**唯一**决定层序与块命名空间的地方。生产侧三个调用点：`src/sync/v2/engine/host-diff.ts:332`、`src/sync/v2/engine/host-diff.ts:394`、`src/sync/v2/engine/runtime.ts:252`。别处不要再直接 `wrapEncryptedProvider` / `wrapChunkedProvider`。
+`composeProviderStack(inner, { objectsPrefix?, encryption?, chunking? })`（`src/sync/v2/security/provider-stack.ts:131`）是**唯一**决定层序与块命名空间的地方。生产侧三个调用点：`host-diff.ts:332`、`host-diff.ts:394`、`runtime.ts:271`（`composeProviderStack` 调用点）。别处不要再直接 `wrapEncryptedProvider` / `wrapChunkedProvider`。
 
 **层序：先分块，后逐块加密。** 代码顺序是先用 `encryption` 包 `inner`、再用 `chunking` 包外层（`provider-stack.ts:145`），因此一次写是「切块 → 每块过加密层 → 各块落远端」，读则反向。
 
@@ -110,6 +110,6 @@
 
 ## 7. 加密态透传：`SyncRunInput.encrypted` 与 `manifest.sections[id].encrypted`（BUG-12）
 
-- `SyncRunInput.encrypted` 由运行时按「该通道的加密密码槽位是否有值」填，**不得缺省成 `false`**（`src/sync/v2/engine/runtime.ts:276`）。
-- 它一路透传到分区扫描（`src/sync/v2/engine/section-scan.ts`），决定 `manifest.sections[id].encrypted`。这个字段是**读侧判据**，不是装饰：撤销账本 `activeLocalChange` 的 `event.encrypted` 就取自它（`runtime.ts:502`）；说成 `false` 会让加密通道的撤销按明文分区记账。
+- `SyncRunInput.encrypted` 由运行时按「该通道的加密密码槽位是否有值」填，**不得缺省成 `false`**（赋值点：`runtime.ts:295`）。
+- 它一路透传到分区扫描（`src/sync/v2/engine/section-scan.ts`），决定 `manifest.sections[id].encrypted`。这个字段是**读侧判据**，不是装饰：撤销账本 `activeLocalChange` 的 `event.encrypted` 就取自它（`activeLocalChange` 的加密分支：`runtime.ts:522`）；说成 `false` 会让加密通道的撤销按明文分区记账。
 - 对照：同一分区在明文通道上必须 `encrypted: false`，且远端字节逐字节等于明文；加密通道上远端**任何**对象（含清单）都不得出现明文。这两条已作为正面证据钉在 `tests/sync-v2-redteam-fixes.test.ts`（P0-04 含无密码对照组）。
