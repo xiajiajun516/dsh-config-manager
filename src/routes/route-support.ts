@@ -32,7 +32,7 @@ import type { Manifest, SectionId } from '../schema/types.ts'
 import type { ImportPlan, PlanItemKind } from '../core/types.ts'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { engineMsg } from '../core/engine-locale.ts'
-// 恢复执行层的类型面仍从这里导出（实现已下沉到 core/restore-exec.ts），保持既有调用方与测试不变。
+// 恢复执行层的类型面仍从这里导出（实现已下沉到 core/restore/exec.ts），保持既有调用方与测试不变。
 // `RestoreActionKind` 本文件内仍在用（导出/校验签名），所以保留一条本地 import。
 import type { RestoreActionKind } from '../core/restore.ts'
 export type { RestoreActionKind, RestorePlan, RestoreReport } from '../core/restore.ts'
@@ -690,12 +690,12 @@ export interface AutosyncStatusResponse {
 /* ---------------------------------------------------------- 恢复执行层（已下沉，SYNC-BUSY-05）
  *
  * `RestoreExecutor` / `executeRestorePlan` / `makeRestoreExecutor` 的**实现**在
- * `src/core/restore-exec.ts`：它们是纯执行逻辑、不碰路由状态，而
+ * `src/core/restore/exec.ts`：它们是纯执行逻辑、不碰路由状态，而
  * `src/sync/v2/engine/host-restore.ts` 只为它们 import 过路由层（触发 `impl-layers-no-routes`）。
  * 这里只 re-export，保持本文件既有调用方与测试的 import 面不变。
  */
-export { executeRestorePlan, makeRestoreExecutor } from '../core/restore-exec.ts'
-export type { RestoreExecutor } from '../core/restore-exec.ts'
+export { executeRestorePlan, makeRestoreExecutor } from '../core/restore/exec.ts'
+export type { RestoreExecutor } from '../core/restore/exec.ts'
 
 
 /* ------------------------------------------- 同步通道请求体解析（tech-debt #23 下沉）

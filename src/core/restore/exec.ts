@@ -12,16 +12,16 @@
 import fs from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
-import { engineMsg } from './engine-locale.ts'
-import { msgOf } from './messages.ts'
-import { resolveProfileDir, runDshPlugin } from './plugin-cli.ts'
-import { createPreRestoreAttemptDir } from './restore.ts'
-import type { RestorePlan, RestoreReport } from './restore.ts'
-import { collectRestoreWalEntries, createRestoreWal, isExternalPluginKind, restoreActionStepId, restoreWalHandlesFromSteps } from './restore-wal.ts'
-import type { RestoreJournalPort, RestoreWalHandle, RestoreWalSettleStatus } from './restore-wal.ts'
-import type { RestoreResumeHint } from './restore-resume.ts'
-import type { HostContext } from './types.ts'
-import { isSameOrChild } from '../utils/paths.ts'
+import { engineMsg } from '../engine-locale.ts'
+import { msgOf } from '../messages.ts'
+import { resolveProfileDir, runDshPlugin } from '../plugin-cli.ts'
+import { createPreRestoreAttemptDir } from '../restore.ts'
+import type { RestorePlan, RestoreReport } from '../restore.ts'
+import { collectRestoreWalEntries, createRestoreWal, isExternalPluginKind, restoreActionStepId, restoreWalHandlesFromSteps } from '../restore-wal.ts'
+import type { RestoreJournalPort, RestoreWalHandle, RestoreWalSettleStatus } from '../restore-wal.ts'
+import type { RestoreResumeHint } from '../restore-resume.ts'
+import type { HostContext } from '../types.ts'
+import { isSameOrChild } from '../../utils/paths.ts'
 
 /**
  * 宿主侧恢复动作执行器（真实执行 restore 计划）：
