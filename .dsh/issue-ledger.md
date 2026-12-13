@@ -11,8 +11,8 @@
 | 162 | boot-state 恒 ok:false，空原因误给 restore-last-good | awaiting-release | 76c46310 | 2026-12-02 |
 | 165 | 同步通道文件类分区仍上游明文（与 164 同根因另一半） | awaiting-release | e87552ee | 2026-12-02 |
 | 166 | ADV-15：加密远端清单不可见时 push 未整轮拒绝（预先存在红） | awaiting-release | 842d7218 | 2026-12-02 |
-| 169 | 自动同步 push 纯传输失败每次新造 NEEDS_ATTENTION 事故并在重启后升 SAFE MODE；未阻断时横幅误报「配置修改已被保护」 | **代码未修**（confirmed + ready-for-agent，已立项与 174 同族） | — | 2026-12-13 |
-| 174 | 面板「立即备份」失败一次整库锁进 SAFE MODE（0.13.0 仍复现，与 #76 不同成因） | needs-triage → 已立项（与 169 同族，失败分档） | — | 2026-12-13 |
+| 169 | 自动同步 push 纯传输失败每次新造 NEEDS_ATTENTION 事故并在重启后升 SAFE MODE；未阻断时横幅误报「配置修改已被保护」 | awaiting-release（代码已修：可重试外部失败不占 active、成功即结案） | 96aae436 | 2026-12-13 |
+| 174 | 面板「立即备份」失败一次整库锁进 SAFE MODE（0.13.0 仍复现，与 #76 不同成因） | awaiting-release（代码已修：只读导出豁免 + 手动/定时 operationType 分开） | 96aae436 | 2026-12-13 |
 | 178 | 基线过旧时「跟随远端删除」静默失效 | needs-triage（欠分类回复） | — | 2026-12-13 |
 | 180 | workspaces 分区三方合并丢 `archivedSessionIds` / `pinnedSessionIds` | needs-triage（欠分类回复） | — | 2026-12-13 |
 
@@ -31,8 +31,7 @@
 
 > 写法约定：状态只写「等待外部依赖」或「可开工」。**不写「已在修」**——没人推的时候那三个字最骗人。
 
-| 项 | 症状 | 已查明的改法 | 状态 |
-|---|---|---|---|
-| `typecheck:tests` 剩 6 条 | 全在 `tests/core/plugin-data-areas-manifest.test.ts`（该文件自 12-06 起是他人未提交改动，`M`） | ① `dataAdapter.preview(ctx, …)` / `assetAdapter.preview(ctx, …)` → 加可选调用 `preview?.(…)`（`preview` 是适配器可选方法）；② `{ includeSecrets: false, defaultSelection: false }` 里的 `defaultSelection` 不是 `ExportOptions` 字段（它是 `src/ui/selection-model.ts` 的函数），删掉或改 `only` | **等待外部依赖**：等 plugin-data P2 线落地后再修 |
-| 死键 `adapter.pluginDataOwnerConvergeable` | `src/adapters/messages.ts:60`（zh）/ `:167`（en），全仓零引用（除这两处定义）；en 版「off by default in this release」已不成立（开关随 `7b1fcb2e` 删除） | 删掉这两条键。**已核实不违反冻结指纹**：`src/core/engine-locale.test.ts` 不含该键（`grep` 0 命中），删后守卫仍 18/18 绿 | **等待外部依赖**：`messages.ts` 仍是他人未提交改动（`M`，mtime 停在 14:49），单独提交这两行会连带他的改动，必须等他提交后删 |
+> 2026-12-13 结清：下面两条的「外部依赖」（他人未提交的 `M` 文件）已随各自作者提交而解除，且两条都已消失——
+> `typecheck:tests` 6 条随 `plugin-data-areas-manifest.test.ts` 的提交转绿（`check:all` 的 typecheck 为 0）；
+> 死键 `adapter.pluginDataOwnerConvergeable` 已由作者删除（`grep` 0 命中）。本区暂空，表格一并清掉。
 
