@@ -88,6 +88,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **导出内容选择器加载态改为分区节点行内展示**：展开未读分区（如历史会话或插件数据区域）拉取条目清单时，不再用半透明模糊遮罩盖住整个弹窗，改为在对应展开节点的树形子行内就地显示加载旋转指示器（与定时备份选择器的行内加载样式一致），读取期间仍可顺畅浏览与勾选其他分区。
+  **Inline node-level loading spinner in the export content picker**: expanding an unread section (such as Sessions or plugin data areas) no longer blurs and blocks the whole modal with an overlay; instead it renders an inline spinner row inside the expanded tree node (matching the scheduled backup picker), keeping other sections browsable and selectable while loading.
+
 - **所有持锁写操作统一收口至「运行中」页面展示，环境页不再单独显示「正在执行的操作」**：手动同步推送/合并、Sync v2 执行、配置档案增删改复制、磁盘清理、回滚点回退/清理、会话修复、插件更新以及 Agent 工具发起的配置写操作均已接入运行中心并展示对应操作名称与活锁状态（含外部进程持锁）；环境页移除「正在执行的操作」卡片，聚焦异常与恢复处置。
   **Unified all running write operations in the Running panel and removed the live-operations card from the Environment page**: manual sync push/merge, Sync v2 runs, profile mutations, disk cleanup, rollback rewind/cleanup, session repair, plugin self-updates, and Agent tool writes are now registered in the Running panel with descriptive labels and unconditional active-lock visibility (including external holders), while the Environment page no longer shows transient live-operation cards such as auto-sync.
 

@@ -12,14 +12,14 @@
     `.pickerFooter`（实时合计）。类清单（全部登记于此，勿在别处另起）：
     `.pickerRoot / .pickerToolbar / .pickerList / .pickerGroup / .pickerRow / .pickerTreeRow /
     .pickerUnit / .pickerUnitName / .pickerUnitDetail / .pickerCount / .pickerMore / .pickerFooter /
-    .pickerOverlay / .pickerChevronSpacer / .pickerSubgroup / .pickerSubgroupName / .pickerUnitNested /
+    .pickerChevronSpacer / .pickerSubgroup / .pickerSubgroupName / .pickerUnitNested /
     .pickerChildGroupRow`。
     其中 `.pickerTreeRow` = 级联树行（左侧固定宽度 chevron + 可伸缩勾选框；与 `.pickerRow` 的唯一区别
     是首子节点不可伸缩），`.pickerChevronSpacer` = 无子节点行/子单元行用来对齐树左缘的等宽占位，
     `.pickerChildGroupRow` = 会话行下面那两个**组行**（「子代理会话」/「附件」，整组可折叠也可整组勾选）。
     组行**不再有** `.pickerCheckboxSpacer`（第一版用 16px 占位撑同构，现在换成了真 `Checkbox`）。
-    其中 `.pickerOverlay` = 大分区清单读取中的半透明遮罩 + 加载动画（列表仍可见但不可点，
-    避免「读 sessions 很久」被当成卡死）；`.pickerUnitDetail` = 单元副标题
+    大分区清单读取中不再用覆盖整个选择器的模糊遮罩，改为在展开的对应分区 `.pickerChildren` 内就地渲染一行
+    `.pickerTreeRow` + `Spinner`（与定时备份选择器的行内加载样式一致，不阻塞浏览和勾选其他分区）；`.pickerUnitDetail` = 单元副标题
     （`max-width: 220px` + 省略号，与 `.pickerUnitName` 的 280px 分工：副标题更弱、更短）；
     `.pickerCount` = 「已选 n/m」「N 个文件」这类计数（`font-variant-numeric: tabular-nums`）。
   - 两级树：`.pickerTreeRow`（分区行；三态由 `Checkbox` 的 `indeterminate` 描边框 + 居中品牌色正方形点、

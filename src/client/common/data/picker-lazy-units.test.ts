@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url))
 const PICKER = [
   'src/client/common/data/ContentPicker.tsx',
+  'src/client/common/data/ContentPickerPluginTree.tsx',
   'src/client/common/data/ContentPickerUnitRow.tsx',
 ].map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n')
 const EXPORT = fs.readFileSync(path.join(ROOT, 'src/client/export/ExportView.tsx'), 'utf8')
@@ -28,6 +29,22 @@ test('选择器：未读分区照常渲染展开控件，展开时才按分区�
   assert.ok(PICKER.includes('onRequestUnits?.(node.section)'), '展开未读分区必须触发按需读取');
   assert.ok(PICKER.includes('unitsUnread === true'), '只在「未读且即将展开」时请求（已读 / 收起不重复请求）');
   assert.ok(PICKER.includes('sectionCountState(node, {'), '计数区状态必须走 ui 纯函数 sectionCountState（未读不渲染 0/0）');
+});
+
+test('选择器：在途读取走分区节点行内 Spinner，不再覆盖整窗模糊遮罩', () => {
+  assert.ok(!PICKER.includes('pickerOverlay'), '不得再渲染覆盖整个选择器的模糊遮罩 pickerOverlay');
+  assert.ok(
+    PICKER.includes("countState === 'pending' && units.shown.length === 0"),
+    '普通分区展开且在途时必须在节点内部渲染行内加载态',
+  );
+  assert.ok(
+    PICKER.includes("<Spinner label={t('picker.loadingItems')} />"),
+    '在途节点必须复用 Spinner 原语 + picker.loadingItems 文案',
+  );
+  assert.ok(
+    PICKER.includes('pendingSections={pendingSections}'),
+    '插件树必须接收 pendingSections 以按节点就地展示加载态',
+  );
 });
 
 test('选择器：空白会话（从未提问）显示本地化占位名，不拿 uuid 当标题', () => {

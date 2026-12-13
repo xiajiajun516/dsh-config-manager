@@ -158,6 +158,7 @@ export function ContentPicker({
                     label={label}
                     busy={busy}
                     loading={loading}
+                    pendingSections={pendingSections}
                     onRequestUnits={onRequestUnits}
                     unitBadge={unitBadge}
                   />
@@ -215,91 +216,99 @@ export function ContentPicker({
                     </div>
                     <Collapse open={open} id={unitsId(node.section)}>
                       <div className={css.pickerChildren}>
-                        {groupUnits(units.shown).map((group, gi) => {
-                          const groupState = groupPickState(value, group, node.section)
-                          const groupPicked = groupSelectedCount(value, group, node.section)
-                          const groupKey = node.section + ':' + (group.label ?? '__flat')
-                          const groupOpen = group.label === null || expandedGroups[groupKey] === true
-                          const groupBodyId = 'picker-units-' + node.section + '-g' + String(gi)
-                          return (
-                            <div key={groupKey}>
-                              {group.label !== null && (
-                                <div className={css.pickerTreeRow + ' ' + css.pickerSubgroup}>
-                                  <button
-                                    type="button"
-                                    className={css.iconBtn}
-                                    data-size="sm"
-                                    aria-expanded={groupOpen}
-                                    aria-controls={groupBodyId}
-                                    aria-label={groupOpen ? t('picker.collapse') : t('picker.expand')}
-                                    title={groupOpen ? t('picker.collapse') : t('picker.expand')}
-                                    onClick={() => { setExpandedGroups({ ...expandedGroups, [groupKey]: !groupOpen }) }}
-                                  >
-                                    <ExpandChevron open={groupOpen} />
-                                  </button>
-                                  <Checkbox
-                                    checked={groupState === 'all'}
-                                    indeterminate={groupState === 'partial'}
-                                    onChange={(checked) => { commit(toggleUnitGroup(value, node, group, checked), focusOfSection(node.section)) }}
-                                    label={
-                                      <span className={css.categoryItem}>
-                                        <span className={css.pickerSubgroupName} title={redact(group.label)}>{redact(group.label)}</span>
-                                        {groupState === 'partial' && <Badge kind="info">{t('picker.partial')}</Badge>}
-                                        <span className={css.pickerCount}>
-                                          {t('picker.selectedOf', { selected: String(groupPicked), total: String(group.units.length) })}
-                                        </span>
-                                      </span>
-                                    }
-                                  />
-                                </div>
-                              )}
-                              {group.label === null
-                                ? group.units.map((u) => (
-                                  <ContentPickerUnitRow
-                                    key={u.id}
-                                    node={node}
-                                    unit={u}
-                                    depth={0}
-                                    nodes={nodes}
-                                    value={value}
-                                    state={pickerState}
-                                    t={t}
-                                    unitBadge={unitBadge}
-                                  />
-                                ))
-                                : (
-                                  <Collapse open={groupOpen} id={groupBodyId}>
-                                    <div className={css.pickerChildren}>
-                                      {group.units.map((u) => (
-                                        <ContentPickerUnitRow
-                                          key={u.id}
-                                          node={node}
-                                          unit={u}
-                                          depth={0}
-                                          nodes={nodes}
-                                          value={value}
-                                          state={pickerState}
-                                          t={t}
-                                          unitBadge={unitBadge}
-                                        />
-                                      ))}
-                                    </div>
-                                  </Collapse>
-                                )}
-                            </div>
-                          )
-                        })}
-                        {units.hidden > 0 && (
-                          <div className={css.pickerMore}>
-                            <button
-                              type="button"
-                              className={css.ghostButton}
-                              data-size="sm"
-                              onClick={() => { setUnitPages({ ...unitPages, [node.section]: (unitPages[node.section] ?? 1) + 1 }) }}
-                            >
-                              {t('picker.showAll', { count: String(node.units.length) })}
-                            </button>
+                        {countState === 'pending' && units.shown.length === 0 ? (
+                          <div className={css.pickerTreeRow}>
+                            <Spinner label={t('picker.loadingItems')} />
                           </div>
+                        ) : (
+                          <>
+                            {groupUnits(units.shown).map((group, gi) => {
+                              const groupState = groupPickState(value, group, node.section)
+                              const groupPicked = groupSelectedCount(value, group, node.section)
+                              const groupKey = node.section + ':' + (group.label ?? '__flat')
+                              const groupOpen = group.label === null || expandedGroups[groupKey] === true
+                              const groupBodyId = 'picker-units-' + node.section + '-g' + String(gi)
+                              return (
+                                <div key={groupKey}>
+                                  {group.label !== null && (
+                                    <div className={css.pickerTreeRow + ' ' + css.pickerSubgroup}>
+                                      <button
+                                        type="button"
+                                        className={css.iconBtn}
+                                        data-size="sm"
+                                        aria-expanded={groupOpen}
+                                        aria-controls={groupBodyId}
+                                        aria-label={groupOpen ? t('picker.collapse') : t('picker.expand')}
+                                        title={groupOpen ? t('picker.collapse') : t('picker.expand')}
+                                        onClick={() => { setExpandedGroups({ ...expandedGroups, [groupKey]: !groupOpen }) }}
+                                      >
+                                        <ExpandChevron open={groupOpen} />
+                                      </button>
+                                      <Checkbox
+                                        checked={groupState === 'all'}
+                                        indeterminate={groupState === 'partial'}
+                                        onChange={(checked) => { commit(toggleUnitGroup(value, node, group, checked), focusOfSection(node.section)) }}
+                                        label={
+                                          <span className={css.categoryItem}>
+                                            <span className={css.pickerSubgroupName} title={redact(group.label)}>{redact(group.label)}</span>
+                                            {groupState === 'partial' && <Badge kind="info">{t('picker.partial')}</Badge>}
+                                            <span className={css.pickerCount}>
+                                              {t('picker.selectedOf', { selected: String(groupPicked), total: String(group.units.length) })}
+                                            </span>
+                                          </span>
+                                        }
+                                      />
+                                    </div>
+                                  )}
+                                  {group.label === null
+                                    ? group.units.map((u) => (
+                                      <ContentPickerUnitRow
+                                        key={u.id}
+                                        node={node}
+                                        unit={u}
+                                        depth={0}
+                                        nodes={nodes}
+                                        value={value}
+                                        state={pickerState}
+                                        t={t}
+                                        unitBadge={unitBadge}
+                                      />
+                                    ))
+                                    : (
+                                      <Collapse open={groupOpen} id={groupBodyId}>
+                                        <div className={css.pickerChildren}>
+                                          {group.units.map((u) => (
+                                            <ContentPickerUnitRow
+                                              key={u.id}
+                                              node={node}
+                                              unit={u}
+                                              depth={0}
+                                              nodes={nodes}
+                                              value={value}
+                                              state={pickerState}
+                                              t={t}
+                                              unitBadge={unitBadge}
+                                            />
+                                          ))}
+                                        </div>
+                                      </Collapse>
+                                    )}
+                                </div>
+                              )
+                            })}
+                            {units.hidden > 0 && (
+                              <div className={css.pickerMore}>
+                                <button
+                                  type="button"
+                                  className={css.ghostButton}
+                                  data-size="sm"
+                                  onClick={() => { setUnitPages({ ...unitPages, [node.section]: (unitPages[node.section] ?? 1) + 1 }) }}
+                                >
+                                  {t('picker.showAll', { count: String(node.units.length) })}
+                                </button>
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
                     </Collapse>
@@ -308,12 +317,6 @@ export function ContentPicker({
               </Fragment>
             )
           })}
-        </div>
-      )}
-
-      {busy && !loading && (
-        <div className={css.pickerOverlay}>
-          <Spinner label={t('picker.loadingItems')} />
         </div>
       )}
 

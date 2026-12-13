@@ -118,8 +118,8 @@ export function ExportView({ api, t, uiT, identityMigration }: ExportViewProps) 
   const [inv, setInv] = useState<Record<string, ExportPreviewResponse['sections'][number]>>({})
   /**
    * 正在读取清单的**分区**列表（逐分区记账，不是一个 boolean）。
-   * 用途：用户勾一个新分区时立刻给出遮罩 + 加载动画 —— sessions 这类大分区要读很久，
-   * 没有反馈会被当成卡死（用户实测反馈）。
+   * 用途：用户展开或勾一个未读分区时在对应分区节点下行内给出加载动画（不阻塞其余分区操作）——
+   * sessions 这类大分区要读很久，没有反馈会被当成卡死（用户实测反馈）。
    */
   const [invPending, setInvPending] = useState<SectionId[]>([])
   const invLoading = invPending.length > 0

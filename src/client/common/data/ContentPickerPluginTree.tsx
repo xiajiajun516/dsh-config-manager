@@ -31,7 +31,7 @@ import {
 } from '../../../ui/selection-model.ts'
 import { formatBytes } from '../../../ui/report.ts'
 import { redact } from '../../../security/redaction.ts'
-import { Badge, Button, Checkbox, Empty } from '../primitives/ui.tsx'
+import { Badge, Button, Checkbox, Empty, Spinner } from '../primitives/ui.tsx'
 import { Collapse } from '../primitives/Motion.tsx'
 import { ExpandChevron } from '../primitives/Icon.tsx'
 import { focusOfSection, type ContentPickerState } from './use-content-picker-state.ts'
@@ -58,6 +58,7 @@ export interface ContentPickerPluginTreeProps {
   label: (id: SectionId) => string
   busy: boolean
   loading: boolean
+  pendingSections?: SectionId[]
   onRequestUnits?: (id: SectionId) => void
   unitBadge?: (section: SectionId, unitId: string) => ReactNode
 }
@@ -70,6 +71,7 @@ export function ContentPickerPluginTree({
   label,
   busy,
   loading,
+  pendingSections = [],
   onRequestUnits,
   unitBadge,
 }: ContentPickerPluginTreeProps) {
@@ -125,7 +127,11 @@ export function ContentPickerPluginTree({
 
   const body = (
     <>
-      {!tree.pluginsLoaded && (busy || loading) && <span className={css.hint}>{t('picker.loadingSection')}</span>}
+      {!tree.pluginsLoaded && (pendingSections.includes('plugins') || busy || loading) && (
+        <div className={css.pickerTreeRow}>
+          <Spinner label={t('picker.loadingItems')} />
+        </div>
+      )}
       {!tree.pluginsLoaded && !busy && !loading && (
         <div className={css.pickerMore}>
           <Badge kind="info">{t('picker.pluginAreaUnread')}</Badge>
@@ -260,7 +266,13 @@ export function ContentPickerPluginTree({
                       </div>
                       <Collapse open={roleOpen} id={roleBodyId}>
                         <div className={css.pickerChildren}>
-                          {group.leaves.map((leaf) => renderLeafRow(leaf))}
+                          {roleUnread.some((s) => pendingSections.includes(s)) ? (
+                            <div className={css.pickerTreeRow}>
+                              <Spinner label={t('picker.loadingItems')} />
+                            </div>
+                          ) : (
+                            group.leaves.map((leaf) => renderLeafRow(leaf))
+                          )}
                         </div>
                       </Collapse>
                     </div>
@@ -315,44 +327,54 @@ export function ContentPickerPluginTree({
                     <span className={css.pickerUnitName}>{bucketLabel(bucket.section)}</span>
                     {bucketState === 'partial' && <Badge kind="info">{t('picker.partial')}</Badge>}
                     {node.portability === 'deviceSpecific' && <Badge kind="warn">{t('picker.deviceSpecific')}</Badge>}
-                    {bucket.loaded && (
+                    {!bucket.loaded && pendingSections.includes(bucket.section) ? (
+                      <span className={css.pickerCount}>{t('picker.loadingSection')}</span>
+                    ) : bucket.loaded ? (
                       <span className={css.pickerCount}>
                         {t('picker.selectedOf', {
                           selected: String(selectedUnitCount(value, node)),
                           total: String(node.units.length === 0 ? node.count : node.units.length),
                         })}
                       </span>
-                    )}
+                    ) : null}
                   </span>
                 }
               />
             </div>
             <Collapse open={open} id={bodyId}>
               <div className={css.pickerChildren}>
-                {units.shown.map((u) => (
-                  <ContentPickerUnitRow
-                    key={u.id}
-                    node={node}
-                    unit={u}
-                    depth={0}
-                    nodes={nodes}
-                    value={value}
-                    state={state}
-                    t={t}
-                    unitBadge={unitBadge}
-                  />
-                ))}
-                {units.hidden > 0 && (
-                  <div className={css.pickerMore}>
-                    <button
-                      type="button"
-                      className={css.ghostButton}
-                      data-size="sm"
-                      onClick={() => { setUnitPages({ ...unitPages, [key]: (unitPages[key] ?? 1) + 1 }) }}
-                    >
-                      {t('picker.showAll', { count: String(bucket.units.length) })}
-                    </button>
+                {!bucket.loaded && pendingSections.includes(bucket.section) ? (
+                  <div className={css.pickerTreeRow}>
+                    <Spinner label={t('picker.loadingItems')} />
                   </div>
+                ) : (
+                  <>
+                    {units.shown.map((u) => (
+                      <ContentPickerUnitRow
+                        key={u.id}
+                        node={node}
+                        unit={u}
+                        depth={0}
+                        nodes={nodes}
+                        value={value}
+                        state={state}
+                        t={t}
+                        unitBadge={unitBadge}
+                      />
+                    ))}
+                    {units.hidden > 0 && (
+                      <div className={css.pickerMore}>
+                        <button
+                          type="button"
+                          className={css.ghostButton}
+                          data-size="sm"
+                          onClick={() => { setUnitPages({ ...unitPages, [key]: (unitPages[key] ?? 1) + 1 }) }}
+                        >
+                          {t('picker.showAll', { count: String(bucket.units.length) })}
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </Collapse>

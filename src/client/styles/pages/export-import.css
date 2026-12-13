@@ -76,26 +76,10 @@
    禁止把弹窗撑长。
    ------------------------------------------------------------------ */
 .pickerRoot {
-  position: relative; /* .pickerOverlay 的定位基准 */
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-}
-
-/* 清单读取中的半透明遮罩（覆盖整个选择器；列表仍可见但不可点） */
-.pickerOverlay {
-  position: absolute;
-  inset: 0;
-  z-index: var(--cm-z-sticky);
-  /* 出现/消失原本是瞬时的：读取大分区时遮罩突然盖上来会像「闪一下」。 */
-  animation: maskIn var(--cm-motion-fast) var(--cm-motion-ease-out);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--cm-r-3);
-  background: color-mix(in srgb, var(--cm-surface-2) 62%, transparent);
-  backdrop-filter: blur(1px);
 }
 
 .pickerToolbar {
