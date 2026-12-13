@@ -265,3 +265,63 @@ test('引擎守卫：两侧与祖先完全相同 ⇒ identical；单侧新增 �
   assert.equal(added.outcome.kind, 'merged');
   assert.match(added.outcome.kind === 'merged' ? added.outcome.strategy : '', /one-sided-add/);
 });
+
+// ── BUG-19：applyRenames 对齐 + 多源同哈希 + 目标碰撞校验 ────────
+
+test('BUG-19a 单侧重命名 + 对侧修改原文件内容 ⇒ 重命名对齐生效，新路径保留对侧改动、零冲突', async () => {
+  // 正向：local 重命名 d/a.md → d/b.md，remote 修改 d/a.md
+  const r1 = await runSet(
+    { 'd/a.md': 'line1\n' },
+    { 'd/b.md': 'line1\n' },
+    { 'd/a.md': 'line1\nline2-remote\n' },
+  );
+  assert.deepEqual(r1.conflicts, [], '单侧重命名 + 对侧改内容不应误报 delete-vs-modify 冲突');
+  assert.deepEqual(fromMap(r1.files), { 'd/b.md': 'line1\nline2-remote\n' });
+  assert.deepEqual(r1.renames, [{ from: 'd/a.md', to: 'd/b.md', side: 'local' }]);
+  assert.ok(r1.deleted.includes('d/a.md'), '旧路径应记入 deleted');
+
+  // 反向：remote 重命名 d/a.md → d/b.md，local 修改 d/a.md
+  const r2 = await runSet(
+    { 'd/a.md': 'line1\n' },
+    { 'd/a.md': 'line1\nline2-local\n' },
+    { 'd/b.md': 'line1\n' },
+  );
+  assert.deepEqual(r2.conflicts, [], '远端重命名 + 本机改内容不应误报冲突');
+  assert.deepEqual(fromMap(r2.files), { 'd/b.md': 'line1\nline2-local\n' });
+  assert.deepEqual(r2.renames, [{ from: 'd/a.md', to: 'd/b.md', side: 'remote' }]);
+  assert.ok(r2.deleted.includes('d/a.md'));
+});
+
+test('BUG-19b 多源同哈希：base 中两文件同内容均消失且仅新增一个同内容目标 ⇒ 不猜重命名', async () => {
+  const result = await runSet(
+    { 'a.md': 'dup\n', 'b.md': 'dup\n' },
+    { 'c.md': 'dup\n' },
+    { 'a.md': 'dup\n', 'b.md': 'dup\n' },
+  );
+  assert.deepEqual(result.renames, [], '多源同哈希无法确定谁改名成了 c.md，禁止猜测');
+  assert.deepEqual(fromMap(result.files), { 'c.md': 'dup\n' });
+  assert.deepEqual(result.deleted.sort(), ['a.md', 'b.md']);
+});
+
+test('BUG-19c 目标碰撞：两不同源文件分别被两侧重命名到同一目标 ⇒ 报冲突且相关路径全不落盘', async () => {
+  const result = await runSet(
+    { 'a.md': 'alpha\n', 'b.md': 'beta\n' },
+    { 'target.md': 'alpha\n', 'b.md': 'beta\n' },
+    { 'a.md': 'alpha\n', 'target.md': 'beta\n' },
+  );
+  assert.equal(result.conflicts.length, 1, '两源撞同一目标必须报冲突');
+  assert.equal(result.conflicts[0]?.path, 'target.md');
+  assert.equal(conflictReasonOf(result.conflicts[0]!), 'both-renamed-differently');
+  assert.deepEqual(fromMap(result.files), {}, '冲突涉及的 a.md / b.md / target.md 都不许落盘');
+});
+
+test('BUG-19d 目标碰撞：一侧重命名到另一侧独立新建的目标路径 ⇒ 报冲突，绝不覆盖对侧新文件', async () => {
+  const result = await runSet(
+    { 'a.md': 'origin\n' },
+    { 'target.md': 'origin\n' },
+    { 'a.md': 'origin-edited\n', 'target.md': 'independent-remote-file\n' },
+  );
+  assert.equal(result.conflicts.length, 1, '重命名目标已被对侧占用必须报冲突');
+  assert.equal(result.conflicts[0]?.path, 'target.md');
+  assert.deepEqual(fromMap(result.files), {}, '碰撞路径与源路径都不许静默覆盖');
+});

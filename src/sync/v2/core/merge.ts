@@ -243,30 +243,53 @@ function detectRenames(
     if (list === undefined) addedByHash.set(hash, [path]);
     else list.push(path);
   }
-  const renames: DetectedRename[] = [];
+  const removedByHash = new Map<string, ObjectPath[]>();
   for (const [path, bytes] of base) {
     if (side.has(path)) continue;
-    const candidates = addedByHash.get(hashBytes(bytes));
+    const hash = hashBytes(bytes);
+    const list = removedByHash.get(hash);
+    if (list === undefined) removedByHash.set(hash, [path]);
+    else list.push(path);
+  }
+  const renames: DetectedRename[] = [];
+  for (const [hash, removedPaths] of removedByHash) {
+    // BUG-19：必须满足 1-to-1 双射（唯一源 + 唯一目标）；多源同哈希时不猜谁改名成了谁。
+    if (removedPaths.length !== 1) continue;
+    const candidates = addedByHash.get(hash);
     if (candidates === undefined || candidates.length !== 1) continue;
+    const from = removedPaths[0];
     const target = candidates[0];
-    if (target === undefined) continue;
-    renames.push({ from: path, to: target, side: 'local' });
+    if (from === undefined || target === undefined) continue;
+    renames.push({ from, to: target, side: 'local' });
   }
   return renames;
 }
 
-/** 把一侧的重命名应用到该侧映射上（from → to），用于后续三方对齐。 */
+/**
+ * 把已确认无碰撞的重命名应用到三方映射上（BUG-19）：
+ * - 发起重命名的一侧已经把对象放在 `to`、移除了 `from`；
+ * - 因此对齐需要把 `baseSide` 以及**对侧**（单侧重命名时）的 `from` 搬到 `to`，
+ *   后续逐路径 `mergeObject` 才能在同一 `to` 路径上把对侧的内容修改合并进来。
+ */
 function applyRenames(
-  side: Map<ObjectPath, Uint8Array>,
+  baseSide: Map<ObjectPath, Uint8Array>,
+  localSide: Map<ObjectPath, Uint8Array>,
+  remoteSide: Map<ObjectPath, Uint8Array>,
   renames: readonly DetectedRename[],
-  target: DetectedRename['side'],
 ): void {
+  const moveEntry = (map: Map<ObjectPath, Uint8Array>, from: ObjectPath, to: ObjectPath): void => {
+    if (!map.has(from) || map.has(to)) return;
+    const bytes = map.get(from);
+    map.delete(from);
+    if (bytes !== undefined) map.set(to, bytes);
+  };
   for (const rename of renames) {
-    if (rename.side !== target) continue;
-    if (!side.has(rename.from)) continue;
-    const bytes = side.get(rename.from);
-    side.delete(rename.from);
-    if (bytes !== undefined) side.set(rename.to, bytes);
+    moveEntry(baseSide, rename.from, rename.to);
+    if (rename.side === 'local') {
+      moveEntry(remoteSide, rename.from, rename.to);
+    } else if (rename.side === 'remote') {
+      moveEntry(localSide, rename.from, rename.to);
+    }
   }
 }
 
@@ -352,24 +375,101 @@ export async function mergeFileSet(
     renames.push({ from, to, side: targets.local !== undefined ? 'local' : 'remote' });
   }
 
+  // BUG-19：目标碰撞校验（两不同源撞同一目标，或单侧重命名目标已被对侧独立文件占用）
+  const byTo = new Map<ObjectPath, DetectedRename[]>();
+  for (const rename of renames) {
+    const list = byTo.get(rename.to);
+    if (list === undefined) byTo.set(rename.to, [rename]);
+    else list.push(rename);
+  }
+  const effectiveRenames: DetectedRename[] = [];
+  for (const [to, group] of byTo) {
+    if (group.length > 1) {
+      const details: ConflictDetail[] = group.map((item) => ({
+        reason: 'both-renamed-differently',
+        code: 'rename-target-collision:origin',
+        path: item.from,
+        location: { kind: 'whole-file' },
+        content: bytesContent(
+          input.base.get(item.from),
+          item.side === 'local' ? input.local.get(to) : input.local.get(item.from),
+          item.side === 'remote' ? input.remote.get(to) : input.remote.get(item.from),
+        ),
+      }));
+      details.push({
+        reason: 'both-renamed-differently',
+        code: 'rename-target-collision:target',
+        path: to,
+        location: { kind: 'whole-file' },
+        content: bytesContent(input.base.get(to), input.local.get(to), input.remote.get(to)),
+      });
+      renameConflicts.push({
+        path: to,
+        handlerId: ENGINE_HANDLER_ID,
+        outcome: { kind: 'conflict', reason: 'both-renamed-differently', detail: buildConflictBundle(to, details) },
+      });
+      blocked.add(to);
+      for (const item of group) blocked.add(item.from);
+      continue;
+    }
+    const only = group[0]!;
+    const occupiedOnOtherSide =
+      (only.side === 'local' && input.remote.has(to))
+      || (only.side === 'remote' && input.local.has(to));
+    if (occupiedOnOtherSide) {
+      const detail = buildConflictBundle(to, [
+        {
+          reason: 'both-renamed-differently',
+          code: 'rename-target-collision:origin',
+          path: only.from,
+          location: { kind: 'whole-file' },
+          content: bytesContent(
+            input.base.get(only.from),
+            input.local.get(only.from),
+            input.remote.get(only.from),
+          ),
+        },
+        {
+          reason: 'both-renamed-differently',
+          code: 'rename-target-collision:occupied',
+          path: to,
+          location: { kind: 'whole-file' },
+          content: bytesContent(input.base.get(to), input.local.get(to), input.remote.get(to)),
+        },
+      ]);
+      renameConflicts.push({
+        path: to,
+        handlerId: ENGINE_HANDLER_ID,
+        outcome: { kind: 'conflict', reason: 'both-renamed-differently', detail },
+      });
+      blocked.add(only.from);
+      blocked.add(to);
+      continue;
+    }
+    effectiveRenames.push(only);
+  }
+
+  const baseSide = new Map(input.base);
   const localSide = new Map(input.local);
   const remoteSide = new Map(input.remote);
-  applyRenames(localSide, renames, 'local');
-  applyRenames(remoteSide, renames, 'remote');
-  applyRenames(localSide, renames, 'both');
-  applyRenames(remoteSide, renames, 'both');
+  applyRenames(baseSide, localSide, remoteSide, effectiveRenames);
 
-  const paths = new Set<ObjectPath>([...input.base.keys(), ...localSide.keys(), ...remoteSide.keys()]);
+  const paths = new Set<ObjectPath>([...baseSide.keys(), ...localSide.keys(), ...remoteSide.keys()]);
   const outcomes: MergeFileOutcome[] = [];
   const conflicts: MergeFileOutcome[] = [...renameConflicts];
   const unmergeable: MergeFileOutcome[] = [];
   const files = new Map<ObjectPath, Uint8Array>();
   const deleted: ObjectPath[] = [];
+  for (const rename of effectiveRenames) {
+    if (!localSide.has(rename.from) && !remoteSide.has(rename.from)) {
+      deleted.push(rename.from);
+    }
+  }
 
   for (const path of [...paths].sort()) {
     if (blocked.has(path)) continue;
     const result = await mergeObject(
-      { path, base: input.base.get(path), local: localSide.get(path), remote: remoteSide.get(path) },
+      { path, base: baseSide.get(path), local: localSide.get(path), remote: remoteSide.get(path) },
       chain,
     );
     const entry: MergeFileOutcome = { path, handlerId: result.handlerId, outcome: result.outcome };
@@ -394,7 +494,7 @@ export async function mergeFileSet(
     }
   }
 
-  return { files, outcomes, conflicts, unmergeable, renames, deleted };
+  return { files, outcomes, conflicts, unmergeable, renames: effectiveRenames, deleted };
 }
 
 /** 从 outcomes 里取某条路径的裁决（诊断/测试用）。 */
