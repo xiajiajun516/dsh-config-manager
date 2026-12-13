@@ -18,6 +18,7 @@ import {
   serializeManifestV2,
   writeManifestV2,
 } from './manifest.ts';
+import type { ManifestWithWatermark } from './manifest.ts';
 import type { TombstoneMap } from './manifest.ts';
 
 const HASH_A = `sha256:${'a'.repeat(64)}`;
@@ -31,7 +32,7 @@ const SECTIONS_FIXTURE = {
   settings: { hash: HASH_A, objectCount: 1, encrypted: false },
 } as unknown as ManifestV2['sections'];
 
-function makeManifest(overrides: Partial<ManifestV2> = {}): ManifestV2 {
+function makeManifest(overrides: Partial<ManifestWithWatermark> = {}): ManifestWithWatermark {
   return {
     schema: 'dsh-sync-manifest',
     schemaVersion: 2,
@@ -47,6 +48,8 @@ function makeManifest(overrides: Partial<ManifestV2> = {}): ManifestV2 {
     tombstones: {},
     sections: { ...SECTIONS_FIXTURE },
     capabilitiesUsed: ['list', 'read', 'write'],
+    // 水位总是写出去（缺失归一 0）：往返相等要靠它，见 serializeManifestV2 的注释。
+    minTombstoneGeneration: 0,
     ...overrides,
   };
 }
@@ -284,4 +287,76 @@ test('enforceTombstoneLimit（R-13）：按 at 淘汰最旧并报告 overflow；
   assert.equal(Object.keys(untouched.kept).length, 3);
 
   assert.throws(() => enforceTombstoneLimit(tombstones, -1), RangeError);
+});
+
+/* ------------------------------------------------------------------ BUG-04 墓碑水位（清单侧） */
+
+test('BUG-04 水位：minTombstoneGeneration 往返不丢；旧清单缺失按 0 处理（不静默填别的值）', () => {
+  const withWatermark = makeManifest({ minTombstoneGeneration: 7 });
+  const roundTrip = readManifestV2(writeManifestV2(withWatermark));
+  assert.equal(roundTrip.kind, 'ok');
+  if (roundTrip.kind !== 'ok') return;
+  assert.equal(
+    (roundTrip.manifest as ManifestWithWatermark).minTombstoneGeneration,
+    7,
+    '水位必须往返（清单往返一次就丢字段，等于淘汰信息只活一轮）',
+  );
+
+  // 旧清单：字段缺失 ⇒ 0（= 从未淘汰过任何墓碑，安全默认）
+  const legacy = JSON.parse(serializeManifestV2(withWatermark)) as Record<string, unknown>;
+  delete legacy['minTombstoneGeneration'];
+  const readLegacy = readManifestV2(`${JSON.stringify(legacy)}\n`);
+  assert.equal(readLegacy.kind, 'ok');
+  if (readLegacy.kind !== 'ok') return;
+  assert.equal((readLegacy.manifest as ManifestWithWatermark).minTombstoneGeneration, 0);
+
+  // 形状不合法必须拒：水位是「复活 vs 淘汰」的判据，读歪一次就把真复活吞了
+  for (const bad of [-1, 1.5, '7', null]) {
+    const broken = { ...JSON.parse(serializeManifestV2(withWatermark)) as Record<string, unknown>, minTombstoneGeneration: bad };
+    const result = readManifestV2(`${JSON.stringify(broken)}\n`);
+    assert.equal(result.kind, 'corrupt', `minTombstoneGeneration=${JSON.stringify(bad)} 必须判 corrupt`);
+  }
+});
+
+test('BUG-04 水位：enforceTombstoneLimit 必须返回 dropped/overflow 并把水位抬到「已淘汰的最大 generation」', () => {
+  const tombstones: TombstoneMap = {
+    'old.yml': { at: '2026-01-01T00:00:00.000Z', deviceId: 'device-1', generation: 900 },
+    'mid.yml': { at: '2026-06-01T00:00:00.000Z', deviceId: 'device-1', generation: 4 },
+    'new.yml': { at: '2026-12-01T00:00:00.000Z', deviceId: 'device-1', generation: 2 },
+  };
+
+  const trimmed = enforceTombstoneLimit(tombstones, 2);
+  assert.equal(trimmed.overflow, true, '溢出必须被报告，不许静默截断');
+  assert.deepEqual(trimmed.dropped, ['old.yml'], '淘汰了哪条必须回给调用方');
+  assert.equal(trimmed.minTombstoneGeneration, 900, '水位取已淘汰项的最大 generation（跨设备不可比但同一键可比）');
+
+  // 只增不减：水位不会因为这次没溢出而回退
+  const untouched = enforceTombstoneLimit(tombstones, TOMBSTONE_SOFT_LIMIT, 900);
+  assert.equal(untouched.overflow, false);
+  assert.deepEqual(untouched.dropped, []);
+  assert.equal(untouched.minTombstoneGeneration, 900, '水位单调不减');
+
+  assert.throws(() => enforceTombstoneLimit(tombstones, 2, -1), RangeError);
+});
+
+test('BUG-04 水位：mergeTombstonesThreeWay 不把「按上限淘汰」误报成 resurrected', () => {
+  const base: TombstoneMap = {
+    'evicted.yml': { at: '2026-12-01T00:00:00.000Z', deviceId: 'device-1', generation: 5 },
+  };
+  const remoteOnly: TombstoneMap = {
+    'evicted.yml': { at: '2026-12-01T00:00:00.000Z', deviceId: 'device-1', generation: 5 },
+  };
+
+  // 本地缺失且水位 = 5 ⇒ 认定淘汰，不报冲突（否则容量淘汰把用户永久钉在冲突页）
+  const evicted = mergeTombstonesThreeWay(base, {}, remoteOnly, { localFloor: 5 });
+  assert.equal(evicted.conflicts.length, 0, '水位覆盖的缺失不算复活');
+  assert.ok(evicted.merged['evicted.yml'] !== undefined, '对端墓碑仍然保留（两侧收敛到删除）');
+
+  // 水位不够 ⇒ 仍是真复活，必须报冲突
+  const realResurrection = mergeTombstonesThreeWay(base, {}, remoteOnly, { localFloor: 4 });
+  assert.equal(realResurrection.conflicts.length, 1);
+  assert.equal(realResurrection.conflicts[0]?.reason, 'resurrected');
+
+  // 不传 floors 时行为与旧版一致（向后兼容）
+  assert.equal(mergeTombstonesThreeWay(base, {}, remoteOnly).conflicts.length, 1);
 });
