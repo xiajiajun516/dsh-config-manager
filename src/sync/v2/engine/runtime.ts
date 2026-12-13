@@ -20,7 +20,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
-import type { ManifestV2, SealedBlob, SnapshotCipher, SyncProvider, SyncTask } from '../contracts.ts'
+import type { ManifestV2, SealedBlob, SyncProvider, SyncTask } from '../contracts.ts'
 import type { LandedObjectRecord } from '../coordinator/types.ts'
 import { advanceLocalBaseline } from './landed-baseline.ts'
 import type { RemoteObservation as OrchestratorObservation } from '../coordinator/safety-gate.ts'
@@ -42,8 +42,8 @@ import { hashBytes } from '../core/handlers/conflict.ts'
 import { writeGuarded } from '../providers/write-guard.ts'
 import type { ExpectedCurrent } from '../providers/write-guard.ts'
 import { isHostChannelEncrypted, resolveHostChannelCipher, resolveHostProviderSpec } from './host-diff.ts'
-import { wrapEncryptedProvider } from '../security/encrypted-provider.ts'
-import { wrapChunkedProvider } from '../providers/chunked-provider.ts'
+import { composeProviderStack } from '../security/provider-stack.ts'
+import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
 import { makeAdapterSectionSource } from './executor.ts'
@@ -104,30 +104,6 @@ export interface SyncV2CommitShape {
   readonly baselineAdvance: LocalBaselineAdvanceInput
   readonly manifestBuild: RemoteManifestBuildInput
 }
-
-/**
- * 通道包装栈的**调用点形状**（R1 冻结面；BUG-14 的接口，模块本体由「密文」建）。
- *
- * 今天这个顺序在 `makeSyncV2Runtime` 里是内联的：`createProvider(spec)` →（加密通道时）
- * `wrapEncryptedProvider(...)` → `wrapChunkedProvider(...)`。BUG-14 的三条缺陷（密文/明文哈希域
- * 错配、分块包在加密外侧、「先分块后加密」）与「observer / remoteReader 未共用同一栈」都要求
- * 这个顺序在全仓**只有一处**。谁建 provider 栈，谁就必须吃同一份 `ProviderStackSpec`，
- * 并把同一个栈交给 executor、observer 与 remoteReader。
- */
-export interface ProviderStackSpec {
-  /** 通道 spec（`resolveHostProviderSpec` 的产物）。 */
-  readonly spec: ProviderSpec
-  /** 通道加密密码槽位解出的 cipher；缺省 = 明文通道。 */
-  readonly cipher?: {
-    readonly cipher: SnapshotCipher
-    readonly keyId: string
-  }
-  /** 分块上限（字节）；缺省由包装模块决定，且必须与 observer / remoteReader 共用同值。 */
-  readonly chunkSizeBytes?: number
-}
-
-/** 由 `ProviderStackSpec` 造出**唯一**那套 provider 栈（含加密与分块的固定先后）。 */
-export type ComposeProviderStack = (input: ProviderStackSpec) => SyncProvider
 
 export interface SyncV2Runtime {
   readonly engine: SyncV2Engine
@@ -216,7 +192,9 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   // 收窄一次、之后一律用 `spec`：闭包里对 `providerSpec` 的收窄不可靠（会被判 possibly null）。
   const spec = providerSpec
   let openSealed: ((blob: SealedBlob) => Promise<Uint8Array>) | undefined
-  let provider = (options.providerFactory ?? createProvider)(spec)
+  // BUG-14：provider 栈只允许**一处**装配（`chunked → encrypted → inner`）。
+  // 今天 executor / observer / remoteReader 各自拼一遍，导致 chunks/* 进清单、密文哈希域错配。
+  let encryption: ProviderStackEncryption | undefined
   if (encrypted) {
     const resolvedCipher = await resolveHostChannelCipher({
       syncDir: options.syncDir,
@@ -231,10 +209,14 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       })
     }
     openSealed = (blob) => resolvedCipher.cipher.open(blob)
-    provider = wrapEncryptedProvider(provider, resolvedCipher.cipher, resolvedCipher.keyId)
+    encryption = { cipher: resolvedCipher.cipher, keyId: resolvedCipher.keyId }
   }
-  // Phase 4：在加密层外侧叠加 16 MiB 分块（先分块、再加密），避免超大对象触发 64 MiB 内存峰值
-  provider = wrapChunkedProvider(provider)
+  const stack = composeProviderStack((options.providerFactory ?? createProvider)(spec), {
+    ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
+    ...(encryption === undefined ? {} : { encryption }),
+    chunking: true,
+  })
+  const provider = stack.provider
   const observer =
     options.observerFactory === undefined
       ? observerFor(spec, options.objectsPrefix, openSealed)
