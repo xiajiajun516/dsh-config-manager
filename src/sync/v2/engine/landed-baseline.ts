@@ -151,6 +151,9 @@ export function evaluateTombstoneGuard(_input: TombstoneGuardInput): TombstoneGu
  *
  * 字段由队列落在 `ManifestV2` 上（`model/manifest.ts`）。未落盘的老清单返回 `null` = **水位未知**：
  * 调用方必须按「无法判定是否被截断」保守处理，绝不得当成 `0`（那等于宣称「从没截断过」）。
+ *
+ * TODO(BUG-04)：`ManifestV2.minTombstoneGeneration` 落盘后改为直接读字段，删除本处 cast；
+ * 缺字段仍返回 `null`，不得回落 `0`。
  */
 export function tombstoneFloorOf(manifest: ManifestV2 | null): number | null {
   if (manifest === null) return null;

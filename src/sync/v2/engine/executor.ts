@@ -170,6 +170,9 @@ export function pathBelongsToSection(path: ObjectPath, section: SectionId): bool
  *
  * 归属的**持久化**由队列在 `ObjectEntry` 上落 `sectionId`（`model/manifest.ts`）；
  * 执行层只读这一份，读不到就返回 `null`，由调用方退回路径判定 —— 绝不靠猜。
+ *
+ * TODO(BUG-06)：`sectionId` 正式落到 `contracts.ts` 的 `ObjectEntry` 之后，删除本过渡类型
+ * 与 `sectionIdOfEntry`，调用方直接读 `entry.sectionId`。
  */
 export interface SectionTaggedObjectEntry extends ObjectEntry {
   /** 对象所属分区。缺省 = 老清单没落该字段（此时必须退回路径判定）。 */
