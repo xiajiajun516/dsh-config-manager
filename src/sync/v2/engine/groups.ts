@@ -30,6 +30,8 @@ export interface SyncV2GroupsOptions {
   readonly getBaseline?: (groupId: string) => Promise<ManifestV2 | null>
   /** 读取祖先字节（双方均改时供内容级三方合并）。 */
   readonly readBaseBytes?: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>
+  /** 写入祖先字节（BUG-15：双端收敛后持久化共同祖先）。 */
+  readonly onBaseBlob?: (hash: ContentHash, bytes: Uint8Array) => Promise<void>
   /** 本机变更回调（写撤销账本）。 */
   readonly onLocalChange?: (event: LocalObjectChangeEvent) => Promise<void>
   /** 对象级冲突持久化回调。 */
@@ -55,6 +57,7 @@ export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string
     ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
     ...(options.getBaseline === undefined ? {} : { getBaseline: options.getBaseline }),
     ...(options.readBaseBytes === undefined ? {} : { readBaseBytes: options.readBaseBytes }),
+    ...(options.onBaseBlob === undefined ? {} : { onBaseBlob: options.onBaseBlob }),
     ...(options.onLocalChange === undefined ? {} : { onLocalChange: options.onLocalChange }),
     ...(options.onConflict === undefined ? {} : { onConflict: options.onConflict }),
     ...(options.onPathConverged === undefined ? {} : { onPathConverged: options.onPathConverged }),

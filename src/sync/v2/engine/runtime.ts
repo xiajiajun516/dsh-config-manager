@@ -37,6 +37,7 @@ import { SYNC_V2_MANIFEST_KEY, observeRemote, observerCapabilitiesOf } from '../
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
 import type { DetailedListing } from '../providers/listing.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
+import { createSyncV2BaseBlobStore } from '../state/base-blob-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { writeGuarded } from '../providers/write-guard.ts'
@@ -302,6 +303,11 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     ...(options.now === undefined ? {} : { now: options.now }),
   })
   const ledger = createSyncV2Ledger({ syncDir: options.syncDir })
+  const baseBlobs = createSyncV2BaseBlobStore({
+    syncDir: options.syncDir,
+    ...(encryption === undefined ? {} : { encryption }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+  })
   const conflictStore = createSyncV2ConflictStore({
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -314,9 +320,14 @@ const groups = makeSyncV2Groups({
     ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
     getBaseline: (gid) => store.read(gid),
     readBaseBytes: async (path, hash) => {
+      const fromBase = await baseBlobs.get(hash)
+      if (fromBase !== null) return fromBase
       const fromLedger = await ledger.readBlob(hash)
       if (fromLedger !== null) return fromLedger
       return localReaders.readObjectBytes(path, hash)
+    },
+    onBaseBlob: async (hash, bytes) => {
+      await baseBlobs.put(bytes, hash)
     },
     onLocalChange: async (event) => {
       if (activeLocalChange !== undefined) await activeLocalChange(event)

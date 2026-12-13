@@ -153,6 +153,8 @@ export interface SectionExecutorOptions {
   readonly getBaseline?: (groupId: string) => Promise<ManifestV2 | null>;
   /** 可选：按 (path, hash) 读取祖先对象字节（双方均改时供 `mergeObject` 做内容级三方合并）。 */
   readonly readBaseBytes?: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>;
+  /** 可选（BUG-15）：对象双端收敛后持久化共同祖先字节进 `v2/base-blobs/`。 */
+  readonly onBaseBlob?: (hash: ContentHash, bytes: Uint8Array) => Promise<void>;
   /** 本机写/删发生前后的变更记录回调（写撤销账本用）。 */
   readonly onLocalChange?: (event: LocalObjectChangeEvent) => Promise<void>;
   /** 检测到对象级冲突时的持久化回调（供 `POST /sync/v2/conflict` 消费）。 */
@@ -582,6 +584,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             if (direction === 'push' || direction === 'bidirectional') {
               const body = await readLocalChecked(local, path, localEntry.hash);
               await writeGuarded(provider, key, body, { kind: 'absent' });
+              await options.onBaseBlob?.(localEntry.hash, body);
               await options.onPathConverged?.(path);
               markLanded(path, 'pushed', localEntry.hash, localEntry.hash, localEntry);
               done += 1;
@@ -632,6 +635,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 encrypted: sectionEncrypted,
               });
               await writeLocal!(item.sectionId, path, remoteBytes, null);
+              await options.onBaseBlob?.(afterHash, remoteBytes);
               await options.onPathConverged?.(path);
               markLanded(path, 'pulled', afterHash, afterHash, {
                 path,
@@ -657,6 +661,10 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           const remoteOk = remoteRef!;
           const remoteInfo = await resolveRemoteInfo(provider, remoteOk);
           if (remoteInfo.hash === localOk.hash) {
+            if (options.onBaseBlob !== undefined && baselineHash !== localOk.hash) {
+              const body = await readLocalChecked(local, path, localOk.hash);
+              await options.onBaseBlob(localOk.hash, body);
+            }
             await options.onPathConverged?.(path);
             markLanded(path, 'in-sync', localOk.hash, localOk.hash, localOk);
             done += 1;
@@ -680,6 +688,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             }
             const body = await readLocalChecked(local, path, localOk.hash);
             await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
+            await options.onBaseBlob?.(localOk.hash, body);
             await options.onPathConverged?.(path);
             markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
             done += 1;
@@ -702,6 +711,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               encrypted: sectionEncrypted,
             });
             await writeLocal!(item.sectionId, path, remoteBytes, localOk.hash);
+            await options.onBaseBlob?.(afterHash, remoteBytes);
             await options.onPathConverged?.(path);
             markLanded(path, 'pulled', afterHash, afterHash, {
               path,
@@ -720,6 +730,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             if (direction === 'bidirectional') {
               const body = await readLocalChecked(local, path, localOk.hash);
               await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash });
+              await options.onBaseBlob?.(localOk.hash, body);
               await options.onPathConverged?.(path);
               markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
               done += 1;
@@ -830,6 +841,9 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           }
           if (direction === 'bidirectional' && mergedHash !== remoteInfo.hash) {
             await writeGuarded(provider, key, mergedBytes, { kind: 'hash', hash: remoteInfo.hash });
+          }
+          if (direction === 'bidirectional' || mergedHash === remoteInfo.hash) {
+            await options.onBaseBlob?.(mergedHash, mergedBytes);
           }
           await options.onPathConverged?.(path);
           markLanded(

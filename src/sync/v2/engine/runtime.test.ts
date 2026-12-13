@@ -1110,3 +1110,49 @@ test('t) BUG-10：多任务队列中前一条部分落地后失败、后一条�
     await rm(harness.dir, { recursive: true, force: true })
   }
 })
+
+test('u) BUG-15：push 落地祖先字节进 v2/base-blobs ⇒ 后续双侧非重叠改动自动三方合并收敛', async () => {
+  const baseText = 'line1\nline2\nline3\nline4\n'
+  const local = mutableLocalSource({ 'settings/notes.md': baseText })
+  let remoteManifest: ManifestV2 | null = null
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () =>
+      remoteManifest === null ? { status: 'missing' } : { status: 'ok', manifest: remoteManifest },
+    ),
+    { local: local.source },
+  )
+
+  try {
+    // 第 1 轮：push 建立共同祖先（不经过 pull，ledger 里没有任何 beforeBytes）
+    await runtime.enqueue({ sections: ['settings'], direction: 'push', trigger: 'manual' })
+    const r1 = await runtime.runOnce()
+    assert.equal(r1.succeeded, 1, `首次 push 应成功 :: ${JSON.stringify(r1)}`)
+    const pushedManifestRaw = harness.provider.peek('manifest.json')
+    assert.ok(pushedManifestRaw !== undefined)
+    const parsedPush = readManifestV2(pushedManifestRaw)
+    assert.equal(parsedPush.kind, 'ok')
+    remoteManifest = parsedPush.manifest
+
+    // 双侧各自改不同行：本机改第 1 行，远端改第 4 行
+    const localEdit = 'line1-local\nline2\nline3\nline4\n'
+    const remoteEdit = 'line1\nline2\nline3\nline4-remote\n'
+    local.store.set('settings/notes.md', enc(localEdit))
+    harness.provider.seed('settings/notes.md', enc(remoteEdit))
+    remoteManifest = snapshotOf(
+      { 'settings/notes.md': remoteEdit },
+      { generation: remoteManifest.generation + 1, parentGeneration: remoteManifest.generation },
+    )
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    // 第 2 轮：bidirectional 必须从 v2/base-blobs 取回共同祖先，完成三方合并并推回远端
+    await runtime.enqueue({ sections: ['settings'], direction: 'bidirectional', trigger: 'manual' })
+    const r2 = await runtime.runOnce()
+    assert.equal(r2.succeeded, 1, `有祖先仓时双侧非重叠改动应自动三方合并 :: ${JSON.stringify(r2)}`)
+    const expectedMerged = 'line1-local\nline2\nline3\nline4-remote\n'
+    assert.equal(new TextDecoder().decode(local.store.get('settings/notes.md')), expectedMerged)
+    assert.equal(new TextDecoder().decode(harness.provider.peek('settings/notes.md')), expectedMerged)
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
