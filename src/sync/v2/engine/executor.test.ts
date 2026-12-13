@@ -421,6 +421,8 @@ test('g) pull 跟随远端删除：本机未动时删除本机文件；本机改
     providers: [provider],
     local: localClean.source,
     getBaseline: async () => baseline,
+    // BUG-04：跟随远端删除必须有**已提交墓碑**（裸「缺失」不再算删除意图）。
+    remoteTombstones: { tombstones: { 'skills/old.md': { generation: 2 } }, minTombstoneGeneration: null },
   })
   const groupClean = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor: execClean })
   const resClean = await groupClean.run({
@@ -438,6 +440,7 @@ test('g) pull 跟随远端删除：本机未动时删除本机文件；本机改
     providers: [provider],
     local: localDirty.source,
     getBaseline: async () => baseline,
+    remoteTombstones: { tombstones: { 'skills/old.md': { generation: 2 } }, minTombstoneGeneration: null },
   })
   const groupDirty = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor: execDirty })
   const resDirty = await groupDirty.run({
@@ -656,7 +659,96 @@ test('l) BUG-14：listing 报来的物理域摘要不得被当成对象身份（
   assert.equal(new TextDecoder().decode(local.store.get(path)), body, '本机字节不得被覆盖')
 })
 
-/* ------------------------------------------------------------ BUG-17：本机落盘目标的围栏 */
+/* ------------------------------------------------------------ BUG-04：删除只由已提交墓碑驱动 */
+
+test('q) BUG-04：远端对象缺失但 tombstones 为空 ⇒ 本机文件保留并报冲突（PROBE-10 反向断言）', async () => {
+  // 基数取 4、只少 1 条（25%），避开安全门 30% 骤降阈值 —— 本用例只证「墓碑守卫」这一件事。
+  const kept = { 'skills/a.md': '1', 'skills/b.md': '2', 'skills/c.md': '3', 'skills/gone.md': 'keep-me' }
+  const remoteStore = new Map<string, Uint8Array>(
+    Object.entries(kept)
+      .filter(([path]) => path !== 'skills/gone.md')
+      .map(([path, text]) => [path, enc(text)]),
+  )
+  const provider = stubProvider({ store: remoteStore })
+  const local = writableLocalOf(kept)
+  const baseline = manifestFor(kept)
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+    // 远端清单里没有这条墓碑：缺失 = 「不知道」，不是「删了」。
+    remoteTombstones: { tombstones: {}, minTombstoneGeneration: null },
+  })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline,
+    remote: {
+      status: 'ok',
+      manifest: manifestFor(Object.fromEntries(Object.entries(kept).filter(([path]) => path !== 'skills/gone.md'))),
+    },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+
+  assert.equal(result.verdict, 'CONFLICT')
+  assert.equal(local.store.has('skills/gone.md'), true, '无墓碑的缺失必须保本机文件')
+  assert.equal(new TextDecoder().decode(local.store.get('skills/gone.md')), 'keep-me')
+})
+
+test('r) BUG-04：墓碑水位高于本机基线代次 ⇒ 判「历史被截断」，拒绝复活/删除', async () => {
+  const kept = { 'skills/a.md': '1', 'skills/b.md': '2', 'skills/c.md': '3', 'skills/gone.md': 'stale' }
+  const provider = stubProvider({ store: new Map() })
+  const local = writableLocalOf(kept)
+  const baseline = manifestFor(kept) // generation 1
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+    // 即便给了墓碑，水位也证明「比你更新的墓碑可能已被淘汰」⇒ 不能拿「没有墓碑」当没删过。
+    remoteTombstones: { tombstones: { 'skills/gone.md': { generation: 2 } }, minTombstoneGeneration: 9 },
+  })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline,
+    remote: {
+      status: 'ok',
+      manifest: manifestFor({ 'skills/a.md': '1', 'skills/b.md': '2', 'skills/c.md': '3' }),
+    },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+
+  assert.equal(result.verdict, 'CONFLICT')
+  assert.equal(local.store.has('skills/gone.md'), true, '截断的墓碑历史不得导致本机删除')
+})
+
+test('s) BUG-04：不给墓碑事实（旧调用方）⇒ 一律保守拒绝，零删除', async () => {
+  const kept = { 'skills/a.md': '1', 'skills/b.md': '2', 'skills/c.md': '3', 'skills/gone.md': 'x' }
+  const provider = stubProvider({ store: new Map() })
+  const local = writableLocalOf(kept)
+  const baseline = manifestFor(kept)
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+  })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline,
+    remote: {
+      status: 'ok',
+      manifest: manifestFor({ 'skills/a.md': '1', 'skills/b.md': '2', 'skills/c.md': '3' }),
+    },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+
+  assert.equal(result.verdict, 'CONFLICT')
+  assert.equal(local.store.has('skills/gone.md'), true)
+})
 
 /** 记录型门面：根固定，写入按「根内相对路径」记账（不碰真盘）。 */
 function recordingFs(root: string): {

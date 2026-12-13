@@ -47,6 +47,56 @@ export interface DetailedLister {
   listDetailed(prefix: string): Promise<ObjectListOutcome>;
 }
 
+/**
+ * 已提交远端清单的墓碑事实（BUG-04 执行侧）。
+ *
+ * 为什么执行器要这份东西：**远端「缺失」不等于「远端删了」**。远端对象可能因为
+ * 观测窗口、GC、别人清空目录而消失；只有「已提交清单里有一条墓碑」才是删除意图的证明。
+ * 没有墓碑就删本机文件 = 用一次观测事故换用户数据丢失（PROBE-10 的反向断言）。
+ *
+ * 形状由 `runtime.ts` 从**执行前捕获的远端清单**填（`observed.tombstones` 与
+ * `tombstoneFloorOf(observed)`），执行器只消费、不自己推。
+ */
+export interface RemoteTombstoneFacts {
+  /** 已提交远端清单的墓碑表：`path → 墓碑代次`。 */
+  readonly tombstones: Readonly<Record<ObjectPath, { readonly generation: number }>>;
+  /** 墓碑保留水位；`null` = 水位未知（老清单），按「可能被截断」保守处理，绝不当成 0。 */
+  readonly minTombstoneGeneration: number | null;
+}
+
+/** 单个对象是否允许跟随远端删除（`allowed=false` 时 `reason` 进冲突文案与日志）。 */
+export type RemoteDeletionVerdict =
+  | { readonly allowed: true; readonly tombstoneGeneration: number }
+  | {
+      readonly allowed: false;
+      readonly reason: 'tombstone-facts-missing' | 'tombstone-truncated' | 'tombstone-missing';
+    };
+
+/**
+ * 删除守卫：墓碑表 + 水位 + 祖先代次三件事全过才允许（BUG-04）。
+ *
+ * - `facts === undefined`：调用方没给事实 ⇒ 不能证明「远端真的删了」⇒ 拒绝；
+ * - `minTombstoneGeneration !== null && baseline.generation < floor`：墓碑历史被截断，
+ *   「没有这条墓碑」既可解释为「从未删过」也可解释为「墓碑被淘汰了」⇒ 拒绝，禁止静默复活；
+ * - 没有该路径的墓碑 ⇒ 拒绝。
+ *
+ * 「本机未改」由调用方在进入本函数前用「本机哈希 === 基线哈希」判过（改了就是 delete-vs-modify）。
+ */
+export function evaluateRemoteDeletion(input: {
+  readonly facts: RemoteTombstoneFacts | undefined;
+  readonly path: ObjectPath;
+  readonly baselineGeneration: number;
+}): RemoteDeletionVerdict {
+  if (input.facts === undefined) return { allowed: false, reason: 'tombstone-facts-missing' };
+  const floor = input.facts.minTombstoneGeneration;
+  if (floor !== null && input.baselineGeneration < floor) {
+    return { allowed: false, reason: 'tombstone-truncated' };
+  }
+  const stone = input.facts.tombstones[input.path];
+  if (stone === undefined) return { allowed: false, reason: 'tombstone-missing' };
+  return { allowed: true, tombstoneGeneration: stone.generation };
+}
+
 /** 一次本机分区快照：清单（hash 口径来自 `scan.ts`）+ 按对象路径取同一份字节。 */
 export interface LocalSectionSnapshot {
   readonly manifest: ManifestV2;
@@ -92,6 +142,11 @@ export interface SectionExecutorOptions {
   readonly local: LocalSectionSource;
   /** 对象键前缀（相对 provider 的对象根），缺省空串。 */
   readonly objectsPrefix?: string;
+  /**
+   * 已提交远端清单的墓碑事实（BUG-04）：缺省 = 无事实 ⇒ 一律不跟随远端删除（报冲突、零删除）。
+   * 由 `runtime.ts` 用「执行前捕获的远端清单」填，执行器只消费。
+   */
+  readonly remoteTombstones?: RemoteTombstoneFacts;
   /** 读取当前同步组的基线清单（用于三方合并判定单侧改动 / 删除 / 冲突）。 */
   readonly getBaseline?: (groupId: string) => Promise<ManifestV2 | null>;
   /** 可选：按 (path, hash) 读取祖先对象字节（双方均改时供 `mergeObject` 做内容级三方合并）。 */
@@ -455,6 +510,22 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               }
               // 远端单侧删除，本机未动
               if (direction === 'pull' || direction === 'bidirectional') {
+                // BUG-04（PROBE-10）：远端「缺失」不是删除意图的证明，只有**已提交墓碑**才是。
+                // 没有墓碑就删本机文件 = 拿一次观测事故换用户数据；这里一律报冲突、零删除。
+                const deletion = evaluateRemoteDeletion({
+                  facts: options.remoteTombstones,
+                  path,
+                  baselineGeneration: baseline?.generation ?? 0,
+                })
+                if (!deletion.allowed) {
+                  await recordConflictAndThrow(
+                    path,
+                    key,
+                    'delete-vs-modify',
+                    `remote object ${path} is missing without a committed tombstone (${deletion.reason}); keeping the local file`,
+                    { ancestorHash: baselineHash, localHash: localEntry.hash },
+                  );
+                }
                 if (removeLocal !== undefined) {
                   const beforeBytes = await readLocalChecked(local, path, localEntry.hash);
                   await options.onLocalChange?.({
