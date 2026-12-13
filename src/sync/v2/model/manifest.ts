@@ -31,29 +31,19 @@ export type ManifestTombstone = ManifestV2['tombstones'][ObjectPath];
 export type TombstoneMap = ManifestV2['tombstones'];
 
 /**
- * 带墓碑水位的清单（BUG-04 清单侧）。
- *
- * `minTombstoneGeneration` 的语义（唯一口径，运行时守卫按它判，别处不许再编一套）：
- * **本清单保证：任何 `generation ≤ minTombstoneGeneration` 的墓碑，若不在 `tombstones` 里，
- * 都是本端按上限主动淘汰的，不是「复活」。** 对端据此不得把「缺失」读成「复活尝试」。
- *
- * - 缺失（旧清单）⇒ 0：从未淘汰过任何墓碑，缺失就是真的缺失（安全默认，不静默填别的值）。
- * - 只增不减：`enforceTombstoneLimit` 只会把它抬到「已淘汰墓碑的最大 generation」。
- *
- * 类型为什么在这里而不是 `contracts.ts`：`contracts.ts` 的字段增删要队长裁决，
- * 本层先用结构化宽化承载运行期语义（validate/serialize 都在本文件，往返不丢）。
- */
-export type ManifestWithWatermark = ManifestV2 & { readonly minTombstoneGeneration: number };
-
-/**
  * 读取清单的墓碑水位（缺失 / 形状不合法 ⇒ 0）。
+ *
+ * 字段本身活在 `contracts.ts` 的 `ManifestV2.minTombstoneGeneration`（唯一出处），这里只读。
  *
  * 为什么「形状不合法也不抛」：这是消费侧读旧清单的路径，坏值不该让整轮同步炸掉；
  * 真正的拒绝发生在 `validateManifestV2`（新写入侧），读侧只把不可信值当「没淘汰过」。
+ * 注意与远端守卫侧的口径区别：守卫侧要的是「未知」（`landed-baseline.ts` 的 `tombstoneFloorOf`
+ * → `null`），本轮写回才用 0 —— 两者都合法，但**不能混用**（缺席当 0 会让守卫误判复活）。
  */
 export function tombstoneWatermarkOf(manifest: ManifestV2 | null | undefined): number {
   if (manifest === null || manifest === undefined) return 0;
-  const raw = (manifest as { minTombstoneGeneration?: unknown }).minTombstoneGeneration;
+  // 运行时守卫不信任外部对象：类型上是 `number | undefined`，实际可能来自未校验的 JSON。
+  const raw: unknown = manifest.minTombstoneGeneration;
   if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0) return 0;
   return raw;
 }

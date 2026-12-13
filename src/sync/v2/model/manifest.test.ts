@@ -18,7 +18,6 @@ import {
   serializeManifestV2,
   writeManifestV2,
 } from './manifest.ts';
-import type { ManifestWithWatermark } from './manifest.ts';
 import { tombstoneWatermarkOf } from './manifest.ts';
 import { tombstoneFloorOf } from '../engine/landed-baseline.ts';
 import type { TombstoneMap } from './manifest.ts';
@@ -55,7 +54,7 @@ function makeManifest(overrides: Partial<ManifestV2> = {}): ManifestV2 {
 }
 
 /** 水位 = 0 时序列化**省略**该键（BUG-04 口径），故夹具默认不带它，需要时显式加。 */
-function withWatermark(floor: number): ManifestWithWatermark {
+function withWatermark(floor: number): ManifestV2 {
   return { ...makeManifest(), minTombstoneGeneration: floor };
 }
 
@@ -304,7 +303,7 @@ test('BUG-04 水位：> 0 才写出该键、0 省略（老清单字节兼容）�
   assert.equal(roundTrip.kind, 'ok');
   if (roundTrip.kind !== 'ok') return;
   assert.equal(
-    (roundTrip.manifest as ManifestWithWatermark).minTombstoneGeneration,
+    roundTrip.manifest.minTombstoneGeneration,
     7,
     '水位必须往返（清单往返一次就丢字段，等于淘汰信息只活一轮）',
   );
@@ -329,11 +328,15 @@ test('BUG-04 水位：字段缺失 ⇒ 校验不报错；写侧语义 = 0，远�
 
   for (const bad of [-1, 1.5, '7', null]) {
     const broken = { ...(JSON.parse(text) as Record<string, unknown>), minTombstoneGeneration: bad };
-    assert.equal(
-      readManifestV2(`${JSON.stringify(broken)}\n`).kind,
-      'corrupt',
-      `minTombstoneGeneration=${JSON.stringify(bad)} 必须判 corrupt`,
-    );
+    const rejected = readManifestV2(`${JSON.stringify(broken)}\n`);
+    assert.equal(rejected.kind, 'corrupt', `minTombstoneGeneration=${JSON.stringify(bad)} 必须判 corrupt`);
+    if (rejected.kind === 'corrupt') {
+      assert.equal(
+        rejected.reason,
+        'field-invalid',
+        '非法水位必须归 field-invalid：水位是判「复活」还是「淘汰」的判据，读歪一次就把真复活静默吞了',
+      );
+    }
   }
 });
 
