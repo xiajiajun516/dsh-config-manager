@@ -84,15 +84,14 @@ import { enterRescueMode, exitRescueMode, rescueAppliedInThisProcess, rescueMode
 import { auditBootSafety, type BootSafetyReport } from './core/boot-safety.ts'
 import { createRecoveryOrchestrator, type RecoveryExecutorFns } from './core/recovery-orchestrator.ts'
 import { JournalStore } from './core/journal.ts'
-import { RunRegistry, trackOperation } from './core/run-registry.ts'
-import { failureOfOkResult, runTrackedMutation } from './core/env-lock-lifecycle.ts'
+import { RunRegistry } from './core/run-registry.ts'
 import { registerModelTools } from './core/model-tools.ts'
 import { msgOf, zhMsg, type MsgFunc } from './core/messages.ts'
 import { readService } from './core/host-service.ts'
 import { enrichExportUnits, enrichPreviewSessions, previewActivityTimes, previewAdapterIdentityMigration } from './core/unit-enrichment.ts'
 import { DshWorkspaceFacade } from './core/host-workspace-facade.ts'
 import { isForbiddenAbsolutePath } from './core/plugin-data-registry.ts'
-import { createExitLockReleaser, createHostMutationLock, reclaimStaleLockAtStartup } from './core/env-lock-lifecycle.ts'
+import { createExitLockReleaser, createHostMutationLock, failureOfOkResult, reclaimStaleLockAtStartup, runTrackedMutation } from './core/env-lock-lifecycle.ts'
 import { engineMsg, getEngineLocale, setEngineLanguageSource, setEngineLocale } from './core/engine-locale.ts'
 import { RollbackAutoTracker, RollbackPointEngine, ROLLBACK_POINTS_DIR_NAME, rollbackSessionBindingOf, rollbackTrackedEventOf, type RollbackForkCarrier, type RollbackRewindResult } from './core/rollback-point.ts'
 import { ROLLBACK_ATTRIBUTION_FILE_NAME, RollbackWriteAttribution } from './core/rollback-attribution.ts'
@@ -118,7 +117,7 @@ import { projectKeyOf, sessionIdKey } from './core/session-select.ts'
 import { probeSessionFormats, resolveSessionFormatVersion } from './utils/session-format.ts'
 import { loadPatchDocument } from './utils/patch-yaml.ts'
 import { atomicWriteFile } from './utils/atomic-write.ts'
-import { EnvironmentLockManager, runWithMutationLock, type MutationLockContext, type MutationLockPort } from './utils/env-lock.ts'
+import { EnvironmentLockManager, type MutationLockContext, type MutationLockPort } from './utils/env-lock.ts'
 import { activeProxySummary } from './utils/proxy.ts'
 import { Phase3Recovery, mapLockStateForStartup } from './core/phase3-host.ts'
 import type { JournalRunContext } from './core/phase3-host.ts'
@@ -1120,15 +1119,7 @@ function makeRoutes(deps: RoutesDeps): {
   profileRuntime.announce()
 
 
-  /**
-   * Phase 2 跨进程锁路由门（destructive 公共入口）。
-   * 包裹一个 mutation handler：进入前 acquire GLOBAL 环境锁（无 lock 配置 → 直接放行），
-   * 被另一进程/操作持有（含同进程另一操作）→ 409/423 拒绝；执行后 finally 释放。
-   * 嵌套调用（rollback / applyItems 内部 executeImportPlan）在外层已持锁区域内运行，绝不 reacquire。
-   * Phase 3 SAFE MODE：isBlocked 注入谓词（host.safeModeIsBlocked）被挡 → 423（不执行 destructive）。
-   * 运行中心：拿到锁后登记一条 `operation` run（op = 本 gate 的 op），响应 ≥400 记失败；
-   * 自己已登记专用 kind 的入口（如 /execute → `import`）传 `tracked:false`，避免同一次操作两张卡片。
-   */
+  /** Phase 2 跨进程锁 + Phase 3 SAFE MODE/journal + 运行中心登记门（已有专用 run 的入口传 `tracked:false`）。 */
   const withMutationGate = (
     op: string,
     handler: (req: IncomingMessage, res: ServerResponse, lockCtx?: MutationLockContext, journalCtx?: JournalRunContext) => Promise<void>,
@@ -1136,26 +1127,24 @@ function makeRoutes(deps: RoutesDeps): {
   ): ((req: IncomingMessage, res: ServerResponse) => Promise<void>) => {
     return async (req, res) => {
       try {
-        await runWithMutationLock(host.mutationLock, { op, isBlocked: () => host.safeModeIsBlocked?.() ?? false }, async (lockCtx) => {
-          const gated = async (): Promise<void> => {
-            // Step 3 P0-A：所有被 gate 覆盖的 destructive 路由在已持锁下创建 durable journal
-            // （runJournaled 不 double-acquire、不 release；锁由本 gate 的 finally 释放）。
+        await runTrackedMutation(
+          opts?.tracked === false ? undefined : runs,
+          host.mutationLock,
+          { op, isBlocked: () => host.safeModeIsBlocked?.() ?? false },
+          async (lockCtx) => {
             if (host.phase3Recovery !== undefined && (opts?.journaled ?? true) && lockCtx !== null) {
               await host.phase3Recovery.runJournaled({
                 operationType: op,
                 lockCtx,
-                // Phase 4：生产 snapshot 接线。deferredSnapshot = plan 在 handler 内解析后，
-                // 引擎创建 op-bound snapshot 并 bindSnapshot + markApplying（首个 destructive side effect 前）。
                 deferredSnapshot: opts?.deferredSnapshot ?? false,
                 fn: async (journalCtx) => { await handler(req, res, lockCtx, journalCtx) },
               })
             } else {
               await handler(req, res, lockCtx ?? undefined, undefined)
             }
-          }
-          if (opts?.tracked === false) await gated()
-          else await trackOperation(runs, op, gated, () => (res.statusCode >= 400 ? `HTTP ${res.statusCode}` : null))
-        })
+          },
+          () => (res.statusCode >= 400 ? `HTTP ${res.statusCode}` : null),
+        )
       } catch (error) {
         // 423 家族（SAFE MODE / 环境锁 / 未收敛事务）的唯一映射在 routes/kit.ts 的 writeMutationError；
         // 其余错误**必须 rethrow** —— endpoint() 的出口与救急台的 errorRenderer 都依赖这条抛出。
@@ -2116,8 +2105,7 @@ function makeRoutes(deps: RoutesDeps): {
     profileRuntime: routeEnv.profileRuntime,
     agentToolDeps: createAgentToolDeps({
       host, adapters, exportsDir, snapshotsDir, syncDir, makeSyncEngine,
-      resolveSyncPassword, syncPasswordRef, selectionOptInSections, makeImporter, roots,
-      runs,
+      resolveSyncPassword, syncPasswordRef, selectionOptInSections, makeImporter, roots, runs,
       ...(deps.scanner === undefined ? {} : { scanner: deps.scanner }),
       exporterVersion: PLUGIN_VERSION,
     }),
@@ -2637,11 +2625,7 @@ export function apply(ctx: Context, config?: Config): void {
           }
           // ② 真执行：userConfirmed **恒 true** —— 用户敲下 /rollback <id> 就是那次确认
           //    （命令入口没有第二个确认按钮；其余门全量生效）。
-          return await rollbackEngine.rewind({
-            id,
-            userConfirmed: true,
-            removeCreated: true,
-          })
+          return await rollbackEngine.rewind({ id, userConfirmed: true, removeCreated: true })
         },
         failureOfOkResult,
       )
