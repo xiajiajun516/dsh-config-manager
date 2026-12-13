@@ -352,7 +352,11 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         code: 'remote-observer-unavailable',
       })
     }
-    return toOrchestratorObservation(await observer.observe())
+    const observed = toOrchestratorObservation(await observer.observe())
+    // BUG-07：CAS 期望值在**执行前**这次观测上捕获。收尾再读一次远端算 hash 就是 TOCTOU ——
+    // 执行期间别人推进了远端，那次重读会把「别人的新值」当成「我该覆盖的旧值」。
+    if (observed.status !== 'ok') return observed
+    return { ...observed, manifestHash: hashBytes(writeManifestV2(observed.manifest)) }
   }
 
   async function buildRequest(task: SyncTask): Promise<SyncRunInput & { groupId: string; runKey: string }> {
@@ -418,16 +422,11 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         remoteObs: OrchestratorObservation | undefined,
       ): Promise<ExpectedCurrent> => {
         if (remoteObs?.status !== 'ok') return { kind: 'absent' }
-        if (provider.capabilities.has('read')) {
-          try {
-            const raw = await provider.read({ key: manifestKey })
-            return { kind: 'hash', hash: hashBytes(raw) }
-          } catch (err) {
-            if (err instanceof SyncTransportError && err.kind === 'notfound') return { kind: 'absent' }
-            throw err
-          }
-        }
-        return { kind: 'hash', hash: hashBytes(writeManifestV2(remoteObs.manifest)) }
+        // BUG-07：只用**执行前**捕获的 hash。这里绝不再 `provider.read` —— 那次重读会把
+        // 「执行期间别人推进的远端」读成新的期望值，CAS 于是永远成立，等于无条件覆盖。
+        // 观测没带 hash 时（外部构造的观测）退回对**同一份已捕获对象**重算，仍不是重读。
+        const hash = remoteObs.manifestHash ?? hashBytes(writeManifestV2(remoteObs.manifest))
+        return { kind: 'hash', hash }
       }
 
       activeLocalChange = async (event) => {

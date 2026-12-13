@@ -70,10 +70,14 @@ function localSource(): LocalSectionSource {
 
 interface FakeProvider extends SyncProvider {
   readonly writes: () => number
+  /** 直接摆一份远端现状（不计入 `writes`，用来把 fixture 摆成「观测为 ok ⇔ 清单真在」。 */
+  seed(key: string, body: Uint8Array): void
+  /** 读回远端现状（只给断言用，不计入任何计数）。 */
+  peek(key: string): Uint8Array | undefined
   listDetailed(prefix: string): Promise<ObjectListOutcome>
 }
 
-function fakeProvider(): FakeProvider {
+function fakeProvider(hooks: { readonly afterWrite?: (key: string) => void } = {}): FakeProvider {
   const store = new Map<string, Uint8Array>()
   const capabilities: ReadonlySet<ProviderCapability> = new Set(['list', 'read', 'write'])
   let writes = 0
@@ -82,6 +86,12 @@ function fakeProvider(): FakeProvider {
     kind: 'git',
     capabilities,
     writes: () => writes,
+    seed(key: string, body: Uint8Array): void {
+      store.set(key, body)
+    },
+    peek(key: string): Uint8Array | undefined {
+      return store.get(key)
+    },
     async connect() {
       return
     },
@@ -102,6 +112,7 @@ function fakeProvider(): FakeProvider {
     async write(key: string, body: Uint8Array): Promise<RemoteObjectRef> {
       writes += 1
       store.set(key, body)
+      hooks.afterWrite?.(key)
       return { key }
     },
     async remove(key: string): Promise<void> {
@@ -186,6 +197,9 @@ test('a) enqueue 后 queue.list() 有任务（queued），且 providerId 与运�
 test('b) runOnce 消费任务：变 succeeded、队列不再有排队项、provider 真被写过', async () => {
   const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'ok', manifest: emptyRemoteManifest() })))
   try {
+    // BUG-07：观测为 ok 就必须真有那份清单 —— 收尾的 CAS 期望值来自观测那一刻的捕获，
+    // 远端没有清单时那是「create」，不该假装是「hash 匹配」。
+    harness.provider.seed('manifest.json', writeManifestV2(emptyRemoteManifest()))
     await runtime.enqueue({ sections: ['settings'] })
     const report = await runtime.runOnce()
     assert.deepEqual(report, { claimed: 1, succeeded: 1, failed: 0, retried: 0, stopped: 'idle' })
@@ -334,6 +348,62 @@ test('e) 多分区 pull 且远端 missing：全部 PASS 不触发 remote-vanishe
     assert.equal(await runtime.baseline(), null, '远端 missing 时 pull 不得写本机基线')
   } finally {
     await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('i) BUG-07：收尾 CAS 用执行前捕获的 hash，执行期间远端被推进 ⇒ 冲突而非静默覆盖', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-toctou-'))
+  const observed = emptyRemoteManifest()
+  // 执行期间「另一台设备」推进了远端清单。
+  const concurrent: ManifestV2 = {
+    ...emptyRemoteManifest(),
+    generation: 9,
+    parentGeneration: 8,
+    createdAt: '2026-12-05T00:00:00.000Z',
+  }
+  let hooked: FakeProvider | undefined
+  hooked = fakeProvider({
+    afterWrite: (key) => {
+      if (key === 'manifest.json') return
+      // 只在「写对象」之后动手：那一刻观测早已完成、收尾还没开始。
+      hooked?.seed('manifest.json', writeManifestV2(concurrent))
+    },
+  })
+  const provider = hooked
+  try {
+    provider.seed('manifest.json', writeManifestV2(observed))
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => fakeObserver(async () => ({ status: 'ok', manifest: observed })),
+      local: localSource(),
+    })
+    await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    await assert.rejects(
+      () => runtime.runOnce(),
+      (error: unknown) => {
+        assert.ok(error instanceof SyncTransportError, `必须是带码的传输错误，实际 ${String(error)}`)
+        assert.equal(
+          error.kind,
+          'conflict',
+          '执行前的期望值对不上 ⇒ 必须报冲突；若这里成功，说明收尾又重读了一次远端（TOCTOU 未灭）',
+        )
+        return true
+      },
+    )
+    // 远端清单仍是别人推进的那份：一个字节都没被覆盖。
+    assert.deepEqual(
+      provider.peek('manifest.json'),
+      writeManifestV2(concurrent),
+      '并发推进的远端清单不得被静默覆盖',
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })
 
