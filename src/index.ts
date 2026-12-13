@@ -59,7 +59,7 @@ import { installHostRequestTrust } from './routes/request-trust.ts'
 import type { RouteEnvInferred, SelectionView } from './routes/context.ts'
 export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'
-import { makeSyncV2Engine, makeSectionScanLocal, makeScanScope, makeHostRestoreVersion, makeLazySyncV2Groups, createSyncV2RunHost } from './sync/v2/engine/assemble.ts'
+import { makeSyncV2Engine, makeSectionScanLocal, makeScanScope, makeHostRestoreVersion, makeLazySyncV2Groups, createSyncV2RunHost, makeHostV2AutosyncRunner } from './sync/v2/engine/assemble.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
 import { Exporter, FileSnapshotStore, Importer, verifySnapshot } from './core/index.ts'
 import { DshProfileLauncher, DshProfileManager, DshProfileRuntimeRegistry } from './profiles/index.ts'
@@ -124,6 +124,7 @@ import type { JournalRunContext } from './core/phase3-host.ts'
 import { classifyStartup, FAIL_CLOSED_STARTUP, resolveStartupSafeMode } from './core/startup-barrier.ts'
 import { GitTransport, type GitWorkDirFacts } from './sync/git/git-transport.ts'
 import { rebuildWorkdirChecked } from './sync/workdir/rebuild-guard.ts'
+import { V2GitWorkDir } from './sync/workdir/v2-workdir.ts'
 import { WebDavTransport } from './sync/webdav/webdav-transport.ts'
 import { S3Transport } from './sync/s3/s3-transport.ts'
 import { GistTransport } from './sync/gist/gist-transport.ts'
@@ -254,7 +255,7 @@ export interface Config {
 /**
  * 本文件保留的 7 条路由的路径（被源码级守卫按文件窗口钉住，见下方 routesList 注释）。
  *
- * 其余 86 条路由的路径**声明在各自的组文件里**（src/routes/*.ts 的 endpoint({ path, methods })）——
+ * 其余 87 条路由的路径**声明在各自的组文件里**（src/routes/*.ts 的 endpoint({ path, methods })）——
  * 新增一条 API 只需那一条声明，不再有「常量表 + 路由对象」两处要同步。
  */
 export const API = {
@@ -1249,22 +1250,17 @@ function makeRoutes(deps: RoutesDeps): {
    * 同步引擎与「工作副本自检/重建」（issue #79）必须指向同一个目录，否则用户重建了 A 而同步在跑 B。
    */
   const gitWorkDir = join(syncDir, 'work')
-  /**
-   * 构造 git 通道实例（同步引擎与 issue #79 的工作副本自检/重建共用同一份地址与凭据口径）。
-   * token 只经 credentials 端口现取（值永不落盘/日志/回传）。
-   */
+  const v2GitWorkDir = join(syncDir, 'v2', 'work')
+  const getGitToken = async (): Promise<string> => (await credentials.resolve(credentialRef(syncScope.tokenRef)))?.value ?? ''
   const makeGitTransport = (repoUrl: string, subdir?: string): GitTransport => new GitTransport({
     repoUrl,
-    // issue #131：子目录前缀与 repoUrl 同源（配置 → 传输层），空串 = 仓库根
     ...(subdir === undefined ? {} : { subdir }),
     workDir: gitWorkDir,
-    credentials: {
-      getToken: async () => {
-        const resolved = await credentials.resolve(credentialRef(syncScope.tokenRef))
-        return resolved?.value ?? ''
-      },
-    },
+    credentials: { getToken: getGitToken },
     msg,
+  })
+  const makeV2GitWorkDir = (repoUrl: string, subdir?: string): V2GitWorkDir => new V2GitWorkDir({
+    repoUrl, ...(subdir === undefined ? {} : { subdir }), workDir: v2GitWorkDir, credentials: { getToken: getGitToken }, msg,
   })
 
   const makeSyncEngine = (cfg: SyncConfig, engineOpts: { optInSections?: readonly SectionId[] } = {}): SyncEngine => {
@@ -1349,13 +1345,20 @@ function makeRoutes(deps: RoutesDeps): {
   /** 一键同步差异确认会话存储（进程内存；/sync/sync 预览 → /sync/apply-items 逐项执行解耦） */
   const syncSessions = new SyncSessionStore()
 
-  /** 自动同步后台调度器（宿主进程生命周期，不依赖浏览器） */
+  const syncV2Run = createSyncV2RunHost({
+    syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'),
+    scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }),
+    onProgress: (event) => {
+      updateCurrentOperation(runs, { section: event.sectionId, item: event.done, itemTotal: event.total, detail: event.line ?? event.sectionId })
+      if (event.line !== undefined) appendCurrentOperationLog(runs, event.line)
+    },
+  })
+  /** 自动同步后台调度器（非 Gist 通道默认走 Sync v2，Gist 保留 v1 兜底） */
   const scheduler = new AutoSyncScheduler({
     syncDir,
     host,
-    // 自动同步只放行 'auto' 档可选分区（当前 = mcp）：sessions（'manual'）绝不悄悄下行/上行。
-    // 口径钉在**注入处**而不是调度器内部 —— 调度器只负责「用哪个引擎」，准入由宿主决定。
     makeSyncEngine: (cfg: SyncConfig) => makeSyncEngine(cfg, { optInSections: selectionOptInSections(channelOf(cfg), true) }),
+    runV2Round: makeHostV2AutosyncRunner({ syncDir, runHost: syncV2Run, selectedSections: (ch) => (selectionCache[ch] === undefined ? undefined : effectiveSections(selectionCache[ch])) }),
     msg,
     runs,
     mutationLock: host.mutationLock,
@@ -1621,45 +1624,18 @@ function makeRoutes(deps: RoutesDeps): {
       syncRootDir,
       syncScope,
       syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work') }) }),
-      syncV2Run: createSyncV2RunHost({
-        syncDir,
-        adapters,
-        host,
-        credentials,
-        gitWorkdir: join(syncDir, 'v2', 'work'),
-        scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }),
-        onV2Active: () => scheduler.stop(),
-        onProgress: (event) => {
-          updateCurrentOperation(runs, {
-            section: event.sectionId,
-            item: event.done,
-            itemTotal: event.total,
-            detail: event.line ?? event.sectionId,
-          })
-          if (event.line !== undefined) appendCurrentOperationLog(runs, event.line)
-        },
-      }),
-      // issue #79：工作副本自检（只读，挂在 /sync/status）与显式重建（写动作，走 mutation gate）。
-      // 路由只传 repoUrl/mode —— 路径、凭据与 git 调用口径都留在宿主这一处。
+      syncV2Run,
+      // issue #79 / Sync v2 Phase 4：工作副本自检与显式重建默认面向 `<syncDir>/v2/work`（消除 v1 `work` 锁占用）。
       syncWorkDir: {
-        // 自检失败（git 不可用 / 工作副本异常）→ 返回 { error }，**不让整个状态接口 500**，
-        // 也不伪装成「工作副本不存在」。
         inspect: async (repoUrl: string, opts: { detail?: boolean; subdir?: string } = {}): Promise<{ facts: GitWorkDirFacts } | { error: string }> => {
           try {
-            // issue #104 建议 3：`/sync/status` 要回传「领先远端提交数 / 远端快照数」，
-            // 用户看不见积压就会在「以为在备份」的状态下一直失败。detail 那几条是本地只读但各起
-            // 一次 git 进程（Windows 约 80 ms）⇒ 缺省完整（WorkDirCard 要），路由可传 false。
-            return { facts: await makeGitTransport(repoUrl, opts.subdir).inspectWorkDir({ detail: opts.detail !== false }) }
+            return { facts: await makeV2GitWorkDir(repoUrl, opts.subdir).inspectWorkDir({ detail: opts.detail !== false }) }
           } catch (err) {
             return { error: err instanceof Error ? err.message : String(err) }
           }
         },
-        // 重建：relink 非破坏；adopt 合并远端历史（不改写本地提交，issue #104）；
-        // reclone 删目录重克隆（调用方必须先取得用户确认）。
-        // 「收尾自检撞锁 ⇒ 不许当成功」的判定下沉在 `sync/workdir/rebuild-guard.ts`（SYNC-BUSY-03）——
-        // 本文件受巨型文件棘轮约束（只许降），判定逻辑不在此处复述。
         rebuild: (repoUrl: string, mode: 'relink' | 'adopt' | 'reclone', subdir?: string): Promise<GitWorkDirFacts> =>
-          rebuildWorkdirChecked(makeGitTransport(repoUrl, subdir), mode, msg),
+          rebuildWorkdirChecked(makeV2GitWorkDir(repoUrl, subdir), mode, msg),
       },
       syncPasswordConfigured,
       syncSectionCatalog,
@@ -1688,7 +1664,7 @@ function makeRoutes(deps: RoutesDeps): {
   /**
    * 路由表：本文件只保留被源码级守卫按**文件窗口**钉住的 7 条（host-entry 审计 F-04 记录的
    * tests/host/**、src/core/model-tools.test.ts、src/core/phase1-wiring.test.ts 的窗口断言）。
-   * 其余 86 条已按域拆到 src/routes/*.ts，由 buildRoutes 组装。
+   * 其余 87 条已按域拆到 src/routes/*.ts，由 buildRoutes 组装。
    * 注册顺序不影响匹配：命名路由必须互不相同（webServer 契约）。
    */
   const routeEnv: RouteEnvInferred = makeRouteEnv()

@@ -43,6 +43,7 @@ import { createStateWriteLockGuard } from '../state/state-lock.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { writeGuarded } from '../providers/write-guard.ts'
 import type { ExpectedCurrent } from '../providers/write-guard.ts'
+import { invalidateV2WorkdirInspectCache } from '../../workdir/v2-workdir.ts'
 import {
   createRemoteCiphertextProbe,
   decideChannelEncryption,
@@ -636,6 +637,7 @@ const groups = makeSyncV2Groups({
       }
       // BUG-08：PASS 任务先不 complete，等远端清单 CAS 提交成功后再落 done。
       const deferredTaskIds: string[] = []
+      await stack.batch?.beginBatch()
       try {
         const report = await runPending(queue, engine, {
           deferCompletion: (taskId) => deferredTaskIds.push(taskId),
@@ -695,13 +697,16 @@ const groups = makeSyncV2Groups({
           ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
           ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
         })
-        // 收尾顺序（BUG-08）：按组算远端新清单 → 条件写（CAS）→ 成功才落本机基线。
-        // 写失败就不许 `store.write`：否则基线推进了、远端却没接受，下一轮按「远端未改」误判。
+        // 收尾顺序（BUG-08）：按组算远端新清单 → 条件写（CAS）→ 批量提交推送 → 成功才落本机基线。
+        // 写失败或 push 失败就不许 `store.write`：否则基线推进了、远端却没接受，下一轮按「远端未改」误判。
         let casAttempts = 1
         for (const [targetGroupId, entry] of pendingByGroup.entries()) {
           if (entry.wroteRemote && provider.capabilities.has('write')) {
             casAttempts = Math.max(casAttempts, await commitRemoteManifest(targetGroupId, entry))
           }
+        }
+        await stack.batch?.flushBatch()
+        for (const [targetGroupId, entry] of pendingByGroup.entries()) {
           await store.write(targetGroupId, entry.localManifest)
         }
         const withAttempts = casAttempts > 1 ? { manifestCasAttempts: casAttempts } : {}
@@ -715,18 +720,21 @@ const groups = makeSyncV2Groups({
         }
         return { ...report, ...withAttempts, ...withNotices }
       } catch (error) {
+        await stack.batch?.abortBatch().catch(() => undefined)
         // 收尾失败（含 CAS 三次仍冲突）：这些任务绝不能留在 claimed 态，也不能记成成功。
         for (const taskId of deferredTaskIds) {
           await queue.fail(taskId, toTaskError(classifyError(error)))
         }
         throw error
       } finally {
+        await stack.batch?.abortBatch().catch(() => undefined)
         activeLocalChange = undefined
         activeNotices = undefined
         // BUG-10：最后一条任务若失败或被取消且已改写本机，必须在 finally 落 `.done`。
         await commitTaskLedger()
         // 墓碑事实只在「本轮执行前那份观测」有效：留着会被下一轮误当成当前远端。
         activeRemoteTombstones = undefined
+        if (options.gitWorkdir !== undefined) invalidateV2WorkdirInspectCache(options.gitWorkdir)
       }
     },
     observe,

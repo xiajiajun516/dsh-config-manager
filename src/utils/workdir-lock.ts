@@ -299,11 +299,12 @@ export async function withWorkdirLock<T>(
   // 上一个 300 s 的同步后面时，计时从轮到它那一刻才清零，超时上限形同失效（2026-10-27 现场）。
   const started = now();
 
-  // 持锁方身份（SYNC-LOCK-08 A）：scopeDir 由工作副本路径推导 —— 工作副本恒为 `<scopeDir>/work`，
-  // 所以父目录就是该档案的作用域（web → `.../sync`，其它 → `.../sync-profiles/<name>`）。
-  // 不做额外 plumbing：路径关系本身已经是事实。
+  // 持锁方身份（SYNC-LOCK-08 A）：scopeDir 由工作副本路径推导 —— v1 为 `<scopeDir>/work`，
+  // v2 为 `<scopeDir>/v2/work`，剥掉 `work`（以及可选的 `v2`）即得该档案的作用域
+  // （web → `.../sync`，其它 → `.../sync-profiles/<name>`）。不做额外 plumbing：路径关系本身已经是事实。
+  const parentDir = path.dirname(path.resolve(workDir));
   const owner = {
-    scopeDir: path.dirname(path.resolve(workDir)),
+    scopeDir: path.basename(parentDir) === 'v2' ? path.dirname(parentDir) : parentDir,
     op: options.owner?.op ?? null,
     startedAt: new Date(started).toISOString(),
   };
