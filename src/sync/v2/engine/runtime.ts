@@ -22,11 +22,13 @@ import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import type { ManifestV2, SealedBlob, SyncProvider, SyncTask } from '../contracts.ts'
 import type { LandedObjectRecord } from '../coordinator/types.ts'
-import { advanceLocalBaseline } from './landed-baseline.ts'
+import { advanceLocalBaseline, buildRemoteManifest } from './landed-baseline.ts'
+import type { SectionDigest } from './landed-baseline.ts'
 import type { RemoteObservation as OrchestratorObservation } from '../coordinator/safety-gate.ts'
 import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync-group.ts'
 import type { SyncDirection, TriggerSource } from '../coordinator/types.ts'
 import { SyncTransportError } from '../../transport.ts'
+import { classifyError, toTaskError } from '../coordinator/errors.ts'
 import { writeManifestV2 } from '../model/manifest.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
@@ -57,6 +59,9 @@ import type { RunPendingReport } from './runner.ts'
 import type { PersistentTaskQueue } from '../state/task-queue.ts'
 import type { SyncV2HostDiffOptions } from './host-diff.ts'
 import type { LocalBaselineAdvanceInput, RemoteManifestBuildInput } from './landed-baseline.ts'
+
+/** 远端清单 CAS 的最大尝试次数（BUG-08）：首写 + 至多两次「重观测后重算」。 */
+const MANIFEST_CAS_MAX_ATTEMPTS = 3
 
 export interface SyncV2RuntimeOptions {
   readonly syncDir: string
@@ -313,7 +318,7 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     sectionId: SectionId,
     landed: readonly LandedObjectRecord[],
     remoteObservation: OrchestratorObservation | undefined,
-  ): Promise<ManifestV2> {
+  ): Promise<{ manifest: ManifestV2; digest?: SectionDigest; deviceId: string }> {
     // BUG-02：对象真相**只**来自本轮逐对象落地记录。这里的 `local.scan()` 只剩一个用途——
     // 取本分区摘要（hash/objectCount/encrypted）；它产出的 `objects` 一个都不许进基线。
     const after = await local.scan(sectionId)
@@ -332,7 +337,7 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
             sections: {} as ManifestV2['sections'],
           }
         : null)
-    return advanceLocalBaseline({
+    const manifest = advanceLocalBaseline({
       groupId: targetGroupId,
       previous: chainBase,
       landed,
@@ -342,6 +347,8 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       at: nowIso(),
       ...(sectionDigest === undefined ? {} : { sections: { [sectionId]: sectionDigest } }),
     })
+    // 分区摘要一并交出：`buildRemoteManifest` 要用它，避免收尾再扫一次本机（BUG-08）。
+    return { manifest, ...(sectionDigest === undefined ? {} : { digest: sectionDigest }), deviceId }
   }
 
   async function observe(): Promise<OrchestratorObservation> {
@@ -405,10 +412,21 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       })
     },
     async runOnce(runOptions = {}): Promise<RunPendingReport> {
-      const pendingByGroup = new Map<
-        string,
-        { manifest: ManifestV2; wroteRemote: boolean; initialManifestExpected: ExpectedCurrent }
-      >()
+      interface PendingGroup {
+        /** 本机基线（收尾 `store.write` 的那份）。 */
+        localManifest: ManifestV2
+        /** 本轮真正写成功的对象记录；412 重算时**原样复用**，不重建。 */
+        committed: LandedObjectRecord[]
+        /** 执行前的本机基线；只用于墓碑/分区比较，重试期间**不许变**。 */
+        baseline: ManifestV2 | null
+        /** 执行前捕获的远端观测（含 `manifestHash`）；冲突重试时换新，committed 不换。 */
+        observed: OrchestratorObservation | undefined
+        /** 本轮已提交对象的分区摘要。 */
+        sections: ManifestV2['sections']
+        deviceId: string
+        wroteRemote: boolean
+      }
+      const pendingByGroup = new Map<string, PendingGroup>()
       const lastRemoteByTask = new Map<string, OrchestratorObservation>()
       let sawPullRemoteMissing = false
       let sawAnyNonPullOrRemoteOk = false
@@ -427,6 +445,56 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         // 观测没带 hash 时（外部构造的观测）退回对**同一份已捕获对象**重算，仍不是重读。
         const hash = remoteObs.manifestHash ?? hashBytes(writeManifestV2(remoteObs.manifest))
         return { kind: 'hash', hash }
+      }
+
+      /**
+       * 按组提交远端清单（BUG-08）。返回实际尝试次数（供 R4 崩溃注入观测）。
+       *
+       * 收敛点**只有这一处**：`kind === 'conflict'` 且未到上限 ⇒ 重新观测取新期望值，
+       * 用**同一批 committed + 同一份 baseline** 重算清单再试。`baseline` 在重试期间不许变
+       * （它是本机真相，不因远端推进而改）。三次仍冲突就原样抛，绝不降级成无条件写。
+       */
+      const commitRemoteManifest = async (
+        targetGroupId: string,
+        entry: {
+          committed: readonly LandedObjectRecord[]
+          baseline: ManifestV2 | null
+          observed: OrchestratorObservation | undefined
+          sections: ManifestV2['sections']
+          deviceId: string
+        },
+      ): Promise<number> => {
+        let observed = entry.observed
+        for (let attempt = 1; attempt <= MANIFEST_CAS_MAX_ATTEMPTS; attempt += 1) {
+          const expected = await resolveInitialManifestExpected(observed)
+          const next = buildRemoteManifest({
+            groupId: targetGroupId,
+            observed: observed?.status === 'ok' ? observed.manifest : null,
+            baseline: entry.baseline,
+            committed: entry.committed,
+            deviceId: entry.deviceId,
+            providerId: provider.id,
+            capabilitiesUsed: [...provider.capabilities],
+            at: nowIso(),
+            sections: entry.sections,
+          })
+          try {
+            await writeGuarded(provider, manifestKey, writeManifestV2(next), expected)
+            return attempt
+          } catch (error) {
+            const conflict = error instanceof SyncTransportError && error.kind === 'conflict'
+            if (!conflict || attempt === MANIFEST_CAS_MAX_ATTEMPTS) throw error
+            // 重观测：拿新 hash 与新清单，但 committed / baseline 一律不动。
+            const fresh = await observe()
+            if (fresh.status === 'corrupt') throw error
+            observed = fresh
+          }
+        }
+        throw new SyncTransportError(`manifest CAS retries exhausted for group ${targetGroupId}`, {
+          kind: 'conflict',
+          retryable: false,
+          code: 'conflict',
+        })
       }
 
       activeLocalChange = async (event) => {
@@ -456,8 +524,11 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
         })
         currentTaskLedger.records += 1
       }
+      // BUG-08：PASS 任务先不 complete，等远端清单 CAS 提交成功后再落 done。
+      const deferredTaskIds: string[] = []
       try {
         const report = await runPending(queue, engine, {
+          deferCompletion: (taskId) => deferredTaskIds.push(taskId),
           buildRequest: async (task) => {
             currentTaskLedger = undefined
             const req = await buildRequest(task)
@@ -485,20 +556,25 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
             const sectionId = sectionOfTask(task)
             if (sectionId === null) return
             const existingGroup = pendingByGroup.get(task.groupId)
-            const current = existingGroup?.manifest ?? (await store.read(task.groupId))
-            const updated = await computeNextBaseline(
+            const current = existingGroup?.localManifest ?? (await store.read(task.groupId))
+            const computed = await computeNextBaseline(
               current,
               task.groupId,
               sectionId,
               result.landedObjects ?? [],
               remoteObs,
             )
-            const initialManifestExpected =
-              existingGroup?.initialManifestExpected ?? (await resolveInitialManifestExpected(remoteObs))
+            const sections = { ...(existingGroup?.sections ?? {}) } as ManifestV2['sections']
+            if (computed.digest !== undefined) sections[sectionId] = computed.digest
             pendingByGroup.set(task.groupId, {
-              manifest: updated,
+              localManifest: computed.manifest,
+              // BUG-08：同一批落地记录必须原样留到收尾（412 重算要用它，不能拿清单反推）。
+              committed: [...(existingGroup?.committed ?? []), ...(result.landedObjects ?? [])],
+              baseline: existingGroup?.baseline ?? (await store.read(task.groupId)),
+              observed: existingGroup?.observed ?? remoteObs,
+              sections,
+              deviceId: computed.deviceId,
               wroteRemote: (existingGroup?.wroteRemote === true) || result.direction !== 'pull',
-              initialManifestExpected,
             })
           },
           // 绑定「当前任务」的进度通道：执行器回调只会打到当前这条任务上（串行消费）。
@@ -511,17 +587,30 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
           ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
           ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
         })
-        // 收尾顺序：先条件写远端 manifest.json（P0-07：走 writeGuarded 绝不裸写覆盖并发更新），再落本机 baseline
+        // 收尾顺序（BUG-08）：按组算远端新清单 → 条件写（CAS）→ 成功才落本机基线。
+        // 写失败就不许 `store.write`：否则基线推进了、远端却没接受，下一轮按「远端未改」误判。
+        let casAttempts = 1
         for (const [targetGroupId, entry] of pendingByGroup.entries()) {
           if (entry.wroteRemote && provider.capabilities.has('write')) {
-            await writeGuarded(provider, manifestKey, writeManifestV2(entry.manifest), entry.initialManifestExpected)
+            casAttempts = Math.max(casAttempts, await commitRemoteManifest(targetGroupId, entry))
           }
-          await store.write(targetGroupId, entry.manifest)
+          await store.write(targetGroupId, entry.localManifest)
+        }
+        const withAttempts = casAttempts > 1 ? { manifestCasAttempts: casAttempts } : {}
+        // 清单已提交成功，才把本轮 PASS 的任务落 done（BUG-08 的提交闭环）。
+        for (const taskId of deferredTaskIds) {
+          await queue.complete(taskId)
         }
         if (sawPullRemoteMissing && !sawAnyNonPullOrRemoteOk && report.failed === 0 && report.retried === 0) {
-          return { ...report, remoteMissing: true }
+          return { ...report, remoteMissing: true, ...withAttempts }
         }
-        return report
+        return { ...report, ...withAttempts }
+      } catch (error) {
+        // 收尾失败（含 CAS 三次仍冲突）：这些任务绝不能留在 claimed 态，也不能记成成功。
+        for (const taskId of deferredTaskIds) {
+          await queue.fail(taskId, toTaskError(classifyError(error)))
+        }
+        throw error
       } finally {
         activeLocalChange = undefined
       }

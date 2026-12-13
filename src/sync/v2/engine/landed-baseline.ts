@@ -34,7 +34,7 @@ import type {
   ProviderCapability,
 } from '../contracts.ts';
 import type { LandedObjectRecord } from '../coordinator/types.ts';
-import { enforceTombstoneLimit, validateManifestV2 } from '../model/manifest.ts';
+import { enforceTombstoneLimit, tombstoneWatermarkOf, validateManifestV2 } from '../model/manifest.ts';
 
 /** 分区摘要（`ManifestV2.sections` 的值；构造清单时原样带上）。 */
 export interface SectionDigest {
@@ -200,10 +200,85 @@ export function advanceLocalBaseline(input: LocalBaselineAdvanceInput): Manifest
 /**
  * 执行前捕获的远端清单 + 本轮已提交对象 ⇒ 待 CAS 提交的远端新清单。
  *
- * 空壳（R1-0）：实现由 BUG-07 / BUG-08 接手。
+ * 规则只有四条，objects **只**由 `observed` 与 `committed` 派生（本机基线一条都不抄）：
+ * 1. `skipped`：没写远端 ⇒ 清单不动。
+ * 2. `remoteHash !== null`：远端确实有这个内容 ⇒ 写进 objects，并撤销同名旧墓碑。
+ * 3. `remoteHash === null` 且该路径在 `observed`/`baseline` 里出现过 ⇒ 从 objects 移除并落墓碑。
+ * 4. `remoteHash === null` 且两侧都没见过 ⇒ 只保证不在 objects 里，不凭空造墓碑。
+ *
+ * `generation` 在**远端自己的代次链**上推进（`observed.generation + 1`），
+ * 不用本机基线的代次：两者是不同设备的代次，混用会把对端的链读断。
  */
-export function buildRemoteManifest(_input: RemoteManifestBuildInput): ManifestV2 {
-  return notFrozenYet('buildRemoteManifest', 'BUG-07 / BUG-08');
+export function buildRemoteManifest(input: RemoteManifestBuildInput): ManifestV2 {
+  const observed = input.observed;
+  const generation = (observed?.generation ?? 0) + 1;
+  const objects: Record<ObjectPath, ObjectEntry> = { ...(observed?.objects ?? {}) };
+  const tombstones: ManifestV2['tombstones'] = { ...(observed?.tombstones ?? {}) };
+
+  for (const record of input.committed) {
+    if (record.action === 'skipped') continue;
+
+    if (record.remoteHash === null) {
+      const known =
+        observed?.objects[record.path] !== undefined || input.baseline?.objects[record.path] !== undefined;
+      delete objects[record.path];
+      if (known) {
+        tombstones[record.path] = { at: input.at, deviceId: input.deviceId, generation };
+      }
+      continue;
+    }
+
+    if (record.size === undefined || record.kind === undefined) {
+      throw new SyncTransportError(
+        `committed object ${record.path} carries no manifest shape (size/kind)`,
+        { kind: 'protocol', retryable: false, code: 'landed-object-shape-missing' },
+      );
+    }
+    objects[record.path] = {
+      path: record.path,
+      hash: record.remoteHash,
+      size: record.size,
+      kind: record.kind,
+      ...(record.mode === undefined ? {} : { mode: record.mode }),
+      ...(record.mtimeMs === undefined ? {} : { mtimeMs: record.mtimeMs }),
+    };
+    // 路径重新出现 ⇒ 撤销旧墓碑
+    delete tombstones[record.path];
+  }
+
+  const sections = { ...(observed?.sections ?? {}) } as ManifestV2['sections'];
+  for (const [sectionId, digest] of Object.entries(input.sections)) {
+    if (digest !== undefined) sections[sectionId as SectionId] = digest;
+  }
+
+  const capabilities = new Set<ProviderCapability>([
+    ...(observed?.capabilitiesUsed ?? []),
+    ...input.capabilitiesUsed,
+  ]);
+
+  // 水位只由 `enforceTombstoneLimit` 算（它知道到底丢了哪几条）；调用方给的是**下界提示**，
+  // 取两者较大值，绝不回落到 0 去赦免真复活。
+  const previousFloor = Math.max(
+    tombstoneWatermarkOf(observed),
+    input.minTombstoneGeneration ?? 0,
+  );
+  const limited = enforceTombstoneLimit(tombstones, undefined, previousFloor);
+
+  return validateManifestV2({
+    schema: MANIFEST_V2_SCHEMA,
+    schemaVersion: MANIFEST_V2_VERSION,
+    groupId: input.groupId,
+    generation,
+    parentGeneration: observed?.generation ?? null,
+    createdAt: input.at,
+    deviceId: input.deviceId,
+    providerId: input.providerId,
+    objects,
+    tombstones: limited.kept,
+    sections,
+    capabilitiesUsed: [...capabilities],
+    minTombstoneGeneration: limited.minTombstoneGeneration,
+  });
 }
 
 /**

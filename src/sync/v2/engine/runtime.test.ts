@@ -28,7 +28,7 @@ import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import { SyncTransportError } from '../../transport.ts'
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
-import { writeManifestV2 } from '../model/manifest.ts'
+import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeOptions } from './runtime.ts'
 import type { LocalSectionSource } from './executor.ts'
@@ -402,6 +402,131 @@ test('i) BUG-07：收尾 CAS 用执行前捕获的 hash，执行期间远端被�
       writeManifestV2(concurrent),
       '并发推进的远端清单不得被静默覆盖',
     )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('j) BUG-08：CAS 冲突一次后重观测重算成功（attempts=2），新清单建在新观测上', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-cas-'))
+  const observedA = emptyRemoteManifest()
+  const concurrentB: ManifestV2 = {
+    ...emptyRemoteManifest(),
+    generation: 9,
+    parentGeneration: 8,
+    createdAt: '2026-12-05T00:00:00.000Z',
+  }
+  let hooked: FakeProvider | undefined
+  hooked = fakeProvider({
+    afterWrite: (key) => {
+      if (key === 'manifest.json') return
+      // 执行期间另一台设备推进远端：收尾第一次 CAS 必然对不上。
+      hooked?.seed('manifest.json', writeManifestV2(concurrentB))
+    },
+  })
+  const provider = hooked
+  const readRemote = (): Awaited<ReturnType<CapabilityAwareObserver['observe']>> => {
+    const bytes = provider.peek('manifest.json')
+    if (bytes === undefined) return { status: 'missing' }
+    const parsed = readManifestV2(bytes)
+    return parsed.kind === 'ok' ? { status: 'ok', manifest: parsed.manifest } : { status: 'corrupt', reason: 'unparsable' }
+  }
+  try {
+    provider.seed('manifest.json', writeManifestV2(observedA))
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => fakeObserver(async () => readRemote()),
+      local: localSource(),
+    })
+    await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 1)
+    assert.equal(report.manifestCasAttempts, 2, '一次冲突后必须重观测重算再试，且把尝试次数报出来')
+
+    const finalBytes = provider.peek('manifest.json')
+    assert.ok(finalBytes !== undefined)
+    const parsedFinal = readManifestV2(finalBytes)
+    assert.equal(parsedFinal.kind, 'ok')
+    if (parsedFinal.kind === 'ok') {
+      assert.equal(
+        parsedFinal.manifest.parentGeneration,
+        9,
+        '新清单必须建在**重观测**到的远端代次上（用旧观测重算会把别人的提交抹掉）',
+      )
+      assert.ok(
+        parsedFinal.manifest.objects['settings/a.json'] !== undefined,
+        '同一批 committed 必须原样进新清单',
+      )
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('k) BUG-08：连续 3 次 CAS 冲突 ⇒ 抛 CONFLICT，远端/基线/队列三者都不许被写成成功', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-cas-fail-'))
+  const base = fakeProvider()
+  let bump = 0
+  // 每次读清单都先换一份新的：CAS 永远对不上，逼出「三次仍冲突」这条分支。
+  const provider: FakeProvider = {
+    ...base,
+    async read(ref: RemoteObjectRef): Promise<Uint8Array> {
+      if (ref.key === 'manifest.json') {
+        bump += 1
+        base.seed(
+          'manifest.json',
+          writeManifestV2({
+            ...emptyRemoteManifest(),
+            generation: 10 + bump,
+            parentGeneration: 9 + bump,
+            createdAt: '2026-12-06T00:00:00.000Z',
+          }),
+        )
+      }
+      return await base.read(ref)
+    },
+  }
+  const readRemote = (): Awaited<ReturnType<CapabilityAwareObserver['observe']>> => {
+    const bytes = provider.peek('manifest.json')
+    if (bytes === undefined) return { status: 'missing' }
+    const parsed = readManifestV2(bytes)
+    return parsed.kind === 'ok' ? { status: 'ok', manifest: parsed.manifest } : { status: 'corrupt', reason: 'unparsable' }
+  }
+  try {
+    provider.seed('manifest.json', writeManifestV2(emptyRemoteManifest()))
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => fakeObserver(async () => readRemote()),
+      local: localSource(),
+    })
+    const [task] = await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    assert.ok(task !== undefined)
+
+    await assert.rejects(
+      () => runtime.runOnce(),
+      (error: unknown) => {
+        assert.ok(error instanceof SyncTransportError)
+        assert.equal(error.kind, 'conflict', '三次仍冲突必须如实报冲突')
+        return true
+      },
+    )
+
+    assert.equal(provider.writes(), 1, '只写过对象；清单三次都没写成功，不许留下第四次无条件写')
+    assert.equal(await runtime.baseline(), null, '远端没接受 ⇒ 本机基线不许推进（否则下一轮按「远端未改」误判）')
+    const after = await runtime.queue.get(task.id)
+    assert.notEqual(after?.state, 'succeeded', '清单没提交成功，任务不许记成成功')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
