@@ -356,3 +356,250 @@ test('mergeBytesThreeWay: 文本冲突 → ok=false 且 kind 如实为 text', ()
   assert.equal(r.kind, 'text');
   assert.equal(r.conflicts[0]!.path, 'line 2');
 });
+
+// ---------------------------------------------------------------------------
+// BUG-03：重叠 hunk 必须在 [start, end) 上重建「未改动的基线行」再比对
+// 报告 final-audit-report.md BUG-03 / PROBE-02；不变量 INV-01「零静默丢失」。
+// ---------------------------------------------------------------------------
+
+test('mergeTextThreeWay[BUG-03] PROBE-02: 本地保留基线 B、远端删除 B → 必报冲突，不得收敛成 "X\\n"', () => {
+  const r = mergeTextThreeWay('A\nB\n', 'X\nB\n', 'X\n');
+  assert.equal(r.ok, false, '静默收敛成 "X\\n" 会删掉本地仍保留的基线行 B（P0 数据丢失）');
+  assert.equal(r.kind, 'text');
+  assert.equal(r.merged, undefined, '冲突绝不返回半成品');
+  assert.equal(r.conflicts.length, 1);
+  assert.equal(r.conflicts[0]!.reason, 'overlap');
+  assert.equal(r.conflicts[0]!.path, 'line 1-2');
+  assert.equal(r.conflicts[0]!.ancestor, 'A\nB');
+  assert.equal(r.conflicts[0]!.local, 'X\nB', '冲突内容必须包含本地保留的基线行 B');
+  assert.equal(r.conflicts[0]!.remote, 'X');
+});
+
+test('mergeTextThreeWay[BUG-03]: 重叠簇内双侧各保留一条基线行 → 两侧片段都完整重建后报冲突', () => {
+  const r = mergeTextThreeWay('A\nB\nC\n', 'X\nB\nC\n', 'X\nC\n');
+  assert.equal(r.ok, false);
+  assert.equal(r.conflicts.length, 1);
+  assert.equal(r.conflicts[0]!.path, 'line 1-2');
+  assert.equal(r.conflicts[0]!.ancestor, 'A\nB');
+  assert.equal(r.conflicts[0]!.local, 'X\nB');
+  assert.equal(r.conflicts[0]!.remote, 'X');
+});
+
+test('mergeTextThreeWay[BUG-03]: 双侧重叠且结果逐字相同（含保留行）→ 仍收敛，不误报', () => {
+  assert.equal(mergedOrThrow(mergeTextThreeWay('A\nB\n', 'X\nB\n', 'X\nB\n')), 'X\nB\n');
+});
+
+test('mergeTextThreeWay[BUG-03]: 一侧删除中间行、另一侧改其后行（不重叠）→ 删除与改动都生效，不误报', () => {
+  assert.equal(mergedOrThrow(mergeTextThreeWay('a\nb\nc\n', 'a\nb\nC\n', 'a\nc\n')), 'a\nC\n');
+});
+
+test('mergeTextThreeWay[BUG-03]: 一侧在边界纯插入、另一侧替换该行 → 不误报，插入在前替换在后', () => {
+  assert.equal(mergedOrThrow(mergeTextThreeWay('A\nB\n', 'A\nX\nB\n', 'A\nY\n')), 'A\nX\nY\n');
+});
+
+test('mergeTextThreeWay[BUG-03]: CRLF 下同形状重叠 → 同样报冲突，且冲突片段含保留行', () => {
+  const r = mergeTextThreeWay('A\r\nB\r\n', 'X\r\nB\r\n', 'X\r\n');
+  assert.equal(r.ok, false);
+  assert.equal(r.conflicts.length, 1);
+  assert.equal(r.conflicts[0]!.path, 'line 1-2');
+  assert.equal(r.conflicts[0]!.local, 'X\nB', '冲突片段只比内容、不比行尾：本地仍保留着 B');
+  assert.equal(r.conflicts[0]!.remote, 'X');
+});
+
+test('mergeTextThreeWay[BUG-03]: CRLF 下重叠簇两侧逐字相同 → 收敛且行尾仍是 CRLF', () => {
+  assert.equal(mergedOrThrow(mergeTextThreeWay('A\r\nB\r\n', 'X\r\nB\r\n', 'X\r\nB\r\n')), 'X\r\nB\r\n');
+});
+
+// --- 生成式属性测试（PBT）：按「编辑脚本」造用例，用独立 oracle 推期望 ----------
+
+/** 确定性 PRNG（mulberry32）：同种子必然复现同一组用例，失败可原样重跑。 */
+function makeRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 单侧编辑脚本：`replace` 的值 null = 删除该基线行；`insertionPoint` 为该侧至多一处纯插入点。 */
+interface EditScript {
+  replace: Map<number, string | null>;
+  insertionPoint: number | null;
+  insertionToken: string;
+}
+
+/** 行数组 → 文本（空数组 = 空文件，绝不产出孤立的 '\n'）。 */
+function linesToText(lines: string[]): string {
+  return lines.length === 0 ? '' : lines.join('\n') + '\n';
+}
+
+/** 按脚本产出该侧的行数组（纯插入点在该基线行之前）。 */
+function applyScript(base: string[], script: EditScript): string[] {
+  const out: string[] = [];
+  for (let p = 0; p <= base.length; p++) {
+    if (script.insertionPoint === p) out.push(script.insertionToken);
+    if (p === base.length) break;
+    const replacement = script.replace.get(p);
+    if (replacement === null) continue;
+    out.push(replacement ?? base[p]!);
+  }
+  return out;
+}
+
+/** 该侧 hunk 区间：连续被改的基线行并成一个 [start, end)，纯插入是退化区间 [p, p)。 */
+function scriptHunks(script: EditScript): { start: number; end: number }[] {
+  const hunks: { start: number; end: number }[] = [];
+  for (const index of [...script.replace.keys()].sort((a, b) => a - b)) {
+    const last = hunks[hunks.length - 1];
+    if (last !== undefined && last.end === index) last.end = index + 1;
+    else hunks.push({ start: index, end: index + 1 });
+  }
+  if (script.insertionPoint !== null) hunks.push({ start: script.insertionPoint, end: script.insertionPoint });
+  hunks.sort((a, b) => a.start - b.start || a.end - b.end);
+  return hunks;
+}
+
+/** 在 [start, end) 上按脚本重建该侧片段：未改动的基线行原样保留（独立于实现）。 */
+function scriptSpan(base: string[], script: EditScript, start: number, end: number): string[] {
+  const out: string[] = [];
+  const insert = script.insertionPoint;
+  const insertInside =
+    insert !== null && insert >= start && (insert < end || (start === end && insert === start));
+  for (let p = start; p <= end; p++) {
+    if (insertInside && insert === p) out.push(script.insertionToken);
+    if (p === end) break;
+    const replacement = script.replace.get(p);
+    if (replacement === null) continue;
+    out.push(replacement ?? base[p]!);
+  }
+  return out;
+}
+
+interface OracleResult {
+  ok: boolean;
+  merged: string;
+  /** 重叠簇内「一侧保留、另一侧改/删」的基线行数（> 0 即 BUG-03 的触发形状）。 */
+  retainedVsTouched: number;
+}
+
+/** 独立 oracle：只用编辑脚本推期望，不借用实现里的 diff / hunk 逻辑。 */
+function oracleMerge(base: string[], local: EditScript, remote: EditScript): OracleResult {
+  const all = [
+    ...scriptHunks(local).map((hunk) => ({ ...hunk, side: 'L' as const })),
+    ...scriptHunks(remote).map((hunk) => ({ ...hunk, side: 'R' as const })),
+  ].sort((a, b) => a.start - b.start || a.end - b.end);
+  // 区间按半开 [start, end) 求交并簇；同一位置的纯插入（退化区间）必须并成一簇。
+  const clusters: { start: number; end: number; sides: Set<'L' | 'R'> }[] = [];
+  for (const hunk of all) {
+    const last = clusters[clusters.length - 1];
+    if (last === undefined) {
+      clusters.push({ start: hunk.start, end: hunk.end, sides: new Set([hunk.side]) });
+      continue;
+    }
+    const degenerateSamePoint = last.start === last.end && hunk.start === hunk.end && hunk.start === last.start;
+    if (hunk.start < last.end || degenerateSamePoint) {
+      last.end = Math.max(last.end, hunk.end);
+      last.sides.add(hunk.side);
+      continue;
+    }
+    clusters.push({ start: hunk.start, end: hunk.end, sides: new Set([hunk.side]) });
+  }
+  let retainedVsTouched = 0;
+  let ok = true;
+  for (const cluster of clusters) {
+    // 只有一侧在这片动过 → 直接采纳该侧（等价于既有「仅单侧改动 → 该侧胜出」），谈不上冲突。
+    if (cluster.sides.size < 2) continue;
+    const left = scriptSpan(base, local, cluster.start, cluster.end).join('\n');
+    const right = scriptSpan(base, remote, cluster.start, cluster.end).join('\n');
+    if (left !== right) ok = false;
+    for (let k = cluster.start; k < cluster.end; k++) {
+      if (local.replace.has(k) !== remote.replace.has(k)) retainedVsTouched += 1;
+    }
+  }
+  if (!ok) return { ok: false, merged: '', retainedVsTouched };
+  const out: string[] = [];
+  for (let p = 0; p <= base.length; p++) {
+    if (local.insertionPoint === p) out.push(local.insertionToken);
+    if (remote.insertionPoint === p) out.push(remote.insertionToken);
+    if (p === base.length) break;
+    const l = local.replace.get(p);
+    const r = remote.replace.get(p);
+    if (l === null || r === null) continue;
+    out.push(l ?? r ?? base[p]!);
+  }
+  return { ok: true, merged: linesToText(out), retainedVsTouched };
+}
+
+test('mergeTextThreeWay[BUG-03] PBT: 300 组随机三方行级输入，绝不静默丢弃任一侧保留的基线行', () => {
+  const seed = 20261213;
+  const iterations = 300;
+  const rnd = makeRng(seed);
+  const pick = (n: number): number => Math.floor(rnd() * n);
+  let retainedOverlapCases = 0;
+  let conflictCases = 0;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    const lineCount = 1 + pick(5);
+    const base = Array.from({ length: lineCount }, (_, k) => 'b' + k);
+    const makeScript = (side: 'L' | 'R'): EditScript => {
+      const replace = new Map<number, string | null>();
+      for (let k = 0; k < lineCount; k++) {
+        if (rnd() < 0.4) replace.set(k, rnd() < 0.6 ? side + k : null);
+      }
+      let insertionPoint: number | null = null;
+      if (rnd() < 0.4) {
+        const candidate = pick(lineCount + 1);
+        // 消歧：紧贴本侧被删行的插入与「把该行替换成插入内容」文本等价，行级 diff 无从区分，
+        // 因此只允许插在本侧未被改动的行段之间，让 oracle 的读法唯一。
+        if (!replace.has(candidate) && !replace.has(candidate - 1)) insertionPoint = candidate;
+      }
+      return { replace, insertionPoint, insertionToken: side + 'ins' };
+    };
+    const localScript = makeScript('L');
+    const remoteScript = makeScript('R');
+    const baseText = linesToText(base);
+    const localText = linesToText(applyScript(base, localScript));
+    const remoteText = linesToText(applyScript(base, remoteScript));
+    const label =
+      `seed=${seed} iter=${iter} base=${JSON.stringify(baseText)} ` +
+      `local=${JSON.stringify(localText)} remote=${JSON.stringify(remoteText)}`;
+
+    const expected = oracleMerge(base, localScript, remoteScript);
+    const actual = mergeTextThreeWay(baseText, localText, remoteText);
+
+    assert.equal(actual.ok, expected.ok, 'ok 判定与独立 oracle 不一致：' + label);
+    if (expected.ok) {
+      assert.equal(actual.merged, expected.merged, '合并结果与独立 oracle 不一致：' + label);
+      const mergedLines = expected.merged === '' ? [] : expected.merged.slice(0, -1).split('\n');
+      for (let k = 0; k < lineCount; k++) {
+        if (localScript.replace.has(k) || remoteScript.replace.has(k)) continue;
+        assert.equal(
+          mergedLines.filter((line) => line === base[k]).length,
+          1,
+          '两侧都没动过的基线行 ' + base[k] + ' 必须原样且只出现一次：' + label,
+        );
+      }
+    } else {
+      conflictCases += 1;
+      assert.equal(actual.merged, undefined, '冲突时不得返回半成品：' + label);
+      assert.ok(actual.conflicts.length > 0, '冲突必须有定位：' + label);
+    }
+    if (expected.retainedVsTouched > 0) {
+      retainedOverlapCases += 1;
+      assert.equal(
+        actual.ok,
+        false,
+        '重叠簇内一侧保留、另一侧改/删同一条基线行 → 必须报冲突：' + label,
+      );
+    }
+  }
+
+  assert.ok(
+    retainedOverlapCases >= 10,
+    'PBT 必须真的覆盖到「重叠簇内单侧保留基线行」（BUG-03 触发形状），实际 ' + retainedOverlapCases + ' 组',
+  );
+  assert.ok(conflictCases >= 10, 'PBT 必须真的产出冲突用例，实际 ' + conflictCases + ' 组');
+});
