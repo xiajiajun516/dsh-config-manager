@@ -19,10 +19,11 @@ test('打包态：由 in-flight 驱动，且只有它出现在页面上', () => 
   assert.match(VIEW, /t\('foreign\.packing\.title'\)/, '标题走字典键')
 })
 
-test('打包态：不定态进度、不编百分比、不写占位文件名、不给假取消', () => {
+test('打包态：接入真实进度事件（无事件时退化不定态）、不编百分比、不写占位文件名、不给假取消', () => {
   const block = VIEW.slice(VIEW.indexOf('{importing && ('), VIEW.indexOf('foreign.packing.hint'))
   assert.ok(block.length > 0, '定位到打包块')
-  assert.match(block, /<ProgressBar event=\{null\} active t=\{uiT\} \/>/, '必须是 event=null + active（不定态）')
+  assert.match(VIEW, /useOperationProgress\(api,\s*'foreign-import',\s*importing\)/, '必须订阅宿主真实 foreign-import 进度流')
+  assert.match(block, /<ProgressBar event=\{packProgress\} active t=\{uiT\} \/>/, '必须由真实 packProgress 驱动（无事件时退化不定态）')
   assert.doesNotMatch(block, /%/, '块内不得出现百分比')
   assert.doesNotMatch(block, /\.zip/, '产包前不得写占位文件名（真名等产包返回才知道）')
   assert.doesNotMatch(block, /t\('common\.cancel'\)|<Button[^>]*onClick=\{handleRefresh\}/, '不给「取消」：宿主没有中止能力')

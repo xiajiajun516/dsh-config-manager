@@ -30,6 +30,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- **Sync v1 → v2 后台主动迁移闭环**：检测到非 Gist 通道存在 v1 同步状态但尚未完成 v2 迁移时，插件在后台自动执行三段式迁移（将本机 v1 状态安全转化且完整保留原 v1 文件；若远端 v2 尚为空则自动完成首轮批量推送对齐，若他机已迁则不覆盖并交给正常 v2 合并），完成后自动刷新同步页概览，异常或受阻时显式提示并提供受控归档重建出口。
+  **Automatic background v1 → v2 migration**: when a non-Gist channel has legacy v1 sync state not yet migrated to v2, the plugin automatically runs a three-phase migration in the background (converting local v1 state while preserving original v1 files intact, bootstrapping the remote v2 store with a single batch push when empty, or yielding to normal v2 merge without overwriting if another device has already migrated), refreshing the Sync overview on completion and surfacing explicit errors with archived reset recovery if blocked.
+
 - **同步、档案、外部导入与环境维护操作全面补齐在途进度条**：Sync v2 同步与推送在对象数较少时也会按时间节流实时推进确定态进度条，推送与重试未落地分区现均展示统一活动条与取消入口；配置档案复制、从其它 Agent 打包导入、磁盘空间清理与批量会话修复均接入真实确定态进度条并同步至「运行中」面板，档案启停/改名/删除、布局归位与回滚操作在执行期间均展示清晰的在途进度反馈。
   **Progress bars across Sync, Profiles, Foreign Import, and Environment operations**: Sync v2 pulls and pushes now time-throttle progress flushes so determinate progress updates even on small sections, while pushes and unlanded retries display the unified activity bar with cancellation; profile duplication, foreign-agent bundle packing, disk space cleanup, and batch session repair now report real determinate progress both inline and in the Running panel, and profile lifecycle, layout repair, and rollback actions display clear in-flight progress feedback.
 
@@ -87,6 +90,18 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **A restore that fails midway no longer leaves half-new, half-old state (off by default)**: once enabled, payloads are staged and verified before commit and any mid-area failure rolls that area back cleanly, at the cost of temporarily using up to double disk space for the restored files.
 
 ### 🔧 变更 · Changed
+
+- **Git 工作副本自检与自救重建默认对齐 Sync v2**：`GET /sync/status` 的工作副本状态自检、锁占提示与 `POST /sync/workdir/reset`（`relink` / `adopt` / `reclone`）现默认面向 `<syncDir>/v2/work` 与 `dsh-sync-v2` 隔离分支，更换仓库地址后可直接更新或重建 v2 工作副本，首屏不再触碰或争抢旧版 `<syncDir>/work` 锁。
+  **Git working copy inspection and reset now target Sync v2 by default**: `GET /sync/status` working-copy diagnostics, lock reporting, and `POST /sync/workdir/reset` (`relink` / `adopt` / `reclone`) now operate on `<syncDir>/v2/work` and the isolated `dsh-sync-v2` branch by default, so changing repository URLs directly repairs the active v2 working copy without touching or locking legacy `<syncDir>/work` on initial load.
+
+- **自动同步与重试默认统一走 Sync v2**：宿主后台自动同步调度器（定时轮次、文件实时监听、手动「重试未落地」）在非 Gist 通道下默认驱动 Sync v2 双向同步，严格仅放行自动同步档分区（绝不悄悄同步会话、工作区或插件数据），并复用 SAFE MODE 守卫与运行中心进度展示；Gist 通道保留 v1 兜底。
+  **Auto-sync and unlanded retries now default to Sync v2**: the background auto-sync scheduler (scheduled timers, realtime file watching, and manual retry runs) now drives Sync v2 bidirectional runs by default on all non-Gist channels, strictly restricting to auto-allowed sections (never silently syncing manual-only sections such as sessions, workspaces, or plugin data) while preserving SAFE MODE guards and Running panel integration; Gist keeps the v1 fallback.
+
+- **同步页日常读写操作（推送预览、确认推送、从远端合并）默认统一走 Sync v2**：除暂不支持对象观测的 Gist 通道和显式选择历史 v1 快照外，推送预览直接复用 Sync v2 差异口径（与顶部「同步概览」待推数完全一致），确认推送直接写入 Sync v2 而不再重复执行 v1 快照推送，加密通道合并亦默认走 Sync v2；首屏不再自动拉取 v1 远端快照列表，改为在打开「回到某一版」或手动刷新时按需加载。
+  **Sync page push preview, push execution, and merge now default to Sync v2**: for all channels except Gist and explicit legacy snapshot restores, push preview now projects directly from Sync v2 diff (matching the top overview pending count), push execution runs Sync v2 directly without duplicating a v1 snapshot push, and encrypted channels also merge via Sync v2 by default; v1 remote snapshot lists are now loaded on demand instead of on initial page load.
+
+- **可后台执行的确认弹窗改为点击确认后立即关闭并转入后台运行**：产物库（快照恢复、删除快照/备份文件）、同步页（推送确认、重置工作副本、Sync v2 单对象恢复与精确撤销）、环境档案（复制/重命名/删除档案）及环境健康（事故恢复执行/放弃、回滚点回退/清理/删除）的确认弹窗在点击确认后不再锁住界面，立即关闭并提示可在「运行中」查看进度，完成后通过通知反馈结果。
+  **Background-capable confirmation dialogs now close immediately and run in the background**: confirmation modals across Library (snapshot restore, snapshot/backup deletion), Sync (push confirm, working copy reset, Sync v2 object restore and precise undo), Environment Profiles (duplicate/rename/delete), and Environment Health (recovery execute/dismiss, rollback rewind/cleanup/delete) now close right on confirm instead of blocking the UI, notify that progress is visible in the Running panel, and report completion via toast.
 
 - **导出内容选择器加载态改为分区节点行内展示**：展开未读分区（如历史会话或插件数据区域）拉取条目清单时，不再用半透明模糊遮罩盖住整个弹窗，改为在对应展开节点的树形子行内就地显示加载旋转指示器（与定时备份选择器的行内加载样式一致），读取期间仍可顺畅浏览与勾选其他分区。
   **Inline node-level loading spinner in the export content picker**: expanding an unread section (such as Sessions or plugin data areas) no longer blurs and blocks the whole modal with an overlay; instead it renders an inline spinner row inside the expanded tree node (matching the scheduled backup picker), keeping other sections browsable and selectable while loading.
@@ -182,6 +197,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Large objects are no longer capped at 64 MiB**: on a Sync v2 channel anything above 16 MiB is uploaded in chunks so a huge attachment is never buffered whole; on the older channel an object above 64 MiB is still refused right away with the actual size.
 
 ### 🐛 修复 · Fixed
+
+- **Git 通道同步页不再报「差异读不出」、不再卡在「等占用结束」，且推送后待推计数正常归零**：首次打开 Git 通道同步页时自动初始化独立的 v2 工作副本并同步远端地址与私有仓库认证，差异概览正常加载；Git v2 推送现将整轮对象与清单合并为单次提交与单次推送（推送失败整体回滚），并移除推送时因历史加密密码槽位静默跳过 v2 的拦截，避免推送后仍显示大量待推；同时消除页面加载时的自撞锁，并在遇到短暂占锁时自动轮询恢复。
+  **Git Sync page no longer fails with unreadable diff, gets stuck waiting for lock, or leaves pending push counts after pushing**: opening the Sync page with a Git channel now initializes the isolated v2 working copy with the configured remote URL and private-repo authentication; Git v2 pushes now batch all objects and the manifest into a single commit and single push (rolling back cleanly on failure) and no longer silently skip v2 when a legacy encryption password slot exists; page load also serializes local inspection ahead of snapshot listing and automatically polls to clear transient lock waits.
 
 - **远端已有密文时不再往里传明文**：密码被清空，或换了机器没把加密凭据一起迁移过来时，同步不再把它当成「未配置加密」照常明文上传，而是在任何远端写入之前就拒绝，并在任务里留下可判别的错误码 `remote-ciphertext-without-password`；远端本来就没有密文的明文通道照旧工作。
   **Sync no longer pushes plaintext into a remote that already holds ciphertext**: when the password was cleared, or a new machine arrived without the encryption credential, sync no longer treats the channel as unencrypted and uploads plaintext — it refuses before any remote write and reports the distinguishable error code `remote-ciphertext-without-password`, while a plaintext channel whose remote holds no ciphertext keeps working as before.
