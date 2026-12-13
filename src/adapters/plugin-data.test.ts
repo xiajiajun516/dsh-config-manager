@@ -149,6 +149,9 @@ test('单元 = 区域：单元 id 就是区域路径，且预览与导出的体�
     'pluginData:.mnemon/runtime',
   ]);
   assert.equal(units.find((u) => u.id === 'pluginData:.mnemon/runtime')?.fileCount, 1);
+  assert.equal(units.find((u) => u.id === 'pluginData:.mnemon/runtime')?.group, 'dsh-mnemon');
+  assert.equal(units.find((u) => u.id === 'pluginData:.mnemon/data')?.group, 'dsh-mnemon');
+  assert.equal(units.find((u) => u.id === 'pluginData:.dsh-wallpaper-engine')?.group, 'dsh-plugin-wallpaper-engine');
 
   const preview = await adapter.preview(ctx, { includeSecrets: false });
   assert.deepEqual(preview.items, units, '预览单元必须与导出单元逐项一致');

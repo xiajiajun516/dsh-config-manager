@@ -73,6 +73,11 @@ export interface SyncSelection {
    * 与 `sessionsInclude` 的差别：那个由用户逐次同步时点名，本字段是**长期勾选面**，由同步设置页维护。
    */
   pluginDataInclude?: string[];
+  /**
+   * 插件资产分区（pluginAssets）同步的区域白名单，键形 `pluginAssets:<relPath>`（与备份的
+   * `includeItems.pluginAssets` 同形、独立副本；三态语义与 `pluginDataInclude` 完全一致）。
+   */
+  pluginAssetsInclude?: string[];
   /** 手动推送默认加密快照（开关持久化；密码本体存 DSH credentials，见 sync/selection 路由） */
   encrypt: boolean;
   /** 手动推送默认导出真实凭据值（安全：必须同时 encrypt；自动同步恒 false） */
@@ -134,6 +139,7 @@ export const DEFAULT_SYNC_SESSIONS_LIMIT = 5;
  * 绝不另起一套命名 —— 两套键形意味着「备份里勾的」与「同步里勾的」永远对不上。
  */
 export const PLUGIN_DATA_UNIT_PREFIX = 'pluginData:';
+export const PLUGIN_ASSETS_UNIT_PREFIX = 'pluginAssets:';
 
 /** sessionsLimit 归一化：非整数 / 缺失 / 负数 → 默认值；超大 → 上限钳制。 */
 export function normalizeSessionsLimit(value: unknown): number {
@@ -217,6 +223,32 @@ export function seedPluginDataIncludeFromBackup(
   return { ...sel, pluginDataInclude: normalizePluginDataInclude(backupItems ?? []) };
 }
 
+/** pluginAssets 区域白名单归一化：只留 `pluginAssets:<relPath>` 键形，去重保序，上限 5000。 */
+export function normalizePluginAssetsInclude(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    if (!item.startsWith(PLUGIN_ASSETS_UNIT_PREFIX)) continue;
+    if (item.length === PLUGIN_ASSETS_UNIT_PREFIX.length) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= 5000) break;
+  }
+  return out;
+}
+
+/** 首次启用 pluginAssets 时从定时备份的 `includeItems.pluginAssets` 复制一次。 */
+export function seedPluginAssetsIncludeFromBackup(
+  sel: SyncSelection,
+  backupItems: readonly string[] | undefined,
+): SyncSelection {
+  if (sel.pluginAssetsInclude !== undefined) return sel;
+  return { ...sel, pluginAssetsInclude: normalizePluginAssetsInclude(backupItems ?? []) };
+}
+
 /**
  * 生效的同步分区范围：
  * - mode='advanced' 且 sections 非空 → sections（自定义导出）；
@@ -242,6 +274,9 @@ function parseChannelSelection(obj: Record<string, unknown>): SyncSelection {
   // 只在键真的是数组时才落值，缺键保持 undefined（否则「首启从备份复制一次」永远不会发生）。
   if (Array.isArray(obj['pluginDataInclude'])) {
     sel.pluginDataInclude = normalizePluginDataInclude(obj['pluginDataInclude']);
+  }
+  if (Array.isArray(obj['pluginAssetsInclude'])) {
+    sel.pluginAssetsInclude = normalizePluginAssetsInclude(obj['pluginAssetsInclude']);
   }
   if (typeof obj['encrypt'] === 'boolean') sel.encrypt = obj['encrypt'];
   if (typeof obj['includeSecrets'] === 'boolean') sel.includeSecrets = obj['includeSecrets'];
@@ -346,6 +381,9 @@ export async function writeSyncSelection(dir: string, channel: SyncTransportType
       ...(channels[ch].pluginDataInclude === undefined
         ? {}
         : { pluginDataInclude: channels[ch].pluginDataInclude }),
+      ...(channels[ch].pluginAssetsInclude === undefined
+        ? {}
+        : { pluginAssetsInclude: channels[ch].pluginAssetsInclude }),
       encrypt: channels[ch].encrypt,
       includeSecrets: channels[ch].includeSecrets,
       // issue #132：落盘白名单漏写 = 用户勾了开关、重启后静默变回关（P0-3 的同一类错）

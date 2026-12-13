@@ -21,6 +21,7 @@ import { SECTION_IDS, SECTION_REGISTRY } from '../../../schema/section-registry.
 import {
   defaultSyncSelection,
   effectiveSections,
+  seedPluginAssetsIncludeFromBackup,
   seedPluginDataIncludeFromBackup,
   writeSyncSelection,
 } from '../../sync-selection.ts'
@@ -57,7 +58,7 @@ export interface ScanScopeOptions {
   /** 本次同步的触发档：`'auto'` 时可选分区必须同时在 `AUTO_SYNC_OPT_IN_SECTIONS` 里。 */
   readonly trigger?: 'manual' | 'auto'
   /** 测试注入：备份配置读取（缺省读 `syncRootDir` 下的真实文件） */
-  readonly readBackup?: (dir: string) => Promise<{ includeItems?: { pluginData?: readonly string[] } }>
+  readonly readBackup?: (dir: string) => Promise<{ includeItems?: { pluginData?: readonly string[]; pluginAssets?: readonly string[] } }>
 }
 
 /**
@@ -92,12 +93,16 @@ export async function readScanScope(options: ScanScopeOptions): Promise<SyncScan
   }
   const sections = SECTION_IDS.filter(participates)
   const pluginDataInScope = sections.includes('pluginData')
+  const pluginAssetsInScope = sections.includes('pluginAssets')
 
-  // ③ 首启播种：只在「本轮真的要带 pluginData」且从没播种过时发生。
-  if (pluginDataInScope && sel.pluginDataInclude === undefined) {
+  // ③ 首启播种：只在「本轮真的要带 pluginData / pluginAssets」且从没播种过时发生。
+  const needSeedData = pluginDataInScope && sel.pluginDataInclude === undefined
+  const needSeedAssets = pluginAssetsInScope && sel.pluginAssetsInclude === undefined
+  if (needSeedData || needSeedAssets) {
     const readBackup = options.readBackup ?? (async (dir: string) => await readBackupSchedule(dir))
     const backup = await readBackup(options.syncRootDir).catch(() => undefined)
-    sel = seedPluginDataIncludeFromBackup(sel, backup?.includeItems?.pluginData)
+    if (needSeedData) sel = seedPluginDataIncludeFromBackup(sel, backup?.includeItems?.pluginData)
+    if (needSeedAssets) sel = seedPluginAssetsIncludeFromBackup(sel, backup?.includeItems?.pluginAssets)
     // 落盘失败不阻断本轮：内存里已经是播种后的值，下次进来还会再试（幂等）。
     await writeSyncSelection(options.syncDir, channel, sel).catch(() => undefined)
   }
@@ -105,7 +110,12 @@ export async function readScanScope(options: ScanScopeOptions): Promise<SyncScan
   return {
     sections,
     // ② 白名单为空 = 不带任何区域（绝不退化成全量）
-    includeItems: { pluginData: [...(sel.pluginDataInclude ?? [])] },
+    includeItems: {
+      pluginData: [...(sel.pluginDataInclude ?? [])],
+      ...(pluginAssetsInScope || sel.pluginAssetsInclude !== undefined
+        ? { pluginAssets: [...(sel.pluginAssetsInclude ?? [])] }
+        : {}),
+    },
     excluded,
   }
 }

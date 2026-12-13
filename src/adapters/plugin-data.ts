@@ -1873,6 +1873,23 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     return merged;
   }
 
+  /** 给单元附着所属插件/内置来源名（供导出/备份/同步树形选择器归组，避免未装插件或内置来源被平铺）。 */
+  private attachUnitGroups(units: ExportUnit[], activeEntries: readonly PluginDataEntry[]): ExportUnit[] {
+    const groupByUnitKey = new Map<string, string>();
+    for (const entry of activeEntries) {
+      const group = entry.source.packages[0] ?? entry.source.id;
+      if (group === '') continue;
+      const ref = encodeRootRef(entry.area.root, entry.area.relPath);
+      if (ref === null) continue;
+      const unitKey = this.unitIdOf(ref);
+      if (!groupByUnitKey.has(unitKey)) groupByUnitKey.set(unitKey, group);
+    }
+    return units.map((u) => {
+      const group = groupByUnitKey.get(u.label);
+      return group === undefined ? u : { ...u, group };
+    });
+  }
+
   override async preview(ctx: HostContext, options: ExportOptions): Promise<SectionPreview<FilesSection>> {
     const scope: CollectScope = { warnings: [] };
     const out = await this.scope.run(scope, () => super.preview(ctx, options));
@@ -1885,7 +1902,11 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     };
     if (scope.entries !== undefined) this.unitsOf.set(section, scope.entries);
     if (scope.entries !== undefined) this.areasOf.set(section, this.buildAreaManifest(scope.entries, section.data.files));
-    return { ...out, section };
+    const activeEntries = scope.entries ?? areasForSection(this.builtin, this.id);
+    const items = out.items === undefined
+      ? undefined
+      : this.scope.run({ entries: activeEntries, warnings: [] }, () => this.attachUnitGroups(out.items!, activeEntries));
+    return { ...out, ...(items === undefined ? {} : { items }), section };
   }
 
   /**
@@ -1897,8 +1918,10 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    */
   override listUnits(section: ExportSection<FilesSection>): ExportUnit[] {
     const entries = this.unitsOf.get(section);
-    if (entries === undefined) return super.listUnits(section);
-    return this.scope.run({ entries, warnings: [] }, () => super.listUnits(section));
+    const activeEntries = entries ?? areasForSection(this.builtin, this.id);
+    const run = (): ExportUnit[] => this.attachUnitGroups(super.listUnits(section), activeEntries);
+    if (entries === undefined) return run();
+    return this.scope.run({ entries, warnings: [] }, run);
   }
 
   /**

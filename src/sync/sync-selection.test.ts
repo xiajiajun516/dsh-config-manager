@@ -372,7 +372,7 @@ test('install-plugins-legacy-file: 旧文件缺字段 ⇒ installPlugins=true，
 
 test('OPT_IN_SYNC_SECTIONS: 只含需要用户显式勾选的可选分区，凭据类分区永不入选', () => {
   // 单一事实源 = 分区注册表（issue #78：此前是本文件手写的 ['sessions']，与注册表字段两份字面量、零护栏）
-  assert.deepEqual([...OPT_IN_SYNC_SECTIONS], ['mcp', 'workspaces', 'sessions', 'pluginData']);
+  assert.deepEqual([...OPT_IN_SYNC_SECTIONS], ['mcp', 'workspaces', 'sessions', 'pluginData', 'pluginAssets']);
   assert.deepEqual([...OPT_IN_SYNC_SECTIONS], [...OPT_IN_SYNC_SECTION_IDS], '必须与注册表派生视图逐项一致');
   for (const forbidden of ['credentialsStatus', 'secrets', 'settings'] as const) {
     assert.ok(!OPT_IN_SYNC_SECTIONS.includes(forbidden), '可选分区白名单不得含 ' + forbidden);
@@ -387,10 +387,12 @@ test('AUTO_SYNC_OPT_IN_SECTIONS: 自动同步只放行 auto 档 —— mcp 在�
 
 // ── pluginData：手工可选档 + 自己一份区域白名单 ──────────────────────────────
 
-test('pluginData：进手工可选档、绝不进自动同步档（自动同步不带插件数据）', () => {
+test('pluginData / pluginAssets：进手工可选档、绝不进自动同步档（自动同步不带插件数据与资产）', () => {
   assert.ok(OPT_IN_SYNC_SECTIONS.includes('pluginData' as SectionId), 'pluginData 必须可由用户显式勾选');
   assert.ok(!AUTO_SYNC_OPT_IN_SECTIONS.includes('pluginData' as SectionId), '自动同步绝不带插件数据');
-  // 与 sessions 同档：两者都是「内容/设备相关，只跟随手动 push/pull」
+  assert.ok(OPT_IN_SYNC_SECTIONS.includes('pluginAssets' as SectionId), 'pluginAssets 必须可由用户显式勾选');
+  assert.ok(!AUTO_SYNC_OPT_IN_SECTIONS.includes('pluginAssets' as SectionId), '自动同步绝不带插件资产');
+  // 与 sessions 同档：都是「内容/设备相关，只跟随手动 push/pull」
   assert.equal(OPT_IN_SYNC_SECTIONS.includes('sessions' as SectionId), true);
 });
 

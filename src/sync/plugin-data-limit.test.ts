@@ -94,3 +94,39 @@ test('pushSections：未超限的 pluginData 照常入包（闸门不误伤）',
   const packaged = result.sections['pluginData'] as FilesSection | undefined
   assert.equal(packaged?.files.length, 3)
 })
+
+test('SectionExporter.pluginDataOptions：缺省/空数组传空 includeItems，非空按白名单收窄', async () => {
+  assert.deepEqual(SectionExporter.pluginDataOptions('settings', ['pluginData:.a']), {})
+  assert.deepEqual(SectionExporter.pluginDataOptions('pluginData', undefined), { includeItems: { pluginData: [] } })
+  assert.deepEqual(SectionExporter.pluginDataOptions('pluginData', []), { includeItems: { pluginData: [] } })
+  assert.deepEqual(
+    SectionExporter.pluginDataOptions('pluginData', ['pluginData:.a', 'pluginData:@$/b']),
+    { includeItems: { pluginData: ['pluginData:.a', 'pluginData:@$/b'] } },
+  )
+
+  const seen: (string[] | undefined)[] = []
+  const base = fileAdapter('pluginData' as SectionId, [])
+  const spyAdapter: ConfigAdapter = {
+    ...base,
+    export: async (ctx: HostContext, opts?: ExportOptions): Promise<ExportSection> => {
+      seen.push(opts?.includeItems?.pluginData)
+      return base.export(ctx, opts ?? { includeSecrets: false })
+    },
+  }
+  const exp = new SectionExporter({
+    ctx: CTX,
+    adapters: [spyAdapter],
+    scanner: createSecretScanner(),
+    cache: null,
+    msg: MSG,
+    pluginDataInclude: ['pluginData:.a/data'],
+  })
+  await exp.pushSections([spyAdapter], { includeSecrets: false })
+  await exp.pushSections([spyAdapter], { includeSecrets: false, pluginDataInclude: ['pluginData:.b/data'] })
+  await exporter([spyAdapter]).pushSections([spyAdapter], { includeSecrets: false })
+  assert.deepEqual(seen, [
+    ['pluginData:.a/data'],
+    ['pluginData:.b/data'],
+    [],
+  ])
+})

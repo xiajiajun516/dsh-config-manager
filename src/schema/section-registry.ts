@@ -453,7 +453,8 @@ export const SECTION_REGISTRY: Record<SectionId, SectionMeta> = {
     applyOrder: 17,
     riskTier: 'high',
     portability: 'deviceSpecific',
-    syncOptIn: 'off',
+    // 与 pluginData 同档：仅手动勾选同步，绝不参与自动同步（白名单本体在 SyncSelection.pluginAssetsInclude）。
+    syncOptIn: 'manual',
     defaultIncluded: false,
     configSnapshot: false,
   },

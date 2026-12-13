@@ -214,6 +214,10 @@ export interface SyncEngineOptions {
    */
   deletePlugins?: boolean;
   installPlugins?: boolean;
+  /** pluginData 区域白名单（`pluginData:<relPath>`；缺省/空 = 不带任何区域，绝不退化成全量）。 */
+  pluginDataInclude?: readonly string[];
+  /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；缺省/空 = 不带任何区域，绝不退化成全量）。 */
+  pluginAssetsInclude?: readonly string[];
   /**
    * 本插件自己的包名（跟随删除时**永不**碰它；'' = 不设防，只用于不关心自身的测试）。
    * 宿主注入 `PLUGIN_NAME`：删掉正在运行的宿主插件会让下一次启动直接缺功能。
@@ -252,6 +256,10 @@ export interface SyncPushOptions {
    * 「最新 N 个里被我勾中的那几个」。宿主侧由 sync-selection.json 的 sessionsInclude 持久化。
    */
   sessions?: { limit?: number; include?: string[] };
+  /** 覆盖本次推送的 pluginData 区域白名单（缺省沿用构造期 pluginDataInclude）。 */
+  pluginDataInclude?: readonly string[];
+  /** 覆盖本次推送的 pluginAssets 区域白名单（缺省沿用构造期 pluginAssetsInclude）。 */
+  pluginAssetsInclude?: readonly string[];
   /**
    * 本轮**必须扣下**的分区（issue #146）：未裁决冲突的分区绝不上行。语义看「传没传」，不是「空不空」：
    * - 不传（`undefined`）= 手动推送：只按本参数扣，**不读磁盘**上的历史待裁决；
@@ -551,6 +559,8 @@ export class SyncEngine {
   /** issue #132：跟随远端删除插件（缺省 false） */
   private readonly deletePlugins: boolean;
   private readonly installPlugins: boolean;
+  private readonly pluginDataInclude: readonly string[] | undefined;
+  private readonly pluginAssetsInclude: readonly string[] | undefined;
   /** 本插件自己的包名（永不跟随删除；'' = 不设防） */
   private readonly selfPluginName: string;
   /** I 项：单轮自动同步作用域内的本地导出缓存（null = 停用，外部手动 API 不走缓存）。 */
@@ -576,6 +586,8 @@ export class SyncEngine {
       scanner: this.scanner,
       cache: this.roundExportCache,
       msg: this.msg,
+      ...(this.pluginDataInclude === undefined ? {} : { pluginDataInclude: this.pluginDataInclude }),
+      ...(this.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: this.pluginAssetsInclude }),
     });
   }
 
@@ -613,6 +625,8 @@ export class SyncEngine {
     this.deletePlugins = opts.deletePlugins === true;
     // issue #152：缺省**开**（`!== false`）—— 延续改造前的行为；与上一行方向相反是刻意的，不合并成助手。
     this.installPlugins = opts.installPlugins !== false;
+    this.pluginDataInclude = opts.pluginDataInclude === undefined ? undefined : [...opts.pluginDataInclude];
+    this.pluginAssetsInclude = opts.pluginAssetsInclude === undefined ? undefined : [...opts.pluginAssetsInclude];
     this.selfPluginName = opts.selfPluginName ?? '';
   }
 
@@ -872,7 +886,12 @@ export class SyncEngine {
     if (unlandedGuard.message !== undefined && carryOverFromRemoteId === null) warnings.push(this.msg('sync.pushForceDroppedUnlanded', { sections: unlandedGuard.hard.join(', ') }));
     // D1/D2 第三处接入：伴随分区排在来源之后、sessions 产物顺着参数传下去（编排在 `section-export.ts`）
     const { sections: plainSections, warnings: exportWarnings, failed, fileSectionRedactions } = await this.sectionExport()
-      .pushSections(targets, { includeSecrets, sessions: opts.sessions });
+      .pushSections(targets, {
+        includeSecrets,
+        sessions: opts.sessions,
+        ...(opts.pluginDataInclude === undefined ? {} : { pluginDataInclude: opts.pluginDataInclude }),
+        ...(opts.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: opts.pluginAssetsInclude }),
+      });
     warnings.push(...exportWarnings);
     // ADV-12 / ADV-16：导出失败 ≠ 分区没了 ⇒ 远端带着它时沿用远端副本（计划 §11），沿不了才整轮拒绝。ADV-14：走隔离时不拦 —— buildConflictIsolatedSnapshot 已沿用该分区。
     const exportGuard = carryOverFromRemoteId === null ? remoteDropGuard({ reason: 'export-failed', blocked: failed, remoteHashes: latestMeta?.sections ?? {}, baseline: stateBefore.sections, latestMeta, msg: this.msg }) : undefined;
@@ -1116,8 +1135,8 @@ export class SyncEngine {
     for (const adapter of ordered) {
       const exportOptions = {
         includeSecrets,
-        // 与 push 同口径：显式勾选清单 > 「最新 N 个」上限
-        ...SectionExporter.sessionOptions(adapter.id, opts.sessions),
+        // 与 push 同口径：显式勾选清单 > 「最新 N 个」上限；pluginData 走区域白名单
+        ...SectionExporter.sectionOptions(adapter.id, opts.sessions, opts.pluginDataInclude ?? this.pluginDataInclude, opts.pluginAssetsInclude ?? this.pluginAssetsInclude),
       };
       let section: ExportSection;
       try {
