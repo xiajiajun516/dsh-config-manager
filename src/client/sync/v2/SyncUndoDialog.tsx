@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import type { TranslateNS } from '../../client-types.ts'
 import { Banner, Button, Spinner } from '../../common/primitives/ui.tsx'
+import { toast } from '../../common/feedback/toast-store.ts'
 import { Modal } from '../../common/primitives/Modal.tsx'
 import { redact } from '../../../security/redaction.ts'
 import type { SyncV2UndoApplyResult } from '../../../sync/v2/view-types.ts'
@@ -63,22 +64,30 @@ export function SyncUndoDialog({ open, txId, api, t, onClose, onApplied }: SyncU
 
   const apply = async (): Promise<void> => {
     if (step.kind !== 'preview' || txId === null) return
+    const targetTxId = txId
     const currentPlan = step.plan
     setStep({ kind: 'applying', plan: currentPlan })
+    onClose()
+    toast.info(t('common.startedInBackground'))
     try {
-      const answer = await api.applySyncV2Undo(txId, currentPlan.planId)
+      const answer = await api.applySyncV2Undo(targetTxId, currentPlan.planId)
       if (!answer.available) {
         if (isUndoPlanChanged(answer)) {
           setStep({ kind: 'plan-changed' })
+          toast.warn(t('undo.planChanged'))
         } else {
           setStep({ kind: 'unavailable', answer })
+          toast.error(t('undo.dialogTitle'))
         }
         return
       }
       setStep({ kind: 'result', report: answer.data })
+      toast.ok(t('undo.dialogTitle'))
       onApplied()
     } catch (error) {
-      setStep({ kind: 'error', detail: error instanceof Error ? error.message : String(error) })
+      const detail = error instanceof Error ? error.message : String(error)
+      setStep({ kind: 'error', detail })
+      toast.error(redact(detail))
     }
   }
 

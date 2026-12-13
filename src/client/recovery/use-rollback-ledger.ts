@@ -189,26 +189,33 @@ export function useRollbackLedger(
     const restoreFn = recoveryApi.restoreRollbackPoint
     if (restoreFn === undefined || target === null || busy) return
     const pointId = target.id
+    const currentMode = mode
+    const currentAllowPartial = allowPartial
+    const currentOnlyPaths = onlyPaths
     setConfirmOpen(false)
-    setActionError(null)
+    closePreview()
+    toast.info(t('common.startedInBackground'))
     void withRecoveryWrite(WRITE_KEY.rollbackRewind, () => restoreFn.call(recoveryApi, pointId, {
       userConfirmed: true,
-      mode,
-      segments: rollbackModeSegments(mode),
-      allowPartial,
-      ...(onlyPaths === null ? {} : { onlyPaths }),
+      mode: currentMode,
+      segments: rollbackModeSegments(currentMode),
+      allowPartial: currentAllowPartial,
+      ...(currentOnlyPaths === null ? {} : { onlyPaths: currentOnlyPaths }),
     })).then(
       (run) => {
         if (!run.ran) return
-        if (!mounted.current) return
         const res = run.value
-        setResult(res)
         const outcome = rollbackOutcome(res.outcome)
         if (outcome.badgeKind === 'ok') toast.ok(t(dyn(outcome.key)))
         else toast.warn(t(dyn(outcome.key)))
+        if (!mounted.current) return
+        setResult(res)
         load()
       },
-      (err: unknown) => { if (mounted.current) fail(err) },
+      (err: unknown) => {
+        if (mounted.current) fail(err)
+        else toast.error(redactErrorText(err))
+      },
     )
   }
 
@@ -218,20 +225,25 @@ export function useRollbackLedger(
     const id = deleteTarget.id
     setDeleteTarget(null)
     setActionError(null)
+    toast.info(t('common.startedInBackground'))
     void withRecoveryWrite(WRITE_KEY.rollbackDelete, () => removeFn.call(recoveryApi, id, true)).then(
       (outcome) => {
         if (!outcome.ran) return
-        if (!mounted.current) return
         const res = outcome.value
         if (res.ok) {
           toast.ok(t('rollback.delete.done'))
           notifyRollbackPointsInvalidated()
-          load()
+          if (mounted.current) load()
           return
         }
-        setActionError(t(dyn(rollbackCodeKey(res.code))))
+        const msg = t(dyn(rollbackCodeKey(res.code)))
+        if (mounted.current) setActionError(msg)
+        else toast.error(msg)
       },
-      (err: unknown) => { if (mounted.current) fail(err) },
+      (err: unknown) => {
+        if (mounted.current) fail(err)
+        else toast.error(redactErrorText(err))
+      },
     )
   }
 
@@ -257,21 +269,28 @@ export function useRollbackLedger(
   const purge = (): void => {
     const purgeFn = recoveryApi.purgeRollbackPoints
     if (typeof purgeFn !== 'function' || busy) return
+    const includeGuards = cleanupGuards
+    setCleanupOpen(false)
     setActionError(null)
-    void withRecoveryWrite(WRITE_KEY.rollbackPurge, () => purgeFn.call(recoveryApi, { includeGuards: cleanupGuards })).then(
+    toast.info(t('common.startedInBackground'))
+    void withRecoveryWrite(WRITE_KEY.rollbackPurge, () => purgeFn.call(recoveryApi, { includeGuards })).then(
       (outcome) => {
         if (!outcome.ran) return
-        if (!mounted.current) return
         const res = outcome.value
-        setCleanupOpen(false)
         const removed = res.removedRecords ?? 0
-        setCleanupNote(removed === 0
+        const note = removed === 0
           ? t('rollback.cleanup.none')
-          : t('rollback.cleanup.done', { records: removed, size: formatSessionBytes(res.bytes ?? 0) }))
+          : t('rollback.cleanup.done', { records: removed, size: formatSessionBytes(res.bytes ?? 0) })
+        toast.ok(note)
         if (removed > 0) notifyRollbackPointsInvalidated()
+        if (!mounted.current) return
+        setCleanupNote(note)
         load({ keep: true })
       },
-      (err: unknown) => { if (mounted.current) { setCleanupOpen(false); fail(err) } },
+      (err: unknown) => {
+        if (mounted.current) fail(err)
+        else toast.error(redactErrorText(err))
+      },
     )
   }
 

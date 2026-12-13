@@ -12,6 +12,7 @@
 import { useMemo, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { Banner, Button, ProgressRing, Spinner } from '../common/primitives/ui.tsx'
+import { toast } from '../common/feedback/toast-store.ts'
 import { progressPercentFromRatio } from '../common/feedback/progress-view.ts'
 import { Modal } from '../common/primitives/Modal.tsx'
 import { redact } from '../../security/redaction.ts'
@@ -116,15 +117,23 @@ export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRest
   const run = async (): Promise<void> => {
     const paths = selectedRestorePaths(candidates, selection)
     if (paths.length === 0) return
+    const pathHashes = new Map(paths.map((path) => [path, hashOf.get(path) ?? '']))
     setStep('running')
     setProgress({ done: 0, total: paths.length })
+    onClose()
+    toast.info(t('common.startedInBackground'))
     const runResult = await runRestoreSerially(
       paths,
-      async (path) => outcomeOf(path, await api.restoreObject(path, hashOf.get(path) ?? '')),
+      async (path) => outcomeOf(path, await api.restoreObject(path, pathHashes.get(path) ?? '')),
       (item, done, total) => { setProgress({ done, total }) },
     )
     setResult(runResult)
     setStep('result')
+    if (runResult.failed > 0) {
+      toast.warn(`${t('syncflow.restoreDoneRestored', { n: String(runResult.restored) })} · ${t('syncflow.restoreDoneFailed', { n: String(runResult.failed) })}`)
+    } else {
+      toast.ok(t('syncflow.restoreDoneRestored', { n: String(runResult.restored) }))
+    }
   }
 
   return (

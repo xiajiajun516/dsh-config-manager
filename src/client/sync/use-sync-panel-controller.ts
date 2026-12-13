@@ -427,13 +427,17 @@ export function useSyncPanelController(
         void loadAutosync()
       }
       const activeCh = remembered ?? savedChannel
-      if (info.configured && channelRemoteReady({ ...formOfSyncUiState(stateRef.current), channel: activeCh })) {
-        void loadSnapshots(undefined, activeCh)
-      }
+      const shouldLoadSnapshots = info.configured && channelRemoteReady({ ...formOfSyncUiState(stateRef.current), channel: activeCh })
       void validateGithub()
       // 摘要已落地 → 后台补工作副本三项（不阻塞首屏，也不再单独接线：挂载 / 页头刷新 /
       // 重建工作副本后都会走这里）。非 git 通道 / 未配置时该方法自己短路。
-      void refreshWorkDirFacts()
+      // 先跑纯本地自检再拉快照清单：git 通道的 `loadSnapshots` 会持工作副本锁跑 `git fetch`，
+      // 与 `refreshWorkDirFacts` 并发会让后者 1.5 s 等锁超时并回传 `workdirLock`，自造「等占用结束」。
+      void refreshWorkDirFacts().finally(() => {
+        if (mountedRef.current && shouldLoadSnapshots) {
+          void loadSnapshots(undefined, activeCh)
+        }
+      })
     } catch (err) {
       // 工作副本忙 = **状态**，不是失败（SYNC-UI-01）：不落 `loadError`（那会弹错误横幅 + 重试按钮，
       // 让用户去点一个注定失败的动作），只置忙标记并**有限次**后台重探 —— 锁一释放就自己恢复。
@@ -528,6 +532,40 @@ export function useSyncPanelController(
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  /**
+   * 工作副本占锁恢复轮询：SYNC-LOCK-08 B 后 `/sync/status` 在占锁时返回 200 + `workdirLock`
+   * 而不再抛错；若挂载或刷新撞上短暂持锁，每 2 s 轻探一次直到锁释放，避免按钮永久停在等待态。
+   */
+  const waitingForWorkdirLock = (state.statusInfo?.workdirLock ?? null) !== null || state.workdirBusy
+  useEffect(() => {
+    if (!waitingForWorkdirLock) return
+    let cancelled = false
+    let timer: ReturnType<typeof globalThis.setTimeout> | null = null
+    const poll = async (): Promise<void> => {
+      try {
+        const next = await api.status({ workDirDetail: false })
+        if (cancelled || !mountedRef.current) return
+        patch({ statusInfo: next, workdirBusy: false })
+        if ((next.workdirLock ?? null) === null) {
+          busyRetryRef.current = 0
+          void refreshWorkDirFacts()
+          return
+        }
+      } catch {
+        // 探查失败保留当前等待态，下一轮继续
+      }
+      if (!cancelled && mountedRef.current) {
+        timer = globalThis.setTimeout(() => { void poll() }, 2000)
+      }
+    }
+    timer = globalThis.setTimeout(() => { void poll() }, 2000)
+    return () => {
+      cancelled = true
+      if (timer !== null) clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingForWorkdirLock])
 
   useEffect(() => () => {
     mountedRef.current = false
@@ -744,7 +782,8 @@ export function useSyncPanelController(
   const runPush = async (): Promise<void> => {
     const ch = stateRef.current.channel
     const pushSectionCounts = sectionCountsOf(stateRef.current.pushPreview.preview?.sections)
-    patch({ busy: 'push', pushReport: null, pushSectionCounts })
+    patch({ busy: 'push', pushReport: null, pushSectionCounts, pushPreview: { preview: null, open: false } })
+    toast.info(cmT('common.startedInBackground'))
     setSyncPhase('push')
     try {
       await persistEncryptPassword(ch)
@@ -757,8 +796,8 @@ export function useSyncPanelController(
         patchChannelOf(ch, { encryptPassword: '', encryptPasswordConfirm: '' })
         const chCurrent = stateRef.current.byChannel[ch]
         const sections = chCurrent.syncSections
-        // P0-04 / P1-04：Gist 不支持 v2 对象观测，加密通道暂不支持 v2 明文对象推送，均只走 v1。
-        const v2PushSupported = ch !== 'gist' && !chCurrent.encrypt && !chCurrent.encryptPasswordSaved
+        // P1-04：Gist 不支持 v2 对象观测，只走 v1；其余通道（含加密通道）统一触发 v2 推送。
+        const v2PushSupported = ch !== 'gist'
         if (sections.length > 0 && v2PushSupported) {
           try {
             const v2Call = await runV2SyncAndClassify(api, sections, { direction: 'push' })

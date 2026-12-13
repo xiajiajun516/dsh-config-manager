@@ -316,14 +316,20 @@ export function useLibraryActions({
 
   const execute = (): void => {
     const snapshotId = plan?.snapshotId
+    const planFingerprint = plan?.planFingerprint
     if (snapshotId === undefined || running) return
     setRunning(true)
     setConfirmRestore(false)
+    setPlan(null)
+    toast.info(t('common.startedInBackground'))
     runStore.watchRunning('restore', 500)
-    api.restoreSnapshot(snapshotId, false, plan?.planFingerprint).then(
-      (res) => { if (mounted.current) { setRunning(false); setReport(res.report ?? null); setPlan(null); onChanged() } },
+    api.restoreSnapshot(snapshotId, false, planFingerprint).then(
+      (res) => {
+        if (mounted.current) { setRunning(false); setReport(res.report ?? null); onChanged() }
+        else toast.ok(t('snapshots.reportTitle'))
+      },
       (err) => {
-        if (mounted.current) { setRunning(false); setPlan(null) }
+        if (mounted.current) setRunning(false)
         const raw = err instanceof Error ? err.message : String(err)
         if (raw.includes('plan-changed')) {
           toast.error(t('snapshots.planChanged'))
@@ -337,7 +343,9 @@ export function useLibraryActions({
   const doDelete = async (): Promise<void> => {
     const row = confirmDelete
     if (row === null) return
-    const done = (): void => { if (mounted.current) { setConfirmDelete(null); onChanged(); onDone() } }
+    setConfirmDelete(null)
+    toast.info(t('common.startedInBackground'))
+    const done = (): void => { if (mounted.current) { onChanged(); onDone() } }
     try {
       if (row.kind === 'snapshot') {
         await api.deleteSnapshot(row.ref.snapshotId ?? '')
@@ -358,7 +366,6 @@ export function useLibraryActions({
         done()
       }
     } catch (err) {
-      if (mounted.current) setConfirmDelete(null)
       toast.error(row.kind === 'snapshot' ? snapshotDeleteErrorText(err, t) : redactErrorText(err))
     }
   }

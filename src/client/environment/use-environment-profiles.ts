@@ -183,15 +183,18 @@ export function useEnvironmentProfiles(api: ConfigManagerApi, t: TranslateNS<'co
       patch({ error: nameIssueText(t, newName, issue) })
       return
     }
-    patch({ renaming: true, error: null })
+    patch({ renaming: true, renameTargetName: null, renameValue: '', error: null })
+    toast.info(t('common.startedInBackground'))
     api.profileRename(target.name, newName).then(
       (meta) => {
-        patch({ renaming: false, renameTargetName: null, renameValue: '', error: null })
+        patch({ renaming: false, error: null })
         toast.ok(t('profiles.rename.done', { name: meta.name }))
         load()
       },
       (err) => {
-        patch({ renaming: false, error: profileErrorText(t, err) })
+        const text = profileErrorText(t, err)
+        patch({ renaming: false, error: text })
+        toast.error(text)
       },
     )
   }
@@ -202,15 +205,18 @@ export function useEnvironmentProfiles(api: ConfigManagerApi, t: TranslateNS<'co
       patch({ error: t('profiles.deleteCurrentWarning') })
       return
     }
-    patch({ deleting: true, error: null })
+    patch({ deleting: true, deleteTargetName: null, deleteCurrentConfirmed: false, error: null })
+    toast.info(t('common.startedInBackground'))
     api.profileDelete(target.name, { allowCurrent: target.isCurrent }).then(
       () => {
-        patch({ deleting: false, deleteTargetName: null, deleteCurrentConfirmed: false, error: null })
+        patch({ deleting: false, error: null })
         toast.ok(t('profiles.delete.done', { name: target.name }))
         load()
       },
       (err) => {
-        patch({ deleting: false, error: profileErrorText(t, err) })
+        const text = profileErrorText(t, err)
+        patch({ deleting: false, error: text })
+        toast.error(text)
       },
     )
   }
@@ -263,10 +269,12 @@ export function useEnvironmentProfiles(api: ConfigManagerApi, t: TranslateNS<'co
       patch({ error: nameIssueText(t, name, issue) })
       return
     }
-    patch({ copying: true, error: null })
-    api.profileCopy(target.name, name, { includeNodeModules: state.copyIncludeModules }).then(
+    const includeModules = state.copyIncludeModules
+    patch({ copying: true, copyTargetName: null, copyValue: '', error: null })
+    toast.info(t('common.startedInBackground'))
+    api.profileCopy(target.name, name, { includeNodeModules: includeModules }).then(
       ({ copy }) => {
-        patch({ copying: false, copyTargetName: null, copyValue: '', copyResult: copy, error: null })
+        patch({ copying: false, copyResult: copy, error: null })
         toast.ok(t('profiles.duplicate.done', { name: copy.name }))
         load()
       },

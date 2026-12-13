@@ -52,6 +52,7 @@ export const zh = {
   'common.retry': '重试',
   // 落盘失败（sessionStorage 配额满/不可用）：状态还在内存里，但刷新即丢 —— 必须说清
   'common.saveFailed': '浏览器存储写入失败：当前进度仍在本页内存中，刷新会丢失',
+  'common.startedInBackground': '已在后台开始执行，可在「运行中」查看进度',
   'common.loading': '加载中…',
   'common.unknownError': '未知错误',
   // client-F6：拼接类标点走字典（英文界面不得出现全角括号 / 顿号）
@@ -108,6 +109,7 @@ export const en: Record<keyof typeof zh, string> = {
   'common.retry': 'Retry',
   // Persist failure (sessionStorage quota / unavailable): state is in memory but a refresh loses it
   'common.saveFailed': 'Could not write browser storage: the current progress stays in this page only and is lost on refresh',
+  'common.startedInBackground': 'Started in the background — check Running for progress',
   'common.loading': 'Loading…',
   'common.unknownError': 'Unknown error',
   'common.parens': '({text})',

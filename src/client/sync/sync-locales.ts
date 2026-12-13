@@ -536,6 +536,7 @@ export const zh = {
   'common.close': '关闭',
   // 标点/连接符也属界面文案（英文界面不得出现全角标点）：按当前语言取词
   'common.labelSeparator': '：',
+  'common.startedInBackground': '已在后台开始执行，可在「运行中」查看进度',
   'common.parens': '（{text}）',
   'common.listSeparator': '、',
   'common.retry': '重试',
@@ -1380,6 +1381,7 @@ export const en: Record<keyof typeof zh, string> = {
   'load.failed': 'Failed to load sync status',
   'common.close': 'Close',
   'common.labelSeparator': ': ',
+  'common.startedInBackground': 'Started in the background — check Running for progress',
   'common.parens': '({text})',
   'common.listSeparator': ', ',
   'common.retry': 'Retry',

@@ -207,6 +207,7 @@ export function useRecoveryPanel(
     if (operationId === null || state.running) return
     patch({ running: true, actionError: null, verifyResult: null })
     setConfirmOpen(false)
+    toast.info(t('common.startedInBackground'))
     runStore.watchRunning('recovery', 500)
     recoveryApi.execute(operationId, true).then(
       () => recoveryApi.verify(operationId),
@@ -236,6 +237,7 @@ export function useRecoveryPanel(
     if (operationId === null || state.running) return
     patch({ running: true, actionError: null, verifyResult: null })
     setRetryOpen(false)
+    toast.info(t('common.startedInBackground'))
     runStore.watchRunning('recovery', 500)
     recoveryApi.retry(operationId, true).then(
       () => recoveryApi.verify(operationId),
@@ -265,6 +267,7 @@ export function useRecoveryPanel(
     if (operationId === null || state.running) return
     patch({ running: true, actionError: null })
     setDismissOpen(false)
+    toast.info(t('common.startedInBackground'))
     recoveryApi.dismiss(operationId, true).then(
       () => {
         patch({ running: false, selectedOperationId: null, preview: null, verifyResult: null })

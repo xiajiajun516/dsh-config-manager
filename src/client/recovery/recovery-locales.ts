@@ -14,6 +14,7 @@ export const zh = {
   'common.cancel': '取消',
   'common.retry': '重试',
   'common.unknownError': '未知错误',
+  'common.startedInBackground': '已在后台开始执行，可在「运行中」查看进度',
   // 折叠开关的可访问名（维护与诊断的折叠卡头）
   'common.expand': '展开',
   'common.collapse': '收起',
@@ -647,6 +648,7 @@ export const en: Record<keyof typeof zh, string> = {
   'common.cancel': 'Cancel',
   'common.retry': 'Retry',
   'common.unknownError': 'Unknown error',
+  'common.startedInBackground': 'Started in the background — check Running for progress',
   'common.expand': 'Expand',
   'common.collapse': 'Collapse',
   'view.recovery': 'Recovery',

@@ -71,12 +71,13 @@ export function WorkDirCard({ t, api, workDir, busy, onChanged }: {
 
   const reset = async (mode: 'relink' | 'adopt' | 'reclone'): Promise<void> => {
     setRecloneOpen(false)
+    setDetailOpen(false)
     setPending(mode)
+    toast.info(t('common.startedInBackground'))
     try {
       await api.workdirReset(mode === 'reclone' ? { mode, confirm: true } : { mode })
       toast.ok(t(WORKDIR_TOAST[mode]))
       setHealedAt(new Date().toISOString())
-      setDetailOpen(false)
       onChanged()
     } catch (err) {
       toast.error(t('toast.workdirResetFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
