@@ -29,6 +29,7 @@ import { FileCollectionAdapter } from '../../../adapters/file-collection.ts'
 import { listFilesDetailed } from '../../../adapters/link-report.ts'
 import { makeContext } from '../../../adapters/test-helpers.ts'
 import { FILE_BASES } from '../../../core/backup.ts'
+import { ProvidersAdapter } from '../../../adapters/providers.ts'
 import { SettingsAdapter } from '../../../adapters/settings.ts'
 import type { SettingsSection } from '../../../schema/types.ts'
 import {
@@ -452,10 +453,39 @@ test('BUG-16：剥离后的载荷仍能过 settings.validate（缺失按未知�
   assert.equal('revision' in (parsed.namespaces['general'] ?? {}), false, '前置：载荷确实已剥离')
 })
 
-test('BUG-16 已知缺口：providers 记录仍保留 revision（其 validate 硬要求数字，放宽未授权）', () => {
-  const bytes = canonicalJsonBytes({ version: 1, providers: { routeA: { namespace: 'llm-x', revision: 5 } } })
-  const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { providers: Record<string, { revision?: unknown }> }
-  assert.equal(parsed.providers['routeA']?.revision, 5, 'providers.validate 仍要求 revision 是数字；放宽授权到位后才可剥离')
+test('BUG-16：providers 记录同样剥离 revision / secrets，真实 provider 配置原样保留', () => {
+  const bytes = canonicalJsonBytes({
+    version: 1,
+    providers: {
+      routeA: {
+        namespace: 'llm-x',
+        revision: 5,
+        secrets: [{ path: ['apiKey'], set: true }],
+        baseUrl: 'https://example.invalid',
+      },
+    },
+  })
+  const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
+    providers: Record<string, Record<string, unknown>>
+  }
+  const record = parsed.providers['routeA']
+  assert.ok(record !== undefined)
+  assert.equal('revision' in record, false, 'providers 的 revision 同样是本机乐观锁计数，不进身份字节')
+  assert.equal('secrets' in record, false, '本机密钥槽观测同样不进身份字节')
+  assert.equal(record['baseUrl'], 'https://example.invalid', '真实 provider 配置必须原样保留')
+  assert.equal(record['namespace'], 'llm-x', '定位字段保留')
+})
+
+test('BUG-16：providers 剥离后仍能过 providers.validate（revision 缺失 = 未知）', async () => {
+  const adapter = new ProvidersAdapter([])
+  const bytes = canonicalJsonBytes({
+    version: 1,
+    providers: { routeA: { namespace: 'llm-x', revision: 42, baseUrl: 'https://example.invalid' } },
+  })
+  const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Parameters<ProvidersAdapter['validate']>[0]
+  const validation = await adapter.validate(parsed)
+  assert.deepEqual(validation.issues, [], 'validate 不得因为「本机 token 缺失」而拒绝落地')
+  assert.equal('revision' in (parsed.providers['routeA'] ?? {}), false, '前置：载荷确实已剥离')
 })
 
 /* ------------------------------------------------------------------ *

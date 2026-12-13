@@ -146,17 +146,17 @@ function canonicalizeJsonValue(value: unknown): unknown {
  * secrets, ...provider 配置, raw }` 展开而来，用户配置里同名的键是**真实内容**，
  * 只有在它长得像观测字段（数字 / `{path,set}` 数组）时才剥离。
  *
- * 已知缺口：`providers` 的 `revision` 仍保留 —— `providers.validate` 至今硬要求数字，
- * 放宽它不在本文件授权范围内（对应测试逐字记录了这一缺口）。
+ * 覆盖两个分区组：`namespaces[*]`（settings / ui）与 `providers[*]`（providers）。两边的
+ * `validate()` 都按同一口径放宽为「`revision` 缺省合法、存在则必须是数字」。
  */
-function stripVolatileRecordField(record: unknown, dropRevision: boolean): unknown {
+function stripVolatileRecordField(record: unknown): unknown {
   if (record === null || typeof record !== 'object' || Array.isArray(record)) return record
   const source = record as Record<string, unknown>
   let out: Record<string, unknown> | null = null
   const secrets = source.secrets
   const looksLikeObservation = secrets === undefined
     || (Array.isArray(secrets) && secrets.every((entry) => entry === null || typeof entry === 'object'))
-  if (dropRevision && typeof source.revision === 'number') {
+  if (typeof source.revision === 'number') {
     out = { ...(out ?? source) }
     delete out.revision
   }
@@ -183,7 +183,7 @@ function projectJsonIdentity(value: unknown): unknown {
     out ??= { ...source }
     out[groupKey] = Object.fromEntries(
       Object.entries(group as Record<string, unknown>)
-        .map(([name, record]) => [name, stripVolatileRecordField(record, groupKey === 'namespaces')]),
+        .map(([name, record]) => [name, stripVolatileRecordField(record)]),
     )
   }
   return out ?? value
