@@ -24,9 +24,10 @@ import type {
   SyncProvider,
 } from '../contracts.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import { createSectionExecutor, makeAdapterSectionSource } from './executor.ts'
+import { createSectionExecutor, makeAdapterSectionSource, sectionIdOfEntry } from './executor.ts'
 import { advanceLocalBaseline } from './landed-baseline.ts'
 import type { LocalSectionSource } from './executor.ts'
+import type { SectionTaggedObjectEntry } from './executor.ts'
 import type { DetailedLister } from './executor.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
 import { createSyncGroup } from '../coordinator/sync-group.ts'
@@ -34,6 +35,7 @@ import type { SectionPlanItem } from '../coordinator/types.ts'
 import { GitProvider } from '../providers/git-provider.ts'
 import { defaultGitExec } from '../../git/git-transport.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
+import { mergeObject } from '../core/merge.ts'
 import { SyncTransportError } from '../../transport.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import type { HostContext } from '../../../core/types.ts'
@@ -659,7 +661,26 @@ test('l) BUG-14：listing 报来的物理域摘要不得被当成对象身份（
   assert.equal(new TextDecoder().decode(local.store.get(path)), body, '本机字节不得被覆盖')
 })
 
-/* ------------------------------------------------------------ BUG-04：删除只由已提交墓碑驱动 */
+/* ------------------------------------------------------------ BUG-04 收尾：聚合删除分支的可达性锚点 */
+
+test('t) BUG-04：两侧都在、且都与基线不同 ⇒ mergeObject 绝不产出 deleted（聚合删除分支的前提）', async () => {
+  // 为什么钉这条：执行器的「聚合删除」分支（removeLocal + removeGuarded）只有在
+  // `mergeObject` 返回 `deleted` 时才跑。`deleted` 的三个产出点都要求**某一侧缺字节**
+  // 或「留下的一侧等于 base」，而执行器调它时 local/remote 都是读出来的实体字节，
+  // 且上游已把「某一侧等于 base」的两种情形各自分支走了 ⇒ 今天该分支不可达。
+  // 一旦 merge 语义被放宽（例如允许内容为空即删除），这条锚点会先红，提醒把守卫补上。
+  const base = enc('{"a":1}\n')
+  const local = enc('{"a":2}\n') // 与 base 不同
+  const remote = enc('{"a":3}\n') // 与 base 不同
+  const bothPresent = await mergeObject({ path: 'config/settings.json', base, local, remote })
+  assert.notEqual(bothPresent.outcome.kind, 'deleted', '两侧都在时不得解析成删除')
+
+  const textBase = enc('line\n')
+  const textLocal = enc('line-local\n')
+  const textRemote = enc('line-remote\n')
+  const textMerge = await mergeObject({ path: 'skills/a.md', base: textBase, local: textLocal, remote: textRemote })
+  assert.notEqual(textMerge.outcome.kind, 'deleted', '文本侧同样不得解析成删除')
+})
 
 test('q) BUG-04：远端对象缺失但 tombstones 为空 ⇒ 本机文件保留并报冲突（PROBE-10 反向断言）', async () => {
   // 基数取 4、只少 1 条（25%），避开安全门 30% 骤降阈值 —— 本用例只证「墓碑守卫」这一件事。
@@ -876,4 +897,69 @@ test('p) BUG-17：base 目录被换成 junction ⇒ 写被拒，绝不跟着逃�
     await rm(home, { recursive: true, force: true })
     await rm(outside, { recursive: true, force: true })
   }
+})
+
+test('m) BUG-06：四个同根分区按 sectionId 归属，不串台', async () => {
+  const path = 'shared/thing.json'
+  const body = enc('v1')
+  const plain: ObjectEntry = { path, hash: hashBytes(body), size: body.byteLength, kind: 'file' }
+  // 同一份同名对象，在四个同根分区里各带自己的 `sectionId`。路径完全一样，只有这个字段能区分。
+  const tagged = (sectionId: SectionId): SectionTaggedObjectEntry => ({ ...plain, sectionId })
+  for (const sectionId of ['pluginData', 'pluginFiles', 'pluginAssets', 'extras'] as const) {
+    assert.equal(sectionIdOfEntry(tagged(sectionId)), sectionId, `显式归属必须原样读出：${sectionId}`)
+  }
+  assert.equal(sectionIdOfEntry(plain), null, '旧清单没有该字段 ⇒ null，由调用方回退路径前缀')
+
+  // 基线把该对象标成 pluginData；远端也有同名对象。
+  const baseline: ManifestV2 = { ...manifestFor({}), objects: { [path]: tagged('pluginData') } }
+  const remoteManifest = manifestFor({ [path]: 'v1' })
+
+  const runPull = async (sectionId: SectionId) => {
+    const local = writableLocalOf({})
+    const provider = stubProvider({ store: new Map([[path, body]]) })
+    const executor = createSectionExecutor({
+      providers: [provider],
+      local: local.source,
+      getBaseline: async () => baseline,
+    })
+    const group = createSyncGroup({
+      groupId: 'group-a',
+      mode: 'independent',
+      providers: [provider],
+      executor,
+    })
+    const result = await group.run({
+      trigger: 'manual',
+      direction: 'pull',
+      baseline,
+      remote: { status: 'ok', manifest: remoteManifest },
+      plan: [{ sectionId, providerId: 'provider-a' }],
+    })
+    return { result, local }
+  }
+
+  // ① extras 的执行单元：对象属于 pluginData，一个字都不许吞 —— 否则「本机没有 = 本机删了」会删掉别人分区。
+  const extras = await runPull('extras')
+  assert.equal(extras.result.verdict, 'PASS')
+  assert.deepEqual(
+    (extras.result.landedObjects ?? []).filter((record) => record.path === path),
+    [],
+    'extras 不得把 pluginData 的对象当自己的',
+  )
+  assert.equal(extras.local.store.has(path), false, '更不许把它拉进本机 extras')
+
+  // ② pluginData 自己的执行单元：必须把自己的对象纳入评估集（同一个路径前缀，只看 sectionId）。
+  // 注意不在这里断言「拉回本机」：本机空 + 基线有 + 远端未改 = BUG-04 意义上的「本机删除」，
+  // 无墓碑时按零删除拒绝，那是另一条不变量（`e)`/`g)` 已覆盖），与本条要证的归属无关。
+  const data = await runPull('pluginData')
+  assert.equal(data.result.verdict, 'PASS')
+  assert.ok(
+    (data.result.landedObjects ?? []).some((record) => record.path === path),
+    'pluginData 自己的对象必须被认领',
+  )
+  assert.equal(
+    (extras.result.landedObjects ?? []).some((record) => record.path === path),
+    false,
+    '同一个路径在 extras 下必须自始至终不出现（这正是串台的反面）',
+  )
 })

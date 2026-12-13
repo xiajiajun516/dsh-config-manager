@@ -13,8 +13,10 @@
  * 4. 写入：`writeGuarded`（`providers/write-guard.ts`）—— CAS 走 CAS，无 CAS 走
  *    「写前核对 + 写后复核」，并把降级如实标在返回值里（这里不吞掉 notice）。
  *
- * 失败粒度是**分区**：任一对象抛错就往外抛，由 `sync-group` 的 catch 记成该执行单元失败
- * （`landed` 不含它、基线不推进）。本轮不做删除语义与对象库/账本，也不做 mirror 特化。
+ * 失败粒度是**分区**，但失败用**返回值**表达（`status:'failed'` + `error` + `landedObjects`），
+ * 不抛错：`sync-group` 按返回值记账（`54c54e54` / DD-03）。抛错会让已落地对象失去基线推进
+ * 资格 —— 半写失败时整轮落地记录被当成「什么都没发生」。本轮不做删除语义与对象库/账本，
+ * 也不做 mirror 特化。
  */
 import type { ConfigAdapter, HostContext, ImportContext, PlanItem } from '../../../core/types.ts';
 import type { Manifest, SectionId } from '../../../schema/types.ts';
@@ -246,6 +248,26 @@ export function sectionIdOfEntry(entry: ObjectEntry | SectionTaggedObjectEntry):
   return typeof tagged === 'string' ? tagged : null;
 }
 
+/**
+ * 对象是否归属本分区（BUG-06 规则面）。
+ *
+ * 两条路**不可混用**：
+ * - 记录带了 `sectionId`（新清单 / 新落地记录）⇒ **只认它**，绝不再拿路径前缀投票；
+ *   四个同根分区（`pluginData` / `pluginFiles` / `pluginAssets` / `extras`）靠它才分得开。
+ * - 记录没有 `sectionId`（BUG-06 之前写下的旧清单）⇒ 回退路径前缀。这是向后兼容路径，
+ *   不会因为「新代码要干净」就把旧清单的对象丢掉或错判。
+ */
+function ownsObject(
+  candidate: SectionTaggedObjectEntry | undefined,
+  path: ObjectPath,
+  section: SectionId,
+): boolean {
+  const explicit = candidate === undefined ? null : sectionIdOfEntry(candidate);
+  if (explicit !== null) return explicit === section;
+  // ↓ 旧清单路径（无 `sectionId` 字段）：只能按路径反推。
+  return pathBelongsToSection(path, section);
+}
+
 function asLister(provider: SyncProvider): DetailedLister {
   const candidate = provider as Partial<DetailedLister>;
   if (typeof candidate.listDetailed !== 'function') {
@@ -391,7 +413,10 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       // pull / bidirectional 纳入远端属于本分区的对象；push 也纳入基线中属于本分区且远端仍存在的对象以传播删除。
       for (const key of remote.keys()) {
         const path = objectPathFromKey(prefix, key);
-        if (path === null || !pathBelongsToSection(path, item.sectionId)) continue;
+        // BUG-06：归属优先读显式 `sectionId`（基线/本机记录里带的），旧清单才回退路径前缀。
+        if (path === null || !ownsObject(baseline?.objects[path] ?? localMap.get(path), path, item.sectionId)) {
+          continue;
+        }
         if (direction !== 'push' || baseline?.objects[path] !== undefined) {
           pathSet.add(path);
         }
@@ -401,7 +426,8 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       // 只在远端列举为 `ok` 时补：`missing`（对象根还不存在）证明不了「远端删掉了它」。
       if (baseline !== null && remoteListing.kind === 'ok') {
         for (const path of Object.keys(baseline.objects)) {
-          if (!pathBelongsToSection(path, item.sectionId)) continue;
+          // BUG-06：同上 —— 显式 `sectionId` 优先，旧清单才回退前缀。
+          if (!ownsObject(baseline.objects[path], path, item.sectionId)) continue;
           if (localMap.has(path)) continue;
           if (remote.has(objectKeyOf(prefix, path))) continue;
           pathSet.add(path);
@@ -734,6 +760,38 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             );
           }
           if (merged.outcome.kind === 'deleted') {
+            // BUG-04（聚合删除）：两侧都解析成删除时，口径与单侧删除**完全一致** ——
+            // 「本机未改」+「已提交墓碑」两个条件缺一不可（DD-05：读侧只认已提交清单，
+            // 本机基线只回答「本机改没改」）。
+            //
+            // 可达性说明：`mergeObject` 只在 local/remote 都定义时才被调用（本分支上游），
+            // 而 `deleted` 要求「某一侧缺失且另一侧等于 base」或「两侧都缺」；上游
+            // `localOk.hash === baselineHash` / `remoteInfo.hash === baselineHash` 两个分支已经
+            // 截走「某一侧等于 base」的全部情形 ⇒ 本分支目前**不可达**。守卫按口径留下：
+            // 一旦 `mergeObject` 的删除语义被放宽，这里不会成为第二个无围栏的删除点。
+            if (baselineHash === undefined || localOk.hash !== baselineHash) {
+              await recordConflictAndThrow(
+                path,
+                key,
+                'delete-vs-modify',
+                `both sides resolved to deletion but the local copy diverged from the baseline: ${path}`,
+                { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+              );
+            }
+            const deletion = evaluateRemoteDeletion({
+              facts: options.remoteTombstones,
+              path,
+              baselineGeneration: baseline?.generation ?? 0,
+            });
+            if (!deletion.allowed) {
+              await recordConflictAndThrow(
+                path,
+                key,
+                'delete-vs-modify',
+                `both sides resolved to deletion without a committed tombstone (${deletion.reason}): ${path}`,
+                { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+              );
+            }
             if (removeLocal !== undefined) {
               await options.onLocalChange?.({
                 path,
