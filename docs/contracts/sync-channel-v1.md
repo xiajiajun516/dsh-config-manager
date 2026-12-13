@@ -131,6 +131,37 @@ v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPa
 - **块名与内容无关，指针字节进物理域**：写回值是 `plaintextPrimaryRef`（`:441`），`hash` = 明文总摘要、`physicalHash` = 指针字节摘要、`hashDomain: "chunked"`（见 `sync-v2-api-v1.md` §4）。
 - **读侧不信任指针**：`detectChunkedPointer`（`:104`）只做形状识别；真正拒绝发生在块名形状（`CHUNK_NAME_PATTERN` `:59`）、内容摘要形状（`CONTENT_HASH_PATTERN` `:62`）、逐块 `size`/`hash` 校验（`:350`）与 `totalSize`/`totalHash` 复核（`:365`）。
 
+### 2.3 远端删除只认「已提交墓碑」（BUG-04 执行侧）
+
+远端对象「不在了」≠「远端删了」。观测窗口、GC、别人清空目录都会让对象消失；只有**已提交清单里有一条墓碑**才是删除意图的证明。执行器据此判定（`src/sync/v2/engine/executor.ts:87` 的 `evaluateRemoteDeletion`）：
+
+| 情形 | 判定 | 结果 |
+|---|---|---|
+| 调用方没给墓碑事实（`facts === undefined`） | `refuse: tombstone-facts-missing` | **保留本机文件**，转冲突 |
+| 水位已知且 `baseline.generation < floor`（墓碑历史被截断） | `refuse: tombstone-truncated` | 同上。「没有这条墓碑」既可能是从没删过、也可能是墓碑被淘汰，**禁止静默复活** |
+| 该路径没有墓碑 | `refuse: tombstone-missing` | 同上 |
+| 有墓碑且水位不挡 | `allowed` + `tombstoneGeneration` | 才允许跟随远端删除 |
+
+事实由 `runtime.ts` 用**执行前捕获的远端清单**填（`observed.tombstones` + `tombstoneFloorOf(observed)`，形状见 `executor.ts:62` 的 `RemoteTombstoneFacts`），执行器只消费、不自己推。水位为 `null`（老清单）按「可能被截断」保守处理 —— 与 §2.1 第 3 条同一条口径，**绝不当成 0**。
+
+一句话：**没有墓碑就删本机文件 = 用一次观测事故换用户数据丢失**。所以「零删除」是默认，删除是例外且必须有证据（`cc0d948c`）。
+
+### 2.4 对象的显式分区归属：`ObjectEntry.sectionId`（BUG-06）
+
+**问题**：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是同一条 `''`。只靠路径前缀反推归属会**串台** —— 只推 `extras` 会把远端的 `pluginData` 对象算进本分区，再按「本机没有 = 本机删了」把它们删掉。
+
+**修法**：归属由**对象记录自己**带（`ObjectEntry.sectionId`），执行层只读这一份；读不到返回 `null`，由调用方退回路径判定 —— 绝不靠猜。
+
+- 读入口 `sectionIdOfEntry(entry)`（`src/sync/v2/engine/executor.ts:246`）：没有该字段返回 `null`（不是空串，也不猜）。
+- 判定 `ownsObject(candidate, path, section)`（`:260`）两条路**不可混用**：
+  - 记录带 `sectionId`（新清单 / 新落地记录）⇒ **只认它**，绝不再拿路径前缀投票；
+  - 记录没有 `sectionId`（BUG-06 之前写下的旧清单）⇒ 回退路径前缀。这是**向后兼容路径**，不因为「新代码要干净」就把旧清单的对象丢掉或错判。
+- 两个消费点：`:417`（评估集准入）与 `:430`（基线侧对象过滤）。
+
+**兼容口径**：旧清单缺该字段 = **归属未知**，按路径回退；**不静默填默认值**（填成某个分区就等于替对端认领对象）、**不强制升级清单**（旧清单继续可读）。属于「破坏性变更需 compat 判断」那一类，见 `compat-matrix.md` §5.4。
+
+**正面证据**：四个同根分区不串台 —— 同一份同名对象（路径完全相同）分别落在这四个分区时，归属各归各的，见 `src/sync/v2/engine/executor.test.ts` 的用例 `m)`（`:902`）。
+
 ## 3. 内容寻址外置（大文件分区）
 
 **目的**：会话日志是「大且多数 push 不变」的内容。内联进每份快照会让 WebDAV 通道

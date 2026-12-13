@@ -312,6 +312,27 @@ react, react/jsx-runtime, react-dom, react-dom/client,
 
 结论：**不触发 M5**。加这个字段既不改「旧版本能否读新版本产出的备份」，也不改「新版本能否读旧备份」；只有水位 > 0（确实淘汰过墓碑）时清单多一个字段。至于「字段缺失时到底怎么读」，写侧看 `tombstoneWatermarkOf`（=0）、读侧看 `tombstoneFloorOf`（=`null` = 未知）——**两侧不对称，见第一行**。字段语义与序列化口径见 `sync-channel-v1.md` §2.1。
 
+### 5.3 `settings` / `providers` 的 validate 放宽与 `secrets` 剥离（BUG-16）
+
+v2 的对象字节是「跨机可比」的**身份字节**：单机易变字段必须先剥离再算 hash，否则同一份配置在两台机器上永远判「有改动」，每轮都在同步。两条具体放宽：
+
+| 分区 | 规则 | 出处 |
+| --- | --- | --- |
+| `settings` | `namespaces.<name>.revision` **缺失合法**（身份字节已剥离该字段）；**存在时仍须 number**，否则 validate 报错 | `src/adapters/settings.ts:243-247` |
+| `providers` | `secrets` 在导出与比较时**剥离**（`stripEntry`），不参与相等判定；validate 不再要求它存在 | `src/adapters/providers.ts:37`、`:63`、`:171` |
+
+兼容结论：**向后兼容** —— 老备份带 `revision` / `secrets` 照常读，只是它们不参与身份；**向前兼容** —— 新版本产出的对象缺这两个字段，老版本读到「缺失」按「未知」处理，不得当成 0 或空数组。不触发 M5。
+
+### 5.4 `ObjectEntry.sectionId` 的缺失语义（BUG-06）
+
+| 方向 | 情形 | 结论 | 依据 |
+| --- | --- | --- | --- |
+| **向后**（新版本读老清单） | 对象缺 `sectionId` | **兼容，但归属未知**：按路径前缀回退判定；**不静默填默认值**、**不强制升级清单** | `sectionIdOfEntry` 返回 `null`（`src/sync/v2/engine/executor.ts:246`），`ownsObject` 回退 `pathBelongsToSection`（`:260-268`） |
+| **向前**（老版本读新清单） | 对象多出 `sectionId` | **兼容**：老版本按未知字段忽略，仍按路径前缀判定 | `validateManifestV2` 的 `validateObjectEntry` 只校验 `path` / `hash` / `size` / `kind` 与可选 `mode` / `mtimeMs`，不因未知字段失败（`src/sync/v2/model/manifest.ts:333` 起） |
+| **破坏性判断** | —— | **不触发 M5**，但**必须保留回退路径**：删掉回退会让旧清单的对象全部「归属未知」，`pluginData` 等四个同根分区在混用新老清单时会漏对象或错删 | 同上 |
+
+为什么这个字段是必须的：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是同一条 `''`，路径前缀分不开它们；只推 `extras` 会把远端的 `pluginData` 对象当成「本机已删」删掉。字段语义与两个消费点见 `sync-channel-v1.md` §2.4。
+
 ---
 
 ## 6. 「什么情况下必须升 major」判定规则
