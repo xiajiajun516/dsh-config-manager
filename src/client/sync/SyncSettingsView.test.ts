@@ -484,3 +484,42 @@ test('SYNC-UI-02：渲染守卫 —— 无 scope 行、按钮等待态接上、�
   assert.match(viewSource, /if \(attempts < 3\)/, '后台重探必须有限次');
   assert.match(viewSource, /workdirBusy: false,/, '成功响应必须清掉忙标记');
 });
+
+test('工作副本占锁自愈与 Phase 1 默认 v2 守卫：首屏不拉 v1 快照、推送/合并默认走 v2、占锁定时轻探', () => {
+  const controller = readSource(fileURLToPath(new URL('./use-sync-panel-controller.ts', import.meta.url)));
+  assert.doesNotMatch(
+    controller,
+    /const shouldLoadSnapshots = info\.configured[\s\S]*loadSnapshots\(undefined, activeCh\)/,
+    '首屏 loadStatus 不再默认拉取 v1 远端快照列表（改为按需加载）',
+  );
+  assert.match(
+    controller,
+    /const waitingForWorkdirLock = \(state\.statusInfo\?\.workdirLock \?\? null\) !== null \|\| state\.workdirBusy/,
+    '200 回传 workdirLock 与错误降级 workdirBusy 都必须触发锁释放轮询',
+  );
+  assert.match(
+    controller,
+    /if \(\(next\.workdirLock \?\? null\) === null\) \{[\s\S]*void refreshWorkDirFacts\(\)/,
+    '锁释放后必须停轮询并补全工作副本细节',
+  );
+  assert.match(
+    controller,
+    /cancelled = true[\s\S]*if \(timer !== null\) clearTimeout\(timer\)/,
+    '轮询定时器必须在卸载或锁释放时清理',
+  );
+  assert.match(
+    controller,
+    /const diffRes = await api\.previewDiff\(\)[\s\S]*v2PushPreviewFromDiff/,
+    '非 Gist 通道的推送预览必须默认走 Sync v2 差异投影',
+  );
+  assert.match(
+    controller,
+    /if \(ch !== 'gist'\) \{[\s\S]*runV2SyncAndClassify\(api, sections, \{ direction: 'push' \}\)/,
+    '非 Gist 通道的确认推送必须默认直走 Sync v2（不再前置跑 v1 api.push）',
+  );
+  assert.match(
+    controller,
+    /const needsV1Merge = selectedId !== '' \|\| channel === 'gist'/,
+    '除显式选择历史 v1 快照或 Gist 通道外，合并必须默认走 Sync v2（含加密通道）',
+  );
+});

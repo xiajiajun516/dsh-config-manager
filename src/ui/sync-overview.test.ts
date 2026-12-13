@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { syncHeadline, syncOverviewOf, syncPageAlerts } from './sync-overview.ts'
+import { syncHeadline, syncOverviewOf, syncPageAlerts, v2PushPreviewFromDiff } from './sync-overview.ts'
 import type { SyncOverview } from './sync-overview.ts'
 import type { SyncV2DiffClass, SyncV2DiffView } from './sync-v2/read-models.ts'
 import { available, unavailable } from './sync-v2/availability.ts'
@@ -124,4 +124,31 @@ test('A-05 两条同时存在时冲突在前（先给能处理的，再给发生
     lastFailure: 'timeout',
   })
   assert.deepEqual(alerts.map((alert) => alert.kind), ['conflict', 'failure'])
+})
+
+test('P1 v2PushPreviewFromDiff：与顶部概览同源，正确归类待推与已同步分区且不伪造 v1 快照数', () => {
+  const diff: SyncV2DiffView = {
+    total: 5,
+    byClass: { 'local-only': 3, 'remote-only': 0, both: 1, new: 0, conflict: 1, unknown: 0 },
+    entries: [
+      { path: 'config/settings.json', class: 'both' },
+      { path: 'skills/a/SKILL.md', class: 'local-only' },
+      { path: 'skills/b/SKILL.md', class: 'local-only' },
+      { path: 'AGENTS.md', class: 'local-only' },
+      { path: 'config/prompts.json', class: 'conflict' },
+    ],
+  }
+  const preview = v2PushPreviewFromDiff(
+    diff,
+    ['settings', 'skills', 'agentInstructions', 'prompts'],
+    { encrypted: false, includeSecrets: false },
+  )
+  assert.equal(preview.ok, true)
+  assert.equal('remoteSnapshotCount' in preview, false, 'v2 预览不伪造 v1 快照份数')
+  assert.deepEqual(preview.sections, [
+    { section: 'settings', count: 1, changed: false },
+    { section: 'skills', count: 2, changed: true },
+    { section: 'agentInstructions', count: 1, changed: true },
+    { section: 'prompts', count: 0, changed: false },
+  ])
 })

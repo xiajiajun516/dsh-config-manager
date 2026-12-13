@@ -40,6 +40,7 @@ import type { CloudFormIssue, SaveQueueState, SyncChannelSkeletonPlan, SyncFormS
 import type { SelectionSection } from '../../ui/selection-model.ts'
 import type { ExportPreviewResponse } from '../api.ts'
 import { useSyncPageTopState } from './use-sync-diff.ts'
+import { v2PushPreviewFromDiff } from '../../ui/sync-overview.ts'
 import { useSyncV2LiveProgress } from './use-sync-progress.ts'
 import type { SyncActivityPhase } from './SyncActivityBar.tsx'
 import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts'
@@ -426,18 +427,12 @@ export function useSyncPanelController(
       if (autoByCh === undefined) {
         void loadAutosync()
       }
-      const activeCh = remembered ?? savedChannel
-      const shouldLoadSnapshots = info.configured && channelRemoteReady({ ...formOfSyncUiState(stateRef.current), channel: activeCh })
       void validateGithub()
       // 摘要已落地 → 后台补工作副本三项（不阻塞首屏，也不再单独接线：挂载 / 页头刷新 /
       // 重建工作副本后都会走这里）。非 git 通道 / 未配置时该方法自己短路。
-      // 先跑纯本地自检再拉快照清单：git 通道的 `loadSnapshots` 会持工作副本锁跑 `git fetch`，
-      // 与 `refreshWorkDirFacts` 并发会让后者 1.5 s 等锁超时并回传 `workdirLock`，自造「等占用结束」。
-      void refreshWorkDirFacts().finally(() => {
-        if (mountedRef.current && shouldLoadSnapshots) {
-          void loadSnapshots(undefined, activeCh)
-        }
-      })
+      // v1 远端快照列表不再于首屏默认拉取（仅在打开「回到某一版」或手动刷新快照时按需加载），
+      // 避免与 Sync v2 日常主链路抢工作副本锁。
+      void refreshWorkDirFacts()
     } catch (err) {
       // 工作副本忙 = **状态**，不是失败（SYNC-UI-01）：不落 `loadError`（那会弹错误横幅 + 重试按钮，
       // 让用户去点一个注定失败的动作），只置忙标记并**有限次**后台重探 —— 锁一释放就自己恢复。
@@ -566,6 +561,46 @@ export function useSyncPanelController(
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitingForWorkdirLock])
+
+  /**
+   * Phase 2（方案 A）：同步页挂载且通道已配置（非 Gist）时，后台静默探测是否需要 v1 → v2 主动迁移；
+   * 命中 `needed` 时自动执行三段式迁移（本机转化 + 远端首轮对齐），完成后刷新概览与状态，失败显式报 toast。
+   */
+  const autoMigrationAttemptedRef = useRef(false)
+  const migrationEligible = state.statusInfo?.configured === true && state.channel !== 'gist'
+  useEffect(() => {
+    if (!migrationEligible || autoMigrationAttemptedRef.current) return
+    autoMigrationAttemptedRef.current = true
+    let cancelled = false
+    void (async () => {
+      try {
+        const probe = await api.getSyncV2Migration()
+        if (cancelled || !mountedRef.current || !probe.available) return
+        if (probe.data.status === 'blocked') {
+          toast.error(t('toast.syncV2Unavailable', { reason: redact(probe.data.blockers.join(', ') || 'blocked') }))
+          return
+        }
+        if (probe.data.status !== 'needed') return
+        const sections = stateRef.current.byChannel[stateRef.current.channel].syncSections
+        const res = await api.runSyncV2Migration(probe.data.planId, sections)
+        if (cancelled || !mountedRef.current) return
+        if (!res.available) {
+          toast.error(t('toast.syncV2Unavailable', { reason: redact(res.detail ?? res.reason) }))
+          return
+        }
+        if (res.data.status === 'done' && (res.data.localMigrated || res.data.remoteBootstrapped)) {
+          await loadStatus()
+          pageTop.reload()
+        }
+      } catch (err) {
+        if (!cancelled && mountedRef.current) {
+          toast.error(t('toast.syncV2Unavailable', { reason: redact(err instanceof Error ? err.message : String(err)) }))
+        }
+      }
+    })()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [migrationEligible])
 
   useEffect(() => () => {
     mountedRef.current = false
@@ -769,6 +804,30 @@ export function useSyncPanelController(
     setSyncPhase('preview')
     try {
       await persistEncryptPassword(ch)
+      // Phase 1：非 Gist 通道默认直走 Sync v2 差异预览，与顶部「同步概览」完全同源；
+      // Gist 不支持 v2 对象观测，保留 v1 预览作为过渡。
+      if (ch !== 'gist') {
+        const chCurrent = stateRef.current.byChannel[ch]
+        const diffRes = await api.previewDiff()
+        if (diffRes.stage === 'answer' && diffRes.answer.available) {
+          const preview = v2PushPreviewFromDiff(diffRes.answer.data, chCurrent.syncSections, {
+            encrypted: chCurrent.encrypt,
+            includeSecrets: chCurrent.includeSecrets,
+          })
+          patch({ busy: null, pushPreview: { preview, open: true } })
+          return
+        }
+        const detail = diffRes.stage === 'request-failed'
+          ? diffRes.detail
+          : diffRes.stage === 'shape-mismatch'
+            ? `HTTP ${String(diffRes.status)}`
+            : !diffRes.answer.available
+              ? (diffRes.answer.detail ?? diffRes.answer.reason)
+              : ''
+        patch({ busy: null })
+        toast.error(t('toast.pushPreviewFailed') + t('common.labelSeparator') + redact(detail))
+        return
+      }
       const preview = await api.pushPreview(buildPushPayload(ch))
       patch({ busy: null, pushPreview: { preview, open: true } })
     } catch (err) {
@@ -787,6 +846,34 @@ export function useSyncPanelController(
     setSyncPhase('push')
     try {
       await persistEncryptPassword(ch)
+      const chCurrent = stateRef.current.byChannel[ch]
+      const sections = chCurrent.syncSections
+      // Phase 1：非 Gist 通道默认直走 Sync v2 推送（不再先跑一遍 v1 快照推送）；
+      // Gist 不支持 v2 对象观测，保留 v1 推送作为过渡。
+      if (ch !== 'gist') {
+        if (sections.length === 0) {
+          toast.error(t('mode.atLeastOne'))
+          return
+        }
+        try {
+          const v2Call = await runV2SyncAndClassify(api, sections, { direction: 'push' })
+          const v2Notice = describeSyncV2Run(v2Call.summary, t)
+          if (v2Notice.tone === 'ok') {
+            patch({ token: '', webdavPassword: '' })
+            patchChannelOf(ch, { encryptPassword: '', encryptPasswordConfirm: '' })
+            toast.ok(v2Notice.text)
+          } else if (v2Notice.tone === 'info') {
+            toast.info(v2Notice.text)
+          } else {
+            toast.error(v2Notice.text)
+          }
+          await loadStatus()
+          pageTop.reload()
+        } catch (v2Err) {
+          toast.error(t('toast.syncV2Unavailable', { reason: redact(v2Err instanceof Error ? v2Err.message : String(v2Err)) }))
+        }
+        return
+      }
       const report = await api.push({ ...buildPushPayload(ch), ...(forcePush ? { force: true } : {}) })
       patch({
         pushReport: report, pushPreview: { preview: null, open: false },
@@ -794,27 +881,7 @@ export function useSyncPanelController(
       })
       if (report.ok) {
         patchChannelOf(ch, { encryptPassword: '', encryptPasswordConfirm: '' })
-        const chCurrent = stateRef.current.byChannel[ch]
-        const sections = chCurrent.syncSections
-        // P1-04：Gist 不支持 v2 对象观测，只走 v1；其余通道（含加密通道）统一触发 v2 推送。
-        const v2PushSupported = ch !== 'gist'
-        if (sections.length > 0 && v2PushSupported) {
-          try {
-            const v2Call = await runV2SyncAndClassify(api, sections, { direction: 'push' })
-            const v2Notice = describeSyncV2Run(v2Call.summary, t)
-            if (v2Notice.tone === 'ok') {
-              toast.ok(t(pushDoneToastKey(report.skipped)))
-            } else if (v2Notice.tone === 'info') {
-              toast.info(v2Notice.text)
-            } else {
-              toast.error(v2Notice.text)
-            }
-          } catch (v2Err) {
-            toast.error(t('toast.syncV2Unavailable', { reason: redact(v2Err instanceof Error ? v2Err.message : String(v2Err)) }))
-          }
-        } else {
-          toast.ok(t(pushDoneToastKey(report.skipped)))
-        }
+        toast.ok(t(pushDoneToastKey(report.skipped)))
         void loadSnapshots(undefined, ch)
         pageTop.reload()
       } else {
@@ -823,7 +890,6 @@ export function useSyncPanelController(
     } catch (err) {
       toast.error(t('toast.pushFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
     } finally {
-      // P1-09：等 v1 与 v2 全链路收尾后再解锁 busy，防止并发重复点击。
       setSyncPhase(null)
       patch({ busy: null })
     }
@@ -930,14 +996,8 @@ export function useSyncPanelController(
     switchChannel(channel)
     const targetChState = stateRef.current.byChannel[channel]
     const selectedId = targetChState.selectedSnapshotId
-    // P1-04 / P0-04：显式选了历史快照、Gist 通道或启用加密时，走 v1 合并确认流程。
-    const needsV1Merge =
-      selectedId !== ''
-      || channel === 'gist'
-      || targetChState.encrypt
-      || targetChState.encryptPasswordSaved
-      || targetChState.decryptPasswordSaved
-      || targetChState.decryptPassword !== ''
+    // Phase 1：仅显式选了历史 v1 快照或 Gist 通道走 v1 合并；其余通道（含加密通道）默认走 Sync v2。
+    const needsV1Merge = selectedId !== '' || channel === 'gist'
     if (needsV1Merge) {
       await runSync(selectedId === '' ? undefined : selectedId)
       return

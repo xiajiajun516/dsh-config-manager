@@ -1481,6 +1481,22 @@ export interface SyncV2RunResponse {
   readonly report: SyncV2RunReport | null
 }
 
+/** Sync 2.0：v1 → v2 主动迁移只读探测结果（`GET /sync/v2/migration`）。 */
+export type SyncV2MigrationStatus =
+  | { readonly status: 'needed'; readonly planId: string; readonly needsLocalMigration: boolean; readonly needsRemoteBootstrap: boolean }
+  | { readonly status: 'running' }
+  | { readonly status: 'done'; readonly planId: string }
+  | { readonly status: 'not-needed'; readonly reason: 'channel-unsupported' | 'no-v1-state' }
+  | { readonly status: 'blocked'; readonly planId: string; readonly blockers: readonly string[] };
+
+/** Sync 2.0：v1 → v2 主动迁移执行结果（`POST /sync/v2/migration { action: 'run' }`）。 */
+export interface SyncV2MigrationRunResult {
+  readonly status: 'done' | 'running';
+  readonly localMigrated: boolean;
+  readonly remoteBootstrapped: boolean;
+  readonly remoteAlreadyPresent?: boolean;
+}
+
 /**
  * `previewDiff()` 的返回：**三段互斥**，对应失败真正发生的那一层。
  *
@@ -1723,6 +1739,36 @@ export class SyncApi {  readonly t: UiT
       : { action: 'run', sections, direction: options.direction };
     return syncV2Answer<SyncV2RunResponse>(
       await postJsonAnswer<unknown>(SYNC_V2_API.run, payload, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：只读探测 v1 → v2 迁移状态（`GET /sync/v2/migration`）。 */
+  async getSyncV2Migration(): Promise<SyncV2Result<SyncV2MigrationStatus>> {
+    return syncV2Answer<SyncV2MigrationStatus>(
+      await getJsonAnswer<unknown>(SYNC_V2_API.migration, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：执行三段式 v1 → v2 主动迁移（`POST /sync/v2/migration { action: 'run', planId, sections }`）。 */
+  async runSyncV2Migration(
+    planId: string,
+    sections: readonly SectionId[],
+  ): Promise<SyncV2Result<SyncV2MigrationRunResult>> {
+    return syncV2Answer<SyncV2MigrationRunResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.migration, { action: 'run', planId, sections }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：受控归档并重置损坏/冲突的迁移目标（`POST /sync/v2/migration { action: 'reset' }`）。 */
+  async resetSyncV2Migration(): Promise<SyncV2Result<{ readonly archiveDir: string; readonly archivedFiles: readonly string[]; readonly removedFiles: readonly string[] }>> {
+    return syncV2Answer(
+      await postJsonAnswer<unknown>(SYNC_V2_API.migration, { action: 'reset' }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );
