@@ -43,7 +43,11 @@ const SKIP_DIR = new Set(['node_modules', 'fixtures', '__fixtures__', 'dist', 'l
  */
 const LEGACY_FLAT = new Map([
   ['core', 231],
-  ['sync', 142], // v1，属禁区（`src/sync/*.ts` 不许改），只登记不切割
+  // v1，属禁区（`src/sync/*.ts` 不许改），只登记不切割。
+  // 142 → 145（2026-12-13）：142 早已落后于现实——`0f60288d` 实测就是 144，
+  // 只因 `check:docs` 先红、`check:all` 的 `&&` 链没跑到 check:layout，这 2 个漏账一直没暴露；
+  // 本轮 SYNC-SCOPE-01 下沉新增 `sync-scope-status.ts` 再 +1。这次记账把漏账补齐。
+  ['sync', 145],
   ['foreign', 122],
   ['ui', 119],
   ['client/sync', 76],
