@@ -190,9 +190,17 @@ async function specOf(
       }
       const rawSubdir = config.git?.subdir?.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '')
       const objectsRoot = rawSubdir !== undefined && rawSubdir !== '' ? `${rawSubdir}/objects` : undefined
+      const repoUrl = config.git?.repoUrl?.trim()
       return {
         kind: 'git',
         workdir: options.gitWorkdir,
+        ...(repoUrl !== undefined && repoUrl !== '' ? { repoUrl } : {}),
+        credentials: {
+          getToken: async () => {
+            const resolved = await credentials.resolve(scope.tokenRef)
+            return typeof resolved?.value === 'string' && resolved.value !== '' ? resolved.value : undefined
+          },
+        },
         branch: GIT_V2_DEFAULT_BRANCH,
         isolatedBranch: true,
         ...(objectsRoot === undefined ? {} : { objectsRoot }),

@@ -40,6 +40,7 @@ import { hashBytes } from '../core/handlers/conflict.ts';
 import { classifyNetworkErrorText, isSyncTransportError, SyncTransportError } from '../../transport.ts';
 import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitAuthor, GitExecFn } from '../../git/git-transport.ts';
+import { credentialHeaderEnv } from '../../git/credential-auth.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../../utils/workdir-lock.ts';
 import { listCorrupt, listOk } from './listing.ts';
 import type { DetailedListing, ObjectListOutcome } from './listing.ts';
@@ -69,10 +70,21 @@ export const GIT_DEFAULT_OBJECTS_ROOT = 'objects';
 /** v2 独立分支默认名：与 v1 默认分支物理隔离，避免老版本 `adopt` 白名单拒收 `objects/`。 */
 export const GIT_V2_DEFAULT_BRANCH = 'dsh-sync-v2';
 
+/** git 通道的只读凭据端口（HTTP(S) 远端按需取 token；值只进子进程 env，不落盘不进 argv）。 */
+export interface GitProviderCredentials {
+  readonly getToken: () => Promise<string | undefined>;
+  /** HTTP Basic 认证用户名，缺省 oauth2（与 v1 GitTransport 同口径）。 */
+  readonly username?: string;
+}
+
 /** 构造选项。 */
 export interface GitProviderOptions {
-  /** v1 工作副本根（由 `GitTransport` 管理，本 provider 只读写其中 objectsRoot） */
+  /** 工作副本根（v2 独立目录 `<syncDir>/v2/work` 或测试传入的已有仓库） */
   workdir: string;
+  /** 远端仓库地址；传入时 `connect()` 自动初始化空工作副本并使 `origin`（含 `--push`）跟随它 */
+  repoUrl?: string;
+  /** HTTP(S) 远端凭据（按需解析 token，经 `GIT_CONFIG_COUNT` 注入认证头） */
+  credentials?: GitProviderCredentials;
   /** 对象根目录（工作副本内相对路径），缺省 objects */
   objectsRoot?: string;
   /** 远端名，缺省 origin；显式传 '' 表示只本地提交不推送 */
@@ -97,13 +109,22 @@ export interface GitProviderOptions {
 /** 网络类 git 命令（带低速上限）。 */
 const NETWORK_COMMANDS = new Set(['push', 'pull', 'fetch', 'ls-remote', 'clone']);
 
+/** 可选的批处理写入接口：一轮同步合并为单次 commit + 单次 push（Git 通道）。 */
+export interface BatchWritableProvider {
+  beginBatch(): Promise<void>;
+  flushBatch(message?: string): Promise<void>;
+  abortBatch(): Promise<void>;
+}
+
 /** git provider。 */
-export class GitProvider implements SyncProvider, DetailedListing {
+export class GitProvider implements SyncProvider, DetailedListing, BatchWritableProvider {
   readonly id: string;
   readonly kind: ProviderKind = 'git';
   readonly capabilities: ReadonlySet<ProviderCapability>;
 
   private readonly workdir: string;
+  private readonly repoUrl: string | undefined;
+  private readonly credentials: GitProviderCredentials | undefined;
   private readonly objectsRoot: string;
   private readonly remote: string;
   private readonly configuredBranch: string | undefined;
@@ -115,6 +136,10 @@ export class GitProvider implements SyncProvider, DetailedListing {
   private branch: string | undefined;
   private lastFetchAtMs = 0;
   private signal: AbortSignal | undefined;
+  private batchActive = false;
+  private batchDirty = false;
+  private batchHeadCaptured = false;
+  private batchPrevHead: string | undefined;
 
   constructor(options: GitProviderOptions) {
     const workdir = options.workdir.trim();
@@ -130,6 +155,10 @@ export class GitProvider implements SyncProvider, DetailedListing {
       new Set<ProviderCapability>(['list', 'read', 'write', 'delete', 'object-version']),
     );
     this.workdir = workdir;
+    this.repoUrl = options.repoUrl === undefined || options.repoUrl.trim() === ''
+      ? undefined
+      : options.repoUrl.trim();
+    this.credentials = options.credentials;
     this.objectsRoot = normalizeRelDir(options.objectsRoot ?? GIT_DEFAULT_OBJECTS_ROOT);
     this.remote = options.remote ?? 'origin';
     this.configuredBranch = options.branch === undefined || options.branch.trim() === ''
@@ -146,6 +175,64 @@ export class GitProvider implements SyncProvider, DetailedListing {
   /** 冻结方法无 signal 参数：取消通道挂在实例上。 */
   setSignal(signal: AbortSignal | undefined): void {
     this.signal = signal;
+  }
+
+  /**
+   * 开启批处理写入模式：批内 `write()` / `remove()` 仅落盘工作副本，
+   * 由 `flushBatch()` 统一执行一次 `git add` + 一次 `commit` + 一次 `push`。
+   */
+  async beginBatch(): Promise<void> {
+    this.batchActive = true;
+    this.batchDirty = false;
+    this.batchHeadCaptured = false;
+    this.batchPrevHead = undefined;
+  }
+
+  /** 提交并推送批内全部对象变更；推送失败自动回滚到批前 HEAD 并清理未追踪残留。 */
+  async flushBatch(message = 'batch sync'): Promise<void> {
+    if (!this.batchActive) return;
+    if (!this.batchDirty) {
+      this.resetBatchState();
+      return;
+    }
+    this.throwIfAborted();
+    await this.withLock(async () => {
+      const prevHead = this.batchPrevHead;
+      try {
+        await this.stageAndCommitPath(this.objectsRoot, message);
+        await this.push();
+      } catch (err) {
+        await this.rollbackBatch(prevHead);
+        throw err;
+      } finally {
+        this.resetBatchState();
+      }
+    });
+  }
+
+  /** 中止批处理并回滚尚未推送的工作副本改动（幂等，未开批或无改动时为 no-op）。 */
+  async abortBatch(): Promise<void> {
+    if (!this.batchActive) return;
+    const dirty = this.batchDirty;
+    const prevHead = this.batchPrevHead;
+    this.resetBatchState();
+    if (!dirty) return;
+    await this.withLock(async () => {
+      await this.rollbackBatch(prevHead);
+    });
+  }
+
+  private resetBatchState(): void {
+    this.batchActive = false;
+    this.batchDirty = false;
+    this.batchHeadCaptured = false;
+    this.batchPrevHead = undefined;
+  }
+
+  private async captureBatchHeadLocked(): Promise<void> {
+    if (this.batchHeadCaptured) return;
+    this.batchPrevHead = (await this.tryGit(['rev-parse', '--verify', 'HEAD']))?.stdout.trim();
+    this.batchHeadCaptured = true;
   }
 
   /**
@@ -180,6 +267,9 @@ export class GitProvider implements SyncProvider, DetailedListing {
   /** 建立会话：确认工作副本是 git 仓库并解析分支；若存在远端则按需补齐 sparse cone 并快进同步。 */
   async connect(): Promise<void> {
     await this.withLock(async () => {
+      if (this.repoUrl !== undefined) {
+        await this.ensureRepository(this.repoUrl);
+      }
       const inside = await this.git(['rev-parse', '--is-inside-work-tree']);
       if (inside.stdout.trim() !== 'true') {
         throw new SyncTransportError(`working copy is not a git repository: ${this.workdir}`, {
@@ -356,6 +446,18 @@ export class GitProvider implements SyncProvider, DetailedListing {
     void opts;
     this.throwIfAborted();
     return await this.withLock(async () => {
+      if (this.batchActive) {
+        await this.captureBatchHeadLocked();
+        const abs = this.absOf(key);
+        try {
+          await mkdir(dirname(abs), { recursive: true });
+          await writeFile(abs, body);
+        } catch (err) {
+          throw this.fsFailure(`write ${key}`, err);
+        }
+        this.batchDirty = true;
+        return { key, size: body.byteLength };
+      }
       const prevHead = (await this.tryGit(['rev-parse', '--verify', 'HEAD']))?.stdout.trim();
       const abs = this.absOf(key);
       try {
@@ -391,6 +493,18 @@ export class GitProvider implements SyncProvider, DetailedListing {
     }
     this.throwIfAborted();
     await this.withLock(async () => {
+      if (this.batchActive) {
+        await this.captureBatchHeadLocked();
+        const abs = this.absOf(key);
+        try {
+          await rm(abs, { force: false });
+        } catch (err) {
+          if (isEnoent(err)) return; // 幂等
+          throw this.fsFailure(`delete ${key}`, err);
+        }
+        this.batchDirty = true;
+        return;
+      }
       const prevHead = (await this.tryGit(['rev-parse', '--verify', 'HEAD']))?.stdout.trim();
       const abs = this.absOf(key);
       try {
@@ -450,9 +564,13 @@ export class GitProvider implements SyncProvider, DetailedListing {
     return abs;
   }
 
-  /** 暂存 + 提交；「没有改动」按成功处理（内容相同＝已经是目标状态）。 */
+  /** 暂存 + 提交单个对象路径；「没有改动」按成功处理（内容相同＝已经是目标状态）。 */
   private async stageAndCommit(key: string, what: string): Promise<void> {
-    const rel = `${this.objectsRoot}/${key}`;
+    await this.stageAndCommitPath(`${this.objectsRoot}/${key}`, what);
+  }
+
+  /** 暂存 + 提交指定相对路径（单对象或整个 objectsRoot）。 */
+  private async stageAndCommitPath(rel: string, what: string): Promise<void> {
     let added = await this.git(['add', '-A', '--', rel]);
     if (added.code !== 0 && /sparse-checkout/i.test(added.stderr)) {
       // v1 工作副本默认启用 sparse cone（只含 snapshots/blobs/latest），按需把 objectsRoot 纳入 cone 后重试
@@ -479,7 +597,41 @@ export class GitProvider implements SyncProvider, DetailedListing {
     throw this.gitFailure(`commit ${rel}`, text);
   }
 
-  /** 推送（关闭远端时跳过）。 */
+  /**
+   * 确保独立工作副本已初始化为 git 仓库，并让 `origin`（含 `--push`）跟随当前 `repoUrl`。
+   *
+   * 背景：BUG-13 将 v2 工作副本隔离到 `<syncDir>/v2/work`，但未初始化该目录，导致首次打开同步页
+   * 调 `POST /sync/v2/diff` 时 `rev-parse` 因目录不存在/非 git 仓直接失败（`diff-source-failed`）。
+   */
+  private async ensureRepository(repoUrl: string): Promise<void> {
+    try {
+      await mkdir(this.workdir, { recursive: true });
+    } catch (err) {
+      throw this.fsFailure('mkdir workdir', err);
+    }
+    const inside = await this.tryGit(['rev-parse', '--is-inside-work-tree']);
+    if (inside?.stdout.trim() !== 'true') {
+      const initRes = await this.git(['init']);
+      if (initRes.code !== 0) {
+        throw this.gitFailure('init', initRes.stderr);
+      }
+    }
+    if (this.remote === '') return;
+    const currentOrigin = await this.tryGit(['remote', 'get-url', this.remote]);
+    if (currentOrigin === undefined) {
+      const added = await this.git(['remote', 'add', this.remote, repoUrl]);
+      if (added.code !== 0) throw this.gitFailure(`remote add ${this.remote}`, added.stderr);
+    } else if (currentOrigin.stdout.trim() !== repoUrl) {
+      const updated = await this.git(['remote', 'set-url', this.remote, repoUrl]);
+      if (updated.code !== 0) throw this.gitFailure(`remote set-url ${this.remote}`, updated.stderr);
+    }
+    const currentPush = await this.tryGit(['remote', 'get-url', '--push', this.remote]);
+    if (currentPush === undefined || currentPush.stdout.trim() !== repoUrl) {
+      const updatedPush = await this.git(['remote', 'set-url', '--push', this.remote, repoUrl]);
+      if (updatedPush.code !== 0) throw this.gitFailure(`remote set-url --push ${this.remote}`, updatedPush.stderr);
+    }
+  }
+
   /** 确保工作副本签出到目标隔离分支（不存在则跟踪远端或创建孤立分支，不携带 v1 分支根目录）。 */
   private async ensureIsolatedBranch(targetBranch: string): Promise<void> {
     const current = await this.tryGit(['rev-parse', '--abbrev-ref', 'HEAD']);
@@ -536,22 +688,43 @@ export class GitProvider implements SyncProvider, DetailedListing {
     await rm(abs, { force: true }).catch(() => undefined);
   }
 
-  /** 执行 git（网络子命令自动加低速上限）；非 0 退出抛出分类后的错误。 */
+  /** 批处理失败/取消时整体回滚到批前 HEAD 并清理 objectsRoot 下的未追踪残留。 */
+  private async rollbackBatch(prevHead: string | undefined): Promise<void> {
+    if (prevHead !== undefined && prevHead !== '') {
+      await this.tryGit(['reset', '--hard', prevHead]);
+      await this.tryGit(['clean', '-fd', '--', this.objectsRoot]);
+      return;
+    }
+    await this.tryGit(['update-ref', '-d', 'HEAD']);
+    await this.tryGit(['rm', '-rf', '--cached', '--ignore-unmatch', '--', this.objectsRoot]);
+    await rm(join(this.workdir, this.objectsRoot), { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  /** 执行 git（网络子命令自动加低速上限，按需注入 HTTP 认证头）；非 0 退出抛出分类后的错误。 */
   private async git(args: string[]): Promise<{ stdout: string; stderr: string; code: number }> {
     this.throwIfAborted();
     const isNetwork = args.some((a) => NETWORK_COMMANDS.has(a));
     // 网络子命令恒带低速上限（v1 同口径）并关闭进度输出（非终端环境下进度条会污染 stderr）
     const finalArgs = isNetwork ? [...GIT_LOW_SPEED_ARGS, ...args, '--no-progress'] : args;
+    let token = '';
+    const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' };
+    if (isNetwork && this.repoUrl !== undefined && /^https?:\/\//i.test(this.repoUrl) && this.credentials !== undefined) {
+      const resolved = await this.credentials.getToken();
+      if (typeof resolved === 'string' && resolved.trim() !== '') {
+        token = resolved.trim();
+        Object.assign(env, credentialHeaderEnv(this.repoUrl, this.credentials.username ?? 'oauth2', token));
+      }
+    }
     const result = await this.exec('git', finalArgs, {
       cwd: this.workdir,
       timeoutMs: this.timeoutMs,
       // 非交互：不让 git 在无终端环境下卡在凭据提示上（v1 同口径）
-      env: { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+      env,
     });
     if (result.code !== 0 && isNetwork) {
       const classified = classifyNetworkErrorText(result.stderr);
       if (classified.kind !== 'unknown') {
-        throw new SyncTransportError(`git ${args[0] ?? ''} failed: ${firstLine(result.stderr)}`, {
+        throw new SyncTransportError(`git ${args[0] ?? ''} failed: ${maskSecret(firstLine(result.stderr), token)}`, {
           kind: classified.kind,
           retryable: classified.retryable,
         });
@@ -633,6 +806,12 @@ function normalizeRelDir(raw: string): string {
 function firstLine(text: string): string {
   const line = text.split('\n').find((l) => l.trim() !== '');
   return line === undefined ? '(no output)' : line.trim();
+}
+
+/** 脱敏错误文本中的 token（原文与 URL 编码形态），防止凭据进入异常消息。 */
+function maskSecret(text: string, token: string): string {
+  if (token.length < 4) return text;
+  return text.split(token).join('[REDACTED]').split(encodeURIComponent(token)).join('[REDACTED]');
 }
 
 /** 错误文案归一。 */

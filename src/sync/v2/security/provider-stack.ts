@@ -36,6 +36,7 @@ import type {
   SyncProvider,
 } from '../contracts.ts';
 import type { DetailedListing, ObjectListOutcome } from '../providers/listing.ts';
+import type { BatchWritableProvider } from '../providers/git-provider.ts';
 import { objectListCorrupt, objectListMissing } from '../providers/errors.ts';
 import {
   SYNC_V2_CHUNKS_PREFIX,
@@ -82,6 +83,21 @@ export interface ComposedProviderStack {
   logicalHashOf(ref: RemoteObjectRef): Promise<ContentHash>;
   /** 读逻辑明文并同时给出同域摘要，供 remoteReader / observer 一次拿全。 */
   readLogical(ref: RemoteObjectRef): Promise<{ readonly bytes: Uint8Array; readonly hash: ContentHash }>;
+  /** 底层 provider 若支持批处理提交（如 GitProvider），透出给运行时按轮次合并 commit/push。 */
+  readonly batch?: BatchWritableProvider;
+}
+
+function asBatchWritable(candidate: unknown): BatchWritableProvider | undefined {
+  if (typeof candidate !== 'object' || candidate === null) return undefined;
+  const rec = candidate as Record<string, unknown>;
+  if (
+    typeof rec['beginBatch'] !== 'function'
+    || typeof rec['flushBatch'] !== 'function'
+    || typeof rec['abortBatch'] !== 'function'
+  ) {
+    return undefined;
+  }
+  return candidate as BatchWritableProvider;
 }
 
 /** 密钥域派生域前缀（固定版本，改它等于让所有旧块不可达）。 */
@@ -211,6 +227,7 @@ export function composeProviderStack(
     },
   };
 
+  const batch = asBatchWritable(inner);
   return {
     provider: stackProvider,
     encrypted,
@@ -220,5 +237,6 @@ export function composeProviderStack(
     keyDomainId,
     logicalHashOf: async (ref: RemoteObjectRef): Promise<ContentHash> => (await readLogical(ref)).hash,
     readLogical,
+    ...(batch === undefined ? {} : { batch }),
   };
 }

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import type { SyncProvider } from '../contracts.ts';
+import type { ProviderSpec } from '../providers/provider-factory.ts';
 import { SyncTransportError } from '../../transport.ts';
 import { makeManifest } from '../coordinator/test-fixtures.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
@@ -356,4 +357,40 @@ test('ISSUE-186：远端密文判断一次性缓存，同一份观测不重复�
   const fresh = createRemoteCiphertextProbe();
   assert.notEqual(fresh.factOf(observation), first, '新的一轮/新的探针必须重新判定，绝不跨轮陈旧');
   assert.deepEqual(fresh.factOf(observation), first, '重算的结果必须与缓存那份一致');
+});
+
+test('git 通道 specOf 透传 repoUrl 与按需 token getter（避免 v2/work 未初始化与私有仓鉴权失败）', async () => {
+  const syncDir = await makeSyncDir();
+  const capturedSpecs: ProviderSpec[] = [];
+  try {
+    const source = await makeHostDiffDeps({
+      syncDir,
+      credentials: credentials({ DSH_CONFIG_MANAGER_SYNC_TOKEN: 'ghp_test_token_12345' }),
+      gitWorkdir: join(syncDir, 'v2', 'work'),
+      scanLocal: fakeScanLocal(),
+      readConfig: async () => ({
+        schemaVersion: 2,
+        transport: 'git',
+        git: { repoUrl: 'https://github.com/acme/dsh-private.git', subdir: 'prof' },
+      }),
+      providerFactory: (spec) => {
+        capturedSpecs.push(spec);
+        return fakeProvider({ kind: 'ok', objects: [] });
+      },
+    });
+    assert.ok(source !== undefined);
+    const view = await source.observe(null);
+    assert.ok(['ok', 'missing', 'corrupt'].includes(view.remote.status));
+    assert.equal(capturedSpecs.length, 1);
+    const spec = capturedSpecs[0];
+    assert.equal(spec?.kind, 'git');
+    if (spec?.kind === 'git') {
+      assert.equal(spec.repoUrl, 'https://github.com/acme/dsh-private.git');
+      assert.equal(spec.objectsRoot, 'prof/objects');
+      assert.equal(spec.isolatedBranch, true);
+      assert.equal(await spec.credentials?.getToken(), 'ghp_test_token_12345');
+    }
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
 });

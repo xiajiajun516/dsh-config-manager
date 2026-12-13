@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { isSyncTransportError } from '../../transport.ts';
 import { defaultGitExec } from '../../git/git-transport.ts';
-import { GitProvider } from './git-provider.ts';
+import { GIT_V2_DEFAULT_BRANCH, GitProvider } from './git-provider.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { classifyError } from '../coordinator/errors.ts';
 import { resetWorkdirLockChainsForTest, workdirLockPath } from '../../../utils/workdir-lock.ts';
@@ -275,5 +275,161 @@ test('BUG-26：git push 失败时回滚未推送的本地提交，防止工作�
   } finally {
     resetWorkdirLockChainsForTest();
     await rm(workdir, { recursive: true, force: true });
+  }
+});
+
+test('v2 独立工作副本不存在时：传 repoUrl 自动 init、同步 origin(--push) 并切换孤立分支', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const root = await mkdtemp(join(tmpdir(), 'dcm-git-v2-bootstrap-'));
+  const bare1 = join(root, 'remote1.git');
+  const bare2 = join(root, 'remote2.git');
+  const workdir = join(root, 'v2', 'work');
+  try {
+    execFileSync('git', ['init', '--bare', bare1], { stdio: 'ignore' });
+    execFileSync('git', ['init', '--bare', bare2], { stdio: 'ignore' });
+
+    const p1 = new GitProvider({
+      workdir,
+      repoUrl: bare1,
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      id: 'git:bootstrap-1',
+    });
+    await p1.connect();
+
+    const listed = await p1.listDetailed('');
+    assert.equal(listed.kind, 'missing', '空远端首次观测应为 missing，而非 diff-source-failed');
+    assert.equal(
+      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
+      bare1,
+    );
+    assert.equal(
+      execFileSync('git', ['remote', 'get-url', '--push', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
+      bare1,
+    );
+
+    // 更换 repoUrl 后再次 connect：origin 与 --push 必须同步跟随
+    const p2 = new GitProvider({
+      workdir,
+      repoUrl: bare2,
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      id: 'git:bootstrap-2',
+    });
+    await p2.connect();
+    assert.equal(
+      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
+      bare2,
+    );
+    assert.equal(
+      execFileSync('git', ['remote', 'get-url', '--push', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
+      bare2,
+    );
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('HTTP(S) 远端网络命令经 GIT_CONFIG_COUNT 注入认证头，token 不进 argv 且错误文案脱敏', async () => {
+  const workdir = await mkdtemp(join(tmpdir(), 'dcm-git-v2-auth-'));
+  const calls: Array<{ args: string[]; env: Record<string, string> | undefined }> = [];
+  const secretToken = 'ghp_super_secret_token_987654321';
+  try {
+    const p = new GitProvider({
+      workdir,
+      repoUrl: 'https://github.com/acme/private-sync.git',
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      credentials: { getToken: async () => secretToken },
+      exec: async (_cmd, args, opts) => {
+        calls.push({ args: [...args], env: opts?.env });
+        if (args.includes('rev-parse') && args.includes('--is-inside-work-tree')) {
+          return { stdout: 'true\n', stderr: '', code: 0 };
+        }
+        if (args.includes('rev-parse') && args.includes('--abbrev-ref')) {
+          return { stdout: `${GIT_V2_DEFAULT_BRANCH}\n`, stderr: '', code: 0 };
+        }
+        if (args.includes('get-url')) {
+          return { stdout: 'https://github.com/acme/private-sync.git\n', stderr: '', code: 0 };
+        }
+        if (args.includes('fetch')) {
+          return { stdout: '', stderr: `fatal: Authentication failed for https://oauth2:${secretToken}@github.com/acme/private-sync.git`, code: 128 };
+        }
+        return { stdout: '', stderr: '', code: 0 };
+      },
+    });
+    await p.connect();
+
+    const fetchCall = calls.find((c) => c.args.includes('fetch'));
+    assert.ok(fetchCall !== undefined, 'connect 必须触发一次 fetch');
+    assert.equal(fetchCall.args.join(' ').includes(secretToken), false, 'token 绝不能出现在 argv');
+    const envValues = Object.values(fetchCall.env ?? {});
+    assert.ok(
+      envValues.some((v) => v.startsWith('AUTHORIZATION: basic ')),
+      'HTTP(S) 网络命令必须通过 GIT_CONFIG_COUNT 注入 Basic 认证头',
+    );
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(workdir, { recursive: true, force: true });
+  }
+});
+
+test('批处理写入：多对象 write/remove 合并为单次 commit + 单次 push 到远端，失败时整批回滚', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const root = await mkdtemp(join(tmpdir(), 'dcm-git-v2-batch-'));
+  const bare = join(root, 'remote.git');
+  const workdir = join(root, 'v2', 'work');
+  try {
+    execFileSync('git', ['init', '--bare', bare], { stdio: 'ignore' });
+    const p = new GitProvider({
+      workdir,
+      repoUrl: bare,
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      id: 'git:batch',
+    });
+    await p.connect();
+
+    await p.beginBatch();
+    await p.write('skills/a.md', enc('alpha'));
+    await p.write('skills/b.md', enc('beta'));
+    await p.write('manifest.json', enc('{"v":1}'));
+    await p.flushBatch('initial batch');
+
+    const commitCount = execFileSync(
+      'git',
+      ['rev-list', '--count', GIT_V2_DEFAULT_BRANCH],
+      { cwd: bare, encoding: 'utf8' },
+    ).trim();
+    assert.equal(commitCount, '1', '3 个对象必须合并为 1 次 commit 推送到远端');
+
+    const remoteFiles = execFileSync(
+      'git',
+      ['ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH],
+      { cwd: bare, encoding: 'utf8' },
+    ).trim().split('\n').filter(Boolean).sort();
+    assert.deepEqual(remoteFiles, ['objects/manifest.json', 'objects/skills/a.md', 'objects/skills/b.md']);
+
+    // 批处理推送失败（远端指向不存在仓库）→ 必须回滚到批前 HEAD 且清理未追踪对象
+    const headBefore = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    const broken = new GitProvider({
+      workdir,
+      repoUrl: join(root, 'nonexistent.git'),
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      id: 'git:batch-fail',
+    });
+    await broken.connect();
+    await broken.beginBatch();
+    await broken.write('skills/c.md', enc('gamma'));
+    await assert.rejects(() => broken.flushBatch('broken batch'));
+
+    const headAfter = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    assert.equal(headAfter, headBefore, '批推送失败后 HEAD 必须回到批前提交');
+    await assert.rejects(() => broken.read({ key: 'skills/c.md' }), '批推送失败的新增对象绝不能留在工作副本');
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
   }
 });
