@@ -1187,6 +1187,9 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           // 诚实性（2026-10）：整体回滚是否完整（false = 有项没恢复，失败项已并入 warnings）
           ...(report.rollbackFull === undefined ? {} : { rollbackFull: report.rollbackFull }),
           failed: report.failed,
+  // issue #176：本轮保留的插件与原因（缺省 = 这一轮没跑插件判据 ⇒ 界面整节不出现）
+  ...(report.pluginRemovalSkipped === undefined ? {} : { pluginRemovalSkipped: report.pluginRemovalSkipped }),
+  ...(report.pluginRemovalConflicts === undefined ? {} : { pluginRemovalConflicts: report.pluginRemovalConflicts }),
           // issue #56：未生效项（warning）单独回传，界面据此把「成功」降级为「部分成功」
           ineffective: report.ineffective,
           // 需求 2：部分落地事实（applied 只含干净落地分区、未落地分区另列），界面据此区分「整批回滚」

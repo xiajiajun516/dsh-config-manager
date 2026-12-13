@@ -837,6 +837,13 @@ export interface ApplyItemsResponse {
   skipped?: ApplySkippedWire[];
   needsRestart: boolean;
   warnings: string[];
+  /**
+   * issue #176：本轮**保留**了哪些插件、为什么（应用结果里「保留的插件（N）」这一节吃它）。
+   * 缺省 = 这一轮没跑插件判据（旧宿主同样不回该字段）⇒ 整节不出现，不渲染成「保留 0 个」。
+   */
+  pluginRemovalSkipped?: { name: string; reason: string; ancestorVersion?: string; localVersion?: string }[];
+  /** issue #176：远端删了、本机改过版本 ⇒ 待人工确认的那些（与 kept 同源同轮） */
+  pluginRemovalConflicts?: { name: string; ancestorVersion: string; localVersion: string }[];
   /** 应用前快照 id（UI 一键回滚用） */
   restoreId: string;
   /** 任一失败是否整体回滚 */

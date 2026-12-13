@@ -64,8 +64,42 @@ export interface PluginRemovalSkippedItem {
 /** 预览侧的删除视图（确认页据此单列「将删除：X@1.2.3」，用户可整轮取消）。 */
 export interface PluginRemovalPreviewView {
   pluginRemovals: { name: string; version: string }[];
-  pluginRemovalConflicts: { name: string; ancestorVersion: string; localVersion: string }[];
+  pluginRemovalConflicts: PluginRemovalConflictItem[];
   pluginRemovalSkipped: PluginRemovalSkippedItem[];
+}
+
+/** 一条「远端删了、本机改过版本 ⇒ 交人裁决」的线上形状（预览与应用结果共用）。 */
+export interface PluginRemovalConflictItem {
+  name: string;
+  ancestorVersion: string;
+  localVersion: string;
+}
+
+/**
+ * 把计划里的「保留项 / 待裁决项」投影成**线上形状**（issue #176）。
+ *
+ * 为什么只此一份：预览与「应用结果」是同一轮的同一份计划，两处各写一遍必然漂移 ——
+ * 同一个包会在预览里说「留下」、在结果里说「删了」。所以两边都调这个纯函数。
+ */
+export function pluginRemovalKeptWire(plan: PluginRemovalPlan | undefined): {
+  skipped: PluginRemovalSkippedItem[];
+  conflicts: PluginRemovalConflictItem[];
+} {
+  if (plan === undefined) return { skipped: [], conflicts: [] };
+  return {
+    skipped: plan.kept.map((k) => ({
+      name: k.name,
+      reason: k.reason,
+      // 版本只在两侧都读得到时才带（缺一侧就不带，渲染侧据此不画箭头）
+      ...(k.ancestorVersion === undefined ? {} : { ancestorVersion: k.ancestorVersion }),
+      ...(k.localVersion === undefined ? {} : { localVersion: k.localVersion }),
+    })),
+    conflicts: plan.conflicts.map((c) => ({
+      name: c.name,
+      ancestorVersion: c.ancestorVersion,
+      localVersion: c.localVersion,
+    })),
+  };
 }
 
 /** 判据输入侧的「已装插件」最小形状（PluginInfo 与 PluginEntry 都能直接传）。 */
@@ -125,12 +159,21 @@ export async function applyPluginRemovalStep(args: {
   enabled: boolean;
   uninstall: (name: string) => Promise<unknown>;
   msg: MsgFunc;
-}): Promise<{ removals: PluginRemovalReportItem[]; warnings: string[] }> {
+}): Promise<{
+  removals: PluginRemovalReportItem[];
+  warnings: string[];
+  /** issue #176：本轮「保留了哪些插件、为什么」——应用结果里的这一节就吃它 */
+  skipped: PluginRemovalSkippedItem[];
+  conflicts: PluginRemovalConflictItem[];
+}> {
   const removals: PluginRemovalReportItem[] = [];
   const warnings: string[] = [];
-  if (!args.appliedIds.includes('plugins')) return { removals, warnings };
+  // 没动 plugins 分区 / 没有计划 ⇒ 本轮**不产生**保留项（不把无关轮次的原因塞进这次结果）
+  const none = { skipped: [] as PluginRemovalSkippedItem[], conflicts: [] as PluginRemovalConflictItem[] };
+  if (!args.appliedIds.includes('plugins')) return { removals, warnings, ...none };
   const plan = args.plan;
-  if (plan === undefined) return { removals, warnings };
+  if (plan === undefined) return { removals, warnings, ...none };
+  const keptWire = pluginRemovalKeptWire(plan);
   for (const c of plan.conflicts) {
     warnings.push(args.msg('sync.pluginRemoveConflict', {
       name: c.name, local: c.localVersion, ancestor: c.ancestorVersion,
@@ -141,7 +184,7 @@ export async function applyPluginRemovalStep(args: {
     for (const k of plan.kept) {
       if (k.reason === 'switch-off') warnings.push(args.msg('sync.pluginRemoveSkipped', { name: k.name }));
     }
-    return { removals, warnings };
+    return { removals, warnings, ...keptWire };
   }
   for (const r of plan.removals) {
     // 重装目标与导入侧同一决策（core/plugin-cli.ts 的 pluginInstallTarget）：github:/git+/file:/link:
@@ -160,7 +203,7 @@ export async function applyPluginRemovalStep(args: {
       warnings.push(args.msg('sync.pluginRemoveFailed', { name: r.name, reason }));
     }
   }
-  return { removals, warnings };
+  return { removals, warnings, ...keptWire };
 }
 
 /**
@@ -202,17 +245,10 @@ export function pluginRemovalPreviewOf(args: {
   if (args.plan === undefined) return undefined;
   const section = args.sections.find((s) => s.id === 'plugins');
   const applied = section !== undefined && section.decision !== 'conflict' && section.decision !== 'skip';
+  const wire = pluginRemovalKeptWire(args.plan);
   return {
     pluginRemovals: applied ? args.plan.removals.map((r) => ({ name: r.name, version: r.version })) : [],
-    pluginRemovalConflicts: args.plan.conflicts.map((c) => ({
-      name: c.name, ancestorVersion: c.ancestorVersion, localVersion: c.localVersion,
-    })),
-    pluginRemovalSkipped: args.plan.kept.map((k) => ({
-      name: k.name,
-      reason: k.reason,
-      // issue #176：版本方向随预览带出（缺一侧就不带，渲染侧不画箭头、不编数字）
-      ...(k.ancestorVersion === undefined ? {} : { ancestorVersion: k.ancestorVersion }),
-      ...(k.localVersion === undefined ? {} : { localVersion: k.localVersion }),
-    })),
+    pluginRemovalConflicts: wire.conflicts,
+    pluginRemovalSkipped: wire.skipped,
   };
 }

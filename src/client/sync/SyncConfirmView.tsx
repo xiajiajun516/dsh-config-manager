@@ -38,6 +38,8 @@ import {
   syncConfirmStepperModel, type SyncConfirmPhase, type SyncConfirmStage, type SyncConfirmStepKey,
 } from '../../ui/sync-confirm-stepper.ts'
 import { countBulkDecidable, groupSyncConfirmItems, type SyncConfirmGroupKey } from '../../ui/sync-confirm-groups.ts'
+import { buildPluginKeptView, type PluginKeptView } from '../../ui/plugin/kept-view.ts'
+import { PluginKeptSection } from './SyncRestoreViews.tsx'
 import css from '../config-manager.module.css'
 
 /**
@@ -89,6 +91,11 @@ export interface SyncConfirmViewProps {
   onRollbackDone?: () => void
   /** 分区可读名映射（避免直接渲染裸 SectionId；分组标题与失败项都走它） */
   sectionName?: (id: string) => string
+  /**
+   * issue #176：页面级字典（只用于「保留的插件」整节的复制回执文案）。
+   * 缺省 ⇒ 只列条目、不给复制按钮：绝不为了一个按钮伪造一个字典。
+   */
+  cmT?: TranslateNS<'config-manager'>
 }
 
 /** 冲突解决方式：与导入恢复向导一致的两项（保留当前 / 使用备份）。 */
@@ -101,7 +108,7 @@ interface ItemState {
 }
 
 export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
-  const { api, syncSessionId, items, needsReview, compatibility, t, decisions, onDecisionsChange, rollbackOnError, onRollbackChange, onCancel, onRollbackDone, sectionName } = props;
+  const { api, syncSessionId, items, needsReview, compatibility, t, decisions, onDecisionsChange, rollbackOnError, onRollbackChange, onCancel, onRollbackDone, sectionName, cmT } = props;
   // 逐项决策状态（受控：来自 props.decisions；null 时按 defaultAdopt 初始化；持久化决策覆盖同名项）
   const states = useMemo<Record<string, ItemState>>(() => {
     const base: Record<string, ItemState> = {};
@@ -117,6 +124,17 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
   // 当前向导屏（decide → consult → confirm）；执行与完成由 phase 接管，屏本身不跟着跳
   const [stage, setStage] = useState<SyncConfirmStage>('decide');
   const [applyResult, setApplyResult] = useState<ApplyItemsResponse | null>(null);
+  /**
+   * issue #176：把「本轮保留了哪些插件、为什么」从应用结果投影成可渲染模型。
+   * 空清单返回 undefined（整节不出现）——绝不渲染一张「保留 0 个」的空卡。
+   */
+  const pluginKept = useMemo(() => {
+    const kept = applyResult?.pluginRemovalSkipped;
+    const conflicts = applyResult?.pluginRemovalConflicts;
+    if ((kept === undefined || kept.length === 0) && (conflicts === undefined || conflicts.length === 0)) return undefined;
+    const view = buildPluginKeptView({ kept, conflicts }, (key, params) => t(key as Parameters<typeof t>[0], params));
+    return view.isEmpty ? undefined : view;
+  }, [applyResult, t]);
   /** 一键回滚的诚实结果：full=false 时留在界面列出未恢复项（绝不只弹一句「已回滚」） */
   const [rollbackResult, setRollbackResult] = useState<SyncRollbackResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -442,7 +460,15 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
 
             {/* 执行结果 */}
             {settled && applyResult !== null && (
-              <ApplyResultCard result={applyResult} busy={busy} t={t} sectionName={sectionName} onRollback={runRollback} />
+              <ApplyResultCard
+                result={applyResult}
+                busy={busy}
+                t={t}
+                sectionName={sectionName}
+                onRollback={runRollback}
+                pluginKept={pluginKept}
+                pluginKeptCopyT={cmT}
+              />
             )}
             {settled && applyResult === null && rollbackResult !== null && rollbackResult.full === false && (
               <>
@@ -504,13 +530,17 @@ export function SyncConfirmView(props: SyncConfirmViewProps): ReactNode {
 
 interface ApplyResultCardProps {
   result: ApplyItemsResponse
+  /** issue #176：本轮保留的插件（空清单 = 整节不出现） */
+  pluginKept?: PluginKeptView
+  /** 复制回执文案所在命名空间（与 pluginKept 成对出现） */
+  pluginKeptCopyT?: TranslateNS<'config-manager'>
   busy: boolean
   t: TranslateNS<'config-manager-sync'>
   sectionName?: (id: string) => string
   onRollback: (restoreId: string) => Promise<void>
 }
 
-function ApplyResultCard({ result, busy, t, sectionName, onRollback }: ApplyResultCardProps): ReactNode {
+function ApplyResultCard({ result, busy, t, sectionName, onRollback, pluginKept, pluginKeptCopyT }: ApplyResultCardProps): ReactNode {
   const ok = result.ok;
   /** issue #56：未生效项（warning）= 非致命但确实没写进去（旧宿主无字段 → 空数组） */
   const ineffective = result.ineffective ?? [];
@@ -591,6 +621,10 @@ function ApplyResultCard({ result, busy, t, sectionName, onRollback }: ApplyResu
             {result.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)}
           </ul>
         </div>
+      )}
+      {/* issue #176：为什么没删这些插件 —— 空清单由组件整节返回 null，这里只判有没有数据 */}
+      {pluginKept !== undefined && pluginKeptCopyT !== undefined && (
+        <PluginKeptSection view={pluginKept} copyT={pluginKeptCopyT} />
       )}
       {result.restoreId !== '' && (
         <Button
