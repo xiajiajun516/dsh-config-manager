@@ -32,6 +32,7 @@ import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeOptions } from './runtime.ts'
 import { createBaselineStore } from './baseline-store.ts'
+import { createSyncV2Ledger } from '../state/ledger.ts'
 import type { LocalSectionSource } from './executor.ts'
 import { sectionIdOfEntry } from './executor.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
@@ -934,6 +935,177 @@ test('m) pull 保留的本机编辑，下一轮必须走「单侧本机改 → p
     )
     const after = await runtime.baseline()
     assert.equal(after?.objects['settings/a.md']?.hash, hashBytes(enc('A1-local-edit')), '推成功后基线才推进到新 hash')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('r) BUG-10：单分区 pull 部分落地后遇冲突失败 ⇒ 撤销账本仍落 .done，已落地对象可撤销', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+  }
+  const local = mutableLocalSource({
+    ...shared,
+    'settings/b.md': 'B-local',
+  })
+  const baseline = snapshotOf(shared)
+  const remoteManifest = snapshotOf({
+    'settings/a.md': 'A1-remote',
+    'settings/b.md': 'B-remote',
+    'settings/c.md': 'C0',
+  })
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: local.source },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    harness.provider.seed('settings/a.md', enc('A1-remote'))
+    harness.provider.seed('settings/b.md', enc('B-remote'))
+    harness.provider.seed('settings/c.md', enc('C0'))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 1, `b.md 冲突应导致本分区失败 :: ${JSON.stringify(report)}`)
+    assert.equal(new TextDecoder().decode(local.store.get('settings/a.md')), 'A1-remote', 'a.md 在冲突前已落地本机')
+
+    const ledger = createSyncV2Ledger({ syncDir: harness.dir })
+    const txIds = await ledger.listCommittedTxIds()
+    assert.equal(txIds.length, 1, '失败前已改写本机的事务必须落 .done，否则无法撤销')
+    const records = await ledger.readRecords(txIds[0]!)
+    assert.ok(records !== null && records.length === 1, '已提交账本应包含 1 条已落地变更')
+    assert.equal(records[0]!.path, 'settings/a.md')
+    assert.equal(records[0]!.beforeHash, hashBytes(enc('A0')))
+    assert.equal(records[0]!.afterHash, hashBytes(enc('A1-remote')))
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('s) BUG-10：任务被 AbortSignal 中止在已落地对象之后 ⇒ 撤销账本仍落 .done', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'settings/c.md': 'C0',
+  }
+  const local = mutableLocalSource(shared)
+  const controller = new AbortController()
+  const baseWrite = local.source.writeObject!.bind(local.source)
+  const abortingLocal: LocalSectionSource = {
+    ...local.source,
+    async writeObject(section, path, bytes, expectedHash) {
+      await baseWrite(section, path, bytes, expectedHash)
+      if (path === 'settings/a.md') controller.abort()
+    },
+  }
+  const baseline = snapshotOf(shared)
+  const remoteManifest = snapshotOf({
+    'settings/a.md': 'A1-remote',
+    'settings/b.md': 'B1-remote',
+    'settings/c.md': 'C0',
+  })
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: abortingLocal },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    harness.provider.seed('settings/a.md', enc('A1-remote'))
+    harness.provider.seed('settings/b.md', enc('B1-remote'))
+    harness.provider.seed('settings/c.md', enc('C0'))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce({ signal: controller.signal })
+    assert.equal(report.succeeded, 0, '中止任务不计成功')
+    assert.equal(new TextDecoder().decode(local.store.get('settings/a.md')), 'A1-remote', '中止前 a.md 已落地')
+
+    const ledger = createSyncV2Ledger({ syncDir: harness.dir })
+    const txIds = await ledger.listCommittedTxIds()
+    assert.equal(txIds.length, 1, '取消前已改写本机的事务必须落 .done')
+    const records = await ledger.readRecords(txIds[0]!)
+    assert.ok(records !== null && records.length === 1)
+    assert.equal(records[0]!.path, 'settings/a.md')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('t) BUG-10：多任务队列中前一条部分落地后失败、后一条继续跑 ⇒ 前一条账本独立落 .done', async () => {
+  const shared = {
+    'settings/a.md': 'A0',
+    'settings/b.md': 'B0',
+    'skills/p.md': 'P0',
+  }
+  const local = mutableLocalSource({
+    ...shared,
+    'settings/b.md': 'B-local',
+  })
+  const scopedLocal: LocalSectionSource = {
+    ...local.source,
+    async scan(section: SectionId) {
+      const full = await local.source.scan(section)
+      const prefix = `${section}/`
+      const objects: Record<string, ObjectEntry> = {}
+      for (const [p, entry] of Object.entries(full.manifest.objects)) {
+        if (p.startsWith(prefix)) objects[p] = { ...entry, sectionId: section }
+      }
+      return { manifest: { ...full.manifest, objects }, read: full.read }
+    },
+  }
+  const tagSection = (m: ManifestV2): ManifestV2 => {
+    const objects: Record<string, ObjectEntry> = {}
+    for (const [p, entry] of Object.entries(m.objects)) {
+      const sid = p.startsWith('skills/') ? ('skills' as SectionId) : ('settings' as SectionId)
+      objects[p] = { ...entry, sectionId: sid }
+    }
+    return { ...m, objects }
+  }
+  const baseline = tagSection(snapshotOf(shared))
+  const remoteManifest = tagSection(snapshotOf({
+    'settings/a.md': 'A1-remote',
+    'settings/b.md': 'B-remote',
+    'skills/p.md': 'P1-remote',
+  }))
+
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    { local: scopedLocal },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+
+  try {
+    harness.provider.seed('settings/a.md', enc('A1-remote'))
+    harness.provider.seed('settings/b.md', enc('B-remote'))
+    harness.provider.seed('skills/p.md', enc('P1-remote'))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+
+    await runtime.enqueue({ sections: ['settings', 'skills'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 1)
+    assert.equal(report.succeeded, 1)
+
+    const ledger = createSyncV2Ledger({ syncDir: harness.dir })
+    const txIds = await ledger.listCommittedTxIds()
+    assert.equal(txIds.length, 2, '失败任务与成功任务各自应有独立 .done 事务')
+    const allPaths: string[] = []
+    for (const id of txIds) {
+      const recs = await ledger.readRecords(id)
+      assert.ok(recs !== null)
+      for (const r of recs) allPaths.push(r.path)
+    }
+    allPaths.sort()
+    assert.deepEqual(allPaths, ['settings/a.md', 'skills/p.md'])
   } finally {
     await rm(harness.dir, { recursive: true, force: true })
   }

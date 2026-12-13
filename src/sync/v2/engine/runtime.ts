@@ -465,9 +465,18 @@ const groups = makeSyncV2Groups({
       const lastRemoteByTask = new Map<string, OrchestratorObservation>()
       let sawPullRemoteMissing = false
       let sawAnyNonPullOrRemoteOk = false
-      // P2-01：按单条任务（单分区）隔离撤销账本 txId，任务成功后立即 commitTx(.done)，
-      // 避免多分区中某一条失败导致前序已改写本机的分区整轮失去撤销能力。
+      // P2-01 / BUG-10：按单条任务（单分区）隔离撤销账本 txId。
+      // 不论任务成功、失败还是被取消，只要已改写本机（records > 0），都必须在任务收尾
+      // （onTaskSuccess / 下一条任务 buildRequest / runOnce finally）落 `.done`，
+      // 否则已落地对象留在未提交态，无法被撤销。
       let currentTaskLedger: { txId: string; seq: number; records: number } | undefined
+      const commitTaskLedger = async (): Promise<void> => {
+        const finished = currentTaskLedger
+        currentTaskLedger = undefined
+        if (finished !== undefined && finished.records > 0) {
+          await ledger.commitTx(finished.txId)
+        }
+      }
       const prefix = (options.objectsPrefix ?? '').replace(/^\/+/, '').replace(/\/+$/, '')
       const manifestKey = prefix === '' ? SYNC_V2_MANIFEST_KEY : `${prefix}/${SYNC_V2_MANIFEST_KEY}`
 
@@ -565,7 +574,7 @@ const groups = makeSyncV2Groups({
         const report = await runPending(queue, engine, {
           deferCompletion: (taskId) => deferredTaskIds.push(taskId),
           buildRequest: async (task) => {
-            currentTaskLedger = undefined
+            await commitTaskLedger()
             const req = await buildRequest(task)
             lastRemoteByTask.set(task.id, req.remote)
             // 把本轮的中止信号带进 `runSync`：执行器在**对象循环**里检查 `context.signal`
@@ -574,11 +583,7 @@ const groups = makeSyncV2Groups({
             return runOptions.signal === undefined ? req : { ...req, signal: runOptions.signal }
           },
           onTaskSuccess: async (task, result) => {
-            const finishedLedger = currentTaskLedger
-            currentTaskLedger = undefined
-            if (finishedLedger !== undefined && finishedLedger.records > 0) {
-              await ledger.commitTx(finishedLedger.txId)
-            }
+            await commitTaskLedger()
             const remoteObs = lastRemoteByTask.get(task.id)
             lastRemoteByTask.delete(task.id)
             if (result.verdict !== 'PASS' || !result.baselineComplete) return
@@ -650,6 +655,8 @@ const groups = makeSyncV2Groups({
         throw error
       } finally {
         activeLocalChange = undefined
+        // BUG-10：最后一条任务若失败或被取消且已改写本机，必须在 finally 落 `.done`。
+        await commitTaskLedger()
         // 墓碑事实只在「本轮执行前那份观测」有效：留着会被下一轮误当成当前远端。
         activeRemoteTombstones = undefined
       }
