@@ -17,6 +17,7 @@ import { SyncChannelCard } from './SyncChannelCard.tsx'
 import { SyncChannelSection } from './SyncChannelSection.tsx'
 import { AddChannelCard } from './AddChannelCard.tsx'
 import { SyncPageTop } from './SyncPageTop.tsx'
+import { SyncConflictResolveCard } from './v2/SyncConflictResolveCard.tsx'
 import { SyncRecentUndoCard } from './v2/SyncRecentUndoCard.tsx'
 import { SyncDialogsHost } from './SyncDialogsHost.tsx'
 import { formOfSyncUiState, useSyncPanelController, type PushPreviewSlice } from './use-sync-panel-controller.ts'
@@ -151,6 +152,14 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         {renderChannelCard('gist')}
         <AddChannelCard t={t} channels={SYNC_CHANNEL_ORDER.filter((c) => !remoteReadyOf(c))} onPick={openChannelDialogFor} />
       </SyncChannelSection>
+
+      <SyncConflictResolveCard
+        api={api}
+        t={t}
+        refreshKey={state.statusInfo?.lastSyncAt ?? ''}
+        busy={state.busy !== null || workdirWaiting}
+        onAfterResolve={() => { void loadStatus(); pageTop.reload() }}
+      />
 
       <SyncRecentUndoCard
         api={api}

@@ -638,19 +638,93 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       }, { journaled: engine !== undefined })(req, res)
     }),
 
-    /* ------------------------------------------------ 6. 冲突三方（只读 POST） */
+    /* ------------------------------------------------ 6. 冲突列表 / 三方预览 / 三段式裁决 */
+    /**
+     * - 缺省或 `action === 'preview'`：只读查询单路径三方冲突（含 `planId`），不过写入门；
+     * - `action === 'list'`：只读列出所有未裁决冲突摘要（含各自 `planId`），不过写入门；
+     * - `action === 'resolve'`：三段式裁决（`path` + `choice` + `planId`），必过写入门，
+     *   盘面变化或前置条件不满足返 HTTP 409 (`plan-changed`)。
+     */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/conflict', methods: ['POST'] }, async (req, res) => {
       const body = await requireJsonObject(req)
+      const rawAction = body['action']
+      if (rawAction !== undefined && rawAction !== 'preview' && rawAction !== 'list' && rawAction !== 'resolve') {
+        rejectInvalid(res, 'action must be list, preview, or resolve')
+        return
+      }
+      const action = rawAction ?? 'preview'
+      if (action === 'list') {
+        const answer = await runDataPlane(env, {
+          timeoutMs: DATA_READ_TIMEOUT_MS,
+          call: async (port) => {
+            if (typeof port.listConflicts !== 'function') {
+              throw Object.assign(new Error('conflict-list-not-wired'), { code: 'capability-missing' })
+            }
+            const conflicts = await port.listConflicts()
+            return { conflicts: [...conflicts] }
+          },
+        })
+        writeJson(res, answer.status, answer.body)
+        return
+      }
       const targetPath = body['path']
       if (!isObjectPath(targetPath)) {
         rejectInvalid(res, 'path must be a normalized path relative to DSH_HOME')
         return
       }
-      const answer = await runDataPlane(env, {
-        timeoutMs: DATA_READ_TIMEOUT_MS,
-        call: async (port) => projectConflictTriple(await port.conflictTriple(targetPath)),
-      })
-      writeJson(res, answer.status, answer.body)
+      if (action === 'preview') {
+        const answer = await runDataPlane(env, {
+          timeoutMs: DATA_READ_TIMEOUT_MS,
+          call: async (port) => projectConflictTriple(await port.conflictTriple(targetPath)),
+        })
+        writeJson(res, answer.status, answer.body)
+        return
+      }
+
+      const choice = body['choice']
+      if (choice !== 'keep-local' && choice !== 'use-remote' && choice !== 'delete') {
+        rejectInvalid(res, 'choice must be keep-local, use-remote, or delete')
+        return
+      }
+      const planId = body['planId']
+      if (!isNonEmptyText(planId)) {
+        rejectInvalid(res, 'planId is required when action is resolve')
+        return
+      }
+      const engine = resolveSyncV2Engine(env)
+      await withMutationGate('sync-v2-conflict-resolve', async (_gatedReq, gatedRes) => {
+        if (engine === undefined || typeof engine.resolveConflict !== 'function') {
+          const out = failure('engine-not-implemented', undefined, 'conflict-resolve-not-wired')
+          writeJson(gatedRes, out.status, out.body)
+          return
+        }
+        try {
+          const result = await engine.resolveConflict({
+            path: targetPath,
+            choice,
+            planId: planId.trim(),
+          })
+          writeJson(gatedRes, 200, available(result))
+        } catch (error) {
+          if (error instanceof SyncV2NotFoundError) {
+            const out = failure('not-found')
+            writeJson(gatedRes, out.status, out.body)
+            return
+          }
+          const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+          if (code === 'conflict-plan-changed' || code === 'conflict-precondition-failed') {
+            writeJson(gatedRes, 409, unavailable('invalid-request', { detail: 'plan-changed' }))
+            return
+          }
+          if (code === 'conflict-choice-invalid') {
+            writeJson(gatedRes, 400, unavailable('invalid-request', { detail: composeEngineDetail(error) }))
+            return
+          }
+          const reason = reasonFromError(error)
+          const out = failure(reason, undefined, composeEngineDetail(error))
+          writeJson(gatedRes, out.status, out.body)
+        }
+      }, { journaled: engine !== undefined && typeof engine.resolveConflict === 'function' })(req, res)
     }),
 
     /* ------------------------------------------------ 7. 撤销列表、预览与三段式执行 */

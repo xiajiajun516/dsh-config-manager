@@ -21,6 +21,9 @@ import { evaluateRemoteSafety } from '../coordinator/safety-gate.ts';
 import type { RemoteObservation } from '../coordinator/safety-gate.ts';
 import { SyncV2NotFoundError, computeUndoPlanId } from '../view-types.ts';
 import type {
+  SyncV2ConflictResolutionChoice,
+  SyncV2ConflictResolveResult,
+  SyncV2ConflictSummary,
   SyncV2ConflictTriple,
   SyncV2DashboardCounts,
   SyncV2DiffEntry,
@@ -66,6 +69,14 @@ export interface SyncV2EnginePort {
   listDevices(): Promise<SyncV2Device[]>
   /** 审计 §3.3 第 6 项；该 path 没有冲突抛 `SyncV2NotFoundError`。 */
   conflictTriple(path: ObjectPath): Promise<SyncV2ConflictTriple>
+  /** BUG-11：列出所有未裁决的对象级冲突（含三段式 `planId`）。 */
+  listConflicts?(): Promise<readonly SyncV2ConflictSummary[]>
+  /** BUG-11：三段式冲突裁决（锁内校验 `planId` 与前置条件，不符拒写）。 */
+  resolveConflict?(input: {
+    readonly path: ObjectPath
+    readonly choice: SyncV2ConflictResolutionChoice
+    readonly planId: string
+  }): Promise<SyncV2ConflictResolveResult>
   /** 审计 §3.3 第 5 项：按 `(path, hash)` 恢复一版内容，并交出恢复前安全副本的凭证（可选带写前条件）。 */
   restoreVersion(
     path: ObjectPath,
@@ -88,6 +99,9 @@ export type SyncV2EngineErrorCode =
   | 'diff-source-failed'
   | 'device-source-failed'
   | 'conflict-source-failed'
+  | 'conflict-plan-changed'
+  | 'conflict-choice-invalid'
+  | 'conflict-precondition-failed'
   | 'undo-source-failed'
   | 'undo-plan-changed'
   | 'undo-apply-unavailable'
@@ -188,6 +202,14 @@ export interface SyncV2EngineOptions {
   readonly diff?: SyncV2DiffSource;
   readonly devices?: SyncV2DeviceSource;
   readonly conflicts?: SyncV2ConflictSource;
+  /** BUG-11：列出所有未裁决冲突；缺省时 `listConflicts` 报 `capability-missing`。 */
+  readonly listConflicts?: () => Promise<readonly SyncV2ConflictSummary[]>;
+  /** BUG-11：三段式冲突裁决执行；缺省时 `resolveConflict` 报 `capability-missing`。 */
+  readonly resolveConflict?: (input: {
+    readonly path: ObjectPath;
+    readonly choice: SyncV2ConflictResolutionChoice;
+    readonly planId: string;
+  }) => Promise<SyncV2ConflictResolveResult>;
   readonly versions?: SyncV2VersionSource;
   readonly undo?: SyncV2UndoSource;
   /** 列出最近已提交可撤销事务摘要；缺省时 `listUndoTxs` 报 `capability-missing`。 */
@@ -431,6 +453,35 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
         throw new SyncV2NotFoundError(`sync-v2-engine:conflict-not-found: ${path}`);
       }
       return triple;
+    },
+
+    async listConflicts() {
+      const lister = requireSource(options.listConflicts, 'conflicts');
+      try {
+        return [...(await lister())];
+      } catch (error) {
+        wrapSourceError(error, 'conflict-source-failed', 'list');
+      }
+    },
+
+    async resolveConflict(input) {
+      const resolver = requireSource(options.resolveConflict, 'conflicts');
+      try {
+        return await resolver(input);
+      } catch (error) {
+        if (error instanceof SyncV2NotFoundError || error instanceof SyncV2EngineError) throw error;
+        const code = errorCodeOf(error);
+        if (code === 'conflict-plan-changed') {
+          throw new SyncV2EngineError('conflict-plan-changed', `${input.path}: ${describeError(error)}`, { cause: error });
+        }
+        if (code === 'conflict-choice-invalid') {
+          throw new SyncV2EngineError('conflict-choice-invalid', `${input.path}: ${describeError(error)}`, { cause: error });
+        }
+        if (code === 'version-precondition-failed' || code === 'restore-precondition-failed') {
+          throw new SyncV2EngineError('conflict-precondition-failed', `${input.path}: ${describeError(error)}`, { cause: error });
+        }
+        wrapSourceError(error, 'conflict-source-failed', 'resolve');
+      }
     },
 
     async restoreVersion(path, hash, expected) {

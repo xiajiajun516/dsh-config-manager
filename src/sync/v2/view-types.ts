@@ -85,6 +85,59 @@ export interface SyncV2ConflictTriple {
   remote: SyncV2ConflictSide
 }
 
+/** 冲突三段式裁决动作（BUG-11）。 */
+export type SyncV2ConflictResolutionChoice = 'keep-local' | 'use-remote' | 'delete'
+
+/** 未裁决冲突列表的一条只读摘要（`POST /sync/v2/conflict { action: 'list' }`）。 */
+export interface SyncV2ConflictSummary {
+  path: ObjectPath
+  reason: MergeConflictReason
+  detectedAt: string
+  planId: string
+  ancestorHash: ContentHash | null
+  localHash: ContentHash | null
+  remoteHash: ContentHash | null
+}
+
+/** 冲突裁决执行结果（`POST /sync/v2/conflict { action: 'resolve', path, choice, planId }`）。 */
+export interface SyncV2ConflictResolveResult {
+  path: ObjectPath
+  choice: SyncV2ConflictResolutionChoice
+  planId: string
+  resolvedAt: string
+  restore?: SyncV2RestoreResult
+}
+
+/**
+ * 纯 JS 确定性冲突裁决指纹（零 Node 依赖，engine / route / ui 共用）。
+ *
+ * 覆盖 `path` + `reason` + 三侧 hash：任一侧变化即产生新 `planId`，
+ * 写门内重算比对即可拦住把旧确认套到新盘面（HTTP 409 `plan-changed`）。
+ */
+export function computeConflictPlanId(input: {
+  readonly path: ObjectPath
+  readonly reason: MergeConflictReason
+  readonly ancestorHash: ContentHash | null
+  readonly localHash: ContentHash | null
+  readonly remoteHash: ContentHash | null
+}): string {
+  const text = [
+    `P:${input.path}`,
+    `R:${input.reason}`,
+    `A:${input.ancestorHash ?? 'null'}`,
+    `L:${input.localHash ?? 'null'}`,
+    `M:${input.remoteHash ?? 'null'}`,
+  ].join('\n')
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b) >>> 0
+  }
+  return `conflict-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
+}
+
 /* -------------------------------------------------------------- 历史恢复 */
 
 /**

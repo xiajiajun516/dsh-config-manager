@@ -40,6 +40,7 @@ import type { SyncV2DiffSource } from './port.ts'
 import type { SyncV2ConflictFacts } from './sources.ts'
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
+import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
@@ -225,24 +226,17 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     ...(options.restoreVersion === undefined ? {} : { restoreVersion: options.restoreVersion }),
     ...(options.withMutationGate === undefined ? {} : { withMutationGate: options.withMutationGate }),
   })
+  const conflictResolver = createSyncV2ConflictResolver({
+    conflictStore,
+    ...(sources.versions === undefined ? {} : { restoreVersion: sources.versions.restore }),
+    ...(options.removeLocalObject === undefined ? {} : { removeLocalObject: options.removeLocalObject }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+  })
   const engine = createSyncV2Engine({
-    // boot 期**有意**不注入锁端口（BUG-09 的另一半：端口只在该有时刻出现）。
-    //
-    // 1. 求值时机不对。装配点 `src/index.ts` 的 `syncV2Engine: makeSyncV2Engine(...)` 早于
-    //    同一流程里的 `host.mutationLock = createHostMutationLock(...)`，此刻求值只有 `undefined`。
-    // 2. 硬注入不是「更安全」，而是**更坏**。`queue-registry.ts` 的 `recoveryGuardOf()` 在
-    //    `port === undefined` 时直接抛 `EnvironmentLockUnavailableError`（「端口未就绪」），
-    //    首开自愈会被当场放弃；单参调用走的是 `task-queue.ts` 的直通守卫
-    //    （`this.withRecoveryLock ?? (async (run) => await run())`），自愈照样跑完，只是不核验跨进程锁。
-    // 3. 端口不会永久缺失。`queue-registry.ts` 的 `getSyncV2Queue` 对**已存在实例**做后置补锁
-    //    （`existing.attachRecoveryLock(guard)`）：运行期那次带端口的调用
-    //    （`runtime.ts`：`getSyncV2Queue(syncDir, { mutationLock: () => host.mutationLock })`）
-    //    会把守卫补到同一实例上 —— 队列仍是唯一实例，只是分两步装配。
-    //
-    // 结论：这里保持单参。要改成注入，先证明装配点晚于 `host.mutationLock` 赋值，且端口在
-    // 首次回收前一定就绪（否则就是把「直通自愈」换成「直接抛」）。
     queue: getSyncV2Queue(syncDir),
     listUndoTxs: defaultListUndoTxs,
+    listConflicts: () => conflictResolver.list(),
+    resolveConflict: (input) => conflictResolver.resolve(input),
     ...(options.removeLocalObject === undefined ? {} : { removeLocalObject: options.removeLocalObject }),
     ...(options.groups === undefined ? {} : { groups: options.groups }),
     ...sources,

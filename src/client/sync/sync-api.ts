@@ -58,8 +58,21 @@ import type {
 } from '../../ui/sync-v2/read-models.ts'
 // 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
 // type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
-import type { SyncV2SnapshotObjects, SyncV2UndoApplyResult, SyncV2UndoTxSummary } from '../../sync/v2/view-types.ts';
-export type { SyncV2UndoApplyResult, SyncV2UndoTxSummary };
+import type {
+  SyncV2ConflictResolutionChoice,
+  SyncV2ConflictResolveResult,
+  SyncV2ConflictSummary,
+  SyncV2SnapshotObjects,
+  SyncV2UndoApplyResult,
+  SyncV2UndoTxSummary,
+} from '../../sync/v2/view-types.ts';
+export type {
+  SyncV2ConflictResolutionChoice,
+  SyncV2ConflictResolveResult,
+  SyncV2ConflictSummary,
+  SyncV2UndoApplyResult,
+  SyncV2UndoTxSummary,
+};
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
@@ -1614,6 +1627,28 @@ export class SyncApi {  readonly t: UiT
   async getSyncV2Conflict(path: string): Promise<SyncV2Result<SyncV2ConflictView>> {
     return syncV2Answer<SyncV2ConflictView>(
       await postJsonAnswer<unknown>(SYNC_V2_API.conflict, { path }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：列出所有未裁决的对象级冲突（`POST /sync/v2/conflict { action: 'list' }`，只读）。 */
+  async listSyncV2Conflicts(): Promise<SyncV2Result<{ conflicts: SyncV2ConflictSummary[] }>> {
+    return syncV2Answer<{ conflicts: SyncV2ConflictSummary[] }>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.conflict, { action: 'list' }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：三段式对象级冲突裁决（`POST /sync/v2/conflict { action: 'resolve', path, choice, planId }`，过写门）。 */
+  async resolveSyncV2Conflict(
+    path: string,
+    choice: SyncV2ConflictResolutionChoice,
+    planId: string,
+  ): Promise<SyncV2Result<SyncV2ConflictResolveResult>> {
+    return syncV2Answer<SyncV2ConflictResolveResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.conflict, { action: 'resolve', path, choice, planId }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );

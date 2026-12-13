@@ -1047,3 +1047,95 @@ test('BUG-23c：POST /restore 校验 expectedCurrentHash 并将前置条件不�
     await harness.cleanup()
   }
 })
+
+test('BUG-11：POST /conflict 支持 list（只读不过门）与 resolve（三段式过门 + 409 plan-changed）', async () => {
+  const seenCalls: Array<{ path: string; choice: string; planId: string }> = []
+  const harness = await makeHarness(fakeEngine({
+    listConflicts: async () => [
+      {
+        path: 'settings/a.md',
+        reason: 'both-modified-same-region',
+        detectedAt: '2026-12-13T00:00:00.000Z',
+        planId: 'conflict-1111111122222222',
+        ancestorHash: HASH,
+        localHash: HASH,
+        remoteHash: HASH,
+      },
+    ],
+    resolveConflict: async (input) => {
+      seenCalls.push(input)
+      if (input.planId === 'conflict-stale') {
+        throw Object.assign(new Error('sync-v2-engine:conflict-plan-changed'), { code: 'conflict-plan-changed' })
+      }
+      return {
+        path: input.path,
+        choice: input.choice,
+        planId: input.planId,
+        resolvedAt: '2026-12-13T00:01:00.000Z',
+      }
+    },
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_CONFLICT)
+
+    // list 只读、不过写入门
+    const listed = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'list' }) }))
+    assert.equal(listed.status, 200, listed.raw)
+    const listData = listed.body['data'] as { conflicts: Array<{ path: string; planId: string }> }
+    assert.equal(listData.conflicts.length, 1)
+    assert.equal(listData.conflicts[0]?.planId, 'conflict-1111111122222222')
+    assert.deepEqual(harness.gates, [], 'conflict list 是只读动作，不得占写门')
+
+    // resolve 缺 planId / 非法 choice → 400
+    const badChoice = await call(
+      route,
+      fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({ action: 'resolve', path: 'settings/a.md', choice: 'magic', planId: 'conflict-1' }),
+      }),
+    )
+    assert.equal(badChoice.status, 400)
+
+    // resolve 过期 planId → 409 plan-changed（必过写入门）
+    const stale = await call(
+      route,
+      fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'resolve',
+          path: 'settings/a.md',
+          choice: 'keep-local',
+          planId: 'conflict-stale',
+        }),
+      }),
+    )
+    assert.equal(stale.status, 409)
+    assert.equal(stale.body['detail'], 'plan-changed')
+
+    // resolve 正常提交 → 200
+    const ok = await call(
+      route,
+      fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'resolve',
+          path: 'settings/a.md',
+          choice: 'keep-local',
+          planId: 'conflict-1111111122222222',
+        }),
+      }),
+    )
+    assert.equal(ok.status, 200, ok.raw)
+    assert.equal(seenCalls.length, 2)
+    assert.deepEqual(
+      harness.gates,
+      [
+        { op: 'sync-v2-conflict-resolve', journaled: true },
+        { op: 'sync-v2-conflict-resolve', journaled: true },
+      ],
+      'conflict resolve 必须经过写入门',
+    )
+  } finally {
+    await harness.cleanup()
+  }
+})

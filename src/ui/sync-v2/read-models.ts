@@ -15,8 +15,8 @@
  */
 
 import type { ContentHash, DeviceId, ObjectPath, SyncPhase, SyncTask, UndoPlan } from '../../sync/v2/contracts.ts'
-import { SYNC_V2_DIFF_CLASSES, computeUndoPlanId } from '../../sync/v2/view-types.ts'
-export { computeUndoPlanId }
+import { SYNC_V2_DIFF_CLASSES, computeConflictPlanId, computeUndoPlanId } from '../../sync/v2/view-types.ts'
+export { computeConflictPlanId, computeUndoPlanId }
 import type {
   SyncV2ConflictSide,
   SyncV2ConflictTriple,
@@ -277,8 +277,10 @@ export function projectDevices(devices: readonly SyncV2Device[]): SyncV2DevicesV
 
 /* ------------------------------------------------------------------ 冲突 */
 
-/** 三方冲突视图：三值 + 哪几侧有原文 + 能否渲染行级视图。 */
+/** 三方冲突视图：三值 + 哪几侧有原文 + 能否渲染行级视图 + 三段式裁决指纹。 */
 export interface SyncV2ConflictView extends SyncV2ConflictTriple {
+  /** 三段式裁决指纹（与 `POST /sync/v2/conflict { action: 'resolve' }` 校验同源）。 */
+  planId: string
   /** 有原文的侧（顺序固定 ancestor → local → remote）。 */
   sidesWithText: Array<'ancestor' | 'local' | 'remote'>
   /** `local` 与 `remote` 都有原文才算「可以渲染行级冲突」；缺一侧就是 false，绝不假装一致。 */
@@ -298,6 +300,13 @@ export function projectConflictTriple(triple: SyncV2ConflictTriple): SyncV2Confl
   return {
     path: triple.path,
     reason: triple.reason,
+    planId: computeConflictPlanId({
+      path: triple.path,
+      reason: triple.reason,
+      ancestorHash: ancestor.hash,
+      localHash: local.hash,
+      remoteHash: remote.hash,
+    }),
     ancestor,
     local,
     remote,
