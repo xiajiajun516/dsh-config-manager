@@ -32,6 +32,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+### 🔧 变更 · Changed
+
+- **同步页概览更快显示**：进入同步页时先显示上次的差异四格，随后自动重新校验并更新；重新校验完成前不会显示「已是最新」或待推徽章，刷新状态可见。
+  **Faster sync overview**: entering the Sync page now shows the previous diff tiles immediately and revalidates in the background; until revalidation finishes it does not claim "up to date" or pending counts, and refresh state stays visible.
+
+- **Sync v2 推送与拉取提速**：减少任务队列的重复日志回放与日志膨胀开销，多分区同步不再被队列写放大拖慢。
+  **Faster Sync v2 pushes and pulls**: reduced repeated journal replay and journal growth in the task queue so multi-section syncs are no longer slowed by queue write amplification.
+
 ## [0.15.0] - 2026-12-14
 
 > **同步迈入 2.0，恢复可反悔，数据与进度都说清楚**：Sync v2 成为日常同步与后台自动同步的默认通道，带来多版本时间线、对象级冲突裁决、大对象分块与 v1 → v2 自动迁移；恢复可一键反悔，插件数据可按自身声明精确勾选且记忆默认进包，DSH 0.3 适配与全站界面、进度条也一并落地。

@@ -184,3 +184,8 @@ v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的�
 - **落库回调串行**：`onLocalChange` / `onBaseBlob` / `onPathConverged` / `onConflict` 经 `serializeSectionCallbacks` 排成一条链（每分区一条）。账本 append 与冲突库都是「读—改—写」，并发会丢更新；该并发的是字节搬运，不是落库顺序。
 - **每个对象只走一次往返**：`ExpectedCurrent` 多了两个「省往返但不放松断言」的形状 —— `absent-listed`（本轮列举已证明该键不存在 ⇒ 条件写通道直接发 `If-None-Match: *`，不再先 GET 一遍确认）与 `version-pinned`（列举在同一快照上给了内容身份与版本令牌 ⇒ 直接 `If-Match: version`，不再「取版本 → 读全文 → 复核版本」）。两个形状都只在通道声明 `conditional-write` 时生效；无条件写通道照旧走「写前核对 + 写后复核」。断言仍由服务端执行：被别人抢先创建/改写一律 412/409 → conflict，绝不覆盖。
 - **基准与判据**：`scripts/bench/sync-v2-roundtrips.ts`（纯内存 + 人造时延的假 provider，真做条件写断言）给出往返计数与墙钟；实测数字与环境口径记在 `docs/evidence/sync-channel.md` 的「SYNC-FAST」段。测试锚点：`src/sync/v2/engine/executor.test.ts` 的 `SYNC-FAST-1x` 系列、`src/sync/v2/providers/write-guard.test.ts` 的 `SYNC-FAST-0x` 系列。
+
+## 13. 同步概览缓存与任务队列写放大（2026-12-15）
+
+- **概览缓存（cache-first + fresh 重验）**：`POST /sync/v2/diff` 接受 `preferCache`（缺省 false）。缓存文件 `<syncDir>/v2/diff-overview-cache.json` 只存上次成功的 `{path, class}` 条目与「通道配置 + 分区选择」指纹；命中返回 `SyncV2DiffView` + `cacheAgeMs`（stale），无缓存 / 指纹不符 / 形状不符回退完整计算。UI 首屏走 `previewDiffCached()` 先画四格（`stale` 时不出「已是最新 / 待推」徽章、页头不落 upToDate），紧接着发 fresh `previewDiff()` 重验并写回缓存。实现见 `src/sync/v2/state/diff-cache.ts`。
+- **队列写放大**：`PersistentTaskQueue` 的写锁路径持有盘面 `size + mtime + ctime` 指纹，盘面没变时不再整份重放 journal；`journalLines` 按盘上实际行数起算，跨进程写锁路径的 compaction 阈值恢复生效（仍保留 journal 作为快照丢失时的回放真源）。实现见 `src/sync/v2/state/task-queue.ts`；证据见 `docs/evidence/sync-channel.md` 的「SYNC-SLOW」段。

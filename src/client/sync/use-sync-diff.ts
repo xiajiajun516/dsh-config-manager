@@ -8,6 +8,10 @@
  *  - **不轮询。** 进页面取一次 + 用户点刷新再取一次。`v2/diff` 会扫本机并拉远端清单，
  *    轮询等于每隔几秒替用户跑一次远端读 —— 且结果一旦过期，界面上的「N 个待推」
  *    就会开始说一句没人验证过的话。
+ *  - **缓存只负责先画出来。** 首屏先请求 `previewDiffCached()`：服务端有上次成功快照时
+ *    立即返回（`data.cacheAgeMs` 存在），界面按 stale 渲染四格（页头不说「已是最新」、
+ *    卡片不出待推徽章），紧接着发一次 fresh `previewDiff()` 重验；fresh 结果到了原位替换。
+ *    这是一次有界的「先展示、再重验」，不是定时轮询。
  *  - **未配置不请求**（`enabled === false`）：没有可比对象时概览是 `disabled`，
  *    四个 0 会被读成「一切正常」。
  */
@@ -21,8 +25,10 @@ import type { SyncHeadline, SyncOverview, SyncOverviewInput, SyncPageAlert } fro
 export interface SyncDiffSummary {
   /** 差异请求的四段结论（原样交给纯模型，本层不做任何判定）。 */
   readonly input: SyncOverviewInput
-  /** 重取一次（概览刷新按钮 / 失败后的重试）。 */
+  /** 重取一次（概览刷新按钮 / 失败后的重试）——强制 fresh，不走缓存。 */
   readonly reload: () => void
+  /** 有取数在飞（首屏缓存后的 fresh 重验 / 刷新 / 通道切换都算）。 */
+  readonly refreshing: boolean
 }
 
 /**
@@ -33,8 +39,11 @@ export interface SyncDiffSummary {
  */
 export function useSyncDiff(api: SyncApi, enabled: boolean): SyncDiffSummary {
   const [input, setInput] = useState<SyncOverviewInput>({ stage: 'idle' })
+  const [refreshing, setRefreshing] = useState(false)
   /** 已经取完过一次（成功或失败都算）：重渲染不重复发请求。 */
   const fetched = useRef(false)
+  /** 当前是否已经有一份可画的四格数据：有的话重新取数不再退回骨架。 */
+  const hasReady = useRef(false)
   /** 卸载标记：await 回来后若已卸载就不再落状态。 */
   const alive = useRef(true)
   /** api 走 ref：它只在重新挂载时换，但引用变化不该触发重新取数。 */
@@ -52,30 +61,48 @@ export function useSyncDiff(api: SyncApi, enabled: boolean): SyncDiffSummary {
 
   useEffect(() => () => { alive.current = false }, [])
 
-  const load = useCallback(async (): Promise<void> => {
+  const load = useCallback(async (preferCache: boolean): Promise<void> => {
     if (inFlight.current) {
       queued.current = true
       return
     }
     inFlight.current = true
-    setInput({ stage: 'loading' })
+    setRefreshing(true)
+    if (!hasReady.current) setInput({ stage: 'loading' })
     try {
-      const result = await apiRef.current.previewDiff()
-      if (!alive.current) return
-      if (result.stage === 'answer') {
-        setInput({ stage: 'ready', answer: result.answer })
+      let useCache = preferCache
+      for (;;) {
+        const result = useCache
+          ? await apiRef.current.previewDiffCached()
+          : await apiRef.current.previewDiff()
+        if (!alive.current) return
+        if (result.stage === 'answer') {
+          setInput({ stage: 'ready', answer: result.answer })
+          hasReady.current = true
+          const cached = result.answer.available && result.answer.data.cacheAgeMs !== undefined
+          // 缓存命中：先让四格画出来（stale），接着必须 fresh 重验一次，绝不把缓存当最终结论。
+          if (useCache && cached) {
+            useCache = false
+            continue
+          }
+          return
+        }
+        hasReady.current = false
+        if (result.stage === 'request-failed') {
+          setInput({ stage: 'request-failed', detail: result.detail })
+          return
+        }
+        setInput({ stage: 'shape-mismatch', status: result.status })
         return
       }
-      if (result.stage === 'request-failed') {
-        setInput({ stage: 'request-failed', detail: result.detail })
-        return
-      }
-      setInput({ stage: 'shape-mismatch', status: result.status })
     } finally {
       inFlight.current = false
       if (queued.current && alive.current) {
         queued.current = false
-        void load()
+        // 在飞期间到来的显式重取（切通道 / 保存勾选 / 刷新）一律按 fresh 跑。
+        void load(false)
+      } else if (alive.current) {
+        setRefreshing(false)
       }
     }
   }, [])
@@ -85,20 +112,22 @@ export function useSyncDiff(api: SyncApi, enabled: boolean): SyncDiffSummary {
       // 通道被断开 / 配置被清空：概览必须立刻退回 disabled，
       // 不能留着上一次的「已是最新」继续显示。
       fetched.current = false
+      hasReady.current = false
+      setRefreshing(false)
       setInput({ stage: 'idle' })
       return
     }
     if (fetched.current) return
     fetched.current = true
-    void load()
+    void load(true)
   }, [enabled, load])
 
   const reload = useCallback((): void => {
     if (!enabled) return
-    void load()
+    void load(false)
   }, [enabled, load])
 
-  return { input, reload }
+  return { input, reload, refreshing }
 }
 
 /** 页头 + 概览带要的全部输入（`SyncPanel` 只把它摊给 `SyncPageTop`）。 */
@@ -171,7 +200,7 @@ export function useSyncPageTopState(
     ...(statusInfo?.lastSyncAt === undefined ? {} : { lastSyncAt: statusInfo.lastSyncAt }),
   })
   const pendingOf = (target: SyncChannel): number | undefined =>
-    target === channel && overview.kind === 'ready' ? overview.pending : undefined
+    target === channel && overview.kind === 'ready' && overview.stale !== true ? overview.pending : undefined
   /**
    * 两条页面级提示（SY-08）：
    *  - 冲突 = `status.pendingMerge`（持久状态，不是某一轮的结论）；
@@ -184,5 +213,5 @@ export function useSyncPageTopState(
       : { sections: statusInfo.pendingMerge.sections.length, since: statusInfo.pendingMerge.since },
     lastFailure: unlandedReasonText(statusInfo, channel),
   })
-  return { overview, headline, alerts, pendingOf, reload: diff.reload, refreshing: overview.kind === 'loading' }
+  return { overview, headline, alerts, pendingOf, reload: diff.reload, refreshing: diff.refreshing }
 }

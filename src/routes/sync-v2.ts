@@ -85,6 +85,11 @@ import {
 } from '../ui/sync-v2/read-models.ts'
 import { listSnapshotObjects } from '../sync/v2/engine/snapshot-objects.ts'
 import type { SnapshotObjectsFailureCode } from '../sync/v2/engine/snapshot-objects.ts'
+import {
+  diffCacheFingerprint,
+  readDiffCache,
+  writeDiffCache,
+} from '../sync/v2/state/diff-cache.ts'
 import type { HostCredentialPort } from '../sync/v2/engine/host-diff.ts'
 import {
   isRemoteV2VersionId,
@@ -593,11 +598,29 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         }
         groupId = rawGroup.trim()
       }
+      const rawPreferCache = body['preferCache']
+      if (rawPreferCache !== undefined && typeof rawPreferCache !== 'boolean') {
+        rejectInvalid(res, 'preferCache must be a boolean when present')
+        return
+      }
+      // 概览首屏可以先拿上一次成功结果：进页面 <10ms 画出四格，随后 fresh 重验（带 cacheAgeMs 的
+      // 结果按 stale 渲染）。引擎未就绪时不读缓存，仍按原口径回 engine-not-implemented。
+      if (rawPreferCache === true && resolveSyncV2Engine(env) !== undefined) {
+        const cached = await readDiffCache(env.syncDir)
+        if (cached !== null) {
+          writeJson(res, 200, available({ ...projectDiff(cached.entries), cacheAgeMs: cached.ageMs }))
+          return
+        }
+      }
+      const fingerprint = await diffCacheFingerprint(env.syncDir)
       const answer = await runDataPlane(env, {
         timeoutMs: PROVIDER_READ_TIMEOUT_MS,
         timeoutMessage: PROVIDER_TIMEOUT_MESSAGE,
         call: async (port) => projectDiff(await port.previewDiff(groupId)),
       })
+      if (answer.body.available) {
+        await writeDiffCache(env.syncDir, fingerprint, answer.body.data.entries).catch(() => undefined)
+      }
       writeJson(res, answer.status, answer.body)
     }),
 

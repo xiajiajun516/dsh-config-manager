@@ -1616,9 +1616,21 @@ export class SyncApi {  readonly t: UiT
    * （见 `src/sync/v2/engine/section-scan.ts` 文件头）。
    */
   async previewDiff(): Promise<SyncDiffFetch> {
+    return await this.requestPreviewDiff({});
+  }
+
+  /**
+   * 概览首屏专用：允许服务端先返回上一次成功的差异快照（响应 `data.cacheAgeMs` 存在 ⇒ stale）。
+   * 只用于「先画出来 + 马上重验」的预览场景；真正要看差异 / 推前核对的入口仍走 `previewDiff()`。
+   */
+  async previewDiffCached(): Promise<SyncDiffFetch> {
+    return await this.requestPreviewDiff({ preferCache: true });
+  }
+
+  private async requestPreviewDiff(body: Record<string, unknown>): Promise<SyncDiffFetch> {
     let raw: JsonAnswer<unknown>;
     try {
-      raw = await postJsonAnswer<unknown>(SYNC_V2_API.diff, {}, this.t, SYNC_OPTS);
+      raw = await postJsonAnswer<unknown>(SYNC_V2_API.diff, body, this.t, SYNC_OPTS);
     } catch (error) {
       return { stage: 'request-failed', detail: error instanceof Error ? error.message : String(error) };
     }
