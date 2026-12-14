@@ -225,7 +225,15 @@ test('s2 四类坏输入各给稳定码，且不抛未捕获异常、不留半�
 test('s3 解密产物是 node:sqlite 可只读打开的明文库，且临时目录导入后不存在', async () => {
   if (!await supportsSqlite()) return;
   const root = await tmpRoot('trae-db-s3');
-  const before = plaintextTempDirs(await fs.readdir(os.tmpdir()));
+  // 断言范围收敛到本用例自己的私有 tmpdir：`os.tmpdir()` 随 TMP/TEMP/TMPDIR 走，
+  // 把导入过程圈进私有目录之后，「必须没有残留」就是对本用例自己的精确断言，
+  // 不再被并发兄弟文件的 `dcm-trae-db-*` 目录干扰（那正是本文件 `plaintextTempDirs`
+  // 注释里记的偶发误报：过滤只能滤掉兄弟用例的 root，滤不掉别人在飞的明文目录）。
+  const privateTmp = await tmpRoot('trae-db-s3-tmp');
+  const savedTmp = { TMP: process.env['TMP'], TEMP: process.env['TEMP'], TMPDIR: process.env['TMPDIR'] };
+  process.env['TMP'] = privateTmp;
+  process.env['TEMP'] = privateTmp;
+  process.env['TMPDIR'] = privateTmp;
   try {
     const plain = path.join(root, 'plain.db');
     makePlainDb(plain);
@@ -246,9 +254,14 @@ test('s3 解密产物是 node:sqlite 可只读打开的明文库，且临时目�
     // 读盘层自己造的一次性目录必须在结束后消失（明文不留在用户可见位置）
     const outcome = await readTraeEncryptedDatabase(enc, { env: envOf(), platform: HOST });
     assert.equal(outcome.sessions.length, 2);
-    const after = plaintextTempDirs(await fs.readdir(os.tmpdir()));
-    assert.deepEqual(after.sort(), before.sort());
+    assert.deepEqual(plaintextTempDirs(await fs.readdir(privateTmp)), [], '本用例的明文临时目录必须读完即删');
   } finally {
+    for (const key of ['TMP', 'TEMP', 'TMPDIR'] as const) {
+      const value = savedTmp[key];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await fs.rm(privateTmp, { recursive: true, force: true });
     await fs.rm(root, { recursive: true, force: true });
   }
 });
