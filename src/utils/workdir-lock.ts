@@ -53,6 +53,12 @@ export interface WorkdirLockHolder {
   readonly op: string | null;
   /** 持锁开始时刻（ISO）；旧锁为 null */
   readonly startedAt: string | null;
+  /**
+   * 这次持锁是否只做只读工作（版本时间线 / 自检 / 远端探测）——**不是同步**。
+   *
+   * 状态接口据此不把它报成「同步中…（等占用结束）」；旧锁缺该字段 ⇒ false（保守按写锁处理）。
+   */
+  readonly readOnly?: boolean;
 }
 
 /** 等锁超时（不是「同步失败」，而是「别人正在同步」）：调用方应换成可操作的提示文案 */
@@ -85,7 +91,7 @@ export interface WorkdirLockOptions {
    * 持锁方身份（SYNC-LOCK-08 A）：只用于把「谁在占」写进锁文件，供后来者与状态接口读取。
    * 不参与任何抢锁判据——**身份字段绝不改变 stale 规则**。
    */
-  owner?: { op?: string };
+  owner?: { op?: string; readOnly?: boolean };
 }
 
 /** 进程内串行链：key = 归一化后的工作目录 */
@@ -150,6 +156,7 @@ async function readLockHolder(lockPath: string): Promise<WorkdirLockHolder | nul
       scopeDir: asText(raw['scopeDir']),
       op: asText(raw['op']),
       startedAt: asText(raw['startedAt']),
+      readOnly: raw['readOnly'] === true,
     };
   } catch {
     return null;
@@ -219,7 +226,7 @@ async function tryAcquire(
   workDir: string,
   staleMs: number,
   now: () => number,
-  owner: { scopeDir: string; op: string | null; startedAt: string },
+  owner: { scopeDir: string; op: string | null; startedAt: string; readOnly: boolean },
 ): Promise<(() => Promise<void>) | null> {
   const token = randomUUID();
   try {
@@ -235,6 +242,7 @@ async function tryAcquire(
         scopeDir: owner.scopeDir,
         op: owner.op,
         startedAt: owner.startedAt,
+        readOnly: owner.readOnly,
       }));
     } catch {
       // 写不进内容不影响互斥语义（O_EXCL 已经拿到独占），照常返回释放器
@@ -307,6 +315,7 @@ export async function withWorkdirLock<T>(
     scopeDir: path.basename(parentDir) === 'v2' ? path.dirname(parentDir) : parentDir,
     op: options.owner?.op ?? null,
     startedAt: new Date(started).toISOString(),
+    readOnly: options.owner?.readOnly === true,
   };
 
   /** 构造「等锁超时」错误：顺手再读一次锁文件，把「谁在占」带上（读不到就是 null）。 */

@@ -32,6 +32,13 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+### 🐛 修复 · Fixed
+
+- **同步升级不再卡在「target-conflict」**：旧的升级交接文件在同步数据变化后会自动更新；需要人工处理时，同步页会给出明确的「归档并重置升级产物」入口，不再每次进入页面都弹出机器码提示。
+  **Sync upgrade no longer gets stuck on "target-conflict"**: an old upgrade handoff file now refreshes automatically when sync data changes, and when manual action is needed the Sync page offers a clear "Archive and reset upgrade artifacts" action instead of showing a raw machine code on every visit.
+- **同步页不再误报「待裁决」与「同步中」**：非 Gist 通道不再显示旧版遗留的待裁决分区；查看历史版本、快照等只读操作占用工作副本时，也不会再把按钮置成「同步中…（等占用结束）」。
+  **The Sync page no longer falsely reports "awaiting decision" or "syncing"**: channels that no longer use the legacy sync engine stop showing its leftover pending sections, and read-only work such as loading versions or snapshots no longer disables the buttons as "Syncing… (waiting for lock)".
+
 ## [0.15.0] - 2026-12-14
 
 > **同步迈入 2.0，恢复可反悔，数据与进度都说清楚**：Sync v2 成为日常同步与后台自动同步的默认通道，带来多版本时间线、对象级冲突裁决、大对象分块与 v1 → v2 自动迁移；恢复可一键反悔，插件数据可按自身声明精确勾选且记忆默认进包，DSH 0.3 适配与全站界面、进度条也一并落地。

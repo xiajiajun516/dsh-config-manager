@@ -798,7 +798,9 @@ export class AutoSyncScheduler {
       const outcome = await this.runV2Round!(channel, { ...(opts.reason === undefined ? {} : { reason: opts.reason }) });
       idle = outcome.idle === true;
       const nextFailures = outcome.status === 'failed' ? cfg.consecutiveFailures + 1 : 0;
-      await this.writeConfig(channel, {
+      // v1 的跳因/计数是 v1 轮次的字段：v2 轮次必须覆盖或清掉，否则升级前留下的
+      // 「conflict / N 个分区待裁决」会一直挂在状态里（v2 不再写 pendingMerge 去收口它们）。
+      const nextConfig: AutosyncConfig = {
         ...cfg,
         lastRunAt: nowIso,
         lastRunStatus: outcome.status,
@@ -806,7 +808,11 @@ export class AutoSyncScheduler {
         lastRunHistoryId: historyId,
         ...(outcome.status === 'success' ? { lastSuccessAt: nowIso } : {}),
         lastRunMessage: outcome.error ?? outcome.skipReason ?? '',
-      }).catch(() => undefined);
+      };
+      if (outcome.skipReason !== undefined) nextConfig.lastRunSkipReason = outcome.skipReason;
+      else delete nextConfig.lastRunSkipReason;
+      delete nextConfig.lastRunSkipCount;
+      await this.writeConfig(channel, nextConfig).catch(() => undefined);
       return {
         status: outcome.status,
         direction: outcome.status === 'success' || outcome.status === 'partial' ? 'both' : 'none',

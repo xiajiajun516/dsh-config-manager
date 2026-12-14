@@ -43,6 +43,7 @@ import type { ExportPreviewResponse } from '../api.ts'
 import { useSyncPageTopState } from './use-sync-diff.ts'
 import { v2PushPreviewFromDiff } from '../../ui/sync-overview.ts'
 import { useSyncV2LiveProgress } from './use-sync-progress.ts'
+import { useSyncMigration } from './use-sync-migration.ts'
 import type { SyncActivityPhase } from './SyncActivityBar.tsx'
 import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts'
 import type { BaselineStaleNotice } from './SyncChannelCard.tsx'
@@ -594,46 +595,6 @@ export function useSyncPanelController(
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitingForWorkdirLock])
-
-  /**
-   * Phase 2（方案 A）：同步页挂载且通道已配置（非 Gist）时，后台静默探测是否需要 v1 → v2 主动迁移；
-   * 命中 `needed` 时自动执行三段式迁移（本机转化 + 远端首轮对齐），完成后刷新概览与状态，失败显式报 toast。
-   */
-  const autoMigrationAttemptedRef = useRef(false)
-  const migrationEligible = state.statusInfo?.configured === true && state.channel !== 'gist'
-  useEffect(() => {
-    if (!migrationEligible || autoMigrationAttemptedRef.current) return
-    autoMigrationAttemptedRef.current = true
-    let cancelled = false
-    void (async () => {
-      try {
-        const probe = await api.getSyncV2Migration()
-        if (cancelled || !mountedRef.current || !probe.available) return
-        if (probe.data.status === 'blocked') {
-          toast.error(t('toast.syncV2Unavailable', { reason: redact(probe.data.blockers.join(', ') || 'blocked') }))
-          return
-        }
-        if (probe.data.status !== 'needed') return
-        const sections = stateRef.current.byChannel[stateRef.current.channel].syncSections
-        const res = await api.runSyncV2Migration(probe.data.planId, sections)
-        if (cancelled || !mountedRef.current) return
-        if (!res.available) {
-          toast.error(t('toast.syncV2Unavailable', { reason: redact(res.detail ?? res.reason) }))
-          return
-        }
-        if (res.data.status === 'done' && (res.data.localMigrated || res.data.remoteBootstrapped)) {
-          await loadStatus()
-          pageTop.reload()
-        }
-      } catch (err) {
-        if (!cancelled && mountedRef.current) {
-          toast.error(t('toast.syncV2Unavailable', { reason: redact(err instanceof Error ? err.message : String(err)) }))
-        }
-      }
-    })()
-    return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [migrationEligible])
 
   useEffect(() => () => {
     mountedRef.current = false
@@ -1191,6 +1152,15 @@ export function useSyncPanelController(
   const baselineStaleOf = (channel: SyncChannel = state.channel): BaselineStaleNotice | undefined =>
     baselineStaleNoticeOf(channelStateOf(channel).autosync, t, sectionName)
 
+  /** Phase 2（方案 A）：v1 → v2 迁移探测/执行/受控重置（状态与编排在独立 hook，见 use-sync-migration.ts）。 */
+  const migration = useSyncMigration(
+    api,
+    t,
+    state.statusInfo?.configured === true && state.channel !== 'gist',
+    () => stateRef.current.byChannel[stateRef.current.channel].syncSections,
+    async () => { await loadStatus(); pageTop.reload() },
+  )
+
   return {
     state,
     uiT,
@@ -1218,6 +1188,8 @@ export function useSyncPanelController(
     dropPendingSave,
     loadStatus,
     loadSnapshots,
+    migrationBlocked: migration.blocked,
+    resetMigrationBlocked: migration.reset,
     onChannelCleared,
     runGithubStart,
     runGithubCancel,

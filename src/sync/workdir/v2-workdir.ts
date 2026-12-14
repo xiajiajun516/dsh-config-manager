@@ -105,6 +105,7 @@ function busyWorkDirFacts(workDir: string, err: WorkdirLockError): GitWorkDirFac
       op: holder?.op ?? null,
       startedAtMs: Number.isNaN(startedAtMs) ? null : startedAtMs,
       waitedMs: err.waitedMs,
+      readOnly: holder?.readOnly === true,
     },
   };
 }
@@ -193,7 +194,7 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
       facts = await withWorkdirLock(
         this.workDir,
         () => this.inspectWorkDirLocked(detail),
-        { timeoutMs: INSPECT_WORKDIR_LOCK_TIMEOUT_MS, owner: { op: 'inspect' } },
+        { timeoutMs: INSPECT_WORKDIR_LOCK_TIMEOUT_MS, owner: { op: 'inspect', readOnly: true } },
       );
     } catch (err) {
       if (err instanceof WorkdirLockError) return busyWorkDirFacts(this.workDir, err);

@@ -257,4 +257,26 @@ test('工作副本锁感知：外部持 <syncDir>/v2/work 锁时 inspect 返回 
   assert.equal(facts.busy?.pid, process.pid);
   assert.equal(facts.busy?.op, 'v2-sync');
   assert.equal(facts.busy?.profile, 'web', 'v2/work 的 profile 应还原为 web 而不是 v2');
+  assert.equal(facts.busy?.readOnly, false, '同步写锁不是只读锁');
+});
+
+test('工作副本锁感知：只读时间线持锁时 busy 带 readOnly=true（不得被当成同步中）', async (t) => {
+  clearV2WorkdirInspectCache();
+  const root = await makeTempDir(t);
+  const v2Work = path.join(root, 'sync', 'v2', 'work');
+  const ctrl = new V2GitWorkDir({ workDir: v2Work, repoUrl: 'https://example.invalid/repo.git' });
+
+  let holding = false;
+  const holdPromise = withWorkdirLock(v2Work, async () => {
+    holding = true;
+    await sleep(2_400);
+  }, { owner: { op: 'v2-timeline', readOnly: true } });
+
+  while (!holding) await sleep(20);
+
+  const facts = await ctrl.inspectWorkDir({ detail: false });
+  await holdPromise;
+
+  assert.equal(facts.busy?.op, 'v2-timeline');
+  assert.equal(facts.busy?.readOnly, true, '只读锁必须带 readOnly=true，状态接口据此不报同步中');
 });

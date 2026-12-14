@@ -41,7 +41,7 @@ function extractPathMappings(body: Record<string, unknown>): PathMapping[] {
   }
   return out
 }
-import { REVIEW_KINDS, ROUTE_TIMEOUT_MS, SyncRouteError, buildAutosyncStatus, buildAutosyncStatusByChannel, credentialRef, extractSyncSections, extractSyncSessions, isAutosyncInterval, isGitHubAuthMissing, isToolchainChangeItem, planToConfirmItems, syncScopeOrDefault, withTimeout, writeSyncRouteError } from './route-support.ts'
+import { REVIEW_KINDS, ROUTE_TIMEOUT_MS, SyncRouteError, buildAutosyncStatus, buildAutosyncStatusByChannel, credentialRef, extractSyncSections, extractSyncSessions, isAutosyncInterval, isGitHubAuthMissing, isToolchainChangeItem, legacyPendingMergeVisible, planToConfirmItems, syncScopeOrDefault, withTimeout, writeSyncRouteError } from './route-support.ts'
 import { GitHubApiError } from '../market/github-repos.ts'
 import type { SectionId } from '../schema/types.ts'
 import { redact } from '../security/redaction.ts'
@@ -333,7 +333,9 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
       // 首页「待裁决」徽章据此从纯颜色变成可点击入口（跳同步页打开裁决视图）。
       // **绝不回 remoteSnapshotId**：与 hasBaseline 同一纪律 —— 界面只需要知不知道该裁决，
       // 不需要（也不该拿到）远端快照坐标。
-      ...(state.pendingMerge === undefined
+      // v1 遗留的待裁决只在 v1 仍是实际引擎的 Gist 通道下发；Sync v2 生效后它只会是一条
+      // 永远不会被清掉的僵尸横幅（v2 不读不写 v1 sync-state，见 v2/engine/baseline-store.ts）。
+      ...(state.pendingMerge === undefined || !legacyPendingMergeVisible(transport)
         ? {}
         : { pendingMerge: { sections: [...state.pendingMerge.sections], since: state.pendingMerge.since } }),
       // 工作副本事实（仅 git 且配置了地址时返回；'facts' = 自检成功，'error' = 自检读不出来）
@@ -341,7 +343,10 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
       // SYNC-LOCK-08 B：工作副本忙是**状态**不是错误。自检等锁超时时不再抛错，而是把
       // 「哪个档案 / 哪个进程 / 什么操作 / 已等多久 / 对方已持锁多久」带回来；界面据此说
       // 「另一个实例正在同步」，而不是把首页拖成 503。无锁 / 未配置地址 → null，绝不误报。
-      workdirLock: workDir !== null && 'facts' in workDir ? (workDir.facts.busy ?? null) : null,
+      // 只读操作（版本时间线 / 自检本身）也拿同一把锁：它们不是同步，不进入「同步中」等待态。
+      workdirLock: workDir !== null && 'facts' in workDir && workDir.facts.busy?.readOnly !== true
+        ? (workDir.facts.busy ?? null)
+        : null,
       // SYNC-SCOPE-01：当前同步作用域（只读事实，无 IO）。
       //  `profile` 是**归一后**的档案名，`syncDir` 原样透出（web → `.../sync`，其它 → `.../sync-profiles/<name>`）；
       //  `source` 说明这个名字是「谁给的」—— 只有 `'default'` 是「谁都没说、兜底成 web」，

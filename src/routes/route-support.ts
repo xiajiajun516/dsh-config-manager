@@ -107,6 +107,17 @@ export async function writeRequestBodyToFile(req: IncomingMessage, dest: string,
 
 /** Safe credential ref converter compatible across DSH 0.1.1 and 0.1.2-alpha.x */
 const CREDENTIAL_REF_REGEX = /^[A-Z_][A-Z0-9_]*$/
+/**
+ * v1 `sync-state.pendingMerge` 只属于 v1 同步引擎（Gist 仍走 v1）。
+ *
+ * 非 Gist 通道已默认切到 Sync v2：自动同步不会再写 v1 记录，v2 也按设计不读不写
+ * `sync-state.json` ⇒ 那份旧 pendingMerge 永远不会被清掉，继续下发只会让首页/同步页
+ * 永远挂着一条点不出东西的「待裁决」横幅。
+ */
+export function legacyPendingMergeVisible(transport: SyncConfig['transport']): boolean {
+  return transport === 'gist';
+}
+
 export function safeCredentialRef(ref: string): any {
   const fn = (dshCredentials as Record<string, unknown>).credentialRef
   if (typeof fn === 'function') {
