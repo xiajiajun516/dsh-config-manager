@@ -94,6 +94,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **同步推送与拉取大幅提速：对象改为并发搬运，且每个对象只走一次网络往返**：同步页的推送与拉取不再一个对象一个对象地排队等网络，也不会为每个文件先读一遍「确认远端没有它」再写；通道支持条件写时，覆盖与新建都直接用远端版本做一次断言（远端已被别人改过仍会如实报冲突、绝不覆盖）。文件越多、链路延迟越高，提速越明显（本机基准：200 个对象、50 ms 往返，首次推送 20 s → 1.6 s、覆盖推送 40 s → 1.6 s、拉取 10 s → 1.6 s）。并发上限缺省 8，可用环境变量 `DSH_CONFIG_MANAGER_SYNC_V2_CONCURRENCY`（1–32）调整。
+  **Much faster sync push and pull: objects move concurrently and cost one network round trip each**: the Sync page no longer waits on files one at a time or reads every remote object first just to confirm it is absent; on channels with conditional writes, both creates and overwrites assert against the remote version in a single request (a remote changed by another device still reports a conflict instead of overwriting). The gain grows with object count and link latency (local benchmark: 200 objects at 50 ms RTT — first push 20 s → 1.6 s, overwrite push 40 s → 1.6 s, pull 10 s → 1.6 s). Concurrency defaults to 8 and can be tuned with `DSH_CONFIG_MANAGER_SYNC_V2_CONCURRENCY` (1–32).
+
 - **Git 工作副本自检与重建默认对齐 Sync v2**：同步页的工作副本自检、占用提示与「重建工作副本」（重新串联 / 采纳现有 / 重新克隆）现在都面向 v2 的独立工作副本与隔离分支：换了仓库地址可以直接更新或重建，首屏也不再触碰或争抢旧版工作副本的锁。
   **Git working copy inspection and reset now target Sync v2 by default**: the Sync page's working-copy diagnostics, lock reporting, and "Rebuild working copy" (reconnect / adopt / re-clone) now operate on the isolated v2 working copy and branch, so a changed repository URL repairs the active copy directly and the first paint no longer touches or contends with the legacy lock.
 

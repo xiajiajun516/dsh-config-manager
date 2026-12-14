@@ -304,3 +304,74 @@ test('BUG-22：read 与 getVersion 之间远端被并发改写 ⇒ removeGuarded
     '他机新版本绝不可被删除',
   );
 });
+
+test('SYNC-FAST-01 创建去冗余预读：列举已证明不存在 ⇒ 条件写通道零 GET，只发一次 ifNoneMatch', async () => {
+  const provider = memoryProvider({ capabilities: ['read', 'write', 'delete', 'list', 'conditional-write', 'object-version'] })
+  let reads = 0
+  const baseRead = provider.read.bind(provider)
+  provider.read = async (ref) => {
+    reads += 1
+    return baseRead(ref)
+  }
+  const result = await writeGuarded(provider, 'a.json', new TextEncoder().encode('A'), { kind: 'absent-listed' })
+  assert.equal(reads, 0, '同一轮列举已证明不存在，再 GET 一次拿不到任何新信息')
+  assert.equal(provider.writeOpts.length, 1, '只允许一次写往返')
+  assert.equal(provider.writeOpts[0]?.ifNoneMatch, '*', '断言仍由服务端的 If-None-Match 执行')
+  assert.equal(result.guard, 'conditional')
+  assert.equal(result.degraded, false)
+})
+
+test('SYNC-FAST-02 absent-listed 只对条件写通道生效：无条件写通道仍必须写前核对', async () => {
+  const provider = memoryProvider({ capabilities: ['read', 'write', 'delete', 'list'] })
+  let reads = 0
+  const baseRead = provider.read.bind(provider)
+  provider.read = async (ref) => {
+    reads += 1
+    return baseRead(ref)
+  }
+  const result = await writeGuarded(provider, 'a.json', new TextEncoder().encode('A'), { kind: 'absent-listed' })
+  assert.equal(reads >= 1, true, '没有服务端断言时，客户端预读是唯一的「写前核对」')
+  assert.equal(result.degraded, true)
+  assert.match(result.notice ?? '', /concurrent/iu)
+})
+
+test('SYNC-FAST-03 更新去三次往返：列举给了内容身份 + 版本 ⇒ 一次 ifMatch 写，零读出', async () => {
+  const provider = memoryProvider({ capabilities: ['read', 'write', 'delete', 'list', 'conditional-write', 'object-version'] })
+  await provider.write('a.json', new TextEncoder().encode('A'))
+  const listedVersion = provider.store.get('a.json')!.version
+  const listedHash = hashBytes(provider.store.get('a.json')!.bytes)
+  let reads = 0
+  let versions = 0
+  const baseRead = provider.read.bind(provider)
+  provider.read = async (ref) => {
+    reads += 1
+    return baseRead(ref)
+  }
+  const baseVersion = provider.getVersion.bind(provider)
+  provider.getVersion = async (key) => {
+    versions += 1
+    return baseVersion(key)
+  }
+  const result = await writeGuarded(provider, 'a.json', new TextEncoder().encode('A2'), {
+    kind: 'version-pinned',
+    version: listedVersion,
+    hash: listedHash,
+  })
+  assert.equal(reads, 0, '不再「读全文自己算 hash」——那一层与 If-Match 等价但要多两次往返')
+  assert.equal(versions, 0, '不再「读前取版本 → 读后复核版本」')
+  assert.equal(provider.writeOpts.at(-1)?.ifMatch, listedVersion, 'CAS 断言用的是列举给的那一版')
+  assert.equal(result.guard, 'conditional')
+})
+
+test('SYNC-FAST-04 版本已过期时不覆盖：ifMatch 不符必须 conflict（省往返不等于放松断言）', async () => {
+  const provider = memoryProvider({ capabilities: ['read', 'write', 'delete', 'list', 'conditional-write', 'object-version'] })
+  await provider.write('a.json', new TextEncoder().encode('A'))
+  const stale = provider.store.get('a.json')!.version
+  await provider.write('a.json', new TextEncoder().encode('B'))
+  await assert.rejects(
+    () => writeGuarded(provider, 'a.json', new TextEncoder().encode('C'), { kind: 'version-pinned', version: stale, hash: hashBytes(new TextEncoder().encode('B')) }),
+    (err: unknown) => err instanceof SyncTransportError && err.kind === 'conflict',
+    '他机推进过 ⇒ 412 ⇒ conflict，绝不覆盖',
+  )
+  assert.equal(new TextDecoder().decode(provider.store.get('a.json')!.bytes), 'B', '他机那份必须原样保留')
+})

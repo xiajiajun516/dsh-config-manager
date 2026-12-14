@@ -30,7 +30,26 @@ import {
 /** 期望的远端当前状态：要么是某个确定内容，要么「必须不存在」。 */
 export type ExpectedCurrent =
   | { kind: 'hash'; hash: ContentHash }
-  | { kind: 'absent' };
+  | { kind: 'absent' }
+  /**
+   * 「刚刚的列举已经证明它不存在」。
+   *
+   * 与 `absent` 的差别只有一件事：调用方在**同一轮**里刚拿到过一份成功的对象列举，
+   * 且列举中没有这个键。此时再花一次往返去 GET 一遍「不存在」，拿不到任何新信息；
+   * 而条件写通道的 `If-None-Match: *`（S3 的 `x-oss-forbid-overwrite` 亦然）本身就是
+   * 完整的「必须不存在」断言，冲突时会以 412/409 回来。
+   *
+   * 无条件写能力的通道**不享受**这条捷径：它没有服务端断言，只能靠写前核对。
+   */
+  | { kind: 'absent-listed' }
+  /**
+   * 「远端此刻是 `hash` 那份内容，版本令牌是 `version`」——两个事实取自**同一次列举**。
+   *
+   * 条件写通道可以直接 `If-Match: version`：只要远端还是被列举的那一版就被接受，
+   * 被别人改过则以 412 回来。这与「把全文读回来自己算 hash」等价（同一版本 ⇒ 同一内容），
+   * 但省掉「取版本 → 读全文 → 复核版本」三次往返。
+   */
+  | { kind: 'version-pinned'; version: string; hash: ContentHash };
 
 /** 单写者 + 版本复核的降级口径（唯一一种降级，避免出现多种「半保护」）。 */
 export const DEGRADED_WRITE_MODE = 'single-writer-recheck';
@@ -106,7 +125,7 @@ async function assertExpectedCurrent(
   expected: ExpectedCurrent,
 ): Promise<void> {
   const current = await readCurrent(provider, key);
-  if (expected.kind === 'absent') {
+  if (expected.kind === 'absent' || expected.kind === 'absent-listed') {
     if (current.kind === 'present') {
       throw providerConflict(
         provider.id,
@@ -164,6 +183,8 @@ async function verifyExpectedAndPinVersion(
   key: string,
   expected: ExpectedCurrent,
 ): Promise<string | undefined> {
+  // 「列举已把内容与版本钉在同一快照上」⇒ 不需要任何读往返，直接把该版本当 CAS 断言。
+  if (expected.kind === 'version-pinned') return expected.version;
   if (hasAtomicVersionReader(provider) && expected.kind === 'hash') {
     let snapshot: { readonly bytes: Uint8Array; readonly version: string | undefined };
     try {
@@ -242,6 +263,12 @@ export async function writeGuarded(
     // 期望「不存在」时不需要版本令牌：`If-None-Match: *` 本身就是完整的 CAS 断言。
     if (expected.kind === 'absent') {
       await assertExpectedCurrent(provider, key, expected);
+      const ref = await provider.write(key, body, { ifNoneMatch: '*' });
+      return { ref, guard: 'conditional', degraded: false, notice: undefined };
+    }
+    if (expected.kind === 'absent-listed') {
+      // 调用方刚在同一轮里列举过远端且没有这个键 ⇒ 预读拿不到新信息，只花一次往返。
+      // 语义不降级：断言仍然由服务端的 `If-None-Match: *` 执行，只是把「客户端预读」这一层去掉。
       const ref = await provider.write(key, body, { ifNoneMatch: '*' });
       return { ref, guard: 'conditional', degraded: false, notice: undefined };
     }

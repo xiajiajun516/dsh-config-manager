@@ -1048,8 +1048,10 @@ test('s) BUG-10：任务被 AbortSignal 中止在已落地对象之后 ⇒ 撤�
     const txIds = await ledger.listCommittedTxIds()
     assert.equal(txIds.length, 1, '取消前已改写本机的事务必须落 .done')
     const records = await ledger.readRecords(txIds[0]!)
-    assert.ok(records !== null && records.length === 1)
-    assert.equal(records[0]!.path, 'settings/a.md')
+    // 对象级并发（`DEFAULT_OBJECT_CONCURRENCY`）下，取消时刻「已在飞」的对象会照常落地 ——
+    // 这条用例的判据是「取消不吞账本」（下面三条），不是「只有 1 个对象落地」。
+    assert.ok(records !== null && records.length >= 1)
+    assert.ok(records.some((record) => record.path === 'settings/a.md'), '中止前已落地的 a.md 必须在账本里')
   } finally {
     await rm(harness.dir, { recursive: true, force: true })
   }

@@ -174,3 +174,13 @@ v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的�
 - **BUG-09 队列首开自愈**：`recover()` 以前只在单测里被调用，生产里崩溃残留的 `running` 任务永远不会被重排队 —— `enqueue()` 撞同 `idempotencyKey` 的 `running` 会合并并保持 `running`，`claim()` 只认 `queued`，该分区从此静默空转（`claimed: 0, idle`）。现在首次读盘结束自动回收一次（`src/sync/v2/state/task-queue.ts:33-36`、`:402`），并接入宿主跨进程锁：`withRecoveryLock` / `attachRecoveryLock`（`:220-239`、`:334`），生产装配见 `e14bc8ad`。账本尾行残缺（崩溃时最后一行没换行）同轮修掉，不再让整份 journal 判损坏。
 - **BUG-17 本机落盘根与围栏**：对象落在哪个根由**分区**决定 —— `pluginData` / `pluginAssets` 是系统 home，其余是 `$DSH_HOME`；取最长前缀，避免 home 嵌在 osHome 里时判错（`localTargetOf` 的根候选：`executor.ts:1055`）。门面缺 `homeFs` 时**显式抛错**而不是退回 `ctx.fs`（`executor.ts:1072`）；目标自身与祖先的 symlink / junction 一律拒绝，保留内部路径拒绝（`assertSafeRelativePath`：`executor.ts:872`；写入点 `writeFile(target.rel, …, { symlink: 'reject' })`：`executor.ts:1191`）。恢复侧同源口径（`host-restore.ts:53-54`、`:102`）。
 - 测试锚点：`src/sync/v2/engine/executor.test.ts`、`executor-progress.test.ts`、`host-restore.test.ts`、`src/sync/v2/state/task-queue.test.ts`、`src/adapters/file-collection.test.ts`、`tests/integration/sync-v2-golden-path.test.ts`。
+
+## 12. v2 数据面的并发与往返预算（SYNC-FAST）
+
+同步墙钟按「对象数 × 每对象网络往返 ÷ 并发」算，不按字节数算。此前这三项里两项是最坏值：整个分区一个对象一个对象地串行（`runner.runPending` 逐任务、执行器逐对象），且每个对象自带 1–3 次多余往返。现状（改这里必须同时保住下列口径）：
+
+- **对象级并发**：`createSectionExecutor({ concurrency })` 用共享游标开 N 个 worker，同时在飞的对象数**不超过**上限。**执行器缺省仍是 1（串行）**，串行是单测与契约断言的确定性口径；生产由 `engine/groups.ts` 填 `DEFAULT_OBJECT_CONCURRENCY = 8`，可用 `DSH_CONFIG_MANAGER_SYNC_V2_CONCURRENCY`（夹到 1–32）覆盖。
+- **失败口径确定**：并发下「第一个失败」按**路径序号最小者**胜（`recordFailure`），与完成时序无关；失败后 worker 不再领新对象。取消（`AbortSignal`）不在 worker 里抛，而是等在飞的跑完再统一抛 `provider-aborted` —— 否则 `execute()` 先返回、后台仍在写。
+- **落库回调串行**：`onLocalChange` / `onBaseBlob` / `onPathConverged` / `onConflict` 经 `serializeSectionCallbacks` 排成一条链（每分区一条）。账本 append 与冲突库都是「读—改—写」，并发会丢更新；该并发的是字节搬运，不是落库顺序。
+- **每个对象只走一次往返**：`ExpectedCurrent` 多了两个「省往返但不放松断言」的形状 —— `absent-listed`（本轮列举已证明该键不存在 ⇒ 条件写通道直接发 `If-None-Match: *`，不再先 GET 一遍确认）与 `version-pinned`（列举在同一快照上给了内容身份与版本令牌 ⇒ 直接 `If-Match: version`，不再「取版本 → 读全文 → 复核版本」）。两个形状都只在通道声明 `conditional-write` 时生效；无条件写通道照旧走「写前核对 + 写后复核」。断言仍由服务端执行：被别人抢先创建/改写一律 412/409 → conflict，绝不覆盖。
+- **基准与判据**：`scripts/bench/sync-v2-roundtrips.ts`（纯内存 + 人造时延的假 provider，真做条件写断言）给出往返计数与墙钟；实测数字与环境口径记在 `docs/evidence/sync-channel.md` 的「SYNC-FAST」段。测试锚点：`src/sync/v2/engine/executor.test.ts` 的 `SYNC-FAST-1x` 系列、`src/sync/v2/providers/write-guard.test.ts` 的 `SYNC-FAST-0x` 系列。

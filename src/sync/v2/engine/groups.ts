@@ -12,6 +12,7 @@ import { createSyncGroup, type SyncGroup } from '../coordinator/sync-group.ts'
 import type { GroupMode } from '../coordinator/types.ts'
 import type { StoredConflictRecord } from '../state/conflict-store.ts'
 import {
+  configuredObjectConcurrency,
   createSectionExecutor,
   type LocalObjectChangeEvent,
   type LocalSectionSource,
@@ -50,12 +51,21 @@ export interface SyncV2GroupsOptions {
    * ⇒ 执行器按「无法证明远端真的删了」保守拒绝。
    */
   readonly remoteTombstones?: () => RemoteTombstoneFacts | undefined
+  /**
+   * 对象级并发上限（缺省取 `DSH_CONFIG_MANAGER_SYNC_V2_CONCURRENCY`，再缺省 8）。
+   *
+   * 生产在这里开并发、执行器本身缺省串行：执行器的串行缺省是给单测与契约断言用的
+   * 确定性口径，而真实同步的墙钟由「对象数 × 每对象往返 × RTT」决定，串行等于白等。
+   * 副作用落库已由执行器串行化（`serializeSectionCallbacks`），这里放开的是字节搬运。
+   */
+  readonly objectConcurrency?: number
 }
 
 export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string) => SyncGroup | undefined {
   const executor = createSectionExecutor({
     providers: options.providers,
     local: options.local,
+    concurrency: options.objectConcurrency ?? configuredObjectConcurrency(),
     ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
     ...(options.getBaseline === undefined ? {} : { getBaseline: options.getBaseline }),
     ...(options.readBaseBytes === undefined ? {} : { readBaseBytes: options.readBaseBytes }),

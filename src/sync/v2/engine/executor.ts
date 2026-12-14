@@ -30,6 +30,7 @@ import { providerConflict, unsupportedCapability } from '../providers/errors.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts';
 import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts';
 import { removeGuarded, writeGuarded } from '../providers/write-guard.ts';
+import type { ExpectedCurrent } from '../providers/write-guard.ts';
 import { SyncTransportError } from '../../transport.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import type { DomainHashRef } from '../security/integrity.ts';
@@ -168,6 +169,44 @@ export interface SectionExecutorOptions {
   readonly onProgress?: (event: SectionProgressEvent) => void;
   /** BUG-21：降级/告警出口（如 `writeGuarded` 无条件写降级时的 `notice`），绝不静默丢弃。 */
   readonly onNotice?: (notice: string) => void;
+  /**
+   * 对象级并发上限（缺省 `1` = 串行）。
+   *
+   * 为什么这件事值一条选项：同步墙钟 ≈ 「对象数 × 每对象往返次数」× RTT。每对象的往返次数
+   * 已经压到 1–2 次（见 `providers/write-guard.ts` 的条件写直通），剩下的大头就是**串行**——
+   * 200 个对象 × 2 次往返 × 50 ms 的链路 = 20 s，而其中没有一个字节需要等上一个字节。
+   *
+   * 为什么缺省仍是 `1`：并发会改变「对象处理顺序」与「失败后是否还有别的对象被写」这两条
+   * 可观测口径，单测与契约断言依赖串行语义。生产由 `engine/groups.ts` 显式给值
+   * （`DEFAULT_OBJECT_CONCURRENCY`），执行器自身不动默认值。
+   */
+  readonly concurrency?: number;
+}
+
+/** 生产口径的对象级并发上限（`groups.ts` 用它填 `concurrency`）。 */
+export const DEFAULT_OBJECT_CONCURRENCY = 8;
+
+/** 覆盖并发上限的环境变量（运维手调口；非整数/越界一律回落缺省，不猜）。 */
+export const OBJECT_CONCURRENCY_ENV = 'DSH_CONFIG_MANAGER_SYNC_V2_CONCURRENCY';
+
+/** 并发上限的硬上界：再高只会在服务端撞限流（429/503），不会更快。 */
+const MAX_OBJECT_CONCURRENCY = 32;
+
+/** 读环境变量里的并发上限；缺省 / 非法 / 越界 → `DEFAULT_OBJECT_CONCURRENCY`。 */
+export function configuredObjectConcurrency(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env[OBJECT_CONCURRENCY_ENV];
+  if (raw === undefined || raw.trim() === '') return DEFAULT_OBJECT_CONCURRENCY;
+  const parsed = Number(raw.trim());
+  if (!Number.isInteger(parsed) || parsed < 1) return DEFAULT_OBJECT_CONCURRENCY;
+  return Math.min(parsed, MAX_OBJECT_CONCURRENCY);
+}
+
+/** 把并发上限夹到 `[1, total]`；非整数/NaN 一律退回 1（不猜意图）。 */
+export function resolveObjectConcurrency(configured: number | undefined, total: number): number {
+  if (total <= 0) return 1;
+  const raw = configured === undefined ? 1 : Math.trunc(configured);
+  if (!Number.isFinite(raw)) return 1;
+  return Math.max(1, Math.min(raw, total));
 }
 
 /** 一次对象级进度事件（只带可直出的元数据，不带内容）。 */
@@ -377,6 +416,47 @@ function assertLocalWriter(local: LocalSectionSource): NonNullable<LocalSectionS
 }
 
 /**
+ * 把「副作用落库」类回调串成一条链（对象级并发的前提）。
+ *
+ * 为什么必须串：账本 append、冲突库 `record` / `resolve` 都是「读—改—写」模型，
+ * 并发调用会丢更新（A 读到旧表 → B 读到旧表 → 两份都写回，后写的赢）。而它们只做本机 I/O，
+ * 排队成本远小于一次网络往返 —— 该并发的是字节搬运，不是落库顺序。
+ *
+ * 语义边界：
+ * - 每个分区执行（`execute()` 调用）各自一条链，跨分区不互相等；
+ * - 回调自身抛错只影响它自己的调用方，不毒化链（否则一次失败会把整轮串行化通道卡死）；
+ * - 只包装写类回调；`readBaseBytes` / `onProgress` / `onNotice` 原样透传。
+ */
+function serializeSectionCallbacks(options: SectionExecutorOptions): SectionExecutorOptions {
+  let chain: Promise<unknown> = Promise.resolve();
+  const queue = <T>(run: () => Promise<T>): Promise<T> => {
+    // 前一个成功或失败都照跑（失败已在它自己的调用方处上报）。
+    const next = chain.then(run, run);
+    chain = next.catch(() => undefined);
+    return next;
+  };
+  const onLocalChange = options.onLocalChange;
+  const onBaseBlob = options.onBaseBlob;
+  const onPathConverged = options.onPathConverged;
+  const onConflict = options.onConflict;
+  return {
+    ...options,
+    ...(onLocalChange === undefined
+      ? {}
+      : { onLocalChange: (event: LocalObjectChangeEvent) => queue(() => onLocalChange(event)) }),
+    ...(onBaseBlob === undefined
+      ? {}
+      : { onBaseBlob: (hash: ContentHash, bytes: Uint8Array) => queue(() => onBaseBlob(hash, bytes)) }),
+    ...(onPathConverged === undefined
+      ? {}
+      : { onPathConverged: (path: ObjectPath) => queue(() => onPathConverged(path)) }),
+    ...(onConflict === undefined
+      ? {}
+      : { onConflict: (record: StoredConflictRecord) => queue(() => onConflict(record)) }),
+  };
+}
+
+/**
  * 造一个 SectionExecutor（支持 push / pull / bidirectional）。
  *
  * 返回值只报「成功/跳过」：失败用抛错表达，让 `sync-group` 统一记账（它才是基线与部分成功的裁决者）。
@@ -388,6 +468,10 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
 
   return {
     async execute(item: SectionPlanItem, context: SectionExecutionContext): Promise<SectionExecution> {
+      // 回调串行化（对象级并发的前提）：账本 append 与冲突库都是「读—改—写」模型，
+      // 并发调用会丢更新；而它们只做本机 I/O，排队不会拖慢网络段。
+      // 网络与字节搬运照旧并发，这里排的只是副作用落库的顺序。
+      const opts = serializeSectionCallbacks(options);
       const provider = providers.get(item.providerId);
       if (provider === undefined) {
         throw new SyncTransportError(`provider not configured: ${item.providerId}`, {
@@ -402,10 +486,10 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       if (direction === 'pull' || direction === 'bidirectional') assertReadable(provider);
       await provider.connect();
 
-      const local = await options.local.scan(item.sectionId);
+      const local = await opts.local.scan(item.sectionId);
       const remoteListing = await listRemote(lister, prefix);
       const remote = remoteListing.objects;
-      const baseline = options.getBaseline === undefined ? null : await options.getBaseline(context.groupId);
+      const baseline = opts.getBaseline === undefined ? null : await opts.getBaseline(context.groupId);
 
       const localMap = new Map<ObjectPath, ObjectEntry>();
       for (const entry of Object.values(local.manifest.objects)) {
@@ -468,7 +552,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         });
       };
       const report = (line?: string): void => {
-        options.onProgress?.({
+        opts.onProgress?.({
           sectionId: item.sectionId,
           done,
           total,
@@ -476,8 +560,8 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         });
       };
 
-      const writeLocal = direction === 'push' ? undefined : assertLocalWriter(options.local);
-      const removeLocal = options.local.removeObject?.bind(options.local);
+      const writeLocal = direction === 'push' ? undefined : assertLocalWriter(opts.local);
+      const removeLocal = opts.local.removeObject?.bind(opts.local);
       const sectionEncrypted = local.manifest.sections[item.sectionId]?.encrypted === true;
 
       const recordConflictAndThrow = async (
@@ -491,8 +575,8 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           readonly remoteHash?: ContentHash;
         },
       ): Promise<never> => {
-        if (options.onConflict !== undefined) {
-          await options.onConflict({
+        if (opts.onConflict !== undefined) {
+          await opts.onConflict({
             path,
             reason,
             detectedAt: new Date().toISOString(),
@@ -509,121 +593,187 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         if (!res.degraded || res.notice === undefined) return;
         if (emittedNotices.has(res.notice)) return;
         emittedNotices.add(res.notice);
-        options.onNotice?.(res.notice);
+        opts.onNotice?.(res.notice);
       };
 
-      for (const path of paths) {
-        if (context.signal?.aborted === true) {
-          throw new SyncTransportError(`execution cancelled before ${path}`, {
-            kind: 'protocol',
-            retryable: false,
-            code: 'provider-aborted',
-          });
+      /**
+       * 覆盖远端时的断言选择（纯省往返，不降级语义）。
+       *
+       * 前提：列举在同一份快照上给了**内容身份**与**版本令牌**两个事实。此时把版本交给服务端
+       * 做 `If-Match`，与「把全文读回来自己算 hash 再比」等价（同一版本 ⇒ 同一内容），
+       * 但省掉「取版本 → 读全文 → 复核版本」三次往返。
+       *
+       * 只要有一项缺失（列举不带摘要、不带版本、或身份是读回来的而不是列举给的），
+       * 就退回 hash 断言 —— 那条路径的读回校验一次不少。
+       */
+      const writeExpectationFor = (
+        ref: RemoteObjectRef,
+        resolved: { readonly hash: ContentHash },
+      ): ExpectedCurrent => {
+        const listedIdentity = plaintextIdentityOf(ref);
+        if (listedIdentity !== undefined && ref.version !== undefined && listedIdentity === resolved.hash) {
+          return { kind: 'version-pinned', version: ref.version, hash: listedIdentity };
         }
-        const key = objectKeyOf(prefix, path);
-        const localEntry = localMap.get(path);
-        const remoteRef = remote.get(key);
-        const baselineHash = baseline?.objects[path]?.hash;
+        return { kind: 'hash', hash: resolved.hash };
+      };
 
-        try {
-          if (localEntry === undefined && remoteRef === undefined) {
-            // C4：两侧都不存在 = 双端一致地「没有」。落一条 both-null 记录，让
-            // `advanceLocalBaseline` 走「落墓碑 + 从 objects 移除」，把僵尸条目清掉。
-            markLanded(path, 'in-sync', null, null);
-            done += 1;
-            report(`\u2013 ${path}`);
-            continue;
-          }
+      // 并发下「第一个失败」仍必须是一个确定值：按**路径序号最小者**胜，而不是按时间先后。
+      // 否则同一次失败在不同时序下会带出不同的 error，重试判定就成了掷骰子。
+      let failure: { readonly index: number; readonly error: unknown } | undefined;
+      const recordFailure = (index: number, error: unknown): void => {
+        if (failure === undefined || index < failure.index) failure = { index, error };
+      };
+      let cursor = 0;
+      const runWorker = async (): Promise<void> => {
+        for (;;) {
+          if (cursor >= total) return;
+          const index = cursor;
+          cursor += 1;
+          // 失败后不再领新对象：串行口径下失败点之后的对象本来就不会被碰。
+          if (failure !== undefined) return;
+          const path = paths[index] as ObjectPath;
+          // 取消后不再领新对象，但**不在这里抛**：已在飞的那一批跑完再统一判定，
+          // 否则 `execute()` 先返回、后台 worker 还在写 —— 「取消之后仍有写入」是更坏的形态。
+          if (context.signal?.aborted === true) return;
+          const key = objectKeyOf(prefix, path);
+          const localEntry = localMap.get(path);
+          const remoteRef = remote.get(key);
+          const baselineHash = baseline?.objects[path]?.hash;
 
-          // 1. 仅本机有
-          if (localEntry !== undefined && remoteRef === undefined) {
-            if (baselineHash !== undefined) {
-              if (localEntry.hash !== baselineHash) {
-                await recordConflictAndThrow(
-                  path,
-                  key,
-                  'delete-vs-modify',
-                  `delete-vs-modify: remote deleted ${path} while local modified it`,
-                  { ancestorHash: baselineHash, localHash: localEntry.hash },
-                );
-              }
-              // 远端单侧删除，本机未动
-              if (direction === 'pull' || direction === 'bidirectional') {
-                // BUG-04（PROBE-10）：远端「缺失」不是删除意图的证明，只有**已提交墓碑**才是。
-                // 没有墓碑就删本机文件 = 拿一次观测事故换用户数据；这里一律报冲突、零删除。
-                const deletion = evaluateRemoteDeletion({
-                  facts: options.remoteTombstones,
-                  path,
-                  baselineGeneration: baseline?.generation ?? 0,
-                })
-                if (!deletion.allowed) {
-                  await recordConflictAndThrow(
-                    path,
-                    key,
-                    'delete-vs-modify',
-                    `remote object ${path} is missing without a committed tombstone (${deletion.reason}); keeping the local file`,
-                    { ancestorHash: baselineHash, localHash: localEntry.hash },
-                  );
-                }
-                if (removeLocal !== undefined) {
-                  const beforeBytes = await readLocalChecked(local, path, localEntry.hash);
-                  await options.onLocalChange?.({
-                    path,
-                    beforeBytes,
-                    beforeHash: localEntry.hash,
-                    source: 'delete',
-                    encrypted: sectionEncrypted,
-                  });
-                  await removeLocal(item.sectionId, path, localEntry.hash);
-                  await options.onPathConverged?.(path);
-                  markLanded(path, 'removed-local', null, null);
-                  done += 1;
-                  report(`\u2713 ${path}`);
-                  continue;
-                }
-              }
-              // C6-B：合法跳过也要留痕（方向不允许 / 本机不支持删除），
-              // 否则上层分不清「对象不存在」与「执行器漏报」。
-              markLanded(path, 'skipped', localEntry.hash, null);
+          try {
+            if (localEntry === undefined && remoteRef === undefined) {
+              // C4：两侧都不存在 = 双端一致地「没有」。落一条 both-null 记录，让
+              // `advanceLocalBaseline` 走「落墓碑 + 从 objects 移除」，把僵尸条目清掉。
+              markLanded(path, 'in-sync', null, null);
               done += 1;
               report(`\u2013 ${path}`);
               continue;
             }
-            // 无基线：本机单侧新增
-            if (direction === 'push' || direction === 'bidirectional') {
-              const body = await readLocalChecked(local, path, localEntry.hash);
-              surfaceGuardNotice(await writeGuarded(provider, key, body, { kind: 'absent' }));
-              await options.onBaseBlob?.(localEntry.hash, body);
-              await options.onPathConverged?.(path);
-              markLanded(path, 'pushed', localEntry.hash, localEntry.hash, localEntry);
-              done += 1;
-              report(`\u2713 ${path}`);
-            } else {
-              markLanded(path, 'skipped', localEntry.hash, null);
-              done += 1;
-              report(`\u2013 ${path}`);
-            }
-            continue;
-          }
 
-          // 2. 仅远端有
-          if (localEntry === undefined && remoteRef !== undefined) {
-            const remoteInfo = await resolveRemoteInfo(provider, remoteRef);
-            if (baselineHash !== undefined) {
-              if (remoteInfo.hash !== baselineHash) {
-                await recordConflictAndThrow(
-                  path,
-                  key,
-                  'delete-vs-modify',
-                  `delete-vs-modify: local deleted ${path} while remote modified it`,
-                  { ancestorHash: baselineHash, remoteHash: remoteInfo.hash },
-                );
+            // 1. 仅本机有
+            if (localEntry !== undefined && remoteRef === undefined) {
+              if (baselineHash !== undefined) {
+                if (localEntry.hash !== baselineHash) {
+                  await recordConflictAndThrow(
+                    path,
+                    key,
+                    'delete-vs-modify',
+                    `delete-vs-modify: remote deleted ${path} while local modified it`,
+                    { ancestorHash: baselineHash, localHash: localEntry.hash },
+                  );
+                }
+                // 远端单侧删除，本机未动
+                if (direction === 'pull' || direction === 'bidirectional') {
+                  // BUG-04（PROBE-10）：远端「缺失」不是删除意图的证明，只有**已提交墓碑**才是。
+                  // 没有墓碑就删本机文件 = 拿一次观测事故换用户数据；这里一律报冲突、零删除。
+                  const deletion = evaluateRemoteDeletion({
+                    facts: opts.remoteTombstones,
+                    path,
+                    baselineGeneration: baseline?.generation ?? 0,
+                  })
+                  if (!deletion.allowed) {
+                    await recordConflictAndThrow(
+                      path,
+                      key,
+                      'delete-vs-modify',
+                      `remote object ${path} is missing without a committed tombstone (${deletion.reason}); keeping the local file`,
+                      { ancestorHash: baselineHash, localHash: localEntry.hash },
+                    );
+                  }
+                  if (removeLocal !== undefined) {
+                    const beforeBytes = await readLocalChecked(local, path, localEntry.hash);
+                    await opts.onLocalChange?.({
+                      path,
+                      beforeBytes,
+                      beforeHash: localEntry.hash,
+                      source: 'delete',
+                      encrypted: sectionEncrypted,
+                    });
+                    await removeLocal(item.sectionId, path, localEntry.hash);
+                    await opts.onPathConverged?.(path);
+                    markLanded(path, 'removed-local', null, null);
+                    done += 1;
+                    report(`\u2713 ${path}`);
+                    continue;
+                  }
+                }
+                // C6-B：合法跳过也要留痕（方向不允许 / 本机不支持删除），
+                // 否则上层分不清「对象不存在」与「执行器漏报」。
+                markLanded(path, 'skipped', localEntry.hash, null);
+                done += 1;
+                report(`\u2013 ${path}`);
+                continue;
               }
-              // 本机单侧删除，远端未动
-              if ((direction === 'push' || direction === 'bidirectional') && provider.capabilities.has('delete')) {
-                surfaceGuardNotice(await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash }));
-                await options.onPathConverged?.(path);
-                markLanded(path, 'removed-remote', null, null);
+              // 无基线：本机单侧新增
+              if (direction === 'push' || direction === 'bidirectional') {
+                const body = await readLocalChecked(local, path, localEntry.hash);
+                  // `absent-listed`：本轮开头的那次 `listDetailed` 已经证明远端没有这个键
+              // （`ok` = 完整索引里没有；`missing` = 对象根整个不存在）。条件写通道据此
+              // 直接发 `If-None-Match: *`，省掉一次「预读确认不存在」的往返；
+              // 断言仍在服务端执行，被别人抢先创建照样 412/409 回来。
+              surfaceGuardNotice(await writeGuarded(provider, key, body, { kind: 'absent-listed' }));
+                await opts.onBaseBlob?.(localEntry.hash, body);
+                await opts.onPathConverged?.(path);
+                markLanded(path, 'pushed', localEntry.hash, localEntry.hash, localEntry);
+                done += 1;
+                report(`\u2713 ${path}`);
+              } else {
+                markLanded(path, 'skipped', localEntry.hash, null);
+                done += 1;
+                report(`\u2013 ${path}`);
+              }
+              continue;
+            }
+
+            // 2. 仅远端有
+            if (localEntry === undefined && remoteRef !== undefined) {
+              const remoteInfo = await resolveRemoteInfo(provider, remoteRef);
+              if (baselineHash !== undefined) {
+                if (remoteInfo.hash !== baselineHash) {
+                  await recordConflictAndThrow(
+                    path,
+                    key,
+                    'delete-vs-modify',
+                    `delete-vs-modify: local deleted ${path} while remote modified it`,
+                    { ancestorHash: baselineHash, remoteHash: remoteInfo.hash },
+                  );
+                }
+                // 本机单侧删除，远端未动
+                if ((direction === 'push' || direction === 'bidirectional') && provider.capabilities.has('delete')) {
+                  surfaceGuardNotice(await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash }));
+                  await opts.onPathConverged?.(path);
+                  markLanded(path, 'removed-remote', null, null);
+                  done += 1;
+                  report(`\u2713 ${path}`);
+                } else {
+                  markLanded(path, 'skipped', null, remoteInfo.hash);
+                  done += 1;
+                  report(`\u2013 ${path}`);
+                }
+                continue;
+              }
+              // 无基线：远端单侧新增
+              if (direction === 'pull' || direction === 'bidirectional') {
+                const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteRef)).bytes;
+                const afterHash = hashBytes(remoteBytes);
+                await opts.onLocalChange?.({
+                  path,
+                  afterHash,
+                  source: 'remote',
+                  encrypted: sectionEncrypted,
+                });
+                await writeLocal!(item.sectionId, path, remoteBytes, null);
+                await opts.onBaseBlob?.(afterHash, remoteBytes);
+                await opts.onPathConverged?.(path);
+                markLanded(path, 'pulled', afterHash, afterHash, {
+                  path,
+                  hash: afterHash,
+                  // C6-D：尺寸优先取远端 listing 的真值；listing 不给才用刚读到/写下的字节长度。
+                  size: remoteRef.size ?? remoteBytes.length,
+                  // `LocalSectionSource.writeObject` 落盘的是普通文件（写的是字节，不建符号链接），
+                  // 所以这里的 kind 是写入动作的结果，不是对远端形态的猜测。
+                  kind: 'file',
+                });
                 done += 1;
                 report(`\u2713 ${path}`);
               } else {
@@ -633,247 +783,230 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               }
               continue;
             }
-            // 无基线：远端单侧新增
-            if (direction === 'pull' || direction === 'bidirectional') {
-              const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteRef)).bytes;
+
+            // 3. 两侧都有
+            const localOk = localEntry!;
+            const remoteOk = remoteRef!;
+            const remoteInfo = await resolveRemoteInfo(provider, remoteOk);
+            if (remoteInfo.hash === localOk.hash) {
+              if (opts.onBaseBlob !== undefined && baselineHash !== localOk.hash) {
+                const body = await readLocalChecked(local, path, localOk.hash);
+                await opts.onBaseBlob(localOk.hash, body);
+              }
+              await opts.onPathConverged?.(path);
+              markLanded(path, 'in-sync', localOk.hash, localOk.hash, localOk);
+              done += 1;
+              report(`\u2013 ${path}`);
+              continue;
+            }
+
+            if (direction === 'push') {
+              // 红线（P0-01）：仅当有共同基线且远端未偏离基线时才允许单侧覆盖推送；
+              // 无基线或远端已被他机修改时必须报冲突，绝不静默覆盖远端。
+              if (baselineHash === undefined || remoteInfo.hash !== baselineHash) {
+                await recordConflictAndThrow(
+                  path,
+                  key,
+                  'both-modified-same-region',
+                  baselineHash === undefined
+                    ? `ancestor-missing: refusing to overwrite remote ${path} without baseline`
+                    : `remote-diverged: refusing to overwrite remote ${path} modified since baseline`,
+                  { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+                );
+              }
+              const body = await readLocalChecked(local, path, localOk.hash);
+              surfaceGuardNotice(await writeGuarded(provider, key, body, writeExpectationFor(remoteOk, remoteInfo)));
+              await opts.onBaseBlob?.(localOk.hash, body);
+              await opts.onPathConverged?.(path);
+              markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
+              done += 1;
+              report(`\u2713 ${path}`);
+              continue;
+            }
+
+            // pull / bidirectional：先看是否单侧改动
+            if (baselineHash !== undefined && localOk.hash === baselineHash) {
+              // 远端单侧改动 → 写本机
+              const beforeBytes = await readLocalChecked(local, path, localOk.hash);
+              const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteOk)).bytes;
               const afterHash = hashBytes(remoteBytes);
-              await options.onLocalChange?.({
+              await opts.onLocalChange?.({
                 path,
+                beforeBytes,
+                beforeHash: localOk.hash,
                 afterHash,
                 source: 'remote',
                 encrypted: sectionEncrypted,
               });
-              await writeLocal!(item.sectionId, path, remoteBytes, null);
-              await options.onBaseBlob?.(afterHash, remoteBytes);
-              await options.onPathConverged?.(path);
+              await writeLocal!(item.sectionId, path, remoteBytes, localOk.hash);
+              await opts.onBaseBlob?.(afterHash, remoteBytes);
+              await opts.onPathConverged?.(path);
               markLanded(path, 'pulled', afterHash, afterHash, {
                 path,
                 hash: afterHash,
-                // C6-D：尺寸优先取远端 listing 的真值；listing 不给才用刚读到/写下的字节长度。
-                size: remoteRef.size ?? remoteBytes.length,
-                // `LocalSectionSource.writeObject` 落盘的是普通文件（写的是字节，不建符号链接），
-                // 所以这里的 kind 是写入动作的结果，不是对远端形态的猜测。
+                // C6-D：尺寸取远端 listing 真值；listing 不给才退回字节长度。
+                size: remoteOk.size ?? remoteBytes.length,
                 kind: 'file',
               });
               done += 1;
               report(`\u2713 ${path}`);
-            } else {
-              markLanded(path, 'skipped', null, remoteInfo.hash);
-              done += 1;
-              report(`\u2013 ${path}`);
+              continue;
             }
-            continue;
-          }
 
-          // 3. 两侧都有
-          const localOk = localEntry!;
-          const remoteOk = remoteRef!;
-          const remoteInfo = await resolveRemoteInfo(provider, remoteOk);
-          if (remoteInfo.hash === localOk.hash) {
-            if (options.onBaseBlob !== undefined && baselineHash !== localOk.hash) {
-              const body = await readLocalChecked(local, path, localOk.hash);
-              await options.onBaseBlob(localOk.hash, body);
+            if (baselineHash !== undefined && remoteInfo.hash === baselineHash) {
+              // 本机单侧改动 → bidirectional 推远端，pull 保留本机
+              if (direction === 'bidirectional') {
+                const body = await readLocalChecked(local, path, localOk.hash);
+                surfaceGuardNotice(await writeGuarded(provider, key, body, writeExpectationFor(remoteOk, remoteInfo)));
+                await opts.onBaseBlob?.(localOk.hash, body);
+                await opts.onPathConverged?.(path);
+                markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
+                done += 1;
+                report(`\u2713 ${path}`);
+              } else {
+                markLanded(path, 'skipped', localOk.hash, remoteInfo.hash);
+                done += 1;
+                report(`\u2013 ${path}`);
+              }
+              continue;
             }
-            await options.onPathConverged?.(path);
-            markLanded(path, 'in-sync', localOk.hash, localOk.hash, localOk);
-            done += 1;
-            report(`\u2013 ${path}`);
-            continue;
-          }
 
-          if (direction === 'push') {
-            // 红线（P0-01）：仅当有共同基线且远端未偏离基线时才允许单侧覆盖推送；
-            // 无基线或远端已被他机修改时必须报冲突，绝不静默覆盖远端。
-            if (baselineHash === undefined || remoteInfo.hash !== baselineHash) {
+            // 双方都改了或无共同基线 → 有祖先字节才做内容级三方合并，否则按 R-07 显式报冲突
+            const baseBytes =
+              baselineHash !== undefined && opts.readBaseBytes !== undefined
+                ? await opts.readBaseBytes(path, baselineHash)
+                : null;
+            if (baseBytes === null) {
               await recordConflictAndThrow(
                 path,
                 key,
                 'both-modified-same-region',
                 baselineHash === undefined
-                  ? `ancestor-missing: refusing to overwrite remote ${path} without baseline`
-                  : `remote-diverged: refusing to overwrite remote ${path} modified since baseline`,
+                  ? `ancestor-missing: both local and remote have different versions of ${path}`
+                  : `both-modified: local and remote diverged on ${path} without base bytes`,
                 { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
               );
             }
-            const body = await readLocalChecked(local, path, localOk.hash);
-            surfaceGuardNotice(await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash }));
-            await options.onBaseBlob?.(localOk.hash, body);
-            await options.onPathConverged?.(path);
-            markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
-            done += 1;
-            report(`\u2713 ${path}`);
-            continue;
-          }
 
-          // pull / bidirectional：先看是否单侧改动
-          if (baselineHash !== undefined && localOk.hash === baselineHash) {
-            // 远端单侧改动 → 写本机
-            const beforeBytes = await readLocalChecked(local, path, localOk.hash);
+            const localBytes = await readLocalChecked(local, path, localOk.hash);
             const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteOk)).bytes;
-            const afterHash = hashBytes(remoteBytes);
-            await options.onLocalChange?.({
-              path,
-              beforeBytes,
-              beforeHash: localOk.hash,
-              afterHash,
-              source: 'remote',
-              encrypted: sectionEncrypted,
-            });
-            await writeLocal!(item.sectionId, path, remoteBytes, localOk.hash);
-            await options.onBaseBlob?.(afterHash, remoteBytes);
-            await options.onPathConverged?.(path);
-            markLanded(path, 'pulled', afterHash, afterHash, {
-              path,
-              hash: afterHash,
-              // C6-D：尺寸取远端 listing 真值；listing 不给才退回字节长度。
-              size: remoteOk.size ?? remoteBytes.length,
-              kind: 'file',
-            });
-            done += 1;
-            report(`\u2713 ${path}`);
-            continue;
-          }
-
-          if (baselineHash !== undefined && remoteInfo.hash === baselineHash) {
-            // 本机单侧改动 → bidirectional 推远端，pull 保留本机
-            if (direction === 'bidirectional') {
-              const body = await readLocalChecked(local, path, localOk.hash);
-              surfaceGuardNotice(await writeGuarded(provider, key, body, { kind: 'hash', hash: remoteInfo.hash }));
-              await options.onBaseBlob?.(localOk.hash, body);
-              await options.onPathConverged?.(path);
-              markLanded(path, 'pushed', localOk.hash, localOk.hash, localOk);
+            const merged = await mergeObject({ path, base: baseBytes!, local: localBytes, remote: remoteBytes });
+            if (merged.outcome.kind === 'conflict' || merged.outcome.kind === 'unmergeable') {
+              return await recordConflictAndThrow(
+                path,
+                key,
+                merged.outcome.reason,
+                `merge-conflict(${merged.outcome.reason}): ${path}`,
+                { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+              );
+            }
+            if (merged.outcome.kind === 'deleted') {
+              // BUG-04（聚合删除）：两侧都解析成删除时，口径与单侧删除**完全一致** ——
+              // 「本机未改」+「已提交墓碑」两个条件缺一不可（DD-05：读侧只认已提交清单，
+              // 本机基线只回答「本机改没改」）。
+              //
+              // 可达性说明（**本分支当前不可达**，别误以为这里被覆盖了）：
+              // `mergeObject` 的生产者 `deleted` 只有三处（`core/merge.ts:105` 两侧都缺、
+              // `:115` 取到的一侧缺失、`:128` 留下的一侧等于 base），而执行器调它时
+              // local/remote 都是读出来的实体字节；「某一侧等于 base」又已被上游两处截走
+              // （`executor.ts` 的 `localOk.hash === baselineHash` 与 `remoteInfo.hash === baselineHash`）。
+              // 守卫按口径留下：一旦 merge 的删除语义被放宽，这里不会成为第二个无围栏的删除点。
+              if (baselineHash === undefined || localOk.hash !== baselineHash) {
+                await recordConflictAndThrow(
+                  path,
+                  key,
+                  'delete-vs-modify',
+                  `both sides resolved to deletion but the local copy diverged from the baseline: ${path}`,
+                  { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+                );
+              }
+              const deletion = evaluateRemoteDeletion({
+                facts: opts.remoteTombstones,
+                path,
+                baselineGeneration: baseline?.generation ?? 0,
+              });
+              if (!deletion.allowed) {
+                await recordConflictAndThrow(
+                  path,
+                  key,
+                  'delete-vs-modify',
+                  `both sides resolved to deletion without a committed tombstone (${deletion.reason}): ${path}`,
+                  { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
+                );
+              }
+              if (removeLocal !== undefined) {
+                await opts.onLocalChange?.({
+                  path,
+                  beforeBytes: localBytes,
+                  beforeHash: localOk.hash,
+                  source: 'delete',
+                  encrypted: sectionEncrypted,
+                });
+                await removeLocal(item.sectionId, path, localOk.hash);
+              }
+              if (direction === 'bidirectional' && provider.capabilities.has('delete')) {
+                surfaceGuardNotice(await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash }));
+              }
+              await opts.onPathConverged?.(path);
+              markLanded(path, 'merged', null, null);
               done += 1;
               report(`\u2713 ${path}`);
-            } else {
-              markLanded(path, 'skipped', localOk.hash, remoteInfo.hash);
-              done += 1;
-              report(`\u2013 ${path}`);
+              continue;
             }
-            continue;
-          }
 
-          // 双方都改了或无共同基线 → 有祖先字节才做内容级三方合并，否则按 R-07 显式报冲突
-          const baseBytes =
-            baselineHash !== undefined && options.readBaseBytes !== undefined
-              ? await options.readBaseBytes(path, baselineHash)
-              : null;
-          if (baseBytes === null) {
-            await recordConflictAndThrow(
-              path,
-              key,
-              'both-modified-same-region',
-              baselineHash === undefined
-                ? `ancestor-missing: both local and remote have different versions of ${path}`
-                : `both-modified: local and remote diverged on ${path} without base bytes`,
-              { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
-            );
-          }
-
-          const localBytes = await readLocalChecked(local, path, localOk.hash);
-          const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteOk)).bytes;
-          const merged = await mergeObject({ path, base: baseBytes!, local: localBytes, remote: remoteBytes });
-          if (merged.outcome.kind === 'conflict' || merged.outcome.kind === 'unmergeable') {
-            return await recordConflictAndThrow(
-              path,
-              key,
-              merged.outcome.reason,
-              `merge-conflict(${merged.outcome.reason}): ${path}`,
-              { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
-            );
-          }
-          if (merged.outcome.kind === 'deleted') {
-            // BUG-04（聚合删除）：两侧都解析成删除时，口径与单侧删除**完全一致** ——
-            // 「本机未改」+「已提交墓碑」两个条件缺一不可（DD-05：读侧只认已提交清单，
-            // 本机基线只回答「本机改没改」）。
-            //
-            // 可达性说明（**本分支当前不可达**，别误以为这里被覆盖了）：
-            // `mergeObject` 的生产者 `deleted` 只有三处（`core/merge.ts:105` 两侧都缺、
-            // `:115` 取到的一侧缺失、`:128` 留下的一侧等于 base），而执行器调它时
-            // local/remote 都是读出来的实体字节；「某一侧等于 base」又已被上游两处截走
-            // （`executor.ts` 的 `localOk.hash === baselineHash` 与 `remoteInfo.hash === baselineHash`）。
-            // 守卫按口径留下：一旦 merge 的删除语义被放宽，这里不会成为第二个无围栏的删除点。
-            if (baselineHash === undefined || localOk.hash !== baselineHash) {
-              await recordConflictAndThrow(
-                path,
-                key,
-                'delete-vs-modify',
-                `both sides resolved to deletion but the local copy diverged from the baseline: ${path}`,
-                { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
-              );
-            }
-            const deletion = evaluateRemoteDeletion({
-              facts: options.remoteTombstones,
-              path,
-              baselineGeneration: baseline?.generation ?? 0,
-            });
-            if (!deletion.allowed) {
-              await recordConflictAndThrow(
-                path,
-                key,
-                'delete-vs-modify',
-                `both sides resolved to deletion without a committed tombstone (${deletion.reason}): ${path}`,
-                { ancestorHash: baselineHash, localHash: localOk.hash, remoteHash: remoteInfo.hash },
-              );
-            }
-            if (removeLocal !== undefined) {
-              await options.onLocalChange?.({
+            const mergedBytes = merged.outcome.bytes;
+            const mergedHash = hashBytes(mergedBytes);
+            if (mergedHash !== localOk.hash) {
+              await opts.onLocalChange?.({
                 path,
                 beforeBytes: localBytes,
                 beforeHash: localOk.hash,
-                source: 'delete',
+                afterHash: mergedHash,
+                source: 'merge',
                 encrypted: sectionEncrypted,
               });
-              await removeLocal(item.sectionId, path, localOk.hash);
+              await writeLocal!(item.sectionId, path, mergedBytes, localOk.hash);
             }
-            if (direction === 'bidirectional' && provider.capabilities.has('delete')) {
-              surfaceGuardNotice(await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash }));
+            if (direction === 'bidirectional' && mergedHash !== remoteInfo.hash) {
+              surfaceGuardNotice(await writeGuarded(provider, key, mergedBytes, writeExpectationFor(remoteOk, remoteInfo)));
             }
-            await options.onPathConverged?.(path);
-            markLanded(path, 'merged', null, null);
+            if (direction === 'bidirectional' || mergedHash === remoteInfo.hash) {
+              await opts.onBaseBlob?.(mergedHash, mergedBytes);
+            }
+            await opts.onPathConverged?.(path);
+            markLanded(
+              path,
+              'merged',
+              mergedHash,
+              direction === 'bidirectional' ? mergedHash : remoteInfo.hash,
+              { path, hash: mergedHash, size: mergedBytes.length, kind: 'file' },
+            );
             done += 1;
             report(`\u2713 ${path}`);
-            continue;
+          } catch (error) {
+            // 失败对象也计入 done（它是「处理过」的），并先留一行 ✗ 再结束 —— 用户要看到卡在哪个对象。
+            done += 1;
+            const code = error instanceof SyncTransportError ? (error.code ?? error.kind) : 'write-failed';
+            report(`\u2717 ${path} \u2014 ${code}`);
+            // C5（DD-03）：用返回值而不是 `throw` 表达失败，把**已处理完**对象的落地记录带出去。
+            // 否则同分区后面一个冲突就让前面已改写本机的对象永远进不了基线（BUG-10 形态）。
+            recordFailure(index, error);
+            return;
           }
-
-          const mergedBytes = merged.outcome.bytes;
-          const mergedHash = hashBytes(mergedBytes);
-          if (mergedHash !== localOk.hash) {
-            await options.onLocalChange?.({
-              path,
-              beforeBytes: localBytes,
-              beforeHash: localOk.hash,
-              afterHash: mergedHash,
-              source: 'merge',
-              encrypted: sectionEncrypted,
-            });
-            await writeLocal!(item.sectionId, path, mergedBytes, localOk.hash);
-          }
-          if (direction === 'bidirectional' && mergedHash !== remoteInfo.hash) {
-            surfaceGuardNotice(await writeGuarded(provider, key, mergedBytes, { kind: 'hash', hash: remoteInfo.hash }));
-          }
-          if (direction === 'bidirectional' || mergedHash === remoteInfo.hash) {
-            await options.onBaseBlob?.(mergedHash, mergedBytes);
-          }
-          await options.onPathConverged?.(path);
-          markLanded(
-            path,
-            'merged',
-            mergedHash,
-            direction === 'bidirectional' ? mergedHash : remoteInfo.hash,
-            { path, hash: mergedHash, size: mergedBytes.length, kind: 'file' },
-          );
-          done += 1;
-          report(`\u2713 ${path}`);
-        } catch (error) {
-          // 失败对象也计入 done（它是「处理过」的），并先留一行 ✗ 再结束 —— 用户要看到卡在哪个对象。
-          done += 1;
-          const code = error instanceof SyncTransportError ? (error.code ?? error.kind) : 'write-failed';
-          report(`\u2717 ${path} \u2014 ${code}`);
-          // C5（DD-03）：用返回值而不是 `throw` 表达失败，把**已处理完**对象的落地记录带出去。
-          // 否则同分区后面一个冲突就让前面已改写本机的对象永远进不了基线（BUG-10 形态）。
-          return { status: 'failed', error, landedObjects: landed };
         }
+      };
+      const workers = resolveObjectConcurrency(opts.concurrency, total);
+      await Promise.all(Array.from({ length: workers }, runWorker));
+      // 取消是「整轮不算成功」：原实现发现取消就抛出；并发下改成「在飞的跑完再抛」，
+      // 语义不变（分区不报成功），但不会留下后台仍在写的 worker。
+      if (context.signal?.aborted === true) {
+        throw new SyncTransportError(`execution cancelled after ${done}/${total} objects`, {
+          kind: 'protocol',
+          retryable: false,
+          code: 'provider-aborted',
+        });
       }
+      if (failure !== undefined) return { status: 'failed', error: failure.error, landedObjects: landed };
       return { status: 'succeeded', landedObjects: landed };
     },
   };

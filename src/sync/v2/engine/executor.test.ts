@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import type {
+  ContentHash,
   ManifestV2,
   ObjectEntry,
   ObjectPath,
@@ -24,7 +25,9 @@ import type {
   SyncProvider,
 } from '../contracts.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
-import { createSectionExecutor, makeAdapterSectionSource, sectionIdOfEntry } from './executor.ts'
+import { createSectionExecutor, makeAdapterSectionSource, resolveObjectConcurrency, sectionIdOfEntry } from './executor.ts'
+import type { LocalSectionSnapshot } from './executor.ts'
+import type { SectionExecutionContext } from '../coordinator/sync-group.ts'
 import { advanceLocalBaseline } from './landed-baseline.ts'
 import type { LocalSectionSource } from './executor.ts'
 import type { SectionTaggedObjectEntry } from './executor.ts'
@@ -963,4 +966,277 @@ test('m) BUG-06：四个同根分区按 sectionId 归属，不串台', async () 
     false,
     '同一个路径在 extras 下必须自始至终不出现（这正是串台的反面）',
   )
+})
+
+/* -------------------------------------------------- SYNC-FAST：对象级并发与「省往返」 */
+
+/*
+ * 钉住四条口径，任何一条退回串行 / 多余往返都会在这里红：
+ *   1. `concurrency > 1` 时同时在飞的对象数不超过上限（并发是真的，但不是无界）；
+ *   2. 缺省（未给 `concurrency`）仍是严格串行 —— 执行器的确定性契约不变；
+ *   3. 失败口径确定：多个对象失败时报**路径序号最小**那一个，与完成时序无关；
+ *   4. 落库回调用一条链串起来（账本/冲突库是「读—改—写」，并发会丢更新）。
+ * 顺带钉住「一次对象搬运 = 一次往返」：创建与更新都不再有预读。
+ */
+
+const FAST_SECTION = 'pluginData' as const
+const fastUtf8 = new TextEncoder()
+const fastDelay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+const fastPathOf = (i: number): string => `${FAST_SECTION}/obj-${String(i).padStart(3, '0')}.json`
+const fastBodyOf = (i: number): Uint8Array => fastUtf8.encode(`{"n":${i}}`)
+
+interface FastProbe {
+  /** 同时在飞的最大对象数。 */
+  maxInFlight: number
+  /** 每个对象的写次数（应当恒为 1）。 */
+  writes: number
+  reads: number
+  /** 回调并发峰值（必须恒为 1）。 */
+  maxCallbackInFlight: number
+}
+
+interface FastHarness {
+  readonly executor: ReturnType<typeof createSectionExecutor>
+  readonly probe: FastProbe
+}
+
+interface FastHarnessOptions {
+  readonly objects: number
+  readonly concurrency?: number
+  readonly direction?: 'push' | 'pull'
+  /** 这些路径的写会抛 conflict。 */
+  readonly failOn?: readonly string[]
+  /** 是否把远端摆成「已有同内容对象」（用于测更新路径与拉取路径）。 */
+  readonly remoteSeeded?: boolean
+  readonly baselineHash?: (i: number) => ContentHash
+  readonly onLocalChange?: (event: { path: string }) => Promise<void>
+}
+
+function fastBuildManifest(files: ReadonlyMap<string, Uint8Array>): ManifestV2 {
+  const objects: Record<string, unknown> = {}
+  for (const [path, bytes] of files) {
+    objects[path] = { path, hash: hashBytes(bytes), size: bytes.byteLength, kind: 'file' }
+  }
+  return {
+    schema: MANIFEST_V2_SCHEMA,
+    schemaVersion: MANIFEST_V2_VERSION,
+    groupId: 'group-a',
+    generation: 1,
+    parentGeneration: 0,
+    createdAt: '2026-12-14T00:00:00.000Z',
+    deviceId: 'device-a',
+    providerId: 'probe',
+    objects,
+    tombstones: {},
+    sections: { [FAST_SECTION]: { hash: hashBytes(fastUtf8.encode('s')), objectCount: files.size, encrypted: false } },
+    capabilitiesUsed: [],
+  } as unknown as ManifestV2
+}
+
+function makeFastHarness(options: FastHarnessOptions): FastHarness {
+  const direction = options.direction ?? 'push'
+  const probe: FastProbe = { maxInFlight: 0, writes: 0, reads: 0, maxCallbackInFlight: 0 }
+  const failedWriteKeys = [...(options.failOn ?? [])]
+  let inFlight = 0
+  let callbackInFlight = 0
+
+  const remote = new Map<string, { bytes: Uint8Array; version: string }>()
+  if (options.remoteSeeded === true) {
+    for (let i = 0; i < options.objects; i += 1) {
+      remote.set(fastPathOf(i), { bytes: fastBodyOf(i), version: `v${i}` })
+    }
+  }
+
+  const capabilities: ReadonlySet<ProviderCapability> = new Set<ProviderCapability>([
+    'read', 'write', 'delete', 'list', 'conditional-write', 'object-version',
+  ])
+
+  const refOf = (key: string): RemoteObjectRef => {
+    const entry = remote.get(key)
+    return {
+      key,
+      size: entry?.bytes.byteLength ?? 0,
+      hash: entry === undefined ? `sha256:${'0'.repeat(64)}` : hashBytes(entry.bytes),
+      version: entry?.version,
+    } as RemoteObjectRef
+  }
+
+  const provider: SyncProvider & DetailedLister = {
+    id: 'probe',
+    kind: 's3',
+    capabilities,
+    async connect(): Promise<void> {},
+    async test(): Promise<ProviderProbeResult> {
+      return { ok: true, message: 'probe', capabilities }
+    },
+    async list(): Promise<RemoteObjectRef[]> {
+      return [...remote.keys()].map(refOf)
+    },
+    async listDetailed(): Promise<ObjectListOutcome> {
+      if (remote.size === 0) return { kind: 'missing' }
+      return { kind: 'ok', objects: [...remote.keys()].map(refOf) }
+    },
+    async read(ref: RemoteObjectRef): Promise<Uint8Array> {
+      probe.reads += 1
+      const entry = remote.get(ref.key)
+      if (entry === undefined) {
+        throw new SyncTransportError(`missing ${ref.key}`, { kind: 'notfound', retryable: false })
+      }
+      return entry.bytes
+    },
+    async write(key: string, body: Uint8Array): Promise<RemoteObjectRef> {
+      inFlight += 1
+      probe.maxInFlight = Math.max(probe.maxInFlight, inFlight)
+      await fastDelay(2)
+      inFlight -= 1
+      if (failedWriteKeys.includes(key)) {
+        throw new SyncTransportError(`write refused: ${key}`, { kind: 'conflict', retryable: false, code: 'probe-conflict' })
+      }
+      probe.writes += 1
+      remote.set(key, { bytes: body, version: `w${probe.writes}` })
+      return refOf(key)
+    },
+    async remove(): Promise<void> {},
+    async getVersion(key: string): Promise<string | undefined> {
+      return remote.get(key)?.version
+    },
+    async checkIntegrity(): Promise<'ok'> {
+      return 'ok'
+    },
+  }
+
+  const files = new Map<string, Uint8Array>()
+  if (direction === 'push') {
+    for (let i = 0; i < options.objects; i += 1) {
+      files.set(fastPathOf(i), options.remoteSeeded === true ? fastUtf8.encode(`{"n":${i},"v":2}`) : fastBodyOf(i))
+    }
+  }
+  const local: LocalSectionSource = {
+    async scan(): Promise<LocalSectionSnapshot> {
+      return {
+        manifest: fastBuildManifest(files),
+        async read(path) {
+          const bytes = files.get(path)
+          if (bytes === undefined) throw new Error(`no local ${path}`)
+          return bytes
+        },
+      }
+    },
+    async writeObject(_section, path, body) {
+      files.set(path, body)
+    },
+    async removeObject(_section, path) {
+      files.delete(path)
+    },
+  }
+
+  const baselineHash = options.baselineHash
+  const baseline = baselineHash === undefined
+    ? null
+    : (() => {
+        const objects: Record<string, unknown> = {}
+        for (let i = 0; i < options.objects; i += 1) {
+          objects[fastPathOf(i)] = { path: fastPathOf(i), hash: baselineHash(i), size: 1, kind: 'file' }
+        }
+        return { ...fastBuildManifest(new Map()), objects } as unknown as ManifestV2
+      })()
+
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local,
+    ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
+    ...(baseline === null ? {} : { getBaseline: async () => baseline }),
+    onLocalChange: async (event) => {
+      callbackInFlight += 1
+      probe.maxCallbackInFlight = Math.max(probe.maxCallbackInFlight, callbackInFlight)
+      await fastDelay(1)
+      callbackInFlight -= 1
+      await options.onLocalChange?.({ path: event.path })
+    },
+    onBaseBlob: async () => {
+      callbackInFlight += 1
+      probe.maxCallbackInFlight = Math.max(probe.maxCallbackInFlight, callbackInFlight)
+      await fastDelay(1)
+      callbackInFlight -= 1
+    },
+  })
+
+  return { executor, probe }
+}
+
+const fastContext = (direction: 'push' | 'pull'): SectionExecutionContext => ({
+  groupId: 'group-a',
+  mode: 'independent',
+  direction,
+  trigger: 'manual',
+})
+
+test('SYNC-FAST-10 并发上限真的生效：同时在飞的对象数不超过 concurrency', async () => {
+  const harness = makeFastHarness({ objects: 40, concurrency: 5 })
+  const result = await harness.executor.execute({ sectionId: FAST_SECTION, providerId: 'probe' }, fastContext('push'))
+  assert.equal(result.status, 'succeeded')
+  assert.equal(harness.probe.writes, 40, '40 个对象各写一次')
+  assert.equal(harness.probe.reads, 0, '创建不再预读（列举已证明不存在）')
+  assert.equal(harness.probe.maxInFlight, 5, '最大在飞数必须正好是上限，不能退化成串行也不能无界')
+  assert.equal(result.landedObjects?.length, 40)
+})
+
+test('SYNC-FAST-11 缺省仍是串行：不给 concurrency 时最大在飞数恒为 1', async () => {
+  const harness = makeFastHarness({ objects: 8 })
+  await harness.executor.execute({ sectionId: FAST_SECTION, providerId: 'probe' }, fastContext('push'))
+  assert.equal(harness.probe.maxInFlight, 1, '执行器缺省必须保持串行的确定性口径')
+})
+
+test('SYNC-FAST-12 更新路径一次往返：列举带内容身份 + 版本 ⇒ 零读出、一次 ifMatch 写', async () => {
+  const harness = makeFastHarness({
+    objects: 12,
+    concurrency: 4,
+    remoteSeeded: true,
+    baselineHash: (i) => hashBytes(fastBodyOf(i)),
+  })
+  const result = await harness.executor.execute({ sectionId: FAST_SECTION, providerId: 'probe' }, fastContext('push'))
+  assert.equal(result.status, 'succeeded')
+  assert.equal(harness.probe.reads, 0, '版本已由列举给出，不再读全文/取版本')
+  assert.equal(harness.probe.writes, 12)
+})
+
+test('SYNC-FAST-13 失败口径确定：多对象失败时报路径序号最小那一个，与完成时序无关', async () => {
+  const harness = makeFastHarness({
+    objects: 12,
+    concurrency: 8,
+    failOn: [fastPathOf(3), fastPathOf(9)],
+  })
+  const result = await harness.executor.execute({ sectionId: FAST_SECTION, providerId: 'probe' }, fastContext('push'))
+  assert.equal(result.status, 'failed')
+  const error = result.status === 'failed' ? result.error : undefined
+  assert.ok(error instanceof Error)
+  assert.match(error.message, new RegExp(fastPathOf(3), 'u'), '必须是序号更小的那个失败')
+})
+
+test('SYNC-FAST-14 落库回调串行：账本/冲突库的读—改—写不会并发进入', async () => {
+  const seen: string[] = []
+  const harness = makeFastHarness({
+    objects: 10,
+    concurrency: 6,
+    direction: 'pull',
+    remoteSeeded: true,
+    onLocalChange: async (event) => {
+      seen.push(event.path)
+      await fastDelay(1)
+    },
+  })
+  const result = await harness.executor.execute({ sectionId: FAST_SECTION, providerId: 'probe' }, fastContext('pull'))
+  assert.equal(result.status, 'succeeded')
+  assert.equal(harness.probe.maxCallbackInFlight, 1, '回调必须排队执行')
+  assert.equal(seen.length > 0, true)
+})
+
+test('SYNC-FAST-15 resolveObjectConcurrency：夹到 [1, total]，非法值退回 1', () => {
+  assert.equal(resolveObjectConcurrency(undefined, 10), 1)
+  assert.equal(resolveObjectConcurrency(8, 10), 8)
+  assert.equal(resolveObjectConcurrency(8, 3), 3)
+  assert.equal(resolveObjectConcurrency(0, 10), 1)
+  assert.equal(resolveObjectConcurrency(-5, 10), 1)
+  assert.equal(resolveObjectConcurrency(Number.NaN, 10), 1)
+  assert.equal(resolveObjectConcurrency(3, 0), 1)
 })

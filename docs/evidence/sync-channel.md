@@ -1034,3 +1034,21 @@ v2 引擎 R1 的 13 项里，下面四条的共同特征是**没有异常、没�
 - **修法**：根由分区决定（`osHome` 分区 → 系统 home，其余 → `$DSH_HOME`），取最长前缀避免 home 嵌在 osHome 里判错（`src/sync/v2/engine/executor.ts:1052-1054`）；门面缺 `homeFs` 时**显式抛错**而不是退回 `ctx.fs`（`:1071`）；目标自身与祖先的 symlink/junction 一律拒绝，保留内部路径拒绝（`:871`、`:1072`、`:1182-1190`）；恢复侧同源（`src/sync/v2/engine/host-restore.ts:53-54`、`:102`）。
 - **判据**：同一相对路径在两个分区必须落到两个不同的根；symlink 目标与祖先链接都必须被拒；保留路径必须被拒。
 - **证据**：`src/sync/v2/engine/executor.test.ts`、`host-restore.test.ts`；`68dcfed1`。
+
+## SYNC-FAST 同步数据面的往返次数与并发（2026-12-14）
+
+- **病灶**：一次 push/pull 的墙钟 ≈ 对象数 × 每对象网络往返，而这两项都取最坏值。执行器逐对象串行，`runner.runPending` 逐任务串行；每个新建对象先 GET 一次「确认远端没有它」再写（2 次往返），每个覆盖对象先取版本、再把全文读回来算 hash、再取一次版本复核，最后才写（4 次往返，原子版本读通道 2 次）。200 个对象、50 ms 往返的链路 = 10–20 s，其中没有一个字节需要等上一个字节。
+- **修法**：① 对象级并发（共享游标 N worker，缺省 8，`DSH_CONFIG_MANAGER_SYNC_V2_CONCURRENCY` 可调 1–32）；② `ExpectedCurrent` 新增 `absent-listed` 与 `version-pinned` 两个形状，把「列举已经证明的事」直接当断言交给服务端（`If-None-Match: *` / `If-Match: <列举给的版本>`），新建与覆盖都压到 1 次往返；③ 落库回调串行化，代价只在本机 I/O，不动字节搬运。
+- **不放松的断言**：条件写仍由服务端执行 —— 被别人抢先创建/改写一律 412/409 → conflict。`absent-listed` 只在通道声明 `conditional-write` 时生效；无条件写通道照旧「写前核对 + 写后复核」。`version-pinned` 只在「列举同时给了内容身份与版本令牌」时生效，否则退回 hash 断言（读回校验一次不少）。
+- **实测**（`node scripts/bench/sync-v2-roundtrips.ts --objects=200 --rtt=50 --concurrency=8`，纯内存假 provider + 人造时延 + 真做条件写断言；**不是**真机 WAN 测量）：
+
+  | 场景 | 改造前往返/对象 | 现在往返/对象 | 串行墙钟 | 并发 8 墙钟 |
+  | --- | --- | --- | --- | --- |
+  | push 首次（全新建） | 2 | 1（`write` 200 次、`read` 0 次） | 12.6 s | 1.6 s |
+  | push 增量（远端未变） | 4（原子版本读通道 2） | 1（`write` 200 次、`read` 0 次） | 12.6 s | 1.6 s |
+  | pull 首次 | 1 | 1（`read` 200 次） | 12.6 s | 1.6 s |
+  | push 增量（列举不带版本 ⇒ 复刻旧路径） | 2 | 2（`readWithVersion` 200 次 + `write` 200 次） | 25.1 s | 3.2 s |
+
+  第 4 行是同一份代码在「列举不给版本」时的表现，用来证明「版本钉死」这一条真的省掉了一次往返；它的往返数与改造前的覆盖路径一致。
+- **口径变化（已知、且有意的）**：并发下失败点之后「已在飞」的对象会照常落地，并照实进基线（每条都是条件写通过的收敛结果，不是谎报）；取消时在飞的那一批跑完才判定 `provider-aborted`，不留后台仍在写的 worker；进度行的顺序变为完成顺序（`concurrency=1` 时与路径顺序一致）。
+- **证据**：`src/sync/v2/engine/executor.test.ts`（`SYNC-FAST-10`…`15`：并发上限、缺省串行、更新一次往返、失败按最小序号、回调串行、夹取规则）、`src/sync/v2/providers/write-guard.test.ts`（`SYNC-FAST-01`…`04`：零预读、只对条件写通道生效、版本钉死、版本过期仍 conflict）、`src/sync/v2/engine/runtime.test.ts` 的 BUG-10 取消用例（判据改为「取消不吞账本」）。
