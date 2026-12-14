@@ -17,12 +17,19 @@ import {
 } from '../security/encrypted-provider.ts'
 import {
   isRemoteV2VersionId,
+  listArchiveV2Timeline,
   listGitV2Timeline,
+  parseArchiveVersionId,
   parseGitVersionId,
+  readArchiveV2VersionObjects,
   readGitV2ObjectBytes,
   readGitV2VersionObjects,
+  SYNC_V2_ARCHIVE_VERSION_PREFIX,
   SYNC_V2_GIT_VERSION_PREFIX,
+  SYNC_V2_HISTORY_MANIFESTS_PREFIX,
 } from './remote-timeline.ts'
+import type { SyncProvider } from '../contracts.ts'
+import { observeRemote } from '../providers/observe.ts'
 
 async function runGit(cwd: string, args: string[]): Promise<string> {
   const res = await defaultGitExec('git', args, {
@@ -208,4 +215,97 @@ test('Git v2 加密多版本时间线：无密码诚实报 locked，有密码正
   })
   assert.notEqual(unlockedBytes, null)
   assert.equal(Buffer.from(unlockedBytes!).toString('utf8'), plainBody)
+})
+
+test('S3/WebDAV 归档时间线：校验 v2hist ID、列出明文/加密多代版本、且 observeRemote 排除 history/manifests/', async () => {
+  const file1 = 'v2-000000001-20261210T100000Z-1111aaaa.json'
+  const file2 = 'v2-000000002-20261211T100000Z-2222bbbb.json'
+  assert.equal(parseArchiveVersionId(`${SYNC_V2_ARCHIVE_VERSION_PREFIX}${file1}`), file1)
+  assert.equal(parseArchiveVersionId(`${SYNC_V2_ARCHIVE_VERSION_PREFIX}../escape.json`), null)
+  assert.equal(isRemoteV2VersionId(`${SYNC_V2_ARCHIVE_VERSION_PREFIX}${file1}`), true)
+
+  const cipher = createPasswordSnapshotCipher('archive-pass-99', 'channel:s3')
+  const m1 = makeManifest({
+    generation: 1,
+    createdAt: '2026-12-10T10:00:00.000Z',
+    files: { 'settings.json': '{"v":1}' },
+  })
+  const m2 = makeManifest({
+    generation: 2,
+    createdAt: '2026-12-11T10:00:00.000Z',
+    files: { 'settings.json': '{"v":2}' },
+    encrypted: true,
+  })
+  const store = new Map<string, Uint8Array>([
+    ['manifest.json', writeManifestV2(m1)],
+    ['settings.json', Buffer.from('{"v":1}', 'utf8')],
+    [`${SYNC_V2_HISTORY_MANIFESTS_PREFIX}${file1}`, writeManifestV2(m1)],
+    [`${SYNC_V2_HISTORY_MANIFESTS_PREFIX}${file2}`, encodeSealedBlobBytes(await cipher.seal(CHANNEL_PASSWORD_KEY_ID, writeManifestV2(m2)))],
+  ])
+  const fakeProvider: SyncProvider = {
+    id: 's3:test',
+    kind: 's3',
+    capabilities: new Set(['list', 'read', 'write', 'delete']),
+    connect: async () => undefined,
+    test: async () => ({ ok: true, message: 'ok', capabilities: new Set(['list', 'read']) }),
+    list: async (prefix) => [...store.keys()]
+      .filter((k) => k.startsWith(prefix))
+      .map((key) => ({ key, size: store.get(key)?.byteLength ?? 0 })),
+    read: async (ref) => {
+      const hit = store.get(ref.key)
+      if (hit === undefined) throw new Error('notfound')
+      return hit
+    },
+    write: async (key, body) => {
+      store.set(key, body)
+      return { key, size: body.byteLength }
+    },
+    remove: async (key) => { store.delete(key) },
+    getVersion: async () => undefined,
+    checkIntegrity: async () => 'unsupported',
+  }
+
+  // ① observeRemote 必须忽略 history/manifests/*，只剩 settings.json
+  const obs = await observeRemote({
+    source: {
+      id: 's3:test',
+      listDetailed: async (prefix) => ({ kind: 'ok', objects: await fakeProvider.list(prefix) }),
+      read: (ref) => fakeProvider.read(ref),
+    },
+    capabilities: ['list', 'read'],
+  })
+  assert.equal(obs.status, 'ok')
+  if (obs.status === 'ok') {
+    assert.deepEqual((obs.objects ?? []).map((o) => o.key), ['settings.json'])
+  }
+
+  // ② 无密码列归档时间线：gen 2 标记 encrypted:true，读其对象报 locked
+  const locked = await listArchiveV2Timeline({ provider: fakeProvider, cipher: null })
+  assert.equal(locked.length, 2)
+  assert.equal(locked[0]?.id, `${SYNC_V2_ARCHIVE_VERSION_PREFIX}${file2}`)
+  assert.equal(locked[0]?.encrypted, true)
+  assert.equal(locked[0]?.generation, 2)
+  const lockedObj = await readArchiveV2VersionObjects({
+    provider: fakeProvider,
+    snapshotId: `${SYNC_V2_ARCHIVE_VERSION_PREFIX}${file2}`,
+    cipher: null,
+  })
+  assert.equal(lockedObj.kind, 'error')
+  if (lockedObj.kind === 'error') assert.equal(lockedObj.code, 'snapshot-encrypted-locked')
+
+  // ③ 有密码列归档时间线并读取 gen 2 对象清单
+  const unlocked = await listArchiveV2Timeline({ provider: fakeProvider, cipher })
+  assert.equal(unlocked.length, 2)
+  assert.equal(unlocked[0]?.sectionCount, 1)
+  assert.equal(unlocked[0]?.source, 'archive-v2')
+  const unlockedObj = await readArchiveV2VersionObjects({
+    provider: fakeProvider,
+    snapshotId: `${SYNC_V2_ARCHIVE_VERSION_PREFIX}${file2}`,
+    cipher,
+  })
+  assert.equal(unlockedObj.kind, 'ok')
+  if (unlockedObj.kind === 'ok') {
+    assert.equal(unlockedObj.data.objects[0]?.path, 'settings.json')
+    assert.equal(unlockedObj.data.objects[0]?.hash, sha256('{"v":2}'))
+  }
 })

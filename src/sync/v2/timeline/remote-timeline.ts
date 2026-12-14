@@ -18,7 +18,7 @@ import { credentialHeaderEnv } from '../../git/credential-auth.ts'
 import { defaultGitExec, type GitExecFn } from '../../git/git-transport.ts'
 import { normalizeGitSubdir, readSyncConfig, type SyncConfig } from '../../sync-config.ts'
 import { syncScopeFor, SYNC_DEFAULT_PROFILE, SYNC_SCOPES_DIR_NAME } from '../../sync-scope.ts'
-import type { ContentHash, ManifestV2, ObjectPath, SealedBlob, SnapshotCipher } from '../contracts.ts'
+import type { ContentHash, ManifestV2, ObjectPath, SealedBlob, SnapshotCipher, SyncProvider } from '../contracts.ts'
 import { readManifestV2 } from '../model/manifest.ts'
 import {
   assertValidChunkedPointer,
@@ -32,19 +32,20 @@ import {
   GIT_V2_DEFAULT_BRANCH,
   type GitProviderCredentials,
 } from '../providers/git-provider.ts'
-import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts'
+import { SYNC_V2_HISTORY_MANIFESTS_PREFIX, SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts'
+import { createProvider, type ProviderSpec } from '../providers/provider-factory.ts'
 import type { SyncV2SnapshotObjects } from '../view-types.ts'
-import { resolveHostChannelCipher, type HostCredentialPort } from '../engine/host-diff.ts'
+import { resolveHostChannelCipher, resolveHostProviderSpec, type HostCredentialPort } from '../engine/host-diff.ts'
 import type { SnapshotObjectsRead } from '../engine/snapshot-objects.ts'
 
 /** Git v2 远端版本 ID 前缀：`v2git:<40-hex-sha>`。 */
 export const SYNC_V2_GIT_VERSION_PREFIX = 'v2git:' as const
 /** 对象存储（S3 / WebDAV）v2 历史清单版本 ID 前缀：`v2hist:<filename>`。 */
 export const SYNC_V2_ARCHIVE_VERSION_PREFIX = 'v2hist:' as const
-/** 远端不可变历史清单归档前缀（不进普通对象 diff）。 */
-export const SYNC_V2_HISTORY_MANIFESTS_PREFIX = 'history/manifests/' as const
+export { SYNC_V2_HISTORY_MANIFESTS_PREFIX }
 
 const GIT_SHA_RE = /^[0-9a-f]{40}$/
+const ARCHIVE_FILE_RE = /^v2-[0-9]{9}-[0-9TZ]+-[0-9a-f]{8}\.json$/
 const COMMIT_SEP = '\u001f'
 const TIMELINE_LOCK_TIMEOUT_MS = 5_000
 const TIMELINE_GIT_TIMEOUT_MS = 30_000
@@ -76,6 +77,13 @@ export function parseGitVersionId(snapshotId: string): string | null {
   if (!snapshotId.startsWith(SYNC_V2_GIT_VERSION_PREFIX)) return null
   const sha = snapshotId.slice(SYNC_V2_GIT_VERSION_PREFIX.length)
   return GIT_SHA_RE.test(sha) ? sha : null
+}
+
+/** 校验并提取 `v2hist:<filename>` 中的历史清单文件名；非法返回 null。 */
+export function parseArchiveVersionId(snapshotId: string): string | null {
+  if (!snapshotId.startsWith(SYNC_V2_ARCHIVE_VERSION_PREFIX)) return null
+  const file = snapshotId.slice(SYNC_V2_ARCHIVE_VERSION_PREFIX.length)
+  return ARCHIVE_FILE_RE.test(file) ? file : null
 }
 
 function sha256Prefixed(bytes: Uint8Array): ContentHash {
@@ -442,11 +450,95 @@ export async function readGitV2ObjectBytes(
   )
 }
 
+export interface ArchiveTimelineOptions {
+  readonly provider: SyncProvider
+  readonly cipher?: SnapshotCipher | null
+  readonly limit?: number
+}
+
+/** 列出 S3 / WebDAV 远端 `history/manifests/` 归档的多版本时间线（最新在前）。 */
+export async function listArchiveV2Timeline(options: ArchiveTimelineOptions): Promise<readonly SyncV2TimelineVersion[]> {
+  const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? DEFAULT_TIMELINE_LIMIT)))
+  const refs = await options.provider.list(SYNC_V2_HISTORY_MANIFESTS_PREFIX)
+  const candidates = refs
+    .filter((ref) => {
+      if (!ref.key.startsWith(SYNC_V2_HISTORY_MANIFESTS_PREFIX)) return false
+      const file = ref.key.slice(SYNC_V2_HISTORY_MANIFESTS_PREFIX.length)
+      return ARCHIVE_FILE_RE.test(file)
+    })
+    .sort((a, b) => (a.key > b.key ? -1 : a.key < b.key ? 1 : 0))
+    .slice(0, limit)
+
+  const versions: SyncV2TimelineVersion[] = []
+  for (const ref of candidates) {
+    const file = ref.key.slice(SYNC_V2_HISTORY_MANIFESTS_PREFIX.length)
+    const id = `${SYNC_V2_ARCHIVE_VERSION_PREFIX}${file}`
+    let raw: Uint8Array
+    try {
+      raw = await options.provider.read(ref)
+    } catch {
+      continue
+    }
+    const opened = await openMaybeSealedBytes(raw, options.cipher)
+    if (opened.kind === 'locked') {
+      const genPart = file.slice(3, 12)
+      const parsedGen = Number.parseInt(genPart, 10)
+      versions.push({
+        id,
+        createdAt: '',
+        deviceName: '',
+        sectionCount: 0,
+        totalBytes: 0,
+        encrypted: true,
+        generation: Number.isFinite(parsedGen) ? parsedGen : null,
+        source: 'archive-v2',
+      })
+      continue
+    }
+    const parsed = readManifestV2(opened.bytes)
+    if (parsed.kind !== 'ok') continue
+    versions.push(summarizeManifestVersion(id, parsed.manifest, 'archive-v2', opened.wasSealed))
+  }
+  return versions
+}
+
+/** 读取指定 S3 / WebDAV 历史归档版本 (`v2hist:<filename>`) 的可恢复对象清单。 */
+export async function readArchiveV2VersionObjects(
+  options: ArchiveTimelineOptions & { readonly snapshotId: string },
+): Promise<SnapshotObjectsRead> {
+  const file = parseArchiveVersionId(options.snapshotId)
+  if (file === null) return { kind: 'error', code: 'snapshot-id-invalid', detail: options.snapshotId }
+  const key = `${SYNC_V2_HISTORY_MANIFESTS_PREFIX}${file}`
+  let raw: Uint8Array
+  try {
+    raw = await options.provider.read({ key })
+  } catch {
+    return { kind: 'error', code: 'snapshot-not-found', detail: options.snapshotId }
+  }
+  const opened = await openMaybeSealedBytes(raw, options.cipher)
+  if (opened.kind === 'locked') {
+    return { kind: 'error', code: 'snapshot-encrypted-locked', detail: options.snapshotId }
+  }
+  const parsed = readManifestV2(opened.bytes)
+  if (parsed.kind !== 'ok') {
+    return {
+      kind: 'error',
+      code: 'snapshot-manifest-corrupt',
+      detail: parsed.kind === 'corrupt' ? parsed.reason : 'manifest-missing',
+    }
+  }
+  return {
+    kind: 'ok',
+    data: projectManifestToSnapshotObjects(options.snapshotId, parsed.manifest),
+  }
+}
+
 export interface HostRemoteTimelineOptions {
   readonly syncDir: string
   readonly credentials: HostCredentialPort
   readonly gitWorkdir?: string
   readonly readConfig?: (syncDir: string) => Promise<SyncConfig | null>
+  readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
   readonly limit?: number
   readonly fetchRemote?: boolean
 }
@@ -489,6 +581,23 @@ export async function listHostRemoteV2Timeline(
     return { kind: 'ok', versions }
   }
 
+  if (config.transport === 's3' || config.transport === 'webdav') {
+    const spec = await resolveHostProviderSpec({
+      syncDir: options.syncDir,
+      credentials: options.credentials,
+      readConfig,
+    })
+    if (spec === null) return { kind: 'unsupported', reason: 'channel-unconfigured' }
+    const provider = (options.providerFactory ?? createProvider)(spec)
+    if (typeof provider.connect === 'function') await provider.connect()
+    const versions = await listArchiveV2Timeline({
+      provider,
+      cipher,
+      ...(options.limit === undefined ? {} : { limit: options.limit }),
+    })
+    return { kind: 'ok', versions }
+  }
+
   return { kind: 'unsupported', reason: `channel-timeline-unsupported:${config.transport}` }
 }
 
@@ -514,6 +623,25 @@ export async function readHostRemoteV2VersionObjects(
       workDir,
       snapshotId: options.snapshotId,
       ...(subdir === undefined ? {} : { subdir }),
+      cipher,
+    })
+  }
+
+  if (options.snapshotId.startsWith(SYNC_V2_ARCHIVE_VERSION_PREFIX)) {
+    if (config.transport !== 's3' && config.transport !== 'webdav') {
+      return { kind: 'error', code: 'snapshot-not-found', detail: options.snapshotId }
+    }
+    const spec = await resolveHostProviderSpec({
+      syncDir: options.syncDir,
+      credentials: options.credentials,
+      readConfig,
+    })
+    if (spec === null) return { kind: 'error', code: 'sync-root-missing', detail: 'channel-unconfigured' }
+    const provider = (options.providerFactory ?? createProvider)(spec)
+    if (typeof provider.connect === 'function') await provider.connect()
+    return await readArchiveV2VersionObjects({
+      provider,
+      snapshotId: options.snapshotId,
       cipher,
     })
   }

@@ -33,7 +33,7 @@ import { writeManifestV2 } from '../model/manifest.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { createGistObserver } from '../providers/observe-gist.ts'
-import { SYNC_V2_MANIFEST_KEY, observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
+import { SYNC_V2_HISTORY_MANIFESTS_PREFIX, SYNC_V2_MANIFEST_KEY, observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
 import type { DetailedListing } from '../providers/listing.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
@@ -555,6 +555,26 @@ const groups = makeSyncV2Groups({
         return { kind: 'hash', hash }
       }
 
+      /** 远端历史清单归档保留上限（仅 S3 / WebDAV；只裁剪 `history/manifests/` 下的过期清单，绝不触碰对象/chunks）。 */
+      const MAX_HISTORY_MANIFESTS = 50
+      const archiveAndTrimHistoryManifest = async (manifest: ManifestV2): Promise<void> => {
+        if (provider.kind !== 's3' && provider.kind !== 'webdav') return
+        const gen = String(Math.max(0, Math.floor(manifest.generation))).padStart(9, '0')
+        const compactAt = manifest.createdAt.replace(/[^0-9TZ]/g, '').slice(0, 16) || '00000000T000000Z'
+        const shortId = randomUUID().replace(/-/g, '').slice(0, 8)
+        const archiveKey = `${SYNC_V2_HISTORY_MANIFESTS_PREFIX}v2-${gen}-${compactAt}-${shortId}.json`
+        await provider.write(archiveKey, writeManifestV2(manifest))
+        if (!provider.capabilities.has('delete') || !provider.capabilities.has('list')) return
+        const refs = await provider.list(SYNC_V2_HISTORY_MANIFESTS_PREFIX).catch(() => [])
+        const archiveKeys = refs
+          .map((ref) => ref.key)
+          .filter((k) => k.startsWith(SYNC_V2_HISTORY_MANIFESTS_PREFIX) && k.endsWith('.json'))
+          .sort((a, b) => (a > b ? -1 : a < b ? 1 : 0))
+        for (const staleKey of archiveKeys.slice(MAX_HISTORY_MANIFESTS)) {
+          await provider.remove(staleKey).catch(() => undefined)
+        }
+      }
+
       /**
        * 按组提交远端清单（BUG-08）。返回实际尝试次数（供 R4 崩溃注入观测）。
        *
@@ -591,6 +611,10 @@ const groups = makeSyncV2Groups({
             if (writeRes.degraded && writeRes.notice !== undefined) {
               runNotices.add(writeRes.notice)
             }
+            // Phase 5B：S3 / WebDAV 主清单提交成功后追加不可变历史清单归档（失败不阻断已成功的提交）。
+            await archiveAndTrimHistoryManifest(next).catch(() => {
+              runNotices.add('history-manifest-archive-failed')
+            })
             return attempt
           } catch (error) {
             const conflict = error instanceof SyncTransportError && error.kind === 'conflict'

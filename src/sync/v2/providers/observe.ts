@@ -75,6 +75,9 @@ export interface CapabilityAwareObserver extends RemoteObserver {
  */
 export const SYNC_V2_MANIFEST_KEY = 'manifest.json' as const;
 
+/** S3 / WebDAV 远端不可变历史清单归档前缀（Phase 5B：不进逻辑对象清单与 diff）。 */
+export const SYNC_V2_HISTORY_MANIFESTS_PREFIX = 'history/manifests/' as const;
+
 /** `observe` 自身超时的错误码（映射到 `kind: 'timeout'`，即可重试）。 */
 export const OBSERVE_TIMEOUT_CODE = 'observe-timeout' as const;
 
@@ -238,8 +241,9 @@ export async function observeRemote(options: ObserveOptions): Promise<RemoteObse
     const listing = await withDeadline(options.source.listDetailed(prefix), deadline, 'list');
     if (listing.kind === 'corrupt') return { status: 'corrupt', reason: 'unparsable' };
     // `missing` 与 `ok([])` 都是「确知为空」，差别只在清单那边 —— 对象清单同样可信。
+    // 排除主清单与 `history/manifests/` 历史归档清单，绝不把它们当成用户同步对象。
     objects = listing.kind === 'ok'
-      ? listing.objects.filter((ref) => ref.key !== manifestKey)
+      ? listing.objects.filter((ref) => ref.key !== manifestKey && !ref.key.startsWith(SYNC_V2_HISTORY_MANIFESTS_PREFIX))
       : [];
   } catch (error) {
     return converge(error, undefined);
