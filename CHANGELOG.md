@@ -94,6 +94,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **「本地改动即时同步」不再刷屏「运行中」与底部状态栏**：开启这一项后，每保存一次配置就会跑一轮自动同步；这类由你自己的改动直接触发的轮次不再占一张任务卡片、也不在底部状态栏闪「同步执行」。定时兜底、远端轮询与手动重试的轮次照常显示，失败与冲突仍会在同步页的自动同步状态、迁移历史与首页健康提示里说清。
+  **Local-change sync no longer floods the Running panel or the status bar**: with "sync local changes immediately" on, every config save runs a round; those rounds no longer add a task card or flash "sync running" in the status bar, while scheduled, remote-poll, and manual rounds still appear and failures or conflicts are still reported on the Sync page, in Migration History, and in the Home health notice.
+
 - **同步推送与拉取大幅提速：对象改为并发搬运，且每个对象只走一次网络往返**：同步页的推送与拉取不再一个对象一个对象地排队等网络，也不会为每个文件先读一遍「确认远端没有它」再写；通道支持条件写时，覆盖与新建都直接用远端版本做一次断言（远端已被别人改过仍会如实报冲突、绝不覆盖）。文件越多、链路延迟越高，提速越明显（本机基准：200 个对象、50 ms 往返，首次推送 20 s → 1.6 s、覆盖推送 40 s → 1.6 s、拉取 10 s → 1.6 s）。并发上限缺省 8，可用环境变量 `DSH_CONFIG_MANAGER_SYNC_V2_CONCURRENCY`（1–32）调整。
   **Much faster sync push and pull: objects move concurrently and cost one network round trip each**: the Sync page no longer waits on files one at a time or reads every remote object first just to confirm it is absent; on channels with conditional writes, both creates and overwrites assert against the remote version in a single request (a remote changed by another device still reports a conflict instead of overwriting). The gain grows with object count and link latency (local benchmark: 200 objects at 50 ms RTT — first push 20 s → 1.6 s, overwrite push 40 s → 1.6 s, pull 10 s → 1.6 s). Concurrency defaults to 8 and can be tuned with `DSH_CONFIG_MANAGER_SYNC_V2_CONCURRENCY` (1–32).
 
@@ -203,6 +206,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Large objects are no longer capped at 64 MiB**: on a Sync v2 channel anything above 16 MiB is uploaded in chunks so a huge attachment is never buffered whole; on the older channel an object above 64 MiB is still refused right away with the actual size.
 
 ### 🐛 修复 · Fixed
+
+- **同步进度到 100% 后不再长时间卡住**：对象搬运完成后，收尾阶段原本会为了算分区摘要把整个分区**再读一遍**（两千多个文件的技能分区实测要等好几分钟，期间进度条停在 100% 且 CPU、内存被占满，看起来像卡死）；现在收尾直接复用本轮扫描已算出的摘要，进度满格后立即进入核对与提交。
+  **No more long stall right after sync progress reaches 100%**: the wrap-up phase used to re-read every file in the section just to compute the section digest (minutes of waiting on a 2,000-file skills section, with the bar pinned at 100% and CPU/memory saturated); it now reuses the digest the current scan already produced, so the run moves straight into verification and commit.
 
 - **同步页推送与拉取进度条不再长时间停在 100%**：多分区同步时会优先展示仍在传输中的当前分区进度，不再卡在已完成分区的 100%；对象读写完成后进入本地校对或远端批量提交推送时，进度条自动切换为明确阶段提示（「正在校对并更新本地状态…」「正在提交并推送到远端…」）并保留取消入口。
   **Sync page push and pull progress bars no longer stay stuck at 100%**: multi-section runs now prioritize the section actively transferring objects instead of locking onto an already-finished section at 100%, and once object transfers finish, the activity bar transitions to explicit phase feedback ("Verifying and updating local state…" / "Committing and pushing to remote…") while keeping cancellation available.

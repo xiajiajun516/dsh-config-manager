@@ -1052,3 +1052,15 @@ v2 引擎 R1 的 13 项里，下面四条的共同特征是**没有异常、没�
   第 4 行是同一份代码在「列举不给版本」时的表现，用来证明「版本钉死」这一条真的省掉了一次往返；它的往返数与改造前的覆盖路径一致。
 - **口径变化（已知、且有意的）**：并发下失败点之后「已在飞」的对象会照常落地，并照实进基线（每条都是条件写通过的收敛结果，不是谎报）；取消时在飞的那一批跑完才判定 `provider-aborted`，不留后台仍在写的 worker；进度行的顺序变为完成顺序（`concurrency=1` 时与路径顺序一致）。
 - **证据**：`src/sync/v2/engine/executor.test.ts`（`SYNC-FAST-10`…`15`：并发上限、缺省串行、更新一次往返、失败按最小序号、回调串行、夹取规则）、`src/sync/v2/providers/write-guard.test.ts`（`SYNC-FAST-01`…`04`：零预读、只对条件写通道生效、版本钉死、版本过期仍 conflict）、`src/sync/v2/engine/runtime.test.ts` 的 BUG-10 取消用例（判据改为「取消不吞账本」）。
+
+## SYNC-FAST-21 「进度 100% 却卡住几分钟」的现场与修复（2026-12-14）
+
+- **现场（用户真机，git 通道，skills 分区）**：进度条停在 `2074/2074 100%`，文案「正在应用配置（插件安装可能需要…）」，同时宿主 node 进程工作集 1.7 GB、CPU 稳定吃掉约 5 个核、`sync/v2/tasks.journal.jsonl` 冲到 41 MB 还在涨。
+- **证据链（读盘时间线，不靠猜）**：
+  - 该任务的 journal 事件里 `progress` 共 1573 条：**前 21 条**把 `done` 从 1 推到 2074（约 6 秒），**之后 1552 条全是 `2074/2074`**，时间跨度 02:02:00 → 02:10:22（8 分 22 秒），随后才是 `complete`（seq 6825）。
+  - 任务在 `tasks.json` 快照里最终是 `succeeded` —— 所以不是死锁，而是「100% 之后还要算 8 分钟」，期间队列每 400 ms 把同一份进度再写一次（`reportProgress` 每次都带完整 task 快照与 100 行日志）。
+- **根因**：`runtime.computeNextBaseline` 为了拿「本分区摘要」调用 `local.scan(sectionId)` —— 把整个分区**重新读一遍并逐文件算 sha256**。对象搬运（并发后 6 秒）与这一步之间没有任何进度可言，于是界面表现为卡在 100%。分区越大、盘越慢（或杀软实时扫描），这段越长。
+- **修法**：执行器本轮扫描时本就已经算出 `manifest.sections[sectionId]`（摘要），把它缓存进本机源（`LocalSectionSource.cachedSectionDigest` / `resetSectionDigests`），收尾直接取用；每轮开始清空缓存，因此不会拿到上一轮的旧摘要。没有缓存的实现（测试夹具、第三方源）退回原来的重扫，行为不变。
+- **为什么不用「从落地记录重建摘要」**：试过，且被既有用例当场否掉（`runtime.test.ts` 的 PROBE-03 / BUG-15 三条「下一轮」语义用例变红）——落地记录的集合在有 `skipped` / 删除 / 首次配对时与「重扫得到的对象集」不完全等价。复用「那次扫描的产物本体」既零重扫，又让口径不可能走偏。
+- **验证**：`src/sync/v2/engine/*.test.ts` + `tests/integration/sync-v2-golden-path.test.ts` 共 275 条全绿；全量 `npm test` 见当轮记录。`runtime.ts` 里 `local.scan(` 的收尾调用已为 0 处（`grep local\.scan\( src/sync/v2/engine/runtime.ts` 无命中）。
+- **顺带记下、本轮未修**：同一时段还出现「上一轮完成后 44 秒又重跑同一分区，报 `write-failed`、紧接着另一个分区报『另一个任务正在运行』」。那是写门/重试时序问题（与 100% 卡住无关），需要单独一轮排查。

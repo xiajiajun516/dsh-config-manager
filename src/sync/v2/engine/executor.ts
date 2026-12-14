@@ -1,4 +1,4 @@
-/**
+﻿/**
  * `SectionExecutor` 的生产实现（D 类 MVP，WS-E）。
  *
  * 职责：把「一个分区 × 一个 provider」执行成一组**带条件**的对象写入。
@@ -24,6 +24,7 @@ import { isFileSection, jsonPathOf, SECTION_IDS } from '../../../schema/section-
 import { createLogger } from '../../../utils/logger.ts';
 import type { ContentHash, DeviceId, ManifestV2, MergeConflictReason, ObjectEntry, ObjectPath, RemoteObjectRef, SyncProvider } from '../contracts.ts';
 import type { StoredConflictRecord } from '../state/conflict-store.ts';
+import type { SectionDigest } from './landed-baseline.ts';
 import type { SectionExecution, SectionExecutionContext, SectionExecutor } from '../coordinator/sync-group.ts';
 import type { LandedObjectRecord, SectionPlanItem } from '../coordinator/types.ts';
 import { providerConflict, unsupportedCapability } from '../providers/errors.ts';
@@ -109,6 +110,19 @@ export interface LocalSectionSnapshot {
 /** 本机侧端口：生产用 `makeAdapterSectionSource`，测试可直接构造。 */
 export interface LocalSectionSource {
   scan(section: SectionId): Promise<LocalSectionSnapshot>;
+  /**
+   * 本轮扫描刚产出的分区摘要（SYNC-FAST）。
+   *
+   * 为什么需要它：收尾要算「新基线里该分区的摘要」，而摘要在扫描时就已经算出来了。
+   * 没有这个口子，收尾只能把一个分区**重读一遍**（2074 个文件的 skills 分区实测 8 分钟），
+   * 界面就表现为「进度 100% 卡住」。有它则零重扫，且口径就是那次扫描的产物本体 ——
+   * 比「从落地记录重建摘要」更安全（后者要在两套输入上证明等价）。
+   *
+   * 缺省不实现 ⇒ 调用方退回重扫（行为与改造前一致）。
+   */
+  cachedSectionDigest?(section: SectionId): SectionDigest | undefined;
+  /** 清空摘要缓存（每轮开始时调用，避免拿到上一轮的旧摘要）。 */
+  resetSectionDigests?(): void;
   /**
    * 条件写入本机对象（pull / bidirectional 使用）。
    * `expectedHash`: 写前本机预期摘要（`null` = 预期不存在）；不符时必须抛 conflict 拒写。
@@ -1279,8 +1293,19 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>();
   for (const adapter of options.adapters) adapterById.set(adapter.id, adapter);
   const deviceId = options.deviceId ?? 'local-device';
+  /**
+   * 本轮扫描产出的分区摘要（SYNC-FAST）：收尾直接取这里，不再为算摘要重扫分区。
+   * 每轮开始由 runtime 调 `resetSectionDigests()` 清空，因此缓存不可能是上一轮的旧值。
+   */
+  const sectionDigests = new Map<SectionId, SectionDigest>();
 
   return {
+    cachedSectionDigest(section: SectionId): SectionDigest | undefined {
+      return sectionDigests.get(section);
+    },
+    resetSectionDigests(): void {
+      sectionDigests.clear();
+    },
     async scan(section: SectionId): Promise<LocalSectionSnapshot> {
       const base = surfaceOf(section);
       if (base === undefined) {
@@ -1307,6 +1332,8 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
         ...(options.now === undefined ? {} : { now: () => new Date(options.now!()).toISOString() }),
       });
       const result = await scanner.scan({ deviceId, sections: [section] });
+      const scannedDigest = result.manifest.sections[section];
+      if (scannedDigest !== undefined) sectionDigests.set(section, scannedDigest);
 
       const homeBase = resolveSyncV2ObjectBase(section);
       const basePath = homeBase === null || homeBase === undefined ? '' : homeBase.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
@@ -1368,3 +1395,4 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
     },
   };
 }
+

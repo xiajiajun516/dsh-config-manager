@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 宿主运行时工厂（D3）的三条判据。
  *
  * 用法说明（队长要的两选一）：**真 engine + 假 provider/observer/local** —— 走的是
@@ -1301,3 +1301,5 @@ test('y) ISSUE-186：加密判定零额外远端读取（读次数 = 观测自�
     await rm(harness.dir, { recursive: true, force: true })
   }
 })
+
+

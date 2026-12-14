@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 宿主运行时工厂（D3）：把 D1（executor + groups）与 D2（生产者/消费者）装成**一个对象**，
  * 让 `src/index.ts` 只需一行调用就能「入队 → 消费 → 任务状态变化」。
  *
@@ -391,11 +391,15 @@ const groups = makeSyncV2Groups({
     landed: readonly LandedObjectRecord[],
     remoteObservation: OrchestratorObservation | undefined,
   ): Promise<{ manifest: ManifestV2; digest?: SectionDigest; deviceId: string }> {
-    // BUG-02：对象真相**只**来自本轮逐对象落地记录。这里的 `local.scan()` 只剩一个用途——
-    // 取本分区摘要（hash/objectCount/encrypted）；它产出的 `objects` 一个都不许进基线。
-    const after = await local.scan(sectionId)
-    const deviceId = (await localReaders.currentDeviceId()) ?? after.manifest.deviceId ?? 'local-device'
-    const sectionDigest = after.manifest.sections[sectionId]
+    // BUG-02：对象真相**只**来自本轮逐对象落地记录。
+    // SYNC-FAST：分区摘要优先取「本轮扫描刚算出来的那份」，不再为算摘要把整个分区重读一遍 ——
+    // 那一步是「进度 100% 却卡住」的真身：2074 个文件的 skills 分区，对象搬运 6 秒跑完，
+    // 随后重扫要 8 分钟（慢盘/杀软更久），而界面上的数字早就停在 2074/2074。
+    // 缓存由执行器本轮 `scan()` 写入、每轮开始清空，所以拿不到旧值；没有缓存才退回重扫。
+    const cachedDigest = local.cachedSectionDigest?.(sectionId);
+    const after = cachedDigest === undefined ? await local.scan(sectionId) : undefined;
+    const deviceId = (await localReaders.currentDeviceId()) ?? after?.manifest.deviceId ?? prev?.deviceId ?? 'local-device';
+    const sectionDigest = cachedDigest ?? after?.manifest.sections[sectionId];
     // BUG-05：首次配对（`prev === null`）绝不拿远端清单的 objects 当历史——那会把本机本轮
     // 没参与的分区写进基线，下一轮就按「本机全删、远端未改」把远端清空。
     // 但**代次链**仍然要接上：远端已提交清单就是本轮基线的祖先，只借它的 generation，不借条目。
@@ -662,6 +666,8 @@ const groups = makeSyncV2Groups({
       // BUG-08：PASS 任务先不 complete，等远端清单 CAS 提交成功后再落 done。
       const deferredTaskIds: string[] = []
       await stack.batch?.beginBatch()
+      // SYNC-FAST：摘要缓存按轮重置 —— 收尾只允许用**本轮**扫描的产物，绝不拿上一轮的摘要。
+      local.resetSectionDigests?.()
       try {
         const report = await runPending(queue, engine, {
           deferCompletion: (taskId) => deferredTaskIds.push(taskId),
@@ -827,3 +833,9 @@ export function makeLazySyncV2Groups(options: SyncV2RuntimeOptions): (groupId: s
     return lazy
   }
 }
+
+
+
+
+
+
