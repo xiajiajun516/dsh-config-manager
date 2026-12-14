@@ -28,6 +28,16 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+> **{{本版主题}}**：{{一句话中文主题}}
+>
+> **Theme**: {{one-line English theme}}
+
+## [0.15.0] - 2026-12-14
+
+> **同步迈入 2.0，恢复可反悔，数据与进度都说清楚**：Sync v2 成为日常同步与后台自动同步的默认通道，带来多版本时间线、对象级冲突裁决、大对象分块与 v1 → v2 自动迁移；恢复可一键反悔，插件数据可按自身声明精确勾选且记忆默认进包，DSH 0.3 适配与全站界面、进度条也一并落地。
+>
+> **Theme**: Sync 2.0 becomes the default — with multi-version timelines, object-level conflict resolution, chunked large objects and an automatic v1 → v2 migration — while restores can be undone, plugin data is declared and picked precisely with memory included by default, and DSH 0.3 support plus a refreshed, progress-aware interface land together.
+
 ### 🆕 新增 · Added
 
 - **Sync v2 远端多版本时间线（Git / S3 / WebDAV 通道）**：「回到某一版」现在能浏览并恢复多代历史——Git 通道直接从推送历史读出多代版本与逐版本清册，S3 / WebDAV 通道在每次推送后自动归档一份不可变的历史清册（加密通道同样以密文保存、不干扰差异观测，自动保留最近 50 版）；明文、加密与分块对象都能逐版恢复。
