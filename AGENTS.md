@@ -14,6 +14,10 @@
 - **删除与回滚**：删源文件前先 `git status --porcelain <路径>`（见 `??` 须停）；撤销改动用针对性 edit 反向，不用 `git checkout -- <文件>`。
 - **复用优先**：新建 Component/Hook/Utility/Style/Type/API 前按 ①Reuse ②Extend ③Refactor ④Create 查 `src/client/common/*` → `src/ui/*` → `src/core/*` → `src/utils/*` → `src/security/*` → `DESIGN.md`。
 - **测试要证明规则**：`src/ui/` 纯函数与 `src/core/` 引擎须带单测，安全 / 加密 / 同步必测；断言写行为与边界，不写「跑通即通过」。
+- **重验证收尾一次**：先跑 typecheck 和相关测试，`check:all` 和全量测试每轮最多各跑一次；依赖先确认好再开跑，避免返工。
+- **长任务不阻塞**：预计超过 1 分钟的后台任务，启动后继续做别的；确实没别的，就留一句进度并结束本轮，完成通知会自动叫醒。
+- **必须等时**：`job_output(wait:true)` 不传 `timeout_ms`（默认 30 秒）或 ≤30000；不要传 120000 以上；超时返回后先看输出和状态，禁止马上再长等。
+- **独立检查并行**：互相独立的检查用 `run_in_background` 并行起，不要串行等。
 
 ## 安全不变量
 
