@@ -56,6 +56,7 @@ import { endpoint, registerRoutes, requireJsonObject, writeJson, readJsonBody, e
 // 备份包专用 ZIP 限额（2 GiB）：只有本插件自己的备份包走它，外部来源 ZIP 仍守 DEFAULT（utils/zip.ts）
 import { BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from './utils/zip.ts'
 import { installHostRequestTrust } from './routes/request-trust.ts'
+import { installWebPortWhenReady } from './routes/web-port-ready.ts'
 import type { RouteEnvInferred, SelectionView } from './routes/context.ts'
 export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'
@@ -2653,17 +2654,11 @@ export function apply(ctx: Context, config?: Config): void {
     return
   }
   // 端口就绪 → 重新自报一次心跳（其它实例的「运行中」徽章与端口信息靠它；token 永不落盘）。
-  if (webServer.port === undefined) return host.log.warn('webServer 尚未监听端口：跳过端口自报与宿主请求信任装配')
-  webPort.value = host.webPort = webServer.port
-  // F-2：宿主自请求走这个端口（探测/代理 DSH 自己的 /api/session.export）；routeEnv 的
-  // sessionExportPort 是**活 getter**（读 host.webPort），所以这里赋值对已构造好的路由表同样生效、
-  // 无需重建；但必须早于注册（否则首次探测拿到 undefined 会如实降级）。端口变化只有重启才会发生。
-  profileRuntime.announce()
+  // 0.3 起 WebServer.port 在 listen 前是 undefined：端口赋值与重报等 appReady，路由与信任立即装配。
+  installWebPortWhenReady({ webServer, webPort, host, ctx, onReady: () => profileRuntime.announce(), log: host.log })
   installHostRequestTrust(ctx, host.log)
   ctx.effect(() => {
     const disposers = registerRoutes(webServer, routes)
-    return () => {
-      for (const dispose of disposers) dispose()
-    }
+    return () => { for (const dispose of disposers) dispose() }
   }, 'config-manager: routes')
 }
