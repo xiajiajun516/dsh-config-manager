@@ -44,6 +44,7 @@ import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
+import { readHostRemoteV2ObjectBytes } from '../timeline/remote-timeline.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
 
 // 供宿主组合根（src/index.ts）一行内取用：index 行数有棘轮，这里 re-export 不新增 index 行。
@@ -158,6 +159,20 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
         // 远端不可达时不覆盖本机已确认的 false，避免断网导致本机快照恢复不可用。
       }
     }
+    if (options.credentials !== undefined) {
+      try {
+        const fromHistory = await readHostRemoteV2ObjectBytes({
+          syncDir,
+          credentials: options.credentials,
+          gitWorkdir: options.gitWorkdir ?? join(syncDir, 'v2', 'work'),
+          objectPath: path,
+          expectedHash: hash,
+        })
+        if (fromHistory !== null) return true
+      } catch {
+        // 历史回退不可读时保持保守 false
+      }
+    }
     return false
   }
   const defaultReadObjectBytes = async (path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> => {
@@ -167,7 +182,21 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     if (fromLocal !== null) return fromLocal
     if (remoteReader !== null) {
       try {
-        return await remoteReader.readObjectBytes(path, hash)
+        const current = await remoteReader.readObjectBytes(path, hash)
+        if (current !== null) return current
+      } catch {
+        // 继续尝试 Git 远端历史提交
+      }
+    }
+    if (options.credentials !== undefined) {
+      try {
+        return await readHostRemoteV2ObjectBytes({
+          syncDir,
+          credentials: options.credentials,
+          gitWorkdir: options.gitWorkdir ?? join(syncDir, 'v2', 'work'),
+          objectPath: path,
+          expectedHash: hash,
+        })
       } catch {
         return null
       }

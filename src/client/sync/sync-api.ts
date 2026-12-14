@@ -1621,6 +1621,16 @@ export class SyncApi {  readonly t: UiT
     return syncV2Answer<SyncV2SnapshotObjects>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t, this.syncT);
   }
 
+  /** Sync 2.0：列出当前通道的远端多版本时间线（`GET /sync/v2/versions`），供「回到某一版」使用。 */
+  async v2Versions(opts: { limit?: number; fetch?: boolean } = {}): Promise<SyncV2Result<{ versions: SyncSnapshotLite[] }>> {
+    const params = new URLSearchParams();
+    if (opts.limit !== undefined) params.set('limit', String(opts.limit));
+    if (opts.fetch === false) params.set('fetch', '0');
+    const query = params.toString();
+    const path = query === '' ? SYNC_V2_API.versions : `${SYNC_V2_API.versions}?${query}`;
+    return syncV2Answer<{ versions: SyncSnapshotLite[] }>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t, this.syncT);
+  }
+
   /**
    * Sync 2.0：恢复**单个对象**到指定版本（写路径，过宿主写入门）。
    *

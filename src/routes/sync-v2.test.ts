@@ -173,14 +173,15 @@ const PATH_UNDO = '/api/dsh-config-manager/sync/v2/undo'
 const PATH_RUN = '/api/dsh-config-manager/sync/v2/run'
 const PATH_SNAPSHOT_OBJECTS = '/api/dsh-config-manager/sync/v2/snapshot-objects'
 const PATH_MIGRATION = '/api/dsh-config-manager/sync/v2/migration'
+const PATH_VERSIONS = '/api/dsh-config-manager/sync/v2/versions'
 
 const HASH = 'sha256:' + 'a'.repeat(64)
 
 /* ------------------------------------------------------------ 声明与端口 */
 
-test('10 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
+test('11 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
   const routes = syncV2Routes({} as never)
-  assert.equal(routes.length, 10)
+  assert.equal(routes.length, 11)
   assert.deepEqual(routes.map((route) => routeSpecOf(route)?.path), [...SYNC_V2_ROUTE_PATHS])
   for (const route of routes) {
     const spec = routeSpecOf(route)
@@ -190,7 +191,7 @@ test('10 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位',
   for (const path of [PATH_TASKS, PATH_MIGRATION]) {
     assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['GET', 'POST'])
   }
-  for (const path of [PATH_DASHBOARD, PATH_DEVICES, PATH_SNAPSHOT_OBJECTS]) {
+  for (const path of [PATH_DASHBOARD, PATH_DEVICES, PATH_SNAPSHOT_OBJECTS, PATH_VERSIONS]) {
     assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['GET'])
   }
   for (const path of [PATH_DIFF, PATH_RESTORE, PATH_CONFLICT, PATH_UNDO, PATH_RUN]) {

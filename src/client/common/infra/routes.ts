@@ -189,6 +189,8 @@ export const SYNC_V2_API = {
   restore: `${API_BASE}/sync/v2/restore`,
   /** v1 → v2 主动迁移（GET 探测状态 + planId；POST 执行三段式迁移或受控重置）。 */
   migration: `${API_BASE}/sync/v2/migration`,
+  /** v2 远端多版本时间线（GET ?limit=&fetch= → `{ versions }`）。 */
+  versions: `${API_BASE}/sync/v2/versions`,
 } as const;
 
 /** 配置市场路由族（内置单市场：浏览 / 下载；无 add/remove）。 */

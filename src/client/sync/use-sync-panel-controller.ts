@@ -508,9 +508,25 @@ export function useSyncPanelController(
         ? { ...formOfSyncUiState(s), channel: 'webdav', webdavUrl: urlOverride }
         : { ...formOfSyncUiState(s), channel: ch }
       if (!channelRemoteReady(form)) return
-      const res = await api.snapshotsList(buildSyncChannelBody(form))
-      patchChannelState(ch, { snapshots: res.snapshots, unreadableSnapshots: res.unreadable ?? [] })
-      announceUnreadable(res.unreadable)
+      const v2VersionsPromise = ch !== 'gist' && typeof api.v2Versions === 'function'
+        ? api.v2Versions().catch(() => null)
+        : Promise.resolve(null)
+      const [v2Res, v1Result] = await Promise.all([
+        v2VersionsPromise,
+        api.snapshotsList(buildSyncChannelBody(form))
+          .then((value) => ({ ok: true as const, value }))
+          .catch((error: unknown) => ({ ok: false as const, error })),
+      ])
+      const v2List = v2Res !== null && v2Res.available && Array.isArray(v2Res.data.versions)
+        ? v2Res.data.versions
+        : []
+      if (!v1Result.ok && v2List.length === 0) throw v1Result.error
+      const v1List = v1Result.ok ? v1Result.value.snapshots : []
+      const seenIds = new Set(v2List.map((item) => item.id))
+      const merged = [...v2List, ...v1List.filter((item) => !seenIds.has(item.id))]
+      const unreadable = v1Result.ok ? (v1Result.value.unreadable ?? []) : []
+      patchChannelState(ch, { snapshots: merged, unreadableSnapshots: unreadable })
+      announceUnreadable(unreadable)
       if (announce) toast.ok(t('toast.snapshotsRefreshed'))
     } catch (err) {
       toast.error(t('toast.snapshotsLoadFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))

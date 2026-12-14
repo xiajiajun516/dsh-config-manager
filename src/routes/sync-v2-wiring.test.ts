@@ -23,10 +23,10 @@ function stubEnv(): never {
   }) as never
 }
 
-test('buildRoutes 产物包含全部 10 条 sync/v2 路径', () => {
+test('buildRoutes 产物包含全部 11 条 sync/v2 路径', () => {
   const routes = buildRoutes(stubEnv())
   const paths = new Set(routes.map((route) => route.path))
-  assert.equal(SYNC_V2_ROUTE_PATHS.length, 10, 'sync/v2 端点应为 10 条')
+  assert.equal(SYNC_V2_ROUTE_PATHS.length, 11, 'sync/v2 端点应为 11 条')
   for (const expected of SYNC_V2_ROUTE_PATHS) {
     assert.ok(paths.has(expected), 'buildRoutes 产物里缺少 v2 路由: ' + expected)
   }

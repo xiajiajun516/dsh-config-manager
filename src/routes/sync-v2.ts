@@ -85,6 +85,12 @@ import {
 } from '../ui/sync-v2/read-models.ts'
 import { listSnapshotObjects } from '../sync/v2/engine/snapshot-objects.ts'
 import type { SnapshotObjectsFailureCode } from '../sync/v2/engine/snapshot-objects.ts'
+import type { HostCredentialPort } from '../sync/v2/engine/host-diff.ts'
+import {
+  isRemoteV2VersionId,
+  listHostRemoteV2Timeline,
+  readHostRemoteV2VersionObjects,
+} from '../sync/v2/timeline/remote-timeline.ts'
 import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
 import { probeAutoMigration, resetAutoMigration, runAutoMigration } from '../sync/v2/migrate/auto-migrate.ts'
 import { MigrationError } from '../sync/v2/migrate/types.ts'
@@ -115,6 +121,8 @@ export interface SyncV2RouteEnv {
    * 读的是同一个目录，两处不能各推一份。
    */
   readonly snapshotsDir?: string
+  /** 可选凭据端口（生产 env 恒提供，用于远端 v2 时间线读取与解密）。 */
+  readonly credentials?: HostCredentialPort
 }
 
 // 路径必须逐字写字符串字面量：tests/route/route-fence.test.ts 的声明计数器只认
@@ -956,13 +964,21 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         rejectInvalid(res, 'snapshotId is required')
         return
       }
+      const snapshotId = rawId.trim()
+      const timelineCreds: HostCredentialPort = env.credentials ?? { resolve: async () => undefined }
       try {
         const read = await withTimeout(
-          listSnapshotObjects({
-            syncDir: env.syncDir,
-            ...(env.snapshotsDir === undefined ? {} : { snapshotsDir: env.snapshotsDir }),
-            snapshotId: rawId.trim(),
-          }),
+          isRemoteV2VersionId(snapshotId)
+            ? readHostRemoteV2VersionObjects({
+                syncDir: env.syncDir,
+                credentials: timelineCreds,
+                snapshotId,
+              })
+            : listSnapshotObjects({
+                syncDir: env.syncDir,
+                ...(env.snapshotsDir === undefined ? {} : { snapshotsDir: env.snapshotsDir }),
+                snapshotId,
+              }),
           DATA_READ_TIMEOUT_MS,
           DATA_TIMEOUT_MESSAGE,
         )
@@ -1084,6 +1100,40 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         }
       }, { journaled: true })(req, res)
     }),
+    /* ------------------------------------------ 11. v2 远端多版本时间线（Phase 5） */
+    /** 只读列出当前通道的 Sync v2 远端版本时间线（最新在前），供「回到某一版」选择历史版本。 */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/versions', methods: ['GET'] }, async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      const rawLimit = url.searchParams.get('limit')
+      const parsedLimit = rawLimit === null ? undefined : Number.parseInt(rawLimit, 10)
+      if (parsedLimit !== undefined && (!Number.isFinite(parsedLimit) || parsedLimit <= 0)) {
+        rejectInvalid(res, 'limit must be a positive integer')
+        return
+      }
+      const fetchRemote = url.searchParams.get('fetch') !== '0'
+      const timelineCreds: HostCredentialPort = env.credentials ?? { resolve: async () => undefined }
+      try {
+        const result = await withTimeout(
+          listHostRemoteV2Timeline({
+            syncDir: env.syncDir,
+            credentials: timelineCreds,
+            ...(parsedLimit === undefined ? {} : { limit: parsedLimit }),
+            fetchRemote,
+          }),
+          PROVIDER_READ_TIMEOUT_MS,
+          PROVIDER_TIMEOUT_MESSAGE,
+        )
+        if (result.kind === 'unsupported') {
+          const answer = failure('engine-not-implemented', undefined, result.reason)
+          writeJson(res, answer.status, answer.body)
+          return
+        }
+        writeJson(res, 200, available({ versions: result.versions }))
+      } catch (error) {
+        const answer = failure(reasonFromError(error), undefined, (describeUnreadableDetail(error) ?? undefined))
+        writeJson(res, answer.status, answer.body)
+      }
+    }),
   ]
 }
 
@@ -1108,5 +1158,6 @@ export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
   '/api/dsh-config-manager/sync/v2/run',
   '/api/dsh-config-manager/sync/v2/snapshot-objects',
   '/api/dsh-config-manager/sync/v2/migration',
+  '/api/dsh-config-manager/sync/v2/versions',
 ]
 

@@ -32,6 +32,7 @@ import { createSyncV2Ledger } from '../state/ledger.ts'
 import { applyJsonSectionPayload } from './executor.ts'
 import { createHostRemoteReader } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
+import { readHostRemoteV2ObjectBytes } from '../timeline/remote-timeline.ts'
 import { createSyncV2LocalReaders } from './local-readers.ts'
 import { SyncV2SourceError } from './sources.ts'
 import { executeRestorePlan, makeRestoreExecutor } from '../../../core/restore/exec.ts'
@@ -155,6 +156,21 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
           throw new SyncV2SourceError('object-bytes-unusable', `${path}@${hash}: remote bytes checksum mismatch`)
         }
         return fromRemote
+      }
+    }
+    if (options.credentials !== undefined) {
+      const fromHistory = await readHostRemoteV2ObjectBytes({
+        syncDir: options.syncDir,
+        credentials: options.credentials,
+        ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }),
+        objectPath: path,
+        expectedHash: hash,
+      }).catch(() => null)
+      if (fromHistory !== null) {
+        if (sha256Hex(fromHistory) !== hash.slice('sha256:'.length)) {
+          throw new SyncV2SourceError('object-bytes-unusable', `${path}@${hash}: remote history bytes checksum mismatch`)
+        }
+        return fromHistory
       }
     }
     return null
