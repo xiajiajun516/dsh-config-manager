@@ -201,6 +201,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **底部状态栏现实时展示全部运行中的事件**：不再只看界面内发起的少数操作，同步执行、配置写操作、自动同步、定时备份、档案与维护操作等所有后台运行中的任务都会实时汇总并全部显示在底部栏（多任务同跑时并列展示、过长时自动省略并支持悬停查看全称），不再出现「运行中面板有任务在跑，底部栏却显示就绪」的漏报。
+  **Bottom status bar now displays all currently running events in real time**: instead of tracking only a few UI-initiated actions, all active background tasks (including sync runs, config write operations, auto-sync, scheduled backups, and profile/maintenance operations) are now aggregated and listed together in the bottom bar (with ellipsis and full tooltip when narrow), eliminating cases where the Running panel showed an active task while the bottom bar still said Idle.
+
 - **Git 通道同步页不再报「差异读不出」、不再卡在「等占用结束」，且推送后待推计数正常归零**：首次打开 Git 通道同步页时自动初始化独立的 v2 工作副本并同步远端地址与私有仓库认证，差异概览正常加载；Git v2 推送现将整轮对象与清单合并为单次提交与单次推送（推送失败整体回滚），并移除推送时因历史加密密码槽位静默跳过 v2 的拦截，避免推送后仍显示大量待推；同时消除页面加载时的自撞锁，并在遇到短暂占锁时自动轮询恢复。
   **Git Sync page no longer fails with unreadable diff, gets stuck waiting for lock, or leaves pending push counts after pushing**: opening the Sync page with a Git channel now initializes the isolated v2 working copy with the configured remote URL and private-repo authentication; Git v2 pushes now batch all objects and the manifest into a single commit and single push (rolling back cleanly on failure) and no longer silently skip v2 when a legacy encryption password slot exists; page load also serializes local inspection ahead of snapshot listing and automatically polls to clear transient lock waits.
 

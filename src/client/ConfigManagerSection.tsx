@@ -28,7 +28,9 @@ import { AboutPanel } from './about/AboutPanel.tsx'
 import { EnvironmentPanel } from './environment/EnvironmentPanel.tsx'
 import { HistoryPanel } from './history/HistoryPanel.tsx'
 import { RunsCenter } from './shell/RunsCenter.tsx'
-import type { RunCardTarget } from '../ui/runs-view.ts'
+import { isStaleResponse } from './shell/runs-center-view.ts'
+import type { RunState } from '../core/run-registry.ts'
+import { statusBarRunningModel, type RunCardTarget } from '../ui/runs-view.ts'
 import { recoveryBannerSpec, toRecoveryView } from './recovery/recovery-view.ts'
 import { requestRollbackLedgerOpen } from './rollback/rollback-enabled.ts'
 import { ConfirmDialog } from './common/primitives/ConfirmDialog.tsx'
@@ -53,6 +55,9 @@ export type ConfigManagerSectionProps =
   & { t: TranslateNS<'config-manager'> }
 
 const NAV_PANEL_ORDER: readonly PanelId[] = NAV_ITEMS.map((item) => item.id)
+/** 底部状态栏宿主 `/runs` 轮询间隔（与运行中心一致，保证状态栏与运行中心同源同步）。 */
+const ACTIVE_RUNS_POLL_MS = 1500
+type CmKey = Parameters<TranslateNS<'config-manager'>>[0]
 
 export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigsApi, marketT, recoveryApi, recoveryT, historyApi, historyT, incidentApi, uiT, t }: ConfigManagerSectionProps) {
   const state = useSyncExternalStore(runStore.subscribe, runStore.getSnapshot)
@@ -70,6 +75,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
   const [libraryPending, setLibraryPending] = useState<ArtifactPendingAction | null>(null)
   const [exitingTask, setExitingTask] = useState<TaskState | null>(null)
   const [versionMismatch, setVersionMismatch] = useState<HostClientVersionMismatch | null>(null)
+  const [hostRuns, setHostRuns] = useState<RunState[]>([])
 
   useEffect(() => {
     const clientVer = typeof __DCM_CLIENT_VERSION__ === 'string' ? __DCM_CLIENT_VERSION__ : undefined
@@ -92,6 +98,40 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
   useEffect(() => {
     void runStore.resume(api)
     return () => { runStore.stopResume() }
+  }, [api])
+
+  useEffect(() => {
+    let cancelled = false
+    let seq = 0
+    let appliedSeq = 0
+    const poll = (): void => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      seq += 1
+      const currentSeq = seq
+      api.runs().then(
+        (list) => {
+          if (cancelled || isStaleResponse(appliedSeq, currentSeq)) return
+          appliedSeq = currentSeq
+          setHostRuns(list)
+        },
+        () => { /* 轮询失败静默保留上次状态，等下一轮自愈 */ },
+      )
+    }
+    const onVisibilityChange = (): void => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') poll()
+    }
+    poll()
+    const timer = setInterval(poll, ACTIVE_RUNS_POLL_MS)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange)
+    }
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+      }
+    }
   }, [api])
 
   useEffect(() => {
@@ -142,24 +182,15 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
     })
   }
 
-  const runningLabel = state.export.running
-    ? t('task.title.export')
-    : state.import.running
-      ? t('task.title.import')
-      : state.sync.busy !== null
-        ? t('nav.sync')
-        : state.snapshots.running
-          ? t('shell.running.restore')
-          : (state.recovery.running || state.recovery.write !== null)
-            ? t('palette.rescue.recovery')
-            : null
-
-  const runningCount =
-    (state.export.running ? 1 : 0)
-    + (state.import.running ? 1 : 0)
-    + (state.sync.busy !== null ? 1 : 0)
-    + (state.snapshots.running ? 1 : 0)
-    + (state.recovery.running || state.recovery.write !== null ? 1 : 0)
+  const runningModel = statusBarRunningModel(hostRuns, {
+    export: state.export.running,
+    import: state.import.running,
+    sync: state.sync.busy !== null,
+    restore: state.snapshots.running,
+    recovery: state.recovery.running || state.recovery.write !== null,
+  })
+  const runningCount = runningModel.count
+  const runningLabels = runningModel.labelKeys.map((key) => t(key as CmKey))
   const statusKind: 'ok' | 'info' | 'error' = recoveryRequired
     ? 'error'
     : runningCount > 0 ? 'info' : 'ok'
@@ -414,7 +445,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
         statusKind={statusKind}
         statusText={statusText}
         runningCount={runningCount}
-        runningLabel={runningLabel}
+        runningLabels={runningLabels}
         onOpenRuns={() => { openTask('runs') }}
         t={t}
       />

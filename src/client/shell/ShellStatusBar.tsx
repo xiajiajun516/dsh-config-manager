@@ -6,7 +6,7 @@ export interface ShellStatusBarProps {
   statusKind: 'ok' | 'info' | 'error'
   statusText: string
   runningCount: number
-  runningLabel: string | null
+  runningLabels: readonly string[]
   onOpenRuns: () => void
   t: TranslateNS<'config-manager'>
 }
@@ -15,10 +15,11 @@ export function ShellStatusBar({
   statusKind,
   statusText,
   runningCount,
-  runningLabel,
+  runningLabels,
   onOpenRuns,
   t,
 }: ShellStatusBarProps) {
+  const runningSummary = runningLabels.length > 0 ? runningLabels.join(' · ') : null
   return (
     <footer className={css.statusBar}>
       <StatusDot kind={statusKind} pulse={runningCount > 0} />
@@ -31,7 +32,9 @@ export function ShellStatusBar({
           onClick={onOpenRuns}
         >
           {statusText}
-          {runningLabel !== null && <span className={css.statusTask}>{runningLabel}</span>}
+          {runningSummary !== null && (
+            <span className={css.statusTask} title={runningSummary}>{runningSummary}</span>
+          )}
           <Spinner decorative />
         </button>
       ) : (

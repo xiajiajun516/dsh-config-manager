@@ -521,10 +521,13 @@
   gap: 10px;
 }
 
-/* 状态栏里的「进行中任务名」：弱化一档，与状态文本并排但不抢焦点。 */
+/* 状态栏里的「进行中任务名」：弱化一档，与状态文本并排但不抢焦点；多任务过长时省略而不挤掉 Spinner。 */
 .statusTask {
   color: var(--cm-text-2);
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 /* 状态栏的细进度条：**恒为不定态** —— 本层只有「在跑 / 没跑」，真实百分比住在宿主

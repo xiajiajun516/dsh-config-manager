@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cancelDialogModel, KNOWN_RUN_OPS, relativeTimeLabel, runCards, runCardTarget, runKindLabelKey, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL, runsCenterState } from './runs-view.ts';
+import { cancelDialogModel, KNOWN_RUN_OPS, relativeTimeLabel, runCards, runCardTarget, runKindLabelKey, runLogLineKind, runSummary, RUN_CARD_LOG_TAIL, runsCenterState, statusBarRunningModel } from './runs-view.ts';
 import { en as shellEn, zh as shellZh } from '../client/locales/shell.ts';
 import type { RunState } from '../core/run-registry.ts';
 
@@ -262,4 +262,67 @@ test('runCardTarget：已结束卡片仅在有迁移历史时跳迁移历史，�
   assert.deepEqual(cards.find((c) => c.runId === 'imp-running')?.target, { type: 'task', kind: 'import' });
   assert.deepEqual(cards.find((c) => c.runId === 'foreign-running')?.target, { type: 'task', kind: 'import', payload: { foreign: true } });
   assert.equal(cards.find((c) => c.runId === 'exp-done')?.target, null);
+});
+
+const NO_LOCAL = { export: false, import: false, sync: false, restore: false, recovery: false };
+
+test('statusBarRunningModel：宿主运行中的任意事件（含 operation / autosync / backup-schedule）全部纳入，忽略已结束 run', () => {
+  const model = statusBarRunningModel([
+    run({ runId: 'op-generic', kind: 'operation', status: 'running', updatedAt: 100 }),
+    run({ runId: 'op-sync', kind: 'operation', op: 'sync-v2-run', status: 'running', updatedAt: 300 }),
+    run({ runId: 'auto', kind: 'autosync', status: 'running', updatedAt: 200 }),
+    run({ runId: 'done', kind: 'operation', op: 'recovery-dismiss', status: 'done', updatedAt: 999 }),
+  ], NO_LOCAL);
+  assert.deepEqual(model, {
+    count: 3,
+    labelKeys: ['runs.op.sync-v2-run', 'runs.kind.autosync', 'runs.kind.operation'],
+  });
+});
+
+test('statusBarRunningModel：宿主尚未登记时保留全部本地在途标记，不截断成单条', () => {
+  const model = statusBarRunningModel([], {
+    export: true,
+    import: true,
+    sync: true,
+    restore: false,
+    recovery: true,
+  });
+  assert.deepEqual(model, {
+    count: 4,
+    labelKeys: ['runs.kind.export', 'runs.kind.import', 'nav.sync', 'runs.kind.recovery'],
+  });
+});
+
+test('statusBarRunningModel：宿主已有同语义 running run 时去重，不把同一操作算成两条', () => {
+  const model = statusBarRunningModel([
+    run({ runId: 'exp', kind: 'export', status: 'running', updatedAt: 500 }),
+    run({ runId: 'sync', kind: 'operation', op: 'sync-push', status: 'running', updatedAt: 400 }),
+    run({ runId: 'rec', kind: 'operation', op: 'recovery-verify', status: 'running', updatedAt: 300 }),
+  ], {
+    export: true,
+    import: false,
+    sync: true,
+    restore: true,
+    recovery: true,
+  });
+  assert.deepEqual(model, {
+    count: 4,
+    labelKeys: ['runs.kind.export', 'runs.op.sync-push', 'runs.op.recovery-verify', 'runs.kind.restore'],
+  });
+});
+
+test('statusBarRunningModel：全部 labelKey 均存在于 shell 字典中', () => {
+  const model = statusBarRunningModel([
+    run({ runId: 'op', kind: 'operation', status: 'running', updatedAt: 1 }),
+  ], {
+    export: true,
+    import: true,
+    sync: true,
+    restore: true,
+    recovery: true,
+  });
+  for (const key of model.labelKeys) {
+    assert.ok(key in shellZh, `zh 字典缺少键：${key}`);
+    assert.ok(key in shellEn, `en 字典缺少键：${key}`);
+  }
 });

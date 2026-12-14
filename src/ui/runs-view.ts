@@ -300,6 +300,73 @@ export function runSummary(runs: readonly RunState[]): { running: number; awaiti
   return { running, awaiting, total: runs.length }
 }
 
+/** 底部状态栏的客户端本地在途标记（用于宿主 /runs 尚未轮询落地前的零延迟兜底）。 */
+export interface StatusBarLocalRunning {
+  export: boolean
+  import: boolean
+  sync: boolean
+  restore: boolean
+  recovery: boolean
+}
+
+/** 底部状态栏的运行态模型：汇总宿主 /runs 活跃任务与尚未落地的本地在途操作（已去重）。 */
+export interface StatusBarRunningModel {
+  /** 当前运行中的总事件数（= labelKeys.length）。 */
+  count: number
+  /** 全部运行中事件的字典键（宿主 run 按 updatedAt 倒序在先，未重叠的本地在途项追加在后）。 */
+  labelKeys: string[]
+}
+
+function isHostSyncRun(run: Pick<RunState, 'kind' | 'op'>): boolean {
+  return run.kind === 'sync-apply'
+    || run.kind === 'autosync'
+    || (run.kind === 'operation' && typeof run.op === 'string' && run.op.startsWith('sync-'))
+}
+
+function isHostRecoveryRun(run: Pick<RunState, 'kind' | 'op'>): boolean {
+  return run.kind === 'recovery'
+    || (run.kind === 'operation' && typeof run.op === 'string' && run.op.startsWith('recovery-'))
+}
+
+/**
+ * 合并宿主 `/runs` 活跃任务与本地 `runStore` 在途标记，产出底部状态栏要展示的**全部**运行中事件。
+ *
+ * 为什么不能只看本地 5 个布尔：宿主还有 `operation`（配置写操作、sync-v2、档案/维护/清理、Agent 工具等）、
+ * `autosync`、`backup-schedule`、`profile-switch` 以及跨页签/刷新后仍在跑的 run；此前状态栏漏掉它们，
+ * 导致运行中心里明明有任务在跑，底部栏却显示「就绪」。
+ *
+ * 去重规则：宿主已有同语义 running run 时优先用宿主那条（标题更精确，与运行中心 1:1 对齐）；
+ * 仅在宿主列表尚未覆盖该本地在途标记时追加兜底项，避免同一操作在发出瞬间被算成 2 个任务。
+ */
+export function statusBarRunningModel(
+  hostRuns: readonly Pick<RunState, 'kind' | 'op' | 'status' | 'updatedAt'>[],
+  local: StatusBarLocalRunning,
+): StatusBarRunningModel {
+  const activeHost = [...hostRuns]
+    .filter((run) => run.status === 'running')
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+
+  const labelKeys: string[] = activeHost.map((run) => runKindLabelKey(run))
+
+  if (local.export && !activeHost.some((r) => r.kind === 'export')) {
+    labelKeys.push('runs.kind.export')
+  }
+  if (local.import && !activeHost.some((r) => r.kind === 'import')) {
+    labelKeys.push('runs.kind.import')
+  }
+  if (local.sync && !activeHost.some(isHostSyncRun)) {
+    labelKeys.push('nav.sync')
+  }
+  if (local.restore && !activeHost.some((r) => r.kind === 'restore')) {
+    labelKeys.push('runs.kind.restore')
+  }
+  if (local.recovery && !activeHost.some(isHostRecoveryRun)) {
+    labelKeys.push('runs.kind.recovery')
+  }
+
+  return { count: labelKeys.length, labelKeys }
+}
+
 /** 终止决策框模型。 */
 export interface CancelDialogModel {
   runId: string
