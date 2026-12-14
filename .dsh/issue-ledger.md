@@ -15,6 +15,7 @@
 | 174 | 面板「立即备份」失败一次整库锁进 SAFE MODE（0.13.0 仍复现，与 #76 不同成因） | awaiting-release（已回「已修待发版」）| 96aae436 | 2026-12-13 |
 | 178 | 基线过旧时「跟随远端删除」静默失效 | needs-triage（欠分类回复） | — | 2026-12-13 |
 | 180 | workspaces 分区三方合并丢 `archivedSessionIds` / `pinnedSessionIds` | needs-triage（欠分类回复） | — | 2026-12-13 |
+| 196 | DSH 0.3.0-rc.2 被 peer 区间拒绝，bundle 被跳过 | awaiting-release（已回「已修待发版」） | PR #181 (655f4ff8) | 2026-12-14 |
 
 ## 环境页 backlog（非 GitHub issue，待立项）
 
