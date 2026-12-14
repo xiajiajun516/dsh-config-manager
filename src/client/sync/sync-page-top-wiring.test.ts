@@ -115,6 +115,16 @@ test('P-07 取数只在已配置时发生，且不轮询', () => {
   assert.match('window.setInterval(fn, 1000)', /setInterval/)
 })
 
+test('P-14 概览缓存首屏：先取缓存快照再 fresh 重验；stale 结果不出「已是最新 / 待推」徽章', () => {
+  assert.match(HOOK_CODE, /previewDiffCached\(\)/, '首屏必须走缓存优先入口')
+  assert.match(HOOK_CODE, /cacheAgeMs !== undefined/, '缓存命中后必须识别并继续 fresh 重验')
+  assert.match(HOOK_CODE, /previewDiff\(\)/, 'fresh 重验必须走强制新鲜入口')
+  assert.match(PAGE_TOP_CODE, /overview\.stale === true/, '缓存命中时卡片不得出待推/已是最新徽章')
+  assert.match(HOOK_CODE, /overview\.stale !== true/, '缓存命中时通道卡待推数不得外传')
+  // 反向自检：只取缓存不重验会被「必须继续 fresh」的反向断言抓到
+  assert.doesNotMatch('const r = await api.previewDiffCached()', /previewDiff\(\)/)
+})
+
 test('P-08 通道卡低频动作走 ⋯ 命令菜单，并排按钮行已删', () => {
   assert.match(CARD_CODE, /<MoreMenu\b[\s\S]*?mode="command"/, '通道卡必须用命令模式的 MoreMenu')
   assert.doesNotMatch(CARD_CODE, /css\.actionRowTop/, '旧的并排动作行必须删掉')

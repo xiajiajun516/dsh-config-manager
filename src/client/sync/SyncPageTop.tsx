@@ -140,11 +140,13 @@ export function SyncPageTop({
       {overview.kind === 'ready' && (
         <SectionCard
           title={t('v2.dashboard.title')}
-          badge={overview.pending > 0
-            ? <Badge kind="warn">{t('syncflow.pendingCount', { n: String(overview.pending) })}</Badge>
-            : overview.total === 0
-              ? <Badge kind="ok">{t('syncflow.upToDate')}</Badge>
-              : undefined}
+          badge={overview.stale === true
+            ? undefined
+            : overview.pending > 0
+              ? <Badge kind="warn">{t('syncflow.pendingCount', { n: String(overview.pending) })}</Badge>
+              : overview.total === 0
+                ? <Badge kind="ok">{t('syncflow.upToDate')}</Badge>
+                : undefined}
         >
           <StatTiles emph columns={4}>
             {overview.tiles.map((tile) => (

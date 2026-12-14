@@ -973,6 +973,45 @@ test('BUG-09 journal 尾行完整但缺换行 ⇒ 补换行而不是截断（合
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+test('SYNC-PERF-01 写锁路径：进度写入后账本仍按阈值压缩，不随进度次数线性膨胀', async () => {
+  const { open, dir, clock } = await makeQueue();
+  // 直接透传的写锁守卫 = 走 `withWriteLock` 那条「每次写前刷新」分支，但不起真锁。
+  const queue = open({ withWriteLock: async (run) => await run() });
+  const task = await queue.enqueue(taskInput('perf-journal-compact'));
+  await queue.claim();
+  for (let i = 0; i < 1_100; i += 1) {
+    clock.now = BASE_MS + i;
+    await queue.reportProgress(task.id, { progress: { done: i, total: 1_100 } });
+  }
+  const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+  const lines = (await fs.readFile(journalPath, 'utf8')).split('\n').filter((line) => line !== '');
+  assert.ok(lines.length <= 200, `账本未按阈值压缩：${lines.length} 行（1,100 次进度写入后应已清空过）`);
+
+  // 压缩后快照仍是完整状态：新实例能读出这条任务及其进度（首开自愈会把僵尸 running 收回 queued）。
+  const reopened = await open().get(task.id);
+  assert.equal(reopened?.state, 'queued');
+  assert.equal(reopened?.progress?.done, 1_099);
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('SYNC-PERF-02 写锁路径只跳过无变化的读盘：另一实例写入的任务不被覆盖', async () => {
+  const { open, dir } = await makeQueue();
+  const guard = async <T>(run: () => Promise<T>): Promise<T> => await run();
+  const first = open({ withWriteLock: guard });
+  const second = open({ withWriteLock: guard });
+
+  const a1 = await first.enqueue(taskInput('perf-k-a1'));
+  await first.list(); // 首个实例已完成加载（后续写不再强制回放）
+  const b1 = await second.enqueue(taskInput('perf-k-b1'));
+  const a2 = await first.enqueue(taskInput('perf-k-a2'));
+
+  // 用全新实例从盘面读：三者都在才证明 first 没有拿旧内存快照覆盖 second 的写入记录。
+  const rows = await open().list();
+  const ids = rows.map((row) => row.id).sort();
+  assert.deepEqual(ids, [a1.id, a2.id, b1.id].sort());
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
 test('BUG-09 queue-registry：本进程已持锁（isHolding）时直通执行、不再 acquire —— 否则 sync-v2-run 门内自锁', async () => {
   const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-queue-registry-held-'));
   const queueDir = path.join(syncDir, 'v2');

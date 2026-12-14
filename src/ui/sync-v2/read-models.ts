@@ -221,6 +221,11 @@ export interface SyncV2DiffView {
   total: number
   byClass: Record<SyncV2DiffClass, number>
   entries: SyncV2DiffEntry[]
+  /**
+   * 缓存命中时由路由附带：这份差异是多久前算出的（毫秒）。
+   * fresh 结果没有该字段；界面必须据此把结果标成「先展示、仍在重验」，不能当已验证的最新值。
+   */
+  cacheAgeMs?: number
 }
 
 /** 是否是六类之一（端口回传的运行时校验：未知类别不得静默计 0）。 */

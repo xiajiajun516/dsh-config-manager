@@ -69,6 +69,25 @@ test('O-05 引擎查过且 total 为 0 才算已是最新', () => {
   assert.equal(headline.kind, 'lastSync')
 })
 
+test('O-05b 缓存命中先画四格，但 stale 结果不得说「已是最新」或「N 个待推」', () => {
+  const cachedPending = ready({ ...diffView({ 'local-only': 3 }), cacheAgeMs: 500 })
+  assert.equal(cachedPending.kind, 'ready')
+  if (cachedPending.kind !== 'ready') return
+  assert.equal(cachedPending.stale, true)
+  const pendingHeadline = syncHeadline({ busy: false, overview: cachedPending, lastSyncAt: '2026-12-09T00:00:00Z' })
+  assert.equal(pendingHeadline.kind, 'lastSync', 'stale 的 3 个待推不能立刻当成已验证结论')
+
+  const cachedEmpty = ready({ ...diffView(), cacheAgeMs: 500 })
+  assert.notEqual(
+    syncHeadline({ busy: false, overview: cachedEmpty, lastSyncAt: '2026-12-09T00:00:00Z' }).kind,
+    'upToDate',
+    'stale 的 0 不能冒充「已是最新」',
+  )
+  const fresh = ready(diffView())
+  assert.equal(fresh.kind, 'ready')
+  if (fresh.kind === 'ready') assert.equal(fresh.stale, undefined, 'fresh 结果不带 stale')
+})
+
 test('O-06 页头优先级：在飞 > 上次失败 > 待推', () => {
   const pending = ready(diffView({ 'local-only': 6 }))
   assert.deepEqual(syncHeadline({ busy: true, lastRunStatus: 'failed', overview: pending }), { kind: 'busy' })

@@ -24,7 +24,7 @@
 | 1 | `GET /api/dsh-config-manager/sync/v2/tasks` | 否 | `?state=queued\|running\|succeeded\|failed\|dead\|cancelled` | `SyncV2TaskRow[]` |
 | 1b | `POST /api/dsh-config-manager/sync/v2/tasks` | 否（控制动作） | `{ "action": "cancel"\|"pause"\|"resume", "id": string }` | `{ "id": string, "action": string }` |
 | 2 | `GET /api/dsh-config-manager/sync/v2/dashboard` | 否 | — | `SyncV2DashboardView`（五计数 + `total`） |
-| 3 | `POST /api/dsh-config-manager/sync/v2/diff` | 否 | `{ "groupId"?: string \| null }` | `SyncV2DiffView`（六类差异含 `unknown`） |
+| 3 | `POST /api/dsh-config-manager/sync/v2/diff` | 否 | `{ "groupId"?: string \| null, "preferCache"?: boolean }` | `SyncV2DiffView`（六类差异含 `unknown`）。`preferCache:true` 且存在匹配当前通道配置与分区选择的缓存时立即返回上次成功结果，并带 `cacheAgeMs`（先画出来、**必须**再发一次不带 `preferCache` 的 fresh 请求重验；不得把带 `cacheAgeMs` 的结果当已验证结论）；无缓存或指纹不符时按 fresh 计算 |
 | 4 | `GET /api/dsh-config-manager/sync/v2/devices` | 否 | — | `SyncV2DevicesView` |
 | 5 | `POST /api/dsh-config-manager/sync/v2/restore` | 是 | `{ "path": ObjectPath, "hash": ContentHash }` | `SyncV2RestoreResult`（含 `safetyCopy`） |
 | 6 | `POST /api/dsh-config-manager/sync/v2/conflict` | 否 | `{ "path": ObjectPath }` | `SyncV2ConflictView`（`ancestor`/`local`/`remote` 三侧） |
@@ -38,6 +38,7 @@
 - **控制动作不过写门**：`POST /tasks` 的 `cancel` / `pause` / `resume` 只改任务队列账本（runner 写同一份账本也不经门），不写用户配置；而 `/run` 在整个一轮期间持着 GLOBAL 环境锁、门取锁非阻塞 —— 过门的取消会被它要取消的那一轮挡成 423。`cancel` 还会先无阻塞中止在飞轮次。
 - **撤销账本硬顺序**：`<syncDir>/v2/ledger/blobs/<hex>` 先写字节 → `<txId>.jsonl` 追加记录 → `<txId>.done` 标记完成；缺 `.done` 整事务不可见（404）。
 - **对象级冲突持久化**：`<syncDir>/v2/conflicts.json` 记录未裁决冲突的三侧摘要，对象收敛成功后自动清除。
+- **差异概览缓存**：`<syncDir>/v2/diff-overview-cache.json` 只存 `{path, class}` 投影与通道配置/分区选择的指纹；读不出 / 形状不符 / 指纹不符一律当未命中回退 fresh 计算。缓存命中只服务「先画出来」，不是可执行事实源。
 - **可执行契约副本**：见 `tests/conformance/sync-v2-api.test.ts`。
 
 ## 4. 对象引用的双域哈希与统一包装栈（BUG-14）

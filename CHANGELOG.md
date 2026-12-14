@@ -32,6 +32,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+### 🔧 变更 · Changed
+
+- **同步页概览更快显示**：进入同步页时先显示上次的差异四格，随后自动重新校验并更新；重新校验完成前不会显示「已是最新」或待推徽章，刷新状态可见。
+  **Faster sync overview**: entering the Sync page now shows the previous diff tiles immediately and revalidates in the background; until revalidation finishes it does not claim "up to date" or pending counts, and refresh state stays visible.
+
+- **Sync v2 推送与拉取提速**：减少任务队列的重复日志回放与日志膨胀开销，多分区同步不再被队列写放大拖慢。
+  **Faster Sync v2 pushes and pulls**: reduced repeated journal replay and journal growth in the task queue so multi-section syncs are no longer slowed by queue write amplification.
+
 ### 🐛 修复 · Fixed
 
 - **同步升级不再卡在「target-conflict」**：旧的升级交接文件在同步数据变化后会自动更新；需要人工处理时，同步页会给出明确的「归档并重置升级产物」入口，不再每次进入页面都弹出机器码提示。
