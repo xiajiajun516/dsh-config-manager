@@ -57,6 +57,11 @@ export type SyncOverview =
     readonly total: number
     /** 待推数 = `local-only`（冲突 / 无法判定都不并入，见文件头口径 2）。 */
     readonly pending: number
+    /**
+     * 这份数字来自缓存、fresh 重验还在路上（`SyncV2DiffView.cacheAgeMs` 存在）。
+     * 它允许先画出四格，但**不许**据此说「已是最新 / N 个待推」——那两句话必须等重验回来。
+     */
+    readonly stale?: boolean
   }
   | { readonly kind: 'unavailable'; readonly reason: SyncV2UnavailableReason; readonly detail?: string }
   | { readonly kind: 'request-failed'; readonly detail: string }
@@ -85,7 +90,13 @@ export function syncOverviewOf(input: SyncOverviewInput, enabled: boolean): Sync
       }
       const view = answer.data
       const tiles = SYNC_OVERVIEW_TILES.map((id: SyncOverviewTileId) => ({ id, count: view.byClass[id] }))
-      return { kind: 'ready', tiles, total: view.total, pending: view.byClass['local-only'] }
+      return {
+        kind: 'ready',
+        tiles,
+        total: view.total,
+        pending: view.byClass['local-only'],
+        ...(view.cacheAgeMs === undefined ? {} : { stale: true }),
+      }
     }
   }
 }
@@ -123,7 +134,9 @@ export function syncHeadline(input: SyncHeadlineInput): SyncHeadline {
   if (input.busy) return { kind: 'busy' }
   if (input.lastRunStatus === 'failed') return { kind: 'failed' }
   const { overview } = input
-  if (overview.kind === 'ready') {
+  // 缓存里的旧数字只是「先画出来」：fresh 重验之前不许把 stale 的 0 说成「已是最新」，
+  // 也不许把 stale 的 N 说成「N 个待推」（那两句话是用户按推送/不推的依据）。
+  if (overview.kind === 'ready' && overview.stale !== true) {
     if (overview.pending > 0) return { kind: 'pending', n: overview.pending }
     if (overview.total === 0) return { kind: 'upToDate' }
   }

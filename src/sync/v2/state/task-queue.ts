@@ -290,6 +290,12 @@ const DEFAULT_POLICY: TaskBackoffPolicy = {
   maxAttempts: TASK_MAX_ATTEMPTS,
 };
 
+/** 两份持久化文件的轻量指纹（见 `readDiskStamp`）。 */
+interface DiskStamp {
+  readonly snapshot: string;
+  readonly journal: string;
+}
+
 /** 持久化任务队列（§6.4 `TaskQueue` 的实现）。 */
 export class PersistentTaskQueue implements TaskQueue {
   private readonly dir: string;
@@ -301,7 +307,9 @@ export class PersistentTaskQueue implements TaskQueue {
 
   private readonly tasks = new Map<string, PersistedSyncTask>();
   private seq = 0;
-  private journalLinesSinceSnapshot = 0;
+  private journalLines = 0;
+  /** 已载入/已落盘那一刻两份文件的大小与时间戳；写锁路径据此跳过「盘面没变」的全量回放。 */
+  private loadedStamp: DiskStamp | undefined;
   /** 进度观测自上次快照以来的条数（见 `TASK_PROGRESS_SNAPSHOT_EVERY`）。 */
   private progressWritesSinceSnapshot = 0;
   private loaded = false;
@@ -438,20 +446,62 @@ export class PersistentTaskQueue implements TaskQueue {
   }
 
   private serialWrite<T>(op: () => Promise<T>): Promise<T> {
-    if (this.withWriteLock === undefined) return this.serial(op);
+    if (this.withWriteLock === undefined) {
+      return this.serial(async () => {
+        const result = await op();
+        await this.refreshStamp();
+        return result;
+      });
+    }
     return this.serial(() =>
       this.withWriteLock!(async () => {
         // BUG-27：跨进程持锁写前必须从盘面刷新快照与账本，防止多进程各自缓存旧内存态互相覆盖（lost update）。
-        if (this.loaded) {
-          this.loaded = false;
-          this.tasks.clear();
-          this.seq = 0;
-          this.journalLinesSinceSnapshot = 0;
-          this.warnedNotes.clear();
-        }
-        return await op();
+        // PERF：只有盘面真的变了才重读；旧实现每次写（含每 400ms 的进度）都重放整份账本，
+        // 47 MB 账本一次回放 ~0.7 s，2074 对象的 skills 分区因此从秒级涨到分钟级。
+        if (this.loaded && await this.diskChangedSinceLoad()) this.invalidateLoaded();
+        const result = await op();
+        await this.refreshStamp();
+        return result;
       }),
     );
+  }
+
+  /** 丢弃内存态，下一次 `ensureLoaded()` 从盘面重建。 */
+  private invalidateLoaded(): void {
+    this.loaded = false;
+    this.tasks.clear();
+    this.seq = 0;
+    this.journalLines = 0;
+    this.warnedNotes.clear();
+    this.loadedStamp = undefined;
+  }
+
+  /** 两份文件的轻量指纹（size + mtime + ctime）：跨进程写入必然改变至少一项。 */
+  private async readDiskStamp(): Promise<DiskStamp> {
+    const one = async (file: string): Promise<string> => {
+      try {
+        const info = await fs.stat(file);
+        return `${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+      } catch (error) {
+        if (isENOENT(error)) return 'missing';
+        const code = typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : 'unknown';
+        return `error:${code}`;
+      }
+    };
+    const [snapshot, journal] = await Promise.all([one(this.snapshotPath), one(this.journalPath)]);
+    return { snapshot, journal };
+  }
+
+  private async diskChangedSinceLoad(): Promise<boolean> {
+    if (this.loadedStamp === undefined) return true;
+    const current = await this.readDiskStamp();
+    return current.snapshot !== this.loadedStamp.snapshot || current.journal !== this.loadedStamp.journal;
+  }
+
+  private async refreshStamp(): Promise<void> {
+    this.loadedStamp = await this.readDiskStamp();
   }
 
   // ── 入队 / 去重合并 ────────────────────────────────────────
@@ -676,6 +726,8 @@ export class PersistentTaskQueue implements TaskQueue {
     }
 
     const { entries: journal, repair } = await readJournal(this.journalPath);
+    // 压缩阈值按盘上实际行数起算：旧实现每次写锁重读都把计数清零，账本永远到不了阈值。
+    this.journalLines = journal.length;
     // 已发过的告警（task id + 内容）用来去重：重启不该把同一条历史告警反复追加进账本。
     const warned = new Set<string>();
     for (const entry of journal) {
@@ -700,6 +752,8 @@ export class PersistentTaskQueue implements TaskQueue {
     // 首开崩溃回收（BUG-09）：必须放在 `loaded = true` 之后，否则 `recoverLocked()`
     // 会再进一次 `ensureLoaded()`（这里已是 loaded，直接返回，不会递归）。
     await this.autoRecover();
+    // 载入期间可能追加过 warn / 自愈行，最后再取指纹，下一次写才能准确判断「盘面没变」。
+    await this.refreshStamp();
   }
 
   /**
@@ -815,7 +869,7 @@ export class PersistentTaskQueue implements TaskQueue {
     } finally {
       await handle.close();
     }
-    this.journalLinesSinceSnapshot += 1;
+    this.journalLines += 1;
   }
 
   private async writeSnapshot(): Promise<void> {
@@ -828,9 +882,9 @@ export class PersistentTaskQueue implements TaskQueue {
     };
     await atomicWriteFile(this.snapshotPath, `${JSON.stringify(snapshot)}\n`, { mode: 0o600 });
 
-    if (this.journalLinesSinceSnapshot > TASK_JOURNAL_COMPACT_LINES) {
+    if (this.journalLines > TASK_JOURNAL_COMPACT_LINES) {
       await atomicWriteFile(this.journalPath, '', { mode: 0o600 });
-      this.journalLinesSinceSnapshot = 0;
+      this.journalLines = 0;
     }
   }
 

@@ -1064,3 +1064,18 @@ v2 引擎 R1 的 13 项里，下面四条的共同特征是**没有异常、没�
 - **为什么不用「从落地记录重建摘要」**：试过，且被既有用例当场否掉（`runtime.test.ts` 的 PROBE-03 / BUG-15 三条「下一轮」语义用例变红）——落地记录的集合在有 `skipped` / 删除 / 首次配对时与「重扫得到的对象集」不完全等价。复用「那次扫描的产物本体」既零重扫，又让口径不可能走偏。
 - **验证**：`src/sync/v2/engine/*.test.ts` + `tests/integration/sync-v2-golden-path.test.ts` 共 275 条全绿；全量 `npm test` 见当轮记录。`runtime.ts` 里 `local.scan(` 的收尾调用已为 0 处（`grep local\.scan\( src/sync/v2/engine/runtime.ts` 无命中）。
 - **顺带记下、本轮未修**：同一时段还出现「上一轮完成后 44 秒又重跑同一分区，报 `write-failed`、紧接着另一个分区报『另一个任务正在运行』」。那是写门/重试时序问题（与 100% 卡住无关），需要单独一轮排查。
+
+## 同步概览首屏：缓存优先 + fresh 重验（2026-12-15）
+
+- **现场（真机，git 通道，11 个勾选分区 / 约 2,100 对象）**：`POST /api/dsh-config-manager/sync/v2/diff` 实测 **2,949–5,566 ms**（多次采样，空载 2.95–3.69 s），因此每次进入同步页概览带都要显示数秒骨架。
+- **慢在哪**：每次首屏都重新做完整计算 —— 本机扫描（逐文件读字节 + sha256）、通道 `observe`（git 工作副本 `fetch` + 全量 `listDetailed` 遍历）与基线读；这三项即使各自并发，也仍要数百毫秒到数秒。概览只是给四格计数，却走的是与「先看差异」完全相同的重路径。
+- **修法**：`<syncDir>/v2/diff-overview-cache.json` 持久化上一次成功差异条目（只存 `{path, class}`，不含正文 / hash / 凭据）；请求体新增 `preferCache: true`。命中且「通道配置 + 分区选择」指纹一致时立即返回并带 `cacheAgeMs`；前端 `previewDiffCached()` 先画出四格（按 `stale` 渲染：页头不落「已是最新 / 待推」，卡片不出徽章，刷新图标保持旋转），紧接着发一次 fresh `previewDiff()` 重验并原位替换。fresh 结果（包括普通「先看差异」弹窗的）写回缓存；配置 / 选择变化使指纹失效。首次无缓存时行为不变（仍走完整计算并把结果留下来）。
+- **实测（同一台机，模块级只读缓存）**：2,074 条目缓存读取均值 **1.59 ms**（100 次采样）；相对空载接口 2,949–3,686 ms 为 **>800 倍**（不含 HTTP / 进程间开销，面板实际首帧为毫秒级）。缓存读取与指纹校验测试见 `src/sync/v2/state/diff-cache.test.ts`，路由缓存命中 / 指纹失效见 `src/routes/sync-v2.test.ts`，stale 不冒充最新见 `src/ui/sync-overview.test.ts`（O-05b）与 `src/client/sync/sync-page-top-wiring.test.ts`（P-14）。
+
+## SYNC-SLOW：v1 推送 / 拉取为什么比 v2 快得多（2026-12-15）
+
+- **现场证据（本机 `sync/v2/tasks.json` 与 46 MB `tasks.journal.jsonl`）**：11 个分区的一轮 v2 同步墙钟约 **53–63 s**（18:40:26→18:41:29、18:41:32→18:42:29）；`settings` 这类只有 1 个对象的分区从 claim 到下一分区 claim 仍要 **2–4 s**。`tasks.journal.jsonl` 8,002 行 / 46.1 MB；单独回放读盘 550 ms + JSON 解析 156 ms（≈706 ms，且随文件增长而涨）。
+- **首要根因（任务队列的每写一次全量回放）**：`PersistentTaskQueue.serialWrite` 在注入跨进程写锁后，**每一次写**（enqueue / claim / complete / 每 400 ms 的 progress）都 `tasks.clear()` 再 `readJournal()` 从头回放整份账本。旧实现还把 `journalLinesSinceSnapshot` 在每次回放前清零，导致 `> TASK_JOURNAL_COMPACT_LINES` 的压缩条件永远不成立 —— 账本从 41 MB 一路涨到 46 MB，每次写的成本也随文件线性上升，形成 O(N²)。v1 的推送 / 拉取不经过这套任务队列（直接 export / upload / download 快照），所以用户实测同机 v1 明显更快；v2 的分钟级 wall time 与这里的队列开销对得上。
+- **次要放大项（结构差异，未被本次消除）**：v2 把每个分区拆成一条任务串行消费，每个任务 `buildRequest` 都重新 `observe()`（`listDetailed` 遍历整个工作副本 + 读 manifest）；对象级写入在非 git 通道是 N 次请求，而 v1 是一次快照上传（sessions / attachments 才走 blob 外置）。这些是 v2 细粒度语义的固有成本，但远小于上面每次 0.7 s 的队列回放。
+- **修法**：队列记住 snapshot / journal 的 `size + mtime + ctime`；写锁路径只在盘面真的变了时才重读（另一进程写入仍被看见，BUG-27 不回归），否则直接使用内存态。`journalLines` 在载入时按实际行数起算、追加时递增、压缩时清零 —— 跨进程写锁路径的压缩恢复生效。`tasks.json` 的写入 / 快照语义、journal 作为回放真源的地位都不变。
+- **实测（合成 59.3 MB / 8,000 行账本 + 写锁路径）**：载入（回放一次）183 ms；随后 50 次 `reportProgress` 合计 **14 ms（0.3 ms/次）**；旧实现同一形状每次写都回放整份账本（约数百毫秒/次）。测试锚点：`src/sync/v2/state/task-queue.test.ts` 的 `SYNC-PERF-01`（1,100 次进度写入后账本仍被压缩）与 `SYNC-PERF-02`（另一实例写入的任务不被旧内存态覆盖），以及 `state-lock.test.ts` 的跨进程锁用例。

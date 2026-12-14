@@ -668,6 +668,29 @@ test('S-35 api.previewDiff()：POST /sync/v2/diff，body 为空对象（groupId 
   assert.equal(result.answer.data.byClass.unknown, 1, 'unknown 必须原样到界面，不被折')
 });
 
+test('S-35b api.previewDiffCached()：POST /sync/v2/diff，body 带 preferCache:true（概览缓存首屏）', async () => {
+  const calls: Array<{ url: string; body?: string }> = []
+  installFetchMock((call) => {
+    calls.push({ url: call.url, ...(typeof call.init?.body === 'string' ? { body: call.init.body } : {}) })
+    return jsonResponse(200, {
+      available: true,
+      data: {
+        total: 1,
+        byClass: { 'local-only': 1, 'remote-only': 0, both: 0, new: 0, conflict: 0, unknown: 0 },
+        entries: [{ path: 'a.txt', class: 'local-only' }],
+        cacheAgeMs: 1234,
+      },
+    })
+  })
+  const api = new SyncApi(zhUiT, zhSyncT)
+  const result = await api.previewDiffCached()
+  assert.equal(result.stage, 'answer')
+  assert.equal(calls.length, 1)
+  assert.match(calls[0]!.url, /\/sync\/v2\/diff$/)
+  assert.deepEqual(JSON.parse(calls[0]!.body ?? '{}'), { preferCache: true })
+  if (result.stage === 'answer' && result.answer.available) assert.equal(result.answer.data.cacheAgeMs, 1234)
+})
+
 test('S-36 api.previewDiff()：非 2xx 也是答案（501 + 原因码原样交回，不抛错）', async () => {
   installFetchMock(() => jsonResponse(501, { available: false, reason: 'engine-not-implemented' }))
   const api = new SyncApi(zhUiT)

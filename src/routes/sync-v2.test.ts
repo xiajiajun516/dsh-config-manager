@@ -499,6 +499,44 @@ test('POST /diff：未就绪 501；就绪时六类计数恒在', async () => {
   }
 })
 
+test('POST /diff：preferCache 命中缓存不调引擎且带 cacheAgeMs；fresh 结果写缓存并按指纹失效', async () => {
+  let calls = 0
+  const harness = await makeHarness(fakeEngine({
+    previewDiff: async () => {
+      calls += 1
+      return [{ path: 'a.json', class: 'local-only' }]
+    },
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_DIFF)
+    const fresh = await call(route, fakeRequest({ method: 'POST', body: '{}' }))
+    assert.equal(fresh.status, 200)
+    assert.equal(calls, 1)
+    const freshData = fresh.body['data'] as { cacheAgeMs?: number }
+    assert.equal(freshData.cacheAgeMs, undefined, 'fresh 结果不带缓存年龄')
+
+    const cached = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ preferCache: true }) }))
+    assert.equal(cached.status, 200)
+    assert.equal(calls, 1, '缓存命中必须不调引擎（否则还是慢路径）')
+    const cachedData = cached.body['data'] as { cacheAgeMs?: number; entries: Array<{ path: string }> }
+    assert.equal(typeof cachedData.cacheAgeMs, 'number')
+    assert.deepEqual(cachedData.entries.map((entry) => entry.path), ['a.json'])
+
+    // 分区选择变化 ⇒ 指纹不符 ⇒ 不能拿旧快照，走 fresh 并重写缓存。
+    await writeFile(join(harness.syncDir, 'sync-selection.json'), '{"schemaVersion":2,"channels":{}}', 'utf8')
+    const changed = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ preferCache: true }) }))
+    assert.equal(changed.status, 200)
+    assert.equal(calls, 2)
+    assert.equal((changed.body['data'] as { cacheAgeMs?: number }).cacheAgeMs, undefined)
+
+    const invalid = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ preferCache: 'yes' }) }))
+    assert.equal(invalid.status, 400)
+    assert.equal(invalid.body['reason'], 'invalid-request')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
 test('POST /diff：groupId 类型错 400', async () => {
   const harness = await makeHarness(fakeEngine())
   try {
