@@ -82,6 +82,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **现已支持 DSH 0.3（0.3.0-rc.1）**：插件可通过 DSH 0.3 的兼容性预检并正常加载，同时保留对旧版 DSH（含 0.2 系列）的兼容范围。
+  **DSH 0.3 (0.3.0-rc.1) support**: the plugin passes the host compatibility preflight and loads on DSH 0.3 while keeping its compatible range for earlier releases, including the 0.2 line.
+
 - **插件数与备份里的条数差 1，现在有句话解释**：分区构成里插件那一行注明「插件数不含备份插件自身（dsh-config-manager）」，市场「已安装 (N)」与备份 N−1 条的口径差异当场可见，不必再自己对着三种数字排查。（issue [#177](https://github.com/xiajiajun516/dsh-config-manager/issues/177)）
   **The one-plugin gap between the Market count and a backup now explains itself**: the plugin row of the section composition notes that the count excludes the backup plugin itself (dsh-config-manager), so the Market's "installed (N)" against a backup's N−1 is visible at a glance instead of three numbers compared by hand.
 
