@@ -50,7 +50,8 @@ const LEGACY_FLAT = new Map([
   ['sync', 145],
   ['foreign', 122],
   ['ui', 121],
-  ['client/sync', 76],
+  // 76 → 78（2026-12-15）：合入同步迁移阻塞修复，新增 `use-sync-migration.ts` 与其接线测试。
+  ['client/sync', 78],
   ['utils', 75],
   ['adapters', 58],
   // `client/common` 已切割（2026-12-09，57 → primitives / feedback / data / infra 四子目录），
