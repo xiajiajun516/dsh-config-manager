@@ -875,7 +875,7 @@ export class AutoSyncScheduler {
     // runs 防重复：同 kind running → 跳过（内部语义，不打搅用户）
     let runId: string | null = null;
     try {
-      const run = this.runs.register('autosync');
+      const run = this.runs.register('autosync', { trigger: opts.reason ?? 'manual' });
       runId = run.runId;
     } catch {
       return { status: 'skipped', direction: 'none', skipReason: 'conflict', historyId, consecutiveFailures: cfg.consecutiveFailures };

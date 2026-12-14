@@ -105,34 +105,33 @@ test('isIdleAutosyncRun：只认 result.idle（running / 其它 kind / 无 resul
  * 「自动同步」卡片，底部状态栏每分钟闪一次「同步执行」。判据只认调度器写入的 result.trigger；
  * 定时兜底 / 远端轮询 / 手动轮次必须照常显示（它们解释「刚才发生了什么」）。
  */
-test('isLocalChangeAutosyncRun / isBackgroundAutosyncRun：只认 result.trigger=local-change', () => {
+test('isLocalChangeAutosyncRun / isBackgroundAutosyncRun：后台轮次（含运行中）一律不展示', () => {
   const runs = new RunRegistry({ now: () => 1000 });
 
-  const localChange = runs.register('autosync');
-  runs.finish(localChange.runId, { kind: 'autosync', trigger: 'local-change' });
-  assert.equal(isLocalChangeAutosyncRun(runs.get(localChange.runId)!), true);
-  assert.equal(isBackgroundAutosyncRun(runs.get(localChange.runId)!), true, '两种 scope 用同一判据过滤');
+  // 关键回归：**运行中**的即时同步轮也必须被认出来（旧实现只在收尾写标记，跑到一半的那几秒照样露脸）
+  const runningLocalChange = runs.register('autosync', { trigger: 'local-change' });
+  assert.equal(isLocalChangeAutosyncRun(runs.get(runningLocalChange.runId)!), true, '登记时就要带标记');
+  assert.equal(isBackgroundAutosyncRun(runs.get(runningLocalChange.runId)!), true, '运行中的即时同步轮不得展示');
+  runs.finish(runningLocalChange.runId, { kind: 'autosync', idle: true });
+  assert.equal(isBackgroundAutosyncRun(runs.get(runningLocalChange.runId)!), true);
 
-  const runningLocalChange = runs.register('autosync');
-  runs.finish(runningLocalChange.runId, { kind: 'autosync', trigger: 'local-change', idle: true });
-  assert.equal(isBackgroundAutosyncRun(runs.get(runningLocalChange.runId)!), true, '空转 + 即时同步任一命中即隐藏');
+  const poll = runs.register('autosync', { trigger: 'remote-poll' });
+  assert.equal(isBackgroundAutosyncRun(runs.get(poll.runId)!), true, '远端轮询轮同样是后台行为');
+  runs.finish(poll.runId, { kind: 'autosync' });
+  assert.equal(isBackgroundAutosyncRun(runs.get(poll.runId)!), true);
 
-  const timer = runs.register('autosync');
-  runs.finish(timer.runId, { kind: 'autosync', trigger: 'interval' });
-  assert.equal(isLocalChangeAutosyncRun(runs.get(timer.runId)!), false, '定时轮次必须留卡片');
-  assert.equal(isBackgroundAutosyncRun(runs.get(timer.runId)!), false);
-
-  const manual = runs.register('autosync');
-  runs.finish(manual.runId, { kind: 'autosync', trigger: 'manual' });
+  const manual = runs.register('autosync', { trigger: 'manual' });
   assert.equal(isBackgroundAutosyncRun(runs.get(manual.runId)!), false, '用户手动跑的一轮必须看得见');
+  runs.finish(manual.runId, { kind: 'autosync' });
+  assert.equal(isBackgroundAutosyncRun(runs.get(manual.runId)!), false);
 
-  const noTrigger = runs.register('autosync');
-  runs.finish(noTrigger.runId, { kind: 'autosync' });
-  assert.equal(isLocalChangeAutosyncRun(runs.get(noTrigger.runId)!), false, '没有 trigger 时绝不当成即时同步轮');
+  const retry = runs.register('autosync', { trigger: 'unlanded-retry' });
+  assert.equal(isBackgroundAutosyncRun(runs.get(retry.runId)!), false, '手动重试未落地必须看得见');
+  runs.finish(retry.runId, { kind: 'autosync', idle: true });
+  assert.equal(isBackgroundAutosyncRun(runs.get(retry.runId)!), true, '没有实际动作的轮次仍旧按空转隐藏');
 
-  const otherKind = runs.register('sync-apply');
-  runs.finish(otherKind.runId, { trigger: 'local-change' });
-  assert.equal(isLocalChangeAutosyncRun(runs.get(otherKind.runId)!), false, '标志只对 autosync 生效');
+  const sub = runs.register('import', { trigger: 'local-change' });
+  assert.equal(isLocalChangeAutosyncRun(runs.get(sub.runId)!), false, '标志只对 autosync 生效');
 });
 
 function makeFakeLock(mode: 'free' | 'locked' = 'free'): {

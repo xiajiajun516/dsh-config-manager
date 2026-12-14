@@ -11,15 +11,23 @@ import { AUTO_SYNC_OPT_IN_SECTION_IDS, PORTABLE_SECTION_IDS } from '../../../sch
 import type { SectionId } from '../../../schema/types.ts';
 import { readSyncConfig } from '../../sync-config.ts';
 import type { SyncConfig, SyncTransportType } from '../../sync-config.ts';
+import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts';
 import type { SyncV2RunHost } from '../engine/host-run.ts';
+
+/** 环境锁不可用（他进程持锁 / 端口未就绪）——按「本轮跳过」处理，绝不升级成致命错误。 */
+function isEnvironmentLockUnavailable(error: unknown): boolean {
+  if (error instanceof EnvironmentLockUnavailableError) return true;
+  return error !== null
+    && typeof error === 'object'
+    && (error as { name?: unknown }).name === 'EnvironmentLockUnavailableError';
+}
 
 const AUTO_ALLOWED_SECTIONS = new Set<SectionId>([
   ...PORTABLE_SECTION_IDS,
   ...AUTO_SYNC_OPT_IN_SECTION_IDS,
 ]);
 
-/** 从通道勾选列表筛出允许自动同步的分区（严格遵循 `'auto'` 档红线）。 */
-export function selectAutoSyncV2Sections(selected: readonly SectionId[] | undefined): SectionId[] {
+/** 从通道勾选列表筛出允许自动同步的分区（严格遵循 `'auto'` 档红线）。 */export function selectAutoSyncV2Sections(selected: readonly SectionId[] | undefined): SectionId[] {
   const source: readonly SectionId[] = selected === undefined || selected.length === 0
     ? PORTABLE_SECTION_IDS
     : selected;
@@ -87,6 +95,12 @@ export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): Autosy
       }
       return { status: 'skipped', skipReason: 'upToDate', idle: true };
     } catch (error) {
+      // 环境锁被别的进程持有（常见：同时开着第二个 DSH 实例）不是「同步失败」，更不该被当成崩溃：
+      // 记成 skipped + idle，等下一轮或对端跑完自愈。原先这里会一路抛成未处理拒绝，
+      // 宿主把整轮当成致命错误 → 进程退出（真机：启动后 1–3 分钟自动关闭）。
+      if (isEnvironmentLockUnavailable(error)) {
+        return { status: 'skipped', skipReason: 'mutation-locked', idle: true };
+      }
       return { status: 'failed', error: error instanceof Error ? error.message : String(error) };
     }
   };

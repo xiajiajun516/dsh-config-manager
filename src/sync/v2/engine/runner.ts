@@ -312,7 +312,10 @@ export async function runPending(
       const nowMs = clock();
       if (pendingLines.length >= PROGRESS_FLUSH_LINES || nowMs - lastFlushAt >= flushIntervalMs) {
         lastFlushAt = nowMs;
-        void flush();
+        // 进度上报是**尽力而为**：它要写队列（跨进程状态写锁），他进程持锁时会如实拒绝。
+        // 这里必须自己吞掉 —— fire-and-forget 的拒绝没人接，会被宿主当成未处理异常
+        // （真机形态：另开一个 DSH 实例时，本进程启动后 1–3 分钟被这一条打死）。
+        void flush().catch(() => undefined);
       }
     });
 

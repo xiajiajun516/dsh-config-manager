@@ -74,6 +74,13 @@ export interface RunState {
    * 只是机器名，不含路径/目标等任何用户数据。
    */
   op?: string
+  /**
+   * 自动同步的**触发来源**（只在 kind=`autosync` 时出现；登记时写入，运行中一样可见）。
+   *
+   * 为什么必须在 register 时写：运行中的轮次还没有 result，若只在收尾写标记，运行中心与
+   * 底部状态栏在「正在跑」的那几秒照样闪一次 —— 那正是用户抱怨的形态（2026-12-14 真机）。
+   */
+  trigger?: string
   createdAt: number
   updatedAt: number
 }
@@ -171,29 +178,45 @@ export function isIdleAutosyncRun(
  * 这些轮次由用户自己的改动**必然**产生，与「轮询不是活动」同理：属于背景噪音，而不是
  * 用户发起（或需要盯着）的操作。
  *
- * 判定只认 run 自己的 `result.trigger`（调度器收尾时写入本轮 reason），不在 UI 猜：
- * 定时兜底（interval）/ 远端轮询（remote-poll）/ 手动（manual）等轮次不受影响。
+ * 判定认 `trigger`（登记时写入；`result.trigger` 是旧一轮的收尾标记，一并兼容），不在 UI 猜：
+ * 定时兜底（interval）/ 远端轮询（remote-poll）/ 手动（manual）等轮次不受本函数影响。
  * 失败与冲突照旧从同步页的自动同步状态、迁移历史与首页健康段透出 —— 这里只是不重复播报。
  */
 export function isLocalChangeAutosyncRun(
-  state: Pick<RunState, 'kind' | 'result'>,
+  state: Pick<RunState, 'kind' | 'result' | 'trigger'>,
 ): boolean {
   if (state.kind !== 'autosync') return false
+  if (state.trigger === 'local-change') return true
   const result = state.result
   if (result === null || typeof result !== 'object') return false
   return (result as { trigger?: unknown }).trigger === 'local-change'
 }
 
 /**
- * 运行中心与底部状态栏都**不该**展示的自动同步 run：空转轮 + 本地改动即时同步轮。
+ * 用户**亲手发起**的自动同步触发来源；其余（定时兜底 / 远端轮询 / 本地改动即时同步 / 启动 /
+ * 锁补偿重试）都是后台自己跑的 —— 它们在运行中心与底部状态栏里一律不出现。
+ */
+export const USER_INITIATED_AUTOSYNC_TRIGGERS: readonly string[] = ['manual', 'enable-toggle', 'unlanded-retry']
+
+/**
+ * 运行中心与底部状态栏都**不该**展示的自动同步 run：空转轮 + 一切后台触发的轮次。
  *
  * 两处消费方共用本判据（`GET /runs` 的两种 scope 都在宿主侧过滤），保证
  * 「运行中心看不见的，状态栏也不闪」；任何一处单独过滤都会让用户觉得两边对不上。
+ *
+ * 为什么**运行中**也要滤（2026-12-14 真机第二轮）：只在收尾写标记时，一次后台轮次仍会在
+ * 「正在跑」的那几秒占一张卡片、闪一次状态栏。标记改到 register 时写入后，这里对 running 同样成立。
+ * 后台轮次的结论照旧进迁移历史、同步页的自动同步状态与首页健康段。
  */
 export function isBackgroundAutosyncRun(
-  state: Pick<RunState, 'kind' | 'status' | 'result'>,
+  state: Pick<RunState, 'kind' | 'status' | 'result' | 'trigger'>,
 ): boolean {
-  return isIdleAutosyncRun(state) || isLocalChangeAutosyncRun(state)
+  if (state.kind !== 'autosync') return false
+  // 空转判据只对终态成立（running 时还没有 result）
+  if (state.status !== 'running' && isIdleAutosyncRun(state)) return true
+  const trigger = state.trigger
+  if (trigger === undefined || trigger === '') return isLocalChangeAutosyncRun(state)
+  return !USER_INITIATED_AUTOSYNC_TRIGGERS.includes(trigger)
 }
 
 export class RunRegistry {
@@ -216,7 +239,7 @@ export class RunRegistry {
    * 例外：`operation` 不做同 kind 防重 —— 它总是在**已拿到环境锁之后**登记，互斥是锁的职责；
    * 在锁内再按 kind 拒绝只会把一次合法的写操作打断（锁内嵌套/并行的只读阶段都可能撞上）。
    */
-  register(kind: RunKind, opts: { op?: string } = {}): RunState {
+  register(kind: RunKind, opts: { op?: string; trigger?: string } = {}): RunState {
     this.prune()
     if (kind !== 'operation') {
       for (const run of this.runs.values()) {
@@ -237,6 +260,7 @@ export class RunRegistry {
       pendingDecision: null,
       cancelRequestedAt: null,
       ...(opts.op !== undefined ? { op: opts.op } : {}),
+      ...(opts.trigger !== undefined ? { trigger: opts.trigger } : {}),
       createdAt: now,
       updatedAt: now,
     }
