@@ -9,7 +9,7 @@ import { endpoint, requireJsonObject, readJsonBody, writeJson, queryParam } from
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import type { RunState } from '../core/run-registry.ts'
-import { isIdleAutosyncRun } from '../core/run-registry.ts'
+import { isBackgroundAutosyncRun } from '../core/run-registry.ts'
 import type { ImportPlan } from '../core/types.ts'
 import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/import-defaults.ts'
 // 导出 / 导入互斥（计划 §3g / §3k.2）：判定在 core，这里只决定 HTTP 形状（409 + 机器码）。
@@ -385,11 +385,12 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
     endpoint({ path: '/api/dsh-config-manager/runs', methods: ['GET'] }, async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
       const scope = queryParam(url, 'scope')
-      // 空转的自动同步轮次不进「运行中心」：60s 一次轮询，每轮一张「已完成」卡片与迁移历史同属噪音；
-      // running / 真干活的轮次照常列出（判据见 core/run-registry.ts 的 isIdleAutosyncRun）。
+      // 空转的自动同步轮次（upToDate）与「本地改动即时同步」触发的轮次都不进运行中心：
+      // 前者 60s 一次轮询，后者每存一次配置就跑一轮 —— 每轮一张「已完成」卡片与迁移历史同属噪音；
+      // running / 真干活的定时轮次照常列出（判据见 core/run-registry.ts 的 isBackgroundAutosyncRun）。
       writeJson(res, 200, scope === 'recent'
-        ? runs.listRecent(50).filter((run) => !isIdleAutosyncRun(run))
-        : runs.listActive())
+        ? runs.listRecent(50).filter((run) => !isBackgroundAutosyncRun(run))
+        : runs.listActive().filter((run) => !isBackgroundAutosyncRun(run)))
     }),
     // ------------------------------------------------------- runs/cancel
     // 运行中心「终止」：只在**计划项边界**生效的协作式取消（abort run 级信号）。

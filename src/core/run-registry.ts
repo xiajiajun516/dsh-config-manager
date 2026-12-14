@@ -163,6 +163,39 @@ export function isIdleAutosyncRun(
   return (result as { idle?: unknown }).idle === true
 }
 
+/**
+ * 自动同步「本地改动即时同步」触发的一轮（realtime 监听去抖后的 `local-change` 轮）。
+ *
+ * 为什么要单独认它（2026-12-14 用户要求）：开启「本地改动即时同步」后，每存一次配置就有一轮
+ * 自动同步，于是运行中心每分钟多一张「自动同步」卡片、底部状态栏每分钟闪一次「同步执行」。
+ * 这些轮次由用户自己的改动**必然**产生，与「轮询不是活动」同理：属于背景噪音，而不是
+ * 用户发起（或需要盯着）的操作。
+ *
+ * 判定只认 run 自己的 `result.trigger`（调度器收尾时写入本轮 reason），不在 UI 猜：
+ * 定时兜底（interval）/ 远端轮询（remote-poll）/ 手动（manual）等轮次不受影响。
+ * 失败与冲突照旧从同步页的自动同步状态、迁移历史与首页健康段透出 —— 这里只是不重复播报。
+ */
+export function isLocalChangeAutosyncRun(
+  state: Pick<RunState, 'kind' | 'result'>,
+): boolean {
+  if (state.kind !== 'autosync') return false
+  const result = state.result
+  if (result === null || typeof result !== 'object') return false
+  return (result as { trigger?: unknown }).trigger === 'local-change'
+}
+
+/**
+ * 运行中心与底部状态栏都**不该**展示的自动同步 run：空转轮 + 本地改动即时同步轮。
+ *
+ * 两处消费方共用本判据（`GET /runs` 的两种 scope 都在宿主侧过滤），保证
+ * 「运行中心看不见的，状态栏也不闪」；任何一处单独过滤都会让用户觉得两边对不上。
+ */
+export function isBackgroundAutosyncRun(
+  state: Pick<RunState, 'kind' | 'status' | 'result'>,
+): boolean {
+  return isIdleAutosyncRun(state) || isLocalChangeAutosyncRun(state)
+}
+
 export class RunRegistry {
   private readonly runs = new Map<string, RunState>()
   private readonly retentionMs: number

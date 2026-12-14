@@ -16,7 +16,7 @@ import {
   resolveConflictPushPolicy,
 } from './autosync-scheduler.ts';
 import { computeNextRetryIso } from './autosync-backoff.ts';
-import { RunRegistry, isIdleAutosyncRun } from '../core/run-registry.ts';
+import { RunRegistry, isBackgroundAutosyncRun, isIdleAutosyncRun } from '../core/run-registry.ts';
 import { nullLogger, createLogger } from '../utils/logger.ts';
 import type { LogSink } from '../utils/logger.ts';
 import type { MutationLockPort, MutationLockToken } from '../utils/env-lock.ts';
@@ -2132,6 +2132,11 @@ test('runOnce: reason=remote-poll 且远端无新快照 → 跳过本地导出�
   const [only] = runs.listRecent(50);
   assert.ok(only !== undefined);
   assert.equal(isIdleAutosyncRun(only), true, '空转轮跑完后应是 idle run（运行中心据此过滤卡片）');
+  assert.equal(
+    (only.result as { trigger?: string }).trigger,
+    'remote-poll',
+    '触发来源必须写进 result.trigger（运行中心据此区分即时同步轮与轮询轮）',
+  );
 });
 
 test('runOnce: 非远端轮询触发仍要跑本地检测（不能把优化扩成「永不检查本地」）', async () => {
@@ -2165,6 +2170,13 @@ test('runOnce: 真有改动时不带 idle（卡片必须留下，它解释刚才
   const recent = runs.listRecent(50);
   assert.ok(recent.length > 0, '有活干必然留下 run 记录');
   assert.equal(isIdleAutosyncRun(recent[0]!), false, '有改动的轮次不得被当成空转过滤掉');
+  assert.equal(
+    (recent[0]!.result as { trigger?: string }).trigger,
+    'local-change',
+    'reason 必须落到 result.trigger 上',
+  );
+  // 2026-12-14 用户要求：即时同步轮不进运行中心 / 底部状态栏（每存一次配置就跑一轮，属背景噪音）
+  assert.equal(isBackgroundAutosyncRun(recent[0]!), true, 'local-change 轮必须被识别成背景同步');
 });
 
 

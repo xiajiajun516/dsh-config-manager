@@ -65,13 +65,19 @@ test('H-04 决策回调必须置待决策态，并带超时兜底到安全侧', 
   assert.ok(execute.includes("settleCancel?.('rollback')"), '超时必须落到安全侧默认：回滚');
 });
 
-test('H-05 /runs 支持 scope=recent，缺省行为不变', () => {
-  const runs = block(routesSource, RUNS, 900);
+test('H-05 /runs 支持 scope=recent，缺省仍只列 running', () => {
+  const runs = block(routesSource, RUNS, 1400);
   assert.ok(runs.includes('runs.listRecent(50)'), 'recent 走 listRecent');
   assert.ok(runs.includes('runs.listActive()'), '缺省（非 recent）仍走 listActive');
-  // 2026-11-09：空转的自动同步轮次不进运行中心 —— 与迁移历史的 isAutosyncIdleRound 同一判据，
-  // 否则 realtime 每 60s 一轮就给运行中心添一张「已完成」卡片（真机反馈）。
-  assert.ok(runs.includes('.filter((run) => !isIdleAutosyncRun(run))'), '空转轮必须在 recent 列表里被过滤掉');
+  // 2026-11-09：空转的自动同步轮次不进运行中心（realtime 每 60s 一轮就是一张「已完成」卡片）；
+  // 2026-12-14：本地改动即时同步触发的轮次同样不进 —— 两种 scope 必须用同一判据过滤，
+  // 否则运行中心看不见、底部状态栏却每分钟闪一次。
+  assert.equal(
+    runs.split('!isBackgroundAutosyncRun(run)').length - 1,
+    2,
+    'recent 与 active 两条路径都必须过滤背景自动同步轮',
+  );
+  assert.ok(!runs.includes('isIdleAutosyncRun'), '路由层只用合并判据（空转判据封在 core 里）');
 });
 
 test('H-06 宿主 env 暴露终止通道与审计', () => {

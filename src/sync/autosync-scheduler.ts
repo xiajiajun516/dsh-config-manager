@@ -893,7 +893,9 @@ export class AutoSyncScheduler {
     const finishRun = (extra: { idle?: true } = {}): void => {
       if (runId === null) return;
       try {
-        this.runs.finish(runId, { kind: 'autosync', ...extra });
+        // trigger 写进 result 供运行中心/状态栏辨识触发来源（见 core/run-registry 的
+        // isLocalChangeAutosyncRun）：「本地改动即时同步」轮不该占一张卡片与一条状态栏事件。
+        this.runs.finish(runId, { kind: 'autosync', trigger: opts.reason ?? 'manual', ...extra });
       } catch {
         /* 尽力而为：收尾失败不影响同步结果 */
       }

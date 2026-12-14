@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { RunRegistry, appendCurrentOperationLog, currentOperationRunId, isIdleAutosyncRun, trackOperation, updateCurrentOperation } from './run-registry.ts';
+import { RunRegistry, appendCurrentOperationLog, currentOperationRunId, isBackgroundAutosyncRun, isIdleAutosyncRun, isLocalChangeAutosyncRun, trackOperation, updateCurrentOperation } from './run-registry.ts';
 import { failureOfOkResult, runTrackedMutation } from './env-lock-lifecycle.ts';
 import { EnvironmentLockUnavailableError } from '../utils/env-lock.ts';
 import type { MutationLockContext, MutationLockPort, MutationLockToken } from '../utils/env-lock.ts';
@@ -96,6 +96,43 @@ test('isIdleAutosyncRun：只认 result.idle（running / 其它 kind / 无 resul
   const other = runs.register('import');
   runs.finish(other.runId, { idle: true });
   assert.equal(isIdleAutosyncRun(runs.get(other.runId)!), false, '标志只对 autosync 生效');
+});
+
+/**
+ * 2026-12-14 用户要求：「本地改动即时同步」触发的自动同步轮次不进运行中心、也不进底部状态栏。
+ *
+ * 现场：开了「本地改动即时同步」后，每存一次配置就有 `local-change` 轮 —— 运行中心每分钟一张
+ * 「自动同步」卡片，底部状态栏每分钟闪一次「同步执行」。判据只认调度器写入的 result.trigger；
+ * 定时兜底 / 远端轮询 / 手动轮次必须照常显示（它们解释「刚才发生了什么」）。
+ */
+test('isLocalChangeAutosyncRun / isBackgroundAutosyncRun：只认 result.trigger=local-change', () => {
+  const runs = new RunRegistry({ now: () => 1000 });
+
+  const localChange = runs.register('autosync');
+  runs.finish(localChange.runId, { kind: 'autosync', trigger: 'local-change' });
+  assert.equal(isLocalChangeAutosyncRun(runs.get(localChange.runId)!), true);
+  assert.equal(isBackgroundAutosyncRun(runs.get(localChange.runId)!), true, '两种 scope 用同一判据过滤');
+
+  const runningLocalChange = runs.register('autosync');
+  runs.finish(runningLocalChange.runId, { kind: 'autosync', trigger: 'local-change', idle: true });
+  assert.equal(isBackgroundAutosyncRun(runs.get(runningLocalChange.runId)!), true, '空转 + 即时同步任一命中即隐藏');
+
+  const timer = runs.register('autosync');
+  runs.finish(timer.runId, { kind: 'autosync', trigger: 'interval' });
+  assert.equal(isLocalChangeAutosyncRun(runs.get(timer.runId)!), false, '定时轮次必须留卡片');
+  assert.equal(isBackgroundAutosyncRun(runs.get(timer.runId)!), false);
+
+  const manual = runs.register('autosync');
+  runs.finish(manual.runId, { kind: 'autosync', trigger: 'manual' });
+  assert.equal(isBackgroundAutosyncRun(runs.get(manual.runId)!), false, '用户手动跑的一轮必须看得见');
+
+  const noTrigger = runs.register('autosync');
+  runs.finish(noTrigger.runId, { kind: 'autosync' });
+  assert.equal(isLocalChangeAutosyncRun(runs.get(noTrigger.runId)!), false, '没有 trigger 时绝不当成即时同步轮');
+
+  const otherKind = runs.register('sync-apply');
+  runs.finish(otherKind.runId, { trigger: 'local-change' });
+  assert.equal(isLocalChangeAutosyncRun(runs.get(otherKind.runId)!), false, '标志只对 autosync 生效');
 });
 
 function makeFakeLock(mode: 'free' | 'locked' = 'free'): {
