@@ -32,6 +32,13 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+### 🔧 变更 · Changed
+
+- **页面底色**：彻底移除所有页面中的 #2c2c2e 灰色背景，页面与卡片统一使用宿主页面底色、只靠描边区分层次。
+  **Page backgrounds**: Removed the #2c2c2e gray background from every page; pages and cards now share the host base background and rely on borders for separation.
+- **DS Bot 设置页兼容**：在 DS Bot 的设置页中，插件页面按面板高度自适应，最近活动等列表可独立滚动，底部状态栏固定可见。
+  **DS Bot settings compatibility**: In DS Bot's settings page, the plugin now fits the panel height, list scrolling stays inside the activity table, and the status bar stays visible at the bottom.
+
 ## [0.15.0] - 2026-12-14
 
 > **同步迈入 2.0，恢复可反悔，数据与进度都说清楚**：Sync v2 成为日常同步与后台自动同步的默认通道，带来多版本时间线、对象级冲突裁决、大对象分块与 v1 → v2 自动迁移；恢复可一键反悔，插件数据可按自身声明精确勾选且记忆默认进包，DSH 0.3 适配与全站界面、进度条也一并落地。

@@ -204,12 +204,12 @@
 }
 
 .rollbackSessionItem:hover {
-  background: var(--cm-surface-2);
+  background: var(--cm-hover);
 }
 
 .rollbackSessionItem[data-active] {
   border-color: var(--cm-accent);
-  background: var(--cm-surface-2);
+  background: color-mix(in srgb, var(--cm-accent) 10%, transparent);
   color: var(--cm-text-1);
 }
 

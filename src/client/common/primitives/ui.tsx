@@ -289,7 +289,7 @@ export interface CardProps {
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void
 }
 
-/** 卡片容器（bg-layer-2 + 细边框） */
+/** 卡片容器（页面底色 + 细边框） */
 export function Card({ children, className, style, busy, ariaLabel, role, tabIndex, onClick, onKeyDown }: CardProps) {
   return (
     <div

@@ -374,8 +374,7 @@
   padding: 0;
   border: none;
   border-radius: 0;
-  /* 与页面同底：原先用 --dsw-alias-bg-base，暗色下比宿主面板底色更暗
-     （#151517 vs #2c2c2e），「自定义文件名 / 备注」会呈现成一块突兀的深色面板。 */
+  /* 与页面同底：不再另铺背景色（页面底色已统一，见 tokens.css 的 --cm-surface-2）。 */
   background: none;
   margin: 6px 0 10px;
 }
@@ -787,7 +786,7 @@
 }
 
 .pickerRow:hover {
-  background: var(--cm-surface-2);
+  background: var(--cm-hover);
 }
 
 .pickerRow:focus-visible {

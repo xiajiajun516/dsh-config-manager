@@ -11,6 +11,9 @@
   color: var(--cm-text-1);
   /* 弹窗内容区内的滚动包容：本组件自己管理滚动，不外溢 */
   overflow: hidden;
+  /* 页面根铺宿主页面底色（而非透明）：用户要求彻底移除宿主面板的 #2c2c2e 灰底，
+     透明会让宿主面板底色从每一页后面透出来。 */
+  background: var(--cm-bg-base);
   /* Toast 视口的定位上下文（见 §6 Overlays 的 .toastViewport）：
      通知层必须留在插件自己的层叠上下文内（宿主 overlay z-index 1000），
      故用绝对定位贴合本根节点，而非 Portal 到 body。 */
@@ -44,7 +47,9 @@ body {
   --cm-text-3: var(--dsw-alias-label-tertiary); --cm-text-dimmed: var(--dsw-alias-label-dimmed);
   --cm-text-on-accent: var(--dsw-alias-label-primary-foreground);
   --cm-surface-1: var(--dsw-alias-bg-layer-1);
-  --cm-surface-2: var(--dsw-alias-bg-layer-2); --cm-bg-base: var(--dsw-alias-bg-base);
+  /* 2026-12-14 用户要求：彻底移除所有页面中的 #2c2c2e 灰底（暗色 layer-2）。
+     卡片/表格/面板等表面改铺页面底色，层次只靠描边承担。 */
+  --cm-surface-2: var(--dsw-alias-bg-base); --cm-bg-base: var(--dsw-alias-bg-base);
   --cm-surface-hover: var(--dsw-alias-interactive-bg-hover);
   --cm-line-1: var(--dsw-alias-border-l1);
   --cm-line-2: var(--dsw-alias-border-l2); --cm-line-3: var(--dsw-alias-border-l3); --cm-line-4: var(--dsw-alias-border-l4);
@@ -52,7 +57,7 @@ body {
   /* 聊天流「用户消息气泡」的底色（2026-10-15 修「浅色主题下气泡看不见」）：
      **必须跟随宿主自己的那一档** —— 宿主同一条气泡写的就是 --dsw-specific-bubble
      （浅色 = --dsw-static-deepseek-50 = #edf3fe；深色 = --dsw-static-neutral-bluish-850）。
-     此前我们复刻时借用了 --cm-surface-2（= --dsw-alias-bg-layer-2），浅色下它 = #fff，
+     此前我们复刻时借用了 --cm-surface-2（当时 = --dsw-alias-bg-layer-2），浅色下它 = #fff，
      而页面底色 --dsw-alias-bg-base 也是 #fff ⇒ 气泡与页面同色、看起来「没有气泡」；
      深色下两者恰好同值（bluish-850）所以只在浅色暴露。
      兜底**不能**再用 bg-layer-2（浅色下它也是 #fff ⇒ 气泡照样消失，等于没兜底）：改成一档
