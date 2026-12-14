@@ -289,3 +289,28 @@ test('describeSyncV2Run：每种结论 → 各自文案键，且只有 succeeded
   const greens = cases.filter(([summary]) => describeSyncV2Run(summary, t).tone === 'ok')
   assert.deepEqual(greens.map(([summary]) => summary.kind), ['succeeded'], '只有全成功可以显示成绿色')
 })
+
+test('v2 #176：报告里的插件保留项与版本冲突随归类结果带出，空清单不回传字段', async () => {
+  const skipped = [{ name: 'dsh-config-manager', reason: 'self' }, { name: 'gone', reason: 'switch-off', ancestorVersion: '1.0.0', localVersion: '1.0.0' }]
+  const conflicts = [{ name: 'dsh-any-background', ancestorVersion: '0.5.1', localVersion: '0.5.3' }]
+  const { api } = fakeRunApi(
+    ranAnswer({ report: ranReport({ pluginRemovalSkipped: skipped, pluginRemovalConflicts: conflicts }) }),
+    { available: true, data: [taskRow('task-1')] },
+  )
+  const call = await runV2SyncAndClassify(api, [...SECTIONS])
+  assert.deepEqual(call.pluginRemovalSkipped, skipped)
+  assert.deepEqual(call.pluginRemovalConflicts, conflicts)
+  assert.deepEqual(call.summary, { kind: 'succeeded', succeeded: 1 })
+
+  const { api: emptyApi } = fakeRunApi(ranAnswer(), { available: true, data: [taskRow('task-1')] })
+  const emptyCall = await runV2SyncAndClassify(emptyApi, [...SECTIONS])
+  assert.equal('pluginRemovalSkipped' in emptyCall, false)
+  assert.equal('pluginRemovalConflicts' in emptyCall, false)
+})
+
+test('v2 #176：busy（report=null）不产生保留项字段', async () => {
+  const { api } = fakeRunApi(ranAnswer({ busy: true, report: null }))
+  const call = await runV2SyncAndClassify(api, [...SECTIONS])
+  assert.equal('pluginRemovalSkipped' in call, false)
+  assert.equal('pluginRemovalConflicts' in call, false)
+})

@@ -12,7 +12,8 @@ import type {
   SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
 } from './sync-api.ts'
 import { isWorkdirBusyError, unlandedRoundsOf } from './sync-api.ts'
-import { describeSyncV2Run, runV2SyncAndClassify } from './sync-entry.ts'
+import { describeSyncV2Run, runV2SyncAndClassify, type SyncV2RunCall } from './sync-entry.ts'
+import { buildPluginKeptView, type PluginKeptView } from '../../ui/plugin/kept-view.ts'
 import { skipReasonKey } from './history-model.ts'
 import { consumeMergeDecision } from './merge-request.ts'
 import { reportPreviewFailure } from './preview-failure.ts'
@@ -104,6 +105,8 @@ export interface SyncUiState {
   savingConfig: boolean
   busy: 'sync' | 'push' | 'pull' | 'rollback' | 'retry' | null
   pushReport: SyncPushReport | null
+  /** issue 176：Sync v2 同步/推送本轮「保留的插件（N）+ 原因」；空清单为 null（整节不渲染）。 */
+  v2PluginKept: PluginKeptView | null
   pushSectionCounts: Record<string, number>
   pushPreview: PushPreviewSlice
   pullReport: SyncPullReport | null
@@ -158,6 +161,7 @@ const initial: SyncUiState = {
   savingConfig: false,
   busy: null,
   pushReport: null,
+  v2PluginKept: null,
   pushSectionCounts: {},
   pullReport: null,
   pushPreview: { preview: null, open: false },
@@ -192,6 +196,7 @@ function initFromStore(): SyncUiState {
     busy: s.busy,
     savingConfig: s.savingConfig,
     pushReport: s.pushReport,
+    v2PluginKept: null,
     pushPreview: s.pushPreview ?? { preview: null, open: false },
     confirmSession: s.confirmSession,
     confirmDecisions: s.confirmDecisions,
@@ -347,6 +352,18 @@ export function useSyncPanelController(
     runStore.patchSyncPasswords({ token: next.token, webdavPassword: next.webdavPassword })
   }
   const patch = (p: Partial<SyncUiState>): void => commit({ ...stateRef.current, ...p })
+  /** issue 176：把 v2 一轮报告里的保留项/待确认项投影成「保留的插件」展示模型（空清单 = null）。 */
+  const applyV2PluginKept = (call: SyncV2RunCall): void => {
+    const view = buildPluginKeptView(
+      {
+        ...(call.pluginRemovalSkipped === undefined ? {} : { kept: call.pluginRemovalSkipped }),
+        ...(call.pluginRemovalConflicts === undefined ? {} : { conflicts: call.pluginRemovalConflicts }),
+      },
+      (key, params) => t(key as Parameters<typeof t>[0], params),
+    )
+    patch({ v2PluginKept: view.isEmpty ? null : view })
+  }
+  const dismissV2PluginKept = (): void => { patch({ v2PluginKept: null }) }
   const patchChannelState = (ch: SyncChannel, p: Partial<ChannelSyncState>): void => commit({
     ...stateRef.current,
     byChannel: {
@@ -872,7 +889,9 @@ export function useSyncPanelController(
           return
         }
         try {
+          patch({ v2PluginKept: null })
           const v2Call = await runV2SyncAndClassify(api, sections, { direction: 'push' })
+          applyV2PluginKept(v2Call)
           const v2Notice = describeSyncV2Run(v2Call.summary, t)
           if (v2Notice.tone === 'ok') {
             patch({ token: '', webdavPassword: '' })
@@ -1057,7 +1076,9 @@ export function useSyncPanelController(
     setSyncPhase('sync')
     try {
       await persistDecryptPassword(channel)
+      patch({ v2PluginKept: null })
       const call = await runV2SyncAndClassify(api, sections, { direction: 'pull' })
+      applyV2PluginKept(call)
       // 方案 A 平滑兼容：远端尚无 v2 清单时，自动回退到 v1 合并确认向导（有旧 v1 快照可直接拉回本机，纯空仓则引导先推送）
       if (call.summary.kind === 'remote-missing') {
         setSyncPhase(null)
@@ -1175,6 +1196,8 @@ export function useSyncPanelController(
     uiT,
     sectionName,
     chState,
+    v2PluginKept: state.v2PluginKept,
+    dismissV2PluginKept,
     baselineStaleOf,
     channelStateOf,
     patchChannelOf,

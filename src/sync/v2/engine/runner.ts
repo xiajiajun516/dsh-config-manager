@@ -22,6 +22,11 @@ import { classifyError, toTaskError } from '../coordinator/errors.ts';
 
 import type { SectionProgressEvent } from './executor.ts'
 import { scanTriggerOf, withScanTriggerAsync } from './run-trigger.ts';
+import type {
+  PluginRemovalConflictItem,
+  PluginRemovalReportItem,
+  PluginRemovalSkippedItem,
+} from '../../plugin-removal-apply.ts';
 
 /** 只依赖 `runSync` 的结构面：`port.ts` 的 `SyncV2Engine` 天然满足，测试也不必造整个端口。 */
 export interface SyncRunnerEngine {
@@ -119,6 +124,8 @@ export interface RunPendingOptions {
   readonly onTaskResult?: (task: SyncTask, result: SyncRunResult) => void;
   /** 单条 PASS 任务落地后的异步收尾钩子（写基线/墓碑等）；抛错则该任务按失败记账，绝不假装完成。 */
   readonly onTaskSuccess?: (task: SyncTask, result: SyncRunResult) => Promise<void>;
+  /** 单条任务落入失败/重试（含 verdict 非 PASS 与 buildRequest/onTaskSuccess 抛错；不含取消）时通知调用方。 */
+  readonly onTaskFailure?: (task: SyncTask, failure: NonNullable<SyncTask['error']>) => void;
   /**
    * 把「PASS 任务的完成」推迟给调用方（BUG-08）：给了这个回调就**不**立刻 `queue.complete`，
    * 由调用方在远端清单 CAS 提交成功之后再完成。清单没提交却把任务记成 done，
@@ -158,6 +165,10 @@ export interface RunPendingReport {
   readonly manifestCasAttempts?: number;
   /** BUG-21：本轮触发的降级或非致命告警提示（去重后透出，绝不静默吞掉）。 */
   readonly notices?: readonly string[];
+  /** #176 / #178：本轮插件跟随远端删除的执行结果、保留项与版本冲突。 */
+  readonly pluginRemovals?: readonly PluginRemovalReportItem[];
+  readonly pluginRemovalSkipped?: readonly PluginRemovalSkippedItem[];
+  readonly pluginRemovalConflicts?: readonly PluginRemovalConflictItem[];
 }
 
 /** 默认单轮上限。做成常量而不是散落魔数：调用方可用 `maxTasks` 覆盖。 */
@@ -265,6 +276,7 @@ export async function runPending(
     if (!settled) return false;
     if (failure.retryable) retried += 1;
     else failed += 1;
+    options.onTaskFailure?.(task, failure);
     return true;
   };
 

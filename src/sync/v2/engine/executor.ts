@@ -1,4 +1,4 @@
-﻿/**
+/**
  * `SectionExecutor` 的生产实现（D 类 MVP，WS-E）。
  *
  * 职责：把「一个分区 × 一个 provider」执行成一组**带条件**的对象写入。
@@ -18,10 +18,11 @@
  * 资格 —— 半写失败时整轮落地记录被当成「什么都没发生」。本轮不做删除语义与对象库/账本，
  * 也不做 mirror 特化。
  */
-import type { ConfigAdapter, HostContext, ImportContext, PlanItem } from '../../../core/types.ts';
-import type { Manifest, SectionId } from '../../../schema/types.ts';
+import type { ConfigAdapter, HostContext } from '../../../core/types.ts';
+import type { SectionId } from '../../../schema/types.ts';
 import { isFileSection, jsonPathOf, SECTION_IDS } from '../../../schema/section-registry.ts';
-import { createLogger } from '../../../utils/logger.ts';
+import { applyJsonSectionPayload } from './apply/json-apply.ts';
+export { applyJsonSectionPayload } from './apply/json-apply.ts';
 import type { ContentHash, DeviceId, ManifestV2, MergeConflictReason, ObjectEntry, ObjectPath, RemoteObjectRef, SyncProvider } from '../contracts.ts';
 import type { StoredConflictRecord } from '../state/conflict-store.ts';
 import type { SectionDigest } from './landed-baseline.ts';
@@ -40,7 +41,9 @@ import { osHomeDirOf, resolveFileTargetWithFs } from '../../../core/backup.ts';
 import type { FileSystemFacade } from '../../../core/types.ts';
 import { createTargetSafetyChecker } from '../../../utils/target-safety.ts';
 import { isReservedInternalRel, normalizePath } from '../../../utils/paths.ts';
-import { mergeObject } from '../core/merge.ts';
+import { createDefaultHandlerChain, mergeObject } from '../core/merge.ts';
+import { applySyncV2PluginRemovals } from './apply/plugin-policy.ts';
+import type { SyncV2PluginPolicy, SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/plugin-policy.ts';
 import { createLocalScanner } from './scan.ts';
 import type { LocalScanSectionSurface } from './scan.ts';
 import { canonicalJsonBytes, makeSectionSurfaceOf, resolveSyncV2ObjectBase } from './section-scan.ts';
@@ -134,6 +137,10 @@ export interface LocalSectionSource {
     expectedHash: ContentHash | null,
   ): Promise<void>;
   /**
+   * 写后读取本机当前规范化哈希（供 `plugins` 门控/保留场景如实判断本机是否真正收敛到目标状态）。
+   */
+  readCurrentHash?(section: SectionId, path: ObjectPath): Promise<ContentHash | null>;
+  /**
    * 条件删除本机对象（跟随远端删除时使用）。
    * `expectedHash`: 删前本机预期摘要；不符时必须抛 conflict 拒删。
    */
@@ -183,6 +190,11 @@ export interface SectionExecutorOptions {
   readonly onProgress?: (event: SectionProgressEvent) => void;
   /** BUG-21：降级/告警出口（如 `writeGuarded` 无条件写降级时的 `notice`），绝不静默丢弃。 */
   readonly onNotice?: (notice: string) => void;
+  /** #178 / #176：插件删除/安装策略与宿主上下文（缺省不触发跟随卸载）。 */
+  readonly pluginPolicy?: SyncV2PluginPolicyProvider;
+  readonly host?: HostContext;
+  /** #176：插件保留项与卸载结果汇总回调。 */
+  readonly onPluginSyncSummary?: (summary: SyncV2PluginSyncSummary) => void;
   /**
    * 对象级并发上限（缺省 `1` = 串行）。
    *
@@ -577,6 +589,31 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       const writeLocal = direction === 'push' ? undefined : assertLocalWriter(opts.local);
       const removeLocal = opts.local.removeObject?.bind(opts.local);
       const sectionEncrypted = local.manifest.sections[item.sectionId]?.encrypted === true;
+      const pluginPolicy: SyncV2PluginPolicy | undefined =
+        item.sectionId === 'plugins' && opts.pluginPolicy !== undefined ? await opts.pluginPolicy() : undefined;
+      const mergeChain = createDefaultHandlerChain(
+        pluginPolicy === undefined
+          ? undefined
+          : {
+              pluginsMergeHooks: {
+                deletePlugins: pluginPolicy.deletePlugins,
+                selfPluginName: pluginPolicy.selfPluginName,
+              },
+            },
+      );
+      const runPluginRemovalHook = async (ancestorBytes: Uint8Array, remoteBytes: Uint8Array): Promise<void> => {
+        if (item.sectionId !== 'plugins' || opts.host === undefined || pluginPolicy === undefined) return;
+        const summary = await applySyncV2PluginRemovals({
+          ancestorBytes,
+          remoteBytes,
+          host: opts.host,
+          policy: pluginPolicy,
+        });
+        for (const w of summary.warnings) opts.onNotice?.(w);
+        if (summary.removals.length > 0 || summary.skipped.length > 0 || summary.conflicts.length > 0) {
+          opts.onPluginSyncSummary?.(summary);
+        }
+      };
 
       const recordConflictAndThrow = async (
         path: ObjectPath,
@@ -853,11 +890,15 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 encrypted: sectionEncrypted,
               });
               await writeLocal!(item.sectionId, path, remoteBytes, localOk.hash);
+              await runPluginRemovalHook(beforeBytes, remoteBytes);
+              const actualLocalHash = item.sectionId === 'plugins' && opts.local.readCurrentHash !== undefined
+                ? (await opts.local.readCurrentHash(item.sectionId, path)) ?? afterHash
+                : afterHash;
               await opts.onBaseBlob?.(afterHash, remoteBytes);
               await opts.onPathConverged?.(path);
-              markLanded(path, 'pulled', afterHash, afterHash, {
+              markLanded(path, 'pulled', actualLocalHash, afterHash, {
                 path,
-                hash: afterHash,
+                hash: actualLocalHash,
                 // C6-D：尺寸取远端 listing 真值；listing 不给才退回字节长度。
                 size: remoteOk.size ?? remoteBytes.length,
                 kind: 'file',
@@ -904,7 +945,10 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
 
             const localBytes = await readLocalChecked(local, path, localOk.hash);
             const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteOk)).bytes;
-            const merged = await mergeObject({ path, base: baseBytes!, local: localBytes, remote: remoteBytes });
+            const merged = await mergeObject(
+              { path, base: baseBytes!, local: localBytes, remote: remoteBytes },
+              mergeChain,
+            );
             if (merged.outcome.kind === 'conflict' || merged.outcome.kind === 'unmergeable') {
               return await recordConflictAndThrow(
                 path,
@@ -981,6 +1025,10 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               });
               await writeLocal!(item.sectionId, path, mergedBytes, localOk.hash);
             }
+            await runPluginRemovalHook(baseBytes!, remoteBytes);
+            const actualMergedLocalHash = item.sectionId === 'plugins' && opts.local.readCurrentHash !== undefined
+              ? (await opts.local.readCurrentHash(item.sectionId, path)) ?? mergedHash
+              : mergedHash;
             if (direction === 'bidirectional' && mergedHash !== remoteInfo.hash) {
               surfaceGuardNotice(await writeGuarded(provider, key, mergedBytes, writeExpectationFor(remoteOk, remoteInfo)));
             }
@@ -991,9 +1039,9 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             markLanded(
               path,
               'merged',
-              mergedHash,
+              actualMergedLocalHash,
               direction === 'bidirectional' ? mergedHash : remoteInfo.hash,
-              { path, hash: mergedHash, size: mergedBytes.length, kind: 'file' },
+              { path, hash: actualMergedLocalHash, size: mergedBytes.length, kind: 'file' },
             );
             done += 1;
             report(`\u2713 ${path}`);
@@ -1039,6 +1087,8 @@ export interface AdapterSectionSourceOptions {
    * 缺省 `false` 会让 `manifest.sections[id].encrypted` 说假话，撤销账本按「明文分区」记账。
    */
   readonly encrypted?: boolean;
+  /** #178：插件安装/删除策略提供器（写入 `plugins` JSON 分区时检查 `installPlugins` 门控）。 */
+  readonly pluginPolicy?: SyncV2PluginPolicyProvider;
 }
 
 function assertSafeRelativePath(path: ObjectPath): void {
@@ -1057,149 +1107,6 @@ function assertSafeRelativePath(path: ObjectPath): void {
   }
 }
 
-function buildJsonImportContext(host: HostContext, section: SectionId, data: unknown): ImportContext {
-  const sectionsRecord = Object.fromEntries(
-    SECTION_IDS.map((id) => [id, id === section]),
-  ) as Record<SectionId, boolean>;
-  const platform: Manifest['source']['platform'] =
-    host.platform === 'win32' || host.platform === 'darwin' || host.platform === 'linux'
-      ? host.platform
-      : 'linux';
-  const manifest: Manifest = {
-    schemaVersion: 1,
-    exporter: { name: 'dsh-config-manager', version: '2.0.0' },
-    source: { dshVersion: host.dshVersion ?? '0.0.0', platform, arch: process.arch },
-    exportedAt: new Date().toISOString(),
-    sourceHome: host.homeDir,
-    sections: sectionsRecord,
-    security: { containsSecrets: false, encrypted: false, encryption: null },
-  };
-  return {
-    manifest,
-    targetPlatform: host.platform,
-    target: host,
-    sections: new Map<SectionId, unknown>([[section, data]]),
-    pathMappings: [],
-    resolutions: {},
-    secretInputs: {},
-    log: createLogger({ level: 'error' }),
-    msg: (key: string) => key,
-  };
-}
-
-export async function applyJsonSectionPayload(
-  adapter: ConfigAdapter<unknown>,
-  host: HostContext,
-  section: SectionId,
-  body: Uint8Array,
-  expectedHash: ContentHash | null,
-): Promise<void> {
-  // 写前条件复核：重新导出本机该分区，验证 hash 与 expectedHash 一致
-  const currentExported = await adapter.export(host, { includeSecrets: false });
-  const currentHash = currentExported.data === undefined ? null : hashBytes(canonicalJsonBytes(currentExported.data));
-  if (expectedHash !== currentHash) {
-    throw providerConflict('local', jsonPathOf(section) ?? section, `local section ${section} changed before write`);
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(body));
-  } catch (error) {
-    throw new SyncTransportError(`invalid JSON payload for ${section}: ${error instanceof Error ? error.message : String(error)}`, {
-      kind: 'protocol',
-      retryable: false,
-      code: 'invalid-json-payload',
-    });
-  }
-
-  const validation = await adapter.validate(parsed);
-  if (!validation.valid) {
-    const details = validation.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ');
-    throw new SyncTransportError(`validation failed for ${section}: ${details}`, {
-      kind: 'protocol',
-      retryable: false,
-      code: 'json-validation-failed',
-    });
-  }
-
-  const importCtx = buildJsonImportContext(host, section, parsed);
-  const items: PlanItem[] = await adapter.analyzeImport(parsed, importCtx);
-  const errorItems = items.filter((planItem) => planItem.kind === 'Error');
-  if (errorItems.length > 0) {
-    const details = errorItems.map((entry) => `${entry.id}: ${entry.description}`).join('; ');
-    throw new SyncTransportError(`plan errors for ${section}: ${details}`, {
-      kind: 'protocol',
-      retryable: false,
-      code: 'json-plan-error',
-    });
-  }
-
-  const appliedIds = new Set<string>();
-  const rollbackApplied = async (): Promise<void> => {
-    if (appliedIds.size === 0 || currentExported.data === undefined) return;
-    try {
-      const rollbackCtx = buildJsonImportContext(host, section, currentExported.data);
-      const rollbackItems = await adapter.analyzeImport(currentExported.data, rollbackCtx);
-      for (const rbItem of rollbackItems) {
-        if (!appliedIds.has(rbItem.id)) continue;
-        if (rbItem.kind === 'Skip' || rbItem.kind === 'Error' || rbItem.kind === 'MissingDependency') continue;
-        if (rbItem.kind === 'Conflict') rollbackCtx.resolutions[rbItem.id] = 'useImported';
-        await adapter.applyItem(rbItem, rollbackCtx).catch((rbErr) => {
-          host.log.warn(`sync-v2 json rollback applyItem failed (${section}/${rbItem.id}): ${rbErr instanceof Error ? rbErr.message : String(rbErr)}`);
-        });
-      }
-      if (adapter.finalizeApply !== undefined) {
-        await adapter.finalizeApply(rollbackCtx).catch((rbErr) => {
-          host.log.warn(`sync-v2 json rollback finalizeApply failed (${section}): ${rbErr instanceof Error ? rbErr.message : String(rbErr)}`);
-        });
-      }
-    } catch (rbErr) {
-      host.log.warn(`sync-v2 json rollback failed (${section}): ${rbErr instanceof Error ? rbErr.message : String(rbErr)}`);
-    }
-  };
-
-  try {
-    for (const planItem of items) {
-      if (planItem.kind === 'Skip' || planItem.kind === 'MissingDependency') continue;
-      if (planItem.kind === 'Conflict') {
-        importCtx.resolutions[planItem.id] = 'useImported';
-      }
-      const result = await adapter.applyItem(planItem, importCtx);
-      if (!result.ok) {
-        throw new SyncTransportError(`applyItem failed for ${section}/${planItem.id}: ${result.message ?? 'unknown'}`, {
-          kind: 'protocol',
-          retryable: false,
-          code: 'local-apply-failed',
-        });
-      }
-      appliedIds.add(planItem.id);
-      if (result.warning === true) {
-        importCtx.log.warn(`sync-v2 json apply warning (${section}/${planItem.id}): ${result.message ?? 'warning'}`);
-      }
-    }
-    if (adapter.finalizeApply !== undefined) {
-      const finalized = await adapter.finalizeApply(importCtx);
-      const failed = finalized.find((entry) => !entry.ok);
-      if (failed !== undefined) {
-        throw new SyncTransportError(`finalizeApply failed for ${section}: ${failed.message ?? 'unknown'}`, {
-          kind: 'protocol',
-          retryable: false,
-          code: 'local-finalize-failed',
-        });
-      }
-    }
-  } catch (error) {
-    await rollbackApplied();
-    throw error;
-  }
-}
-
-/**
- * 生产用本机侧：分区面来自 v1 适配器（`makeSectionSurfaceOf`），清单口径来自 `scan.ts`。
- *
- * 字节只 export 一次并缓存：同一次 scan 里 `listRelPaths` 与 `readBytes` 问的是同一份数据，
- * 二次 export 会让「hash 用 A 份、写入用 B 份」——那正是 R-02 要灭的错位。
- */
 /* ------------------------------------------------------------ BUG-17：本机落盘目标的围栏 */
 
 /**
@@ -1349,6 +1256,14 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
       };
     },
 
+    async readCurrentHash(section: SectionId, _path: ObjectPath): Promise<ContentHash | null> {
+      if (isFileSection(section) || jsonPathOf(section) === null) return null;
+      const adapter = adapterById.get(section);
+      if (adapter === undefined) return null;
+      const exported = await adapter.export(options.host, { includeSecrets: false });
+      return exported.data === undefined ? null : hashBytes(canonicalJsonBytes(exported.data));
+    },
+
     async writeObject(
       section: SectionId,
       path: ObjectPath,
@@ -1361,7 +1276,17 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
         if (adapter === undefined) {
           throw unsupportedCapability('local', 'write', `no adapter registered for json section: ${section}`);
         }
-        await applyJsonSectionPayload(adapter, options.host, section, body, expectedHash);
+        const policy = section === 'plugins' && options.pluginPolicy !== undefined
+          ? await options.pluginPolicy()
+          : undefined;
+        await applyJsonSectionPayload(
+          adapter,
+          options.host,
+          section,
+          body,
+          expectedHash,
+          policy === undefined ? undefined : { installPlugins: policy.installPlugins },
+        );
         return;
       }
 

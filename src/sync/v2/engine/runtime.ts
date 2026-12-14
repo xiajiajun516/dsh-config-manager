@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 宿主运行时工厂（D3）：把 D1（executor + groups）与 D2（生产者/消费者）装成**一个对象**，
  * 让 `src/index.ts` 只需一行调用就能「入队 → 消费 → 任务状态变化」。
  *
@@ -66,6 +66,14 @@ import type { SyncV2Engine } from './port.ts'
 import { directionOfTask, enqueueSyncTask, runPending, sectionOfTask, triggerOfTask } from './runner.ts'
 import type { RunPendingReport } from './runner.ts'
 import type { PersistentTaskQueue } from '../state/task-queue.ts'
+import { createV2UnlandedStore } from '../state/unlanded-store.ts'
+import type { V2SectionLandingOutcome } from '../state/unlanded-store.ts'
+import type {
+  PluginRemovalConflictItem,
+  PluginRemovalReportItem,
+  PluginRemovalSkippedItem,
+} from '../../plugin-removal-apply.ts'
+import type { SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/plugin-policy.ts'
 import type { SyncV2HostDiffOptions } from './host-diff.ts'
 import type { LocalBaselineAdvanceInput, RemoteManifestBuildInput } from './landed-baseline.ts'
 
@@ -95,6 +103,8 @@ export interface SyncV2RuntimeOptions {
   readonly local?: LocalSectionSource
   /** 可选实时进度回调（供宿主 `RunRegistry` 同步刷新「运行中」页面进度条与日志）。 */
   readonly onProgress?: (event: SectionProgressEvent) => void
+  /** #178 / #176：插件删除/安装策略提供器（缺省不执行跟随卸载与安装门控）。 */
+  readonly pluginPolicy?: SyncV2PluginPolicyProvider
 }
 
 /** 一次同步意图（通道由运行时决定，调用方只说「哪些分区」）。 */
@@ -306,10 +316,16 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   const baselineWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-baseline-write')
   const ledgerWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-ledger-write')
   const conflictWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-conflict-write')
+  const unlandedWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-unlanded-write')
   const store: BaselineStore = createBaselineStore({
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(baselineWriteLock === undefined ? {} : { writeLock: baselineWriteLock }),
+  })
+  const unlandedStore = createV2UnlandedStore({
+    syncDir: options.syncDir,
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(unlandedWriteLock === undefined ? {} : { writeLock: unlandedWriteLock }),
   })
   const local =
     options.local ??
@@ -318,6 +334,7 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       host: options.host,
       ...(options.scope === undefined ? {} : { scope: options.scope }),
       ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.pluginPolicy === undefined ? {} : { pluginPolicy: options.pluginPolicy }),
       // BUG-12：通道加密态必须进分区扫描，否则 `manifest.sections[id].encrypted` 说假话
       // （撤销账本 `activeLocalChange` 的 `event.encrypted` 正是从分区摘要取的）。
       encrypted,
@@ -326,6 +343,7 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   let activeProgress: ((event: SectionProgressEvent) => void) | undefined
   let activeLocalChange: ((event: LocalObjectChangeEvent) => Promise<void>) | undefined
   let activeNotices: Set<string> | undefined
+  let activePluginSummary: ((summary: SyncV2PluginSyncSummary) => void) | undefined
   const localReaders = createSyncV2LocalReaders({
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -375,6 +393,9 @@ const groups = makeSyncV2Groups({
       options.onProgress?.(event)
     },
     onNotice: (notice) => activeNotices?.add(notice),
+    host: options.host,
+    ...(options.pluginPolicy === undefined ? {} : { pluginPolicy: options.pluginPolicy }),
+    onPluginSyncSummary: (summary) => activePluginSummary?.(summary),
     // BUG-04：删除判定的事实来源只能是「执行前捕获的已提交远端清单」（DD-05）。
     // 用 getter 而不是值：组/执行器在装配期就建好，而事实是**每轮**才有的。
     remoteTombstones: () => activeRemoteTombstones,
@@ -530,7 +551,19 @@ const groups = makeSyncV2Groups({
       const pendingByGroup = new Map<string, PendingGroup>()
       const lastRemoteByTask = new Map<string, OrchestratorObservation>()
       const runNotices = new Set<string>()
+      const pluginRemovals: PluginRemovalReportItem[] = []
+      const pluginRemovalSkipped: PluginRemovalSkippedItem[] = []
+      const pluginRemovalConflicts: PluginRemovalConflictItem[] = []
+      const recordedTaskOutcome = new Set<string>()
+      const deferredLandedSections: SectionId[] = []
+      const deferredUnlandedSections: SectionId[] = []
+      const roundUnlandedOutcomes: V2SectionLandingOutcome[] = []
       activeNotices = runNotices
+      activePluginSummary = (summary) => {
+        pluginRemovals.push(...summary.removals)
+        pluginRemovalSkipped.push(...summary.skipped)
+        pluginRemovalConflicts.push(...summary.conflicts)
+      }
       let sawPullRemoteMissing = false
       let sawAnyNonPullOrRemoteOk = false
       // P2-01 / BUG-10：按单条任务（单分区）隔离撤销账本 txId。
@@ -671,6 +704,21 @@ const groups = makeSyncV2Groups({
       try {
         const report = await runPending(queue, engine, {
           deferCompletion: (taskId) => deferredTaskIds.push(taskId),
+          onTaskResult: (task, result) => {
+            if (result.verdict === 'PASS' && result.baselineComplete) return
+            if (result.verdict === 'CANCELLED' || runOptions.signal?.aborted === true) return
+            const sid = sectionOfTask(task)
+            if (sid === null || recordedTaskOutcome.has(task.id)) return
+            recordedTaskOutcome.add(task.id)
+            roundUnlandedOutcomes.push({ sectionId: sid, landed: false })
+          },
+          onTaskFailure: (task) => {
+            if (runOptions.signal?.aborted === true) return
+            const sid = sectionOfTask(task)
+            if (sid === null || recordedTaskOutcome.has(task.id)) return
+            recordedTaskOutcome.add(task.id)
+            roundUnlandedOutcomes.push({ sectionId: sid, landed: false })
+          },
           buildRequest: async (task) => {
             await commitTaskLedger()
             const req = await buildRequest(task)
@@ -697,6 +745,9 @@ const groups = makeSyncV2Groups({
             const current = existingGroup?.localManifest ?? (await store.read(task.groupId))
             // C3：执行器没上报落地记录 = 协议错误，绝不当成「本轮零落地」。
             const landed = requireLandedObjects(result, task.id)
+            const sectionConverged = landed.every((rec) => rec.action === 'skipped' || rec.localHash === rec.remoteHash)
+            if (sectionConverged) deferredLandedSections.push(sectionId)
+            else deferredUnlandedSections.push(sectionId)
             // 对象循环已到 100%，接下来要重扫本分区算摘要与基线；先切 verifying，避免界面卡在 100%。
             await queue.reportProgress(task.id, { phase: 'verifying' }).catch(() => undefined)
             const computed = await computeNextBaseline(
@@ -751,17 +802,33 @@ const groups = makeSyncV2Groups({
         for (const [targetGroupId, entry] of pendingByGroup.entries()) {
           await store.write(targetGroupId, entry.localManifest)
         }
+        for (const sid of deferredLandedSections) {
+          roundUnlandedOutcomes.push({ sectionId: sid, landed: true })
+        }
+        for (const sid of deferredUnlandedSections) {
+          roundUnlandedOutcomes.push({ sectionId: sid, landed: false })
+        }
         const withAttempts = casAttempts > 1 ? { manifestCasAttempts: casAttempts } : {}
         const withNotices = runNotices.size > 0 ? { notices: [...runNotices] } : {}
+        const withPluginReport = {
+          ...(pluginRemovals.length > 0 ? { pluginRemovals } : {}),
+          ...(pluginRemovalSkipped.length > 0 ? { pluginRemovalSkipped } : {}),
+          ...(pluginRemovalConflicts.length > 0 ? { pluginRemovalConflicts } : {}),
+        }
         // 清单已提交成功，才把本轮 PASS 的任务落 done（BUG-08 的提交闭环）。
         for (const taskId of deferredTaskIds) {
           await queue.complete(taskId)
         }
         if (sawPullRemoteMissing && !sawAnyNonPullOrRemoteOk && report.failed === 0 && report.retried === 0) {
-          return { ...report, remoteMissing: true, ...withAttempts, ...withNotices }
+          return { ...report, remoteMissing: true, ...withAttempts, ...withNotices, ...withPluginReport }
         }
-        return { ...report, ...withAttempts, ...withNotices }
+        return { ...report, ...withAttempts, ...withNotices, ...withPluginReport }
       } catch (error) {
+        if (runOptions.signal?.aborted !== true) {
+          for (const sid of [...deferredLandedSections, ...deferredUnlandedSections]) {
+            roundUnlandedOutcomes.push({ sectionId: sid, landed: false })
+          }
+        }
         await stack.batch?.abortBatch().catch(() => undefined)
         // 收尾失败（含 CAS 三次仍冲突）：这些任务绝不能留在 claimed 态，也不能记成成功。
         for (const taskId of deferredTaskIds) {
@@ -772,8 +839,12 @@ const groups = makeSyncV2Groups({
         await stack.batch?.abortBatch().catch(() => undefined)
         activeLocalChange = undefined
         activeNotices = undefined
+        activePluginSummary = undefined
         // BUG-10：最后一条任务若失败或被取消且已改写本机，必须在 finally 落 `.done`。
         await commitTaskLedger()
+        if (roundUnlandedOutcomes.length > 0 && runOptions.signal?.aborted !== true) {
+          await unlandedStore.recordRound(roundUnlandedOutcomes).catch(() => undefined)
+        }
         // 墓碑事实只在「本轮执行前那份观测」有效：留着会被下一轮误当成当前远端。
         activeRemoteTombstones = undefined
         if (options.gitWorkdir !== undefined) invalidateV2WorkdirInspectCache(options.gitWorkdir)

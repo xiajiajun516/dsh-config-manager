@@ -51,6 +51,7 @@ import { getSyncV2Queue } from './queue-registry.ts'
 export { makeHostRestoreVersion } from './host-restore.ts'
 export type { HostRestore, HostRestoreFs, HostRestoreOptions } from './host-restore.ts'
 export { makeHostV2AutosyncRunner } from '../coordinator/host-autosync.ts'
+export { makeHostPluginPolicy } from './apply/plugin-policy.ts'
 import type { SyncV2RestoreResult, SyncV2UndoTxSummary } from '../view-types.ts'
 
 const engines = new Map<string, SyncV2Engine>()

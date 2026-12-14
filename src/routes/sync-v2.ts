@@ -222,6 +222,25 @@ export interface SyncV2RunReportView {
   readonly stopped: 'idle' | 'limit' | 'aborted'
   readonly remoteMissing?: boolean
   readonly notices?: readonly string[]
+  /** issue #176 / #178：本轮跟随远端删除插件的执行结果、保留项与版本冲突（缺省 = 不适用）。 */
+  readonly pluginRemovals?: readonly {
+    readonly name: string
+    readonly version: string
+    readonly reinstallTarget: string
+    readonly ok: boolean
+    readonly message?: string
+  }[]
+  readonly pluginRemovalSkipped?: readonly {
+    readonly name: string
+    readonly reason: string
+    readonly ancestorVersion?: string
+    readonly localVersion?: string
+  }[]
+  readonly pluginRemovalConflicts?: readonly {
+    readonly name: string
+    readonly ancestorVersion: string
+    readonly localVersion: string
+  }[]
 }
 
 /**

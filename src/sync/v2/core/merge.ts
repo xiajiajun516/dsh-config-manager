@@ -20,6 +20,8 @@ import { createYamlHandler } from './handlers/structured-text.ts';
 import { createTextHandler } from './handlers/text.ts';
 import { createBinaryHandler } from './handlers/binary.ts';
 import { createUnknownHandler } from './handlers/unknown.ts';
+import { createPluginsJsonHandler, createWorkspacesJsonHandler } from './handlers/section-json.ts';
+import type { GranularMergeHooks } from '../../workspace-merge.ts';
 
 export type { ConflictDetail, MergeConflictBundle } from './handlers/conflict.ts';
 export { hashBytes } from './handlers/conflict.ts';
@@ -72,8 +74,12 @@ function bytesEqualLoose(a: Uint8Array | undefined, b: Uint8Array | undefined): 
  * `unknown-safe` 必须最后（它无条件 claim）。`unmergeable` 不再往下落——
  * "解析失败"是终点结论，不是"换个 handler 再试"。
  */
-export function createDefaultHandlerChain(): MergeHandler[] {
+export function createDefaultHandlerChain(options?: {
+  readonly pluginsMergeHooks?: GranularMergeHooks;
+}): MergeHandler[] {
   return [
+    createWorkspacesJsonHandler(),
+    createPluginsJsonHandler(options?.pluginsMergeHooks),
     createJsonFieldsHandler(),
     createYamlHandler(),
     createTextHandler(),

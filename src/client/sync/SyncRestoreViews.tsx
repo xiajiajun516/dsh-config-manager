@@ -216,6 +216,9 @@ export interface PluginKeptSectionProps {
   view: PluginKeptView
   /** 复制回执（`CopyButton` 的 toast 文案）所在的 locale 命名空间。 */
   copyT: TranslateNS<'config-manager'>
+  /** 可选：独立结果卡（Sync v2 同步结果）标题行右侧的关闭入口。 */
+  onDismiss?: () => void
+  dismissLabel?: string
 }
 
 /**
@@ -230,13 +233,16 @@ export interface PluginKeptSectionProps {
  * `data-plugin-kept` 是给面板侧测试与真机验收用的锚点（与 `data-sync-notice` 同一手法）：
  * 有这个属性 = 本节确实上屏了。
  */
-export function PluginKeptSection({ view, copyT }: PluginKeptSectionProps) {
+export function PluginKeptSection({ view, copyT, onDismiss, dismissLabel }: PluginKeptSectionProps) {
   if (view.isEmpty) return null
   return (
     <div data-plugin-kept="section">
       <div className={css.statRow}>
         <span className={css.fieldLabel}>{view.title}</span>
         <CopyButton text={view.copyText} label={view.copyLabel} t={copyT} />
+        {onDismiss !== undefined && dismissLabel !== undefined && (
+          <Button variant="ghost" onClick={onDismiss}>{dismissLabel}</Button>
+        )}
       </div>
       <ul className={css.reportList}>
         {view.rows.map((row) => (

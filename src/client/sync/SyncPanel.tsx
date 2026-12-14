@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { Banner } from '../common/primitives/ui.tsx'
+import { Banner, Card } from '../common/primitives/ui.tsx'
 import { redact } from '../../security/redaction.ts'
 import type { SyncApi } from './sync-api.ts'
 import { syncStatusNotices, workdirWaitActive } from './sync-api.ts'
@@ -20,6 +20,7 @@ import { SyncPageTop } from './SyncPageTop.tsx'
 import { SyncConflictResolveCard } from './v2/SyncConflictResolveCard.tsx'
 import { SyncRecentUndoCard } from './v2/SyncRecentUndoCard.tsx'
 import { SyncDialogsHost } from './SyncDialogsHost.tsx'
+import { PluginKeptSection } from './SyncRestoreViews.tsx'
 import { formOfSyncUiState, useSyncPanelController, type PushPreviewSlice } from './use-sync-panel-controller.ts'
 import css from '../config-manager.module.css'
 
@@ -41,6 +42,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
     remoteReadyOf, setDiffOpen, setRestoreOpen,
     isChannelExpanded, toggleChannelExpanded, channelContentId,
     pageTop, liveProgress, channelSkeleton, baselineStaleOf,
+    v2PluginKept, dismissV2PluginKept,
   } = ctrl
 
   const renderChannelCard = (channel: SyncChannel): ReactNode => {
@@ -152,6 +154,18 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         {renderChannelCard('gist')}
         <AddChannelCard t={t} channels={SYNC_CHANNEL_ORDER.filter((c) => !remoteReadyOf(c))} onPick={openChannelDialogFor} />
       </SyncChannelSection>
+
+      {/* issue 176：Sync v2 同步/推送结果里的「保留的插件（N）+ 原因」（空清单整节不渲染） */}
+      {v2PluginKept !== null && (
+        <Card>
+          <PluginKeptSection
+            view={v2PluginKept}
+            copyT={cmT}
+            onDismiss={dismissV2PluginKept}
+            dismissLabel={t('common.close')}
+          />
+        </Card>
+      )}
 
       <SyncConflictResolveCard
         api={api}

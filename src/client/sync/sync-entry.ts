@@ -7,7 +7,14 @@
  * 是最需要单测的地方，而组件层在本仓库没有测试框架（见 AGENTS.md）。
  */
 import { decideSyncEntry, hasMergeBaseline } from './merge-view.ts'
-import type { MergePreviewResponse, SyncApi, SyncPushPayload, SyncV2RunResponse } from './sync-api.ts'
+import type {
+  MergePreviewResponse,
+  SyncApi,
+  SyncPushPayload,
+  SyncV2PluginRemovalConflict,
+  SyncV2PluginRemovalSkipped,
+  SyncV2RunResponse,
+} from './sync-api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
 import { unavailableReasonKey } from './v2/v2-labels.ts'
@@ -148,6 +155,10 @@ export function summarizeSyncV2Run(signal: SyncV2RunSignal): SyncV2RunSummary {
 export interface SyncV2RunCall {
   readonly summary: SyncV2RunSummary
   readonly enqueued: readonly string[]
+  /** issue #176：本轮保留的插件与原因（缺省 = 本轮没有任何保留项可展示）。 */
+  readonly pluginRemovalSkipped?: readonly SyncV2PluginRemovalSkipped[]
+  /** issue #176：远端已删、本机改过版本而保留的插件（版本方向证据）。 */
+  readonly pluginRemovalConflicts?: readonly SyncV2PluginRemovalConflict[]
 }
 
 /**
@@ -200,6 +211,9 @@ export async function runV2SyncAndClassify(
   const data = answer.data
   const enqueued = data.enqueued
   const taskErrorKinds = data.busy || data.report === null ? undefined : await errorKindsOf(api, enqueued)
+  const report = data.busy ? null : data.report
+  const skipped = report?.pluginRemovalSkipped
+  const conflicts = report?.pluginRemovalConflicts
   return {
     summary: summarizeSyncV2Run({
       available: true,
@@ -207,6 +221,8 @@ export async function runV2SyncAndClassify(
       ...(taskErrorKinds === undefined ? {} : { taskErrorKinds }),
     }),
     enqueued,
+    ...(skipped !== undefined && skipped.length > 0 ? { pluginRemovalSkipped: skipped } : {}),
+    ...(conflicts !== undefined && conflicts.length > 0 ? { pluginRemovalConflicts: conflicts } : {}),
   }
 }
 

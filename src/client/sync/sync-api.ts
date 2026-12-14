@@ -1460,6 +1460,29 @@ function syncV2Answer<R>(
  * 只声明界面要用来判断「这一轮到底怎么了」的五个计数/终态，不把引擎内部结构搬进客户端：
  * `failed` 与 `retried` 的区别是「落终态」还是「排队等退避」，用户看到的处置完全不同。
  */
+export interface SyncV2PluginRemovalReport {
+  readonly name: string
+  readonly version: string
+  readonly reinstallTarget: string
+  readonly ok: boolean
+  readonly message?: string
+}
+
+/** issue #176：本轮保留的插件与原因（与 v1 `ApplyItemsResponse.pluginRemovalSkipped` 同形）。 */
+export interface SyncV2PluginRemovalSkipped {
+  readonly name: string
+  readonly reason: string
+  readonly ancestorVersion?: string
+  readonly localVersion?: string
+}
+
+/** issue #176：远端已删、本机改过版本 ⇒ 待人工确认的插件。 */
+export interface SyncV2PluginRemovalConflict {
+  readonly name: string
+  readonly ancestorVersion: string
+  readonly localVersion: string
+}
+
 export interface SyncV2RunReport {
   readonly claimed: number
   readonly succeeded: number
@@ -1467,6 +1490,10 @@ export interface SyncV2RunReport {
   readonly retried: number
   readonly stopped: 'idle' | 'limit' | 'aborted'
   readonly remoteMissing?: boolean
+  /** issue #176 / #178：v2 同步轮里跟随远端删除插件的执行结果、保留项与版本冲突。 */
+  readonly pluginRemovals?: readonly SyncV2PluginRemovalReport[]
+  readonly pluginRemovalSkipped?: readonly SyncV2PluginRemovalSkipped[]
+  readonly pluginRemovalConflicts?: readonly SyncV2PluginRemovalConflict[]
 }
 
 /**

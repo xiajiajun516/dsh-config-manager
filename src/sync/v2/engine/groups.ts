@@ -7,10 +7,12 @@
  * 为什么按 groupId 缓存实例：`runSync` 靠 `runKey` 做在飞去重，组实例若每次新建，
  * 「同一组的两轮」会拿到两个互不知情的执行器，暂停/取消作用不到正在跑的那一轮。
  */
+import type { HostContext } from '../../../core/types.ts'
 import type { ContentHash, ManifestV2, ObjectPath, SyncProvider } from '../contracts.ts'
 import { createSyncGroup, type SyncGroup } from '../coordinator/sync-group.ts'
 import type { GroupMode } from '../coordinator/types.ts'
 import type { StoredConflictRecord } from '../state/conflict-store.ts'
+import type { SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/plugin-policy.ts'
 import {
   configuredObjectConcurrency,
   createSectionExecutor,
@@ -43,6 +45,11 @@ export interface SyncV2GroupsOptions {
   readonly onProgress?: (event: SectionProgressEvent) => void
   /** BUG-21：降级/告警出口（如条件写降级为单写者复核时的 notice）。 */
   readonly onNotice?: (notice: string) => void
+  /** #178 / #176：插件删除/安装策略与宿主上下文。 */
+  readonly pluginPolicy?: SyncV2PluginPolicyProvider
+  readonly host?: HostContext
+  /** #176：插件保留项与卸载结果汇总回调。 */
+  readonly onPluginSyncSummary?: (summary: SyncV2PluginSyncSummary) => void
   /**
    * BUG-04：**执行前**捕获的远端墓碑事实（删除判定的唯一事实来源）。
    *
@@ -75,6 +82,9 @@ export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string
     ...(options.onPathConverged === undefined ? {} : { onPathConverged: options.onPathConverged }),
     ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
     ...(options.onNotice === undefined ? {} : { onNotice: options.onNotice }),
+    ...(options.pluginPolicy === undefined ? {} : { pluginPolicy: options.pluginPolicy }),
+    ...(options.host === undefined ? {} : { host: options.host }),
+    ...(options.onPluginSyncSummary === undefined ? {} : { onPluginSyncSummary: options.onPluginSyncSummary }),
     // BUG-04：执行器只认一份静态形状，而事实是每轮的 ⇒ 用 getter 转发，
     // 每次读取都取当前那一轮的值（`facts === undefined` 时读取方按「无事实」保守拒绝）。
     ...(options.remoteTombstones === undefined

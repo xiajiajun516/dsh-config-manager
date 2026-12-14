@@ -43,6 +43,7 @@ import { GIST_PROVIDER, cloudSecretRef, isS3CompatProvider, isWebDavConfig, norm
 import { DEFAULT_AUTOSYNC_AUTO_APPLY_TIER, DEFAULT_AUTOSYNC_CONFLICT_POLICY, DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS, lastRunFailureMessage, readAllAutosyncConfigs, readAutosyncConfig } from '../sync/autosync-config.ts'
 import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, AutosyncRunStatus } from '../sync/autosync-config.ts'
 import { SYNC_CHANNELS } from '../sync/sync-config.ts'
+import { readV2UnlandedLedger } from '../sync/v2/state/unlanded-store.ts'
 import { normalizeSessionsInclude } from '../sync/sync-selection.ts'
 import { loadSyncState } from '../sync/sync-state.ts'
 import { isSameOrChild } from '../utils/paths.ts'
@@ -550,7 +551,7 @@ export function isAutosyncInterval(v: unknown): v is AutosyncInterval {
  * 回落空表等于把「说不准」报成「新鲜」——正是 #178 要消灭的谎报。同一个文件只读一次，
  * 与 `unlandedSections` 一起取（两件事实必须来自同一份盘面快照，否则交集会自相矛盾）。
  */
-async function readUnlandedLedger(dir: string): Promise<{
+async function readV1UnlandedLedger(dir: string): Promise<{
   sections: SectionId[]
   rounds: Partial<Record<SectionId, number>> | undefined
 }> {
@@ -562,6 +563,21 @@ async function readUnlandedLedger(dir: string): Promise<{
   }
 }
 
+async function readUnlandedLedger(dir: string, channel?: SyncTransportType): Promise<{
+  sections: SectionId[]
+  rounds: Partial<Record<SectionId, number>> | undefined
+}> {
+  if (channel === 'gist') return await readV1UnlandedLedger(dir)
+  const v2 = await readV2UnlandedLedger(dir)
+  if (v2.kind === 'ok') {
+    return { sections: [...v2.snapshot.unlandedSections], rounds: { ...v2.snapshot.unlandedRounds } }
+  }
+  if (v2.kind === 'corrupt') {
+    return { sections: [], rounds: undefined }
+  }
+  return await readV1UnlandedLedger(dir)
+}
+
 /** 自动同步状态响应（GET /sync/autosync 与 POST 回填；读盘计算 elapsedMs）。 */
 export async function buildAutosyncStatus(dir: string, channel: SyncTransportType): Promise<AutosyncStatusResponse> {
   const cfg = await readAutosyncConfig(dir, channel)
@@ -570,7 +586,7 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
     : Math.max(0, Date.now() - Date.parse(cfg.lastRunAt))
   // issue #105：只有本轮真的失败才回传错误原文（success/skipped/partial 不得带上一轮的旧错误）
   const failureMessage = lastRunFailureMessage(cfg)
-  const unlanded = await readUnlandedLedger(dir)
+  const unlanded = await readUnlandedLedger(dir, channel)
   return {
     enabled: cfg.enabled,
     interval: cfg.interval,
@@ -603,10 +619,17 @@ export async function buildAutosyncStatus(dir: string, channel: SyncTransportTyp
 /** 全部通道的自动同步状态（status 路由一次返回；UI 按当前 tab 取对应通道）。 */
 export async function buildAutosyncStatusByChannel(dir: string): Promise<Record<SyncTransportType, AutosyncStatusResponse>> {
   const all = await readAllAutosyncConfigs(dir)
-  // 未落地分区与通道无关（同一份 sync-state.json）→ 整个响应只读一次（清单与轮数同一快照）
-  const unlanded = await readUnlandedLedger(dir)
+  // 非 Gist 通道优先读 Sync v2 台账（缺席回退 v1 `sync-state.json`），Gist 保持 v1 口径
+  const v1Unlanded = await readV1UnlandedLedger(dir)
+  const v2Read = await readV2UnlandedLedger(dir)
+  const nonGistUnlanded = v2Read.kind === 'ok'
+    ? { sections: [...v2Read.snapshot.unlandedSections], rounds: { ...v2Read.snapshot.unlandedRounds } }
+    : v2Read.kind === 'corrupt'
+      ? { sections: [], rounds: undefined }
+      : v1Unlanded
   const build = async (channel: SyncTransportType): Promise<AutosyncStatusResponse> => {
     const cfg = all[channel]
+    const unlanded = channel === 'gist' ? v1Unlanded : nonGistUnlanded
     const elapsedMs = cfg.lastRunAt === undefined || cfg.lastRunAt === ''
       ? -1
       : Math.max(0, Date.now() - Date.parse(cfg.lastRunAt))

@@ -59,7 +59,7 @@ import { installHostRequestTrust } from './routes/request-trust.ts'
 import type { RouteEnvInferred, SelectionView } from './routes/context.ts'
 export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'
-import { makeSyncV2Engine, makeSectionScanLocal, makeScanScope, makeHostRestoreVersion, makeLazySyncV2Groups, createSyncV2RunHost, makeHostV2AutosyncRunner } from './sync/v2/engine/assemble.ts'
+import { makeSyncV2Engine, makeSectionScanLocal, makeScanScope, makeHostRestoreVersion, makeLazySyncV2Groups, createSyncV2RunHost, makeHostV2AutosyncRunner, makeHostPluginPolicy } from './sync/v2/engine/assemble.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
 import { Exporter, FileSnapshotStore, Importer, verifySnapshot } from './core/index.ts'
 import { DshProfileLauncher, DshProfileManager, DshProfileRuntimeRegistry } from './profiles/index.ts'
@@ -1345,9 +1345,11 @@ function makeRoutes(deps: RoutesDeps): {
   /** 一键同步差异确认会话存储（进程内存；/sync/sync 预览 → /sync/apply-items 逐项执行解耦） */
   const syncSessions = new SyncSessionStore()
 
+  const v2PluginPolicy = makeHostPluginPolicy({ syncDir, selection: (ch) => selectionCache[ch], selfPluginName: PLUGIN_NPM_PACKAGE })
   const syncV2Run = createSyncV2RunHost({
     syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'),
     scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }),
+    pluginPolicy: v2PluginPolicy,
     onProgress: (event) => {
       updateCurrentOperation(runs, { section: event.sectionId, item: event.done, itemTotal: event.total, detail: event.line ?? event.sectionId })
       if (event.line !== undefined) appendCurrentOperationLog(runs, event.line)
@@ -1623,7 +1625,7 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
-      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work') }) }),
+      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }), pluginPolicy: v2PluginPolicy }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work') }) }),
       syncV2Run,
       // issue #79 / Sync v2 Phase 4：工作副本自检与显式重建默认面向 `<syncDir>/v2/work`（消除 v1 `work` 锁占用）。
       syncWorkDir: {
