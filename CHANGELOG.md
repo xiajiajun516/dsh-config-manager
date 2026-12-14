@@ -338,6 +338,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **不再把 dsh-ops 的 `~/.fastctx/` 当作插件数据采集**：那是它早期后台组件留下的旧目录，当前版本从不读写它，收进备份只会带上一份永不更新的旧数据。
   **`~/.fastctx/` is no longer collected as dsh-ops plugin data**: it is a leftover from its earlier background component, the current version never reads or writes it, and packing it only carried a copy of stale data.
 
+- **wallpaper-engine、dsh-any-background 与 @opencode2dsh/dsh-plugin 不再作为内置插件数据采集**：这三个插件的数据目录改由插件自身声明提供，未声明前不会出现在备份与同步的插件数据里。
+  **Wallpaper Engine, dsh-any-background, and @opencode2dsh/dsh-plugin are no longer collected as built-in plugin data**: their data directories are now supplied by each plugin's own declaration and stay out of backups and syncs until then.
+
 ### 🔐 安全 · Security
 
 - **明文备份与同步快照都不再带可用令牌**：技能等目录里的文本文件在进包或上行之前先把密钥值换成占位符，无法安全改写的纯文本文件只要命中就整份不进包，凭据库与 OAuth 凭据默认不进包；无论走哪条同步入口（推送、合并落地、本地改动比对），实际传上去的字节与报告一致。（issue [#164](https://github.com/xiajiajun516/dsh-config-manager/issues/164) / [#165](https://github.com/xiajiajun516/dsh-config-manager/issues/165)）

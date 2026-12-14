@@ -17,8 +17,7 @@ import path from 'node:path';
 import { PluginDataAdapter, judgeBundleAreas } from './plugin-data.ts';
 import { makeContext, makeImportContext, sha256Hex } from './test-helpers.ts';
 import type { FileSystemFacade } from '../core/types.ts';
-import { claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
-import { buildIdentityTable } from '../core/plugin-data-registry.ts';
+import { BUILTIN_PLUGIN_DATA_SOURCES, buildIdentityTable, claimedDshHomeTopLevels } from '../core/plugin-data-registry.ts';
 import { previewSectionIdentityMigration, remapSelection } from '../core/selection-model.ts';
 import { buildImportGaps } from '../core/import-gaps.ts';
 import type { PluginDataSource } from '../core/plugin-data-registry.ts';
@@ -27,6 +26,62 @@ import type { PlanItem } from '../core/types.ts';
 
 const HOME = 'C:\\Users\\alice';
 const bytes = (s: string): Uint8Array => Buffer.from(s, 'utf8');
+
+/**
+ * 已移出内置来源的三个插件（wallpaper-engine / any-background / opencode2dsh）的测试夹具。
+ * 行为用例显式注入这份来源表，不依赖真实内置表里是否还保留它们。
+ */
+const FIXTURE_SOURCES: readonly PluginDataSource[] = [
+  ...BUILTIN_PLUGIN_DATA_SOURCES,
+  {
+    id: 'fixture-wallpaper',
+    packages: ['dsh-plugin-wallpaper-engine'],
+    evidence: 'fixture',
+    areas: [
+      {
+        root: 'osHome',
+        relPath: '.dsh-wallpaper-engine',
+        role: 'config',
+        envOverrides: ['DSH_WE_DATA_DIR'],
+        excludeRel: ['cache', 'uploads', 'bin'],
+      },
+      {
+        root: 'osHome',
+        relPath: '.dsh-wallpaper-engine/uploads',
+        role: 'assets',
+        envOverrides: ['DSH_WE_DATA_DIR', 'DSH_WE_UPLOAD_DIR'],
+      },
+      {
+        root: 'osHome',
+        relPath: '.dsh-wallpaper-engine/cache',
+        role: 'cache',
+        envOverrides: ['DSH_WE_DATA_DIR', 'DSH_WE_CACHE_DIR'],
+      },
+    ],
+  },
+  {
+    id: 'fixture-any-background',
+    packages: ['dsh-any-background'],
+    evidence: 'fixture',
+    areas: [{
+      root: 'osHome', relPath: '.dsh/.dsh-any-background-data', role: 'assets',
+      excludeRel: ['*.upload.tmp', '*.download.tmp'],
+    }],
+  },
+  {
+    id: 'fixture-opencode2dsh',
+    packages: ['@opencode2dsh/dsh-plugin'],
+    evidence: 'fixture',
+    areas: [{ root: 'osHome', relPath: '.opencode2dsh', role: 'config' }],
+  },
+];
+
+function fixtureAdapter(
+  section: 'pluginData' | 'pluginAssets',
+  env: Record<string, string | undefined> = {},
+): PluginDataAdapter {
+  return new PluginDataAdapter(section, { sources: FIXTURE_SOURCES, env });
+}
 
 /**
  * 测试用的宿主上下文：**把系统 home 与 $DSH_HOME 指向同一个内存根**。
@@ -86,16 +141,19 @@ test('收录口径：配置分区只带配置与记忆，资产分区只带大�
   const ctx = ctxFor(HOME);
   await seedHome(ctx);
 
-  const config = new PluginDataAdapter('pluginData', { env: {} });
+  const config = fixtureAdapter('pluginData');
   const configOut = await config.export(ctx, { includeSecrets: false });
   assert.deepEqual(
     configOut.data.files.map((f) => f.relativePath).sort(),
     // issue #163：`.mnemon/data` 是记忆（memory），归 pluginData，不再是「大资产」
     ['.dsh-wallpaper-engine/config.json', '.mnemon/data/body.db', '.mnemon/runtime/MEMORY.md'],
   );
-  assert.equal(configOut.data.files[0]?.contentHash, sha256Hex(bytes('{"wallpaper":"a"}')));
+  assert.equal(
+    configOut.data.files.find((f) => f.relativePath === '.dsh-wallpaper-engine/config.json')?.contentHash,
+    sha256Hex(bytes('{"wallpaper":"a"}')),
+  );
 
-  const assets = new PluginDataAdapter('pluginAssets', { env: {} });
+  const assets = fixtureAdapter('pluginAssets');
   const assetOut = await assets.export(ctx, { includeSecrets: false });
   assert.deepEqual(
     assetOut.data.files.map((f) => f.relativePath).sort(),
@@ -109,7 +167,7 @@ test('收录口径：配置分区只带配置与记忆，资产分区只带大�
   }
 });
 
-test('any-background 的上传中途文件与 mnemon 的市场缓存不进包，技能台账进包', async () => {
+test('注入来源的上传中途文件与 mnemon 的市场缓存不进包，技能台账进包', async () => {
   const ctx = ctxFor(HOME);
   await ctx.fs.writeFile('.dsh/.dsh-any-background-data/theme-config.json', bytes('{"theme":"dark"}'));
   await ctx.fs.writeFile('.dsh/.dsh-any-background-data/wallpaper.jpg', bytes('img'));
@@ -117,7 +175,7 @@ test('any-background 的上传中途文件与 mnemon 的市场缓存不进包，
   await ctx.fs.writeFile('.mnemon/skills/ledger.json', bytes('{"installs":[]}'));
   await ctx.fs.writeFile('.mnemon/skills/market/cache/official.json', bytes('{}'));
 
-  const assets = new PluginDataAdapter('pluginAssets', { env: {} });
+  const assets = fixtureAdapter('pluginAssets');
   const out = await assets.export(ctx, { includeSecrets: false });
   assert.deepEqual(out.data.files.map((f) => f.relativePath).sort(), [
     '.dsh/.dsh-any-background-data/theme-config.json',
@@ -129,7 +187,7 @@ test('any-background 的上传中途文件与 mnemon 的市场缓存不进包，
   await ctx.fs.writeFile('.opencode2dsh/agent-config.json', bytes('{}'));
   await ctx.fs.writeFile('.opencode2dsh/agent-token.txt', bytes('secret'));
   await ctx.fs.writeFile('.opencode2dsh/adapter-status.json', bytes('{}'));
-  const cfg = new PluginDataAdapter('pluginData', { env: {} });
+  const cfg = fixtureAdapter('pluginData');
   const cfgOut = await cfg.export(ctx, { includeSecrets: false });
   const cfgPaths = cfgOut.data.files.map((f) => f.relativePath);
   assert.ok(cfgPaths.includes('.opencode2dsh/agent-config.json'));
@@ -139,7 +197,7 @@ test('any-background 的上传中途文件与 mnemon 的市场缓存不进包，
 test('单元 = 区域：单元 id 就是区域路径，且预览与导出的体积同口径', async () => {
   const ctx = ctxFor(HOME);
   await seedHome(ctx);
-  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const adapter = fixtureAdapter('pluginData');
 
   const out = await adapter.export(ctx, { includeSecrets: false });
   const units = adapter.listUnits(out);
@@ -169,7 +227,7 @@ test('环境变量覆盖：报码跳过、不猜位置；设成与默认相同�
   const ctx = ctxFor(HOME);
   await seedHome(ctx);
 
-  const moved = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: 'D:\\wallpapers' } });
+  const moved = fixtureAdapter('pluginData', { DSH_WE_DATA_DIR: 'D:\\wallpapers' });
   const movedOut = await moved.export(ctx, { includeSecrets: false });
   assert.deepEqual(
     movedOut.data.files.map((f) => f.relativePath).sort(),
@@ -178,11 +236,11 @@ test('环境变量覆盖：报码跳过、不猜位置；设成与默认相同�
   );
   assert.ok(movedOut.warnings.some((w) => w.includes('DSH_WE_DATA_DIR')), '必须如实报出是哪个变量覆盖了它');
 
-  const assetsMoved = new PluginDataAdapter('pluginAssets', { env: { DSH_WE_UPLOAD_DIR: '~/pics' } });
+  const assetsMoved = fixtureAdapter('pluginAssets', { DSH_WE_UPLOAD_DIR: '~/pics' });
   const assetsOut = await assetsMoved.export(ctx, { includeSecrets: false });
   assert.deepEqual(assetsOut.data.files, [], '只跳过被覆盖的那一个区域（记忆已归 pluginData，不在这里）');
 
-  const same = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: '~/.dsh-wallpaper-engine' } });
+  const same = fixtureAdapter('pluginData', { DSH_WE_DATA_DIR: '~/.dsh-wallpaper-engine' });
   const sameOut = await same.export(ctx, { includeSecrets: false });
   assert.equal(sameOut.data.files.length, 3, '值等于默认位置 → 不算覆盖');
 });
@@ -190,7 +248,7 @@ test('环境变量覆盖：报码跳过、不猜位置；设成与默认相同�
 test('导入白名单：包外路径一律 Error，applyItem 也拒绝；包内路径正常写回', async () => {
   const src = ctxFor(HOME);
   await seedHome(src);
-  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const adapter = fixtureAdapter('pluginData');
   const out = await adapter.export(src, { includeSecrets: false });
 
   const evil: FilesSection = {
@@ -236,7 +294,7 @@ test('审计 P2-1（P0 回归）：凭据形状文件永不进入 pluginData/plu
   await src.fs.writeFile('.dsh-wallpaper-engine/secrets.json', bytes('{"key":"SECRET-VALUE"}'));
   await src.fs.writeFile('.dsh-wallpaper-engine/.env.local', bytes('API_KEY=SECRET-VALUE'));
 
-  const config = new PluginDataAdapter('pluginData', { env: {} });
+  const config = fixtureAdapter('pluginData');
   const out = await config.export(src, { includeSecrets: false });
   const shipped = out.data.files.map((f) => f.relativePath)
   for (const rel of ['.mnemon/credentials.yaml', '.mnemon/vault/oauth.json', '.dsh-wallpaper-engine/secrets.json', '.dsh-wallpaper-engine/.env.local']) {
@@ -313,7 +371,7 @@ test('空形态：一个区域都不存在时不报错、不加噪音文件（�
 test('旧宿主（没有系统 home 门面）：不收集也不导入，并如实报码 —— 绝不退回 $DSH_HOME 读错位置', async () => {
   // 注意：这里**故意**用未接线的上下文（homeFs 缺省 undefined）
   const ctx = makeContext('win32', HOME, 'web');
-  await ctx.fs.writeFile('.dsh-wallpaper-engine/config.json', bytes('{"a":1}'));
+  await ctx.fs.writeFile('.mnemon/runtime/MEMORY.md', bytes('memory'));
   const adapter = new PluginDataAdapter('pluginData', { env: {} });
 
   const out = await adapter.export(ctx, { includeSecrets: false });
@@ -322,15 +380,15 @@ test('旧宿主（没有系统 home 门面）：不收集也不导入，并如�
 
   const sections = new Map<string, unknown>([['pluginData', {
     version: 1,
-    files: [{ relativePath: '.dsh-wallpaper-engine/config.json', data: bytes('{"a":1}'), contentHash: sha256Hex(bytes('{"a":1}')) }],
+    files: [{ relativePath: '.mnemon/runtime/MEMORY.md', data: bytes('memory'), contentHash: sha256Hex(bytes('memory')) }],
   }]]);
   const target = makeContext('linux', '/home/bob', 'web');
   const items = await adapter.analyzeImport(
-    { version: 1, files: [{ relativePath: '.dsh-wallpaper-engine/config.json', data: bytes('{"a":1}'), contentHash: sha256Hex(bytes('{"a":1}')) }] },
+    { version: 1, files: [{ relativePath: '.mnemon/runtime/MEMORY.md', data: bytes('memory'), contentHash: sha256Hex(bytes('memory')) }] },
     makeImportContext(target, sections),
   );
   assert.deepEqual(items.map((i) => i.kind), ['Error']);
-  assert.equal(await target.fs.exists('.dsh-wallpaper-engine/config.json'), false);
+  assert.equal(await target.fs.exists('.mnemon/runtime/MEMORY.md'), false);
 });
 
 test('注入假来源：来源表可替换（测试与未来扩展都走同一条路）', async () => {
@@ -642,7 +700,7 @@ test('pluginData / pluginAssets 默认不自动包含；显式导出或按 inclu
   const ctx = ctxFor(HOME);
   await seedHome(ctx);
   await ctx.fs.writeFile('.mnemon/documents/notes.md', bytes('docs'));
-  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const adapter = fixtureAdapter('pluginData');
 
   // 按区域白名单只收 mnemon/data 与 mnemon/documents（不带 runtime 与 wallpaper）
   const narrowed = await adapter.export(ctx, {
@@ -670,7 +728,7 @@ test('pluginData / pluginAssets 默认不自动包含；显式导出或按 inclu
 test('#163 · 位置被环境变量覆盖：出告警并跳过该区域（既有语义钉住，不静默）', async () => {
   const ctx = ctxFor(HOME);
   await ctx.fs.writeFile('.dsh-wallpaper-engine/config.json', bytes('{"a":1}'));
-  const adapter = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: '/srv/we-data' } });
+  const adapter = fixtureAdapter('pluginData', { DSH_WE_DATA_DIR: '/srv/we-data' });
   const out = await adapter.export(ctx, { includeSecrets: false });
   assert.deepEqual(out.data.files, [], '覆盖后的位置一律不猜，本次不收');
   assert.ok(
@@ -770,10 +828,10 @@ test('F1-01 环境变量为空：正常回落到声明路径，且不告警', as
   );
 });
 
-test('F1-01 内置来源被环境变量覆盖：仍按既有语义跳过（不因本次收窄而放开）', async () => {
+test('F1-01 注入来源被环境变量覆盖：仍按既有语义跳过（不因本次收窄而放开）', async () => {
   const ctx = ctxFor(HOME);
   await seedHome(ctx);
-  const adapter = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: 'D:/Elsewhere' } });
+  const adapter = fixtureAdapter('pluginData', { DSH_WE_DATA_DIR: 'D:/Elsewhere' });
   const out = await adapter.export(ctx, { includeSecrets: false });
   assert.deepEqual(out.data.files.map((f) => f.relativePath).sort(), ['.mnemon/data/body.db', '.mnemon/runtime/MEMORY.md']);
   assert.ok(out.warnings.some((w) => w.includes('.dsh-wallpaper-engine')), '覆盖必须点名该区域');
@@ -995,7 +1053,7 @@ test('P1-12b ①：未授权位置产出一条 notAuthorized 提示，warnings �
 test('P1-12b ②：环境变量覆盖产出一条 envOverride（带变量名与当前指向）', async () => {
   const ctx = ctxFor(HOME);
   await seedHome(ctx);
-  const adapter = new PluginDataAdapter('pluginData', { env: { DSH_WE_DATA_DIR: 'D:/Elsewhere/we' } });
+  const adapter = fixtureAdapter('pluginData', { DSH_WE_DATA_DIR: 'D:/Elsewhere/we' });
   const out = await adapter.export(ctx, { includeSecrets: false });
   const hint = out.hints?.find((h) => h.kind === 'envOverride');
   assert.ok(hint, `必须产出 envOverride 提示，实际：${JSON.stringify(out.hints)}`);

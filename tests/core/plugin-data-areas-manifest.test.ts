@@ -60,7 +60,7 @@ test('P1-3b：带 pluginData 的导出包里 manifest.areas[] 存在且与声明
     assert.equal(area.identity, 'id:dsh-area/data', '身份必须随包走');
     // 只有身份与位置，不含内容
     assert.equal('data' in area, false);
-    // 未导出任何文件的内置来源（wallpaper-engine / mnemon 等）不得混入 manifest.areas[]
+    // 未导出任何文件的内置来源（mnemon / ds-bot 等）不得混入 manifest.areas[]
     assert.deepEqual(
       areas.map((a) => `${a.section}:${a.pkg}/${a.areaId}`),
       ['pluginData:dsh-area/data'],
@@ -103,8 +103,8 @@ test('P1-3b：按 selectedUnits 只导出单个插件时，manifest.areas[] 不�
     await ctx.fs.writeFile('.dsh-a/cfg/a.json', bytes('{}'));
     await ctx.fs.writeFile('.dsh-a/media/a.bin', bytes('BIN'));
     await ctx.fs.writeFile('.dsh-b/cfg/b.json', bytes('{}'));
-    // 同时给内置来源 wallpaper-engine 放文件，验证未勾选时绝不进 manifest.areas[]
-    await ctx.fs.writeFile('.dsh-wallpaper-engine/config.json', bytes('{}'));
+    // 同时给仍在内置表里的 mnemon 放文件，验证未勾选时绝不进 manifest.areas[]
+    await ctx.fs.writeFile('.mnemon/runtime/MEMORY.md', bytes('memory'));
 
     const adapters = createAdapters({ namespaces: [] });
     const dataAdapter = adapters.find((a) => a.id === 'pluginData')!;

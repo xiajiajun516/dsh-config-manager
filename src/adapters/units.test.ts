@@ -150,8 +150,10 @@ test('plugins：按包名过滤，cordis 补丁行独立成单元', async () => 
 test('plugins：「按插件看」的树骨架 —— 单元带上它声明的数据区域（内置来源表，缓存永不进树）', async () => {
   const ctx = makeContext('win32', HOME);
   // 内置来源表：dsh-mnemon → runtime/data/documents(config) + skills(assets)；
-  // dsh-plugin-wallpaper-engine → 数据目录(config) + uploads(assets) + cache(**不属于任何分区**)
+  // ds-bot → bot(config)；bot/chat-index.sqlite 是 cache，不属于任何分区
   ctx.plugins.installed.set('dsh-mnemon', { name: 'dsh-mnemon', version: '1.0.0', enabled: true });
+  ctx.plugins.installed.set('ds-bot', { name: 'ds-bot', version: '0.4.12', enabled: true });
+  // 已移出内置来源的插件：不再凭空带出数据区域
   ctx.plugins.installed.set('dsh-plugin-wallpaper-engine', {
     name: 'dsh-plugin-wallpaper-engine', version: '1.0.0', enabled: true,
   });
@@ -171,9 +173,13 @@ test('plugins：「按插件看」的树骨架 —— 单元带上它声明的�
     assert.equal(ref.root, 'osHome');
     assert.equal(typeof ref.label, 'string', '内置来源必须给出当前语言的显示名');
   }
+  const bot = previewed.items.find((u) => u.id === 'plugin:ds-bot')?.relatedAreas ?? [];
+  assert.deepEqual(bot.map((r) => [r.section, r.relPath, r.role]), [['pluginData', 'bot', 'config']],
+    'cache 区域（chat-index.sqlite）可再生产物、不属于任何分区，绝不进树');
+  assert.equal(bot[0]?.root, 'dshHome');
+  assert.equal(typeof bot[0]?.label, 'string');
   const we = previewed.items.find((u) => u.id === 'plugin:dsh-plugin-wallpaper-engine')?.relatedAreas ?? [];
-  assert.deepEqual(we.map((r) => r.relPath), ['.dsh-wallpaper-engine', '.dsh-wallpaper-engine/uploads'],
-    'cache 区域可再生产物、不属于任何分区，绝不进树');
+  assert.deepEqual(we, [], '已移出内置来源的插件不再自动带出数据区域');
   // 没有声明的插件不得凭空带上区域（不猜）
   assert.equal(previewed.items.find((u) => u.id === 'plugin:pkg-a')?.relatedAreas, undefined);
   // 预览与导出两条路径的单元清单必须逐项相同（本文件既有纪律）

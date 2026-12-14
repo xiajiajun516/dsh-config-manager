@@ -715,7 +715,7 @@ export class ConfigManagerHostContext implements HostContext {
     this.plugins = new DshPluginsFacade(homeDir, profile, this.patchFile, undefined, this.msg)
     this.workspace = new DshWorkspaceFacade(ctx, this.msg)
     this.fs = new DshFileSystemFacade(homeDir, this.msg)
-    // 系统 home：一部分第三方插件把数据放在 $DSH_HOME 之外（~/.dsh-wallpaper-engine、~/.mnemon …），
+    // 系统 home：一部分第三方插件把数据放在 $DSH_HOME 之外（如 ~/.mnemon …），
     // 那两个分区必须换根读写；门面本身与 $DSH_HOME 门面同一实现、同样被限制在它自己的根内。
     this.osHomeDir = homedir()
     this.homeFs = new DshFileSystemFacade(this.osHomeDir, this.msg)

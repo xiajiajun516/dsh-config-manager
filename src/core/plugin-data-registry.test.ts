@@ -48,8 +48,22 @@ test('全局唯一来源：id 不重复，且每个来源都如实标注取证�
   assert.equal(BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'dsh-storages')?.evidence, 'measured');
 });
 
-test('root：旧内置来源逐条标 osHome，dshHome 来源逐条标 dshHome', () => {
-  const legacy = new Set(['wallpaper-engine', 'mnemon', 'any-background', 'opencode2dsh']);
+test('已移出内置来源：wallpaper-engine / any-background / opencode2dsh 不再由内置表收录', () => {
+  const ids = BUILTIN_PLUGIN_DATA_SOURCES.map((s) => s.id);
+  for (const removed of ['wallpaper-engine', 'any-background', 'opencode2dsh']) {
+    assert.equal(ids.includes(removed), false, `${removed} 不得再出现在 BUILTIN_PLUGIN_DATA_SOURCES`);
+  }
+  const builtinAreas = [...areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginData'), ...areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginAssets')]
+    .map((e) => e.area.relPath);
+  for (const rel of builtinAreas) {
+    assert.equal(rel.startsWith('.dsh-wallpaper-engine'), false, rel);
+    assert.equal(rel.startsWith('.dsh/.dsh-any-background-data'), false, rel);
+    assert.equal(rel.startsWith('.opencode2dsh'), false, rel);
+  }
+});
+
+test('root：osHome 来源逐条标 osHome，dshHome 来源逐条标 dshHome', () => {
+  const legacy = new Set(['mnemon']);
   for (const source of BUILTIN_PLUGIN_DATA_SOURCES) {
     for (const area of source.areas) {
       assert.ok(area.root === 'osHome' || area.root === 'dshHome', `${source.id}/${area.relPath}`);
@@ -90,17 +104,11 @@ test('角色 → 分区：config 进 pluginData，assets 进 pluginAssets，cach
 
   const config = areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginData').map((e) => e.area.relPath);
   const assets = areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginAssets').map((e) => e.area.relPath);
-  assert.ok(config.includes('.dsh-wallpaper-engine'));
   assert.ok(config.includes('.mnemon/runtime'));
-  assert.ok(!config.includes('.dsh-wallpaper-engine/uploads'), '大资产不得出现在配置分区');
-  assert.ok(assets.includes('.dsh-wallpaper-engine/uploads'));
   assert.ok(config.includes('.mnemon/data'), 'mnemon/data 归 pluginData');
   assert.ok(config.includes('.mnemon/documents'), 'mnemon/documents 归 pluginData');
   assert.ok(!assets.includes('.mnemon/data'), '记忆不是大资产，不得落 pluginAssets');
   assert.ok(assets.includes('.mnemon/skills'), 'mnemon 的技能台账（ledger.json）是用户资产');
-  assert.ok(assets.includes('.dsh/.dsh-any-background-data'), '主题壁纸/视频/字体是用户资产，不是配置');
-  assert.ok(!config.includes('.dsh/.dsh-any-background-data'));
-  assert.ok(![...config, ...assets].includes('.dsh-wallpaper-engine/cache'), '缓存永不进任何分区');
 });
 
 test('mnemon 的内置区域角色对齐三角色契约：data/documents/runtime 均属 config，skills 属 assets', () => {
@@ -112,15 +120,18 @@ test('mnemon 的内置区域角色对齐三角色契约：data/documents/runtime
   assert.equal(roleOf('.mnemon/skills'), 'assets');
 });
 
-test('mnemon skills 与 any-background 临时文件的排除（含通配形态）', () => {
+test('mnemon skills 与注入来源临时文件的排除（含通配形态）', () => {
   const skills = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'mnemon')
     ?.areas.find((a) => a.relPath === '.mnemon/skills');
   assert.ok(skills, '必须收录 .mnemon/skills');
   assert.ok(!isExcludedRel(skills, '.mnemon/skills/ledger.json'), '技能台账必须进包');
   assert.ok(isExcludedRel(skills, '.mnemon/skills/market/cache/official.json'), '市场清单缓存排除');
 
-  const ab = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'any-background')?.areas[0];
-  assert.ok(ab, '必须内置 any-background');
+  const ab = sourceOf('fixture-any-background', [{
+    root: 'osHome', relPath: '.dsh/.dsh-any-background-data', role: 'assets',
+    excludeRel: ['*.upload.tmp', '*.download.tmp'],
+  }]).areas[0];
+  assert.ok(ab);
   assert.equal(ab.role, 'assets');
   assert.ok(!isExcludedRel(ab, '.dsh/.dsh-any-background-data/theme-config.json'));
   assert.ok(!isExcludedRel(ab, '.dsh/.dsh-any-background-data/rotation/a.jpg'));
@@ -130,15 +141,21 @@ test('mnemon skills 与 any-background 临时文件的排除（含通配形态�
   assert.ok(!isExcludedRel(ab, '.dsh/.dsh-any-background-data/upload.tmp.bak'), '通配不吃后缀以外的内容');
 });
 
-test('最长前缀归属：uploads 下的文件归 uploads 区域，不是它祖先的配置区域', () => {
-  const hit = areaOfPath(ALL, '.dsh-wallpaper-engine/uploads/a.mp4');
-  assert.equal(hit?.area.relPath, '.dsh-wallpaper-engine/uploads');
+test('最长前缀归属：子区域下的文件归子区域，不是它祖先的配置区域', () => {
+  const fixture = sourceOf('fixture-nested', [
+    { root: 'osHome', relPath: '.fixture', role: 'config', excludeRel: ['uploads', 'cache'] },
+    { root: 'osHome', relPath: '.fixture/uploads', role: 'assets' },
+    { root: 'osHome', relPath: '.fixture/cache', role: 'cache' },
+  ]);
+  const entries: AreaEntry[] = fixture.areas.map((area) => ({ source: fixture, area }));
+  const hit = areaOfPath(entries, '.fixture/uploads/a.mp4');
+  assert.equal(hit?.area.relPath, '.fixture/uploads');
   assert.equal(hit?.area.role, 'assets');
 
   // 配置分区视角：upload 路径被祖先区域的 excludeRel 挡住 → 判 null（导入侧据此拒绝写）
-  const configOnly = areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginData');
-  assert.equal(areaOfPath(configOnly, '.dsh-wallpaper-engine/uploads/a.mp4'), null);
-  assert.equal(areaOfPath(configOnly, '.dsh-wallpaper-engine/config.json')?.area.relPath, '.dsh-wallpaper-engine');
+  const configOnly = areasForSection([fixture], 'pluginData');
+  assert.equal(areaOfPath(configOnly, '.fixture/uploads/a.mp4'), null);
+  assert.equal(areaOfPath(configOnly, '.fixture/config.json')?.area.relPath, '.fixture');
 });
 
 test('双 root 同名：同名 relPath 在 osHome 与 dshHome 是两个不同区域', () => {
@@ -239,7 +256,7 @@ test('挖洞：只收 cache 区域，命中按完整路径段且 root 必须相�
       areas: [
         { root: 'dshHome', relPath: 'storages/session_projcache', role: 'cache' },
         { root: 'dshHome', relPath: 'storages/session_projcache.json', role: 'cache' },
-        { root: 'osHome', relPath: '.dsh-wallpaper-engine/cache', role: 'cache' },
+        { root: 'osHome', relPath: '.fixture/cache', role: 'cache' },
       ],
     },
   ];
@@ -248,7 +265,7 @@ test('挖洞：只收 cache 区域，命中按完整路径段且 root 必须相�
     { root: 'dshHome', rel: 'bot/chat-index.sqlite' },
     { root: 'dshHome', rel: 'storages/session_projcache' },
     { root: 'dshHome', rel: 'storages/session_projcache.json' },
-    { root: 'osHome', rel: '.dsh-wallpaper-engine/cache' },
+    { root: 'osHome', rel: '.fixture/cache' },
   ]);
 
   assert.equal(isUnderCacheHole('dshHome', 'bot/chat-index.sqlite', holes), true);
@@ -466,20 +483,20 @@ test('parseDeclaredDataDirs：合法声明解析成来源；任一区域非法�
 test('AU-4：claimedDshHomeTopLevels 按本机前缀把 osHome 区域换算进 dshHome 命名空间', () => {
   const statics = claimedDshHomeTopLevels();
   assert.ok(statics.includes('storages') && statics.includes('bot') && statics.includes('plugin-data'));
-  assert.equal(statics.includes('.dsh-any-background-data'), false, '静态清单只管 dshHome 区域');
+  assert.equal(statics.includes('.mnemon'), false, '静态清单只管 dshHome 区域');
 
   const mapped = claimedDshHomeTopLevels(undefined, '.dsh');
-  assert.ok(
-    mapped.includes('.dsh-any-background-data'),
-    '$DSH_HOME 在 ~/.dsh 时 .dsh/.dsh-any-background-data 就是 .dsh-any-background-data：' + JSON.stringify(mapped),
-  );
+  assert.equal(mapped.includes('.mnemon'), false, '.mnemon 不在 .dsh 之下，不属于 dshHome 命名空间');
+  const custom = sourceOf('fixture', [{ root: 'osHome', relPath: '.dsh/.foo/data', role: 'config' }]);
+  const customMapped = claimedDshHomeTopLevels([custom], '.dsh');
+  assert.ok(customMapped.includes('.foo'), '$DSH_HOME 在 ~/.dsh 时 .dsh/.foo/data 换算到 dshHome 的 .foo');
   assert.ok(mapped.includes('storages'), 'dshHome 区域照旧保留');
 
   const same = claimedDshHomeTopLevels(undefined, '');
   assert.ok(same.includes('.mnemon'), '两个根重合时 osHome 区域原样映射');
   assert.equal(BUILTIN_PLUGIN_DATA_SOURCES.some((s) => s.id === 'dsh-ops'), false,
     'dsh-ops 的 ~/.fastctx 是已移除组件的遗留态，2026-11-30 按 A 方案整条移除（见表头未收录说明）');
-  assert.equal(claimedDshHomeTopLevels(undefined, null).includes('.dsh-any-background-data'), false, '未知前缀不换算');
+  assert.equal(claimedDshHomeTopLevels([custom], null).includes('.foo'), false, '未知前缀不换算');
 });
 
 test('parseDeclaredAreas：label 是纯显示名 —— 坏形状只丢 label，绝不丢区域', () => {

@@ -50,10 +50,10 @@ test('AU-2：门面跟着 ref 的根走（@$/ → ctx.fs，裸路径 → homeFs�
   assert.equal(dshHome.fs, ctx.fs, '$DSH_HOME 内的条目走 ctx.fs');
   assert.equal(dshHome.rel, 'storages/schedule.json', 'rel 必须剥掉根前缀（剪空目录要用它）');
 
-  const osHome = resolveFileTargetWithFs(ctx, 'pluginData', '.dsh-wallpaper-engine/config.json');
+  const osHome = resolveFileTargetWithFs(ctx, 'pluginData', '.mnemon/runtime/MEMORY.md');
   assert.equal(osHome.fs, ctx.homeFs, '裸路径走系统 home 门面');
-  assert.equal(osHome.abs, path.join(OS_HOME, '.dsh-wallpaper-engine', 'config.json'));
-  assert.equal(osHome.rel, '.dsh-wallpaper-engine/config.json');
+  assert.equal(osHome.abs, path.join(OS_HOME, '.mnemon', 'runtime', 'MEMORY.md'));
+  assert.equal(osHome.rel, '.mnemon/runtime/MEMORY.md');
 });
 
 test('AU-2：非 osHome 根的分区不受影响', () => {

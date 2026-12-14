@@ -146,9 +146,8 @@ export interface PluginDataArea {
   /**
    * 会整体搬走本区域的环境变量名（任一存在即跳过本区域并报码）。
    *
-   * 必须把「祖先区域的环境变量」也列进来：wallpaper-engine 的 DSH_WE_DATA_DIR 搬走的是整个
-   * ~/.dsh-wallpaper-engine，只列 DSH_WE_UPLOAD_DIR 会让 uploads 在数据目录已被搬走时仍被当成
-   * 「默认位置」去读（读到空目录 → 用户以为「没有上传的壁纸」）。
+   * 必须把「祖先区域的环境变量」也列进来：父区域的环境变量搬走的是整个目录时，只列子区域
+   * 自己的变量会让子区域在数据目录已被搬走时仍被当成「默认位置」去读（读到空目录）。
    */
   readonly envOverrides?: readonly string[];
   /** 仅目录区域：永不收集的**区域相对**子路径（POSIX 前缀），如 cache / bin */
@@ -195,42 +194,13 @@ export interface PluginDataSource {
  *  - dsh-ops：~/.fastctx/ 是已移除的 FastCtx 后台组件留下的遗留态，当前 dsh-ops 从不读写它
  *    （README 只说「不删」，没有任何读写路径）⇒ 2026-11-30 按 A 方案整条移除，不留「后台采集一个
  *    永远不会更新的目录」。若将来该插件重新启用 FastCtx，重新按实测加回。
+ *  - wallpaper-engine、dsh-any-background、@opencode2dsh/dsh-plugin：2026-12-14 移出内置来源，
+ *    改由插件通过 dsh.dataDirs 自述声明提供位置。
  *
  * root 的历史：2026-11-29 之前所有内置区域都隐含「相对 OS home」；引入 root 后逐条显式标注
  * osHome，新增的 dshHome 来源（DSH 自身 storages、ds-bot、C 预留根）才与它们区分开。
  */
 export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
-  {
-    // README「配置与数据」表逐项明示：数据目录 + 缓存/上传/官方资源的覆盖变量
-    id: 'wallpaper-engine',
-    packages: ['dsh-plugin-wallpaper-engine'],
-    evidence: 'documented',
-    areas: [
-      {
-        root: 'osHome',
-        relPath: '.dsh-wallpaper-engine',
-        role: 'config',
-        labelKey: 'pluginAreaLabel.wallpaperSettings',
-        envOverrides: ['DSH_WE_DATA_DIR'],
-        // cache = 抽帧/转码/缩略图（可再生产物）；uploads 进 assets；bin 由插件管理（按需下载的运行时）
-        excludeRel: ['cache', 'uploads', 'bin'],
-      },
-      {
-        root: 'osHome',
-        relPath: '.dsh-wallpaper-engine/uploads',
-        role: 'assets',
-        labelKey: 'pluginAreaLabel.wallpaperUploads',
-        envOverrides: ['DSH_WE_DATA_DIR', 'DSH_WE_UPLOAD_DIR'],
-      },
-      {
-        root: 'osHome',
-        relPath: '.dsh-wallpaper-engine/cache',
-        role: 'cache',
-        labelKey: 'pluginAreaLabel.wallpaperCache',
-        envOverrides: ['DSH_WE_DATA_DIR', 'DSH_WE_CACHE_DIR'],
-      },
-    ],
-  },
   {
     // 本机实测（~/.mnemon 下 runtime / data / documents 三个子目录）；MNEMON_DATA_DIR 覆盖整个根
     id: 'mnemon',
@@ -247,25 +217,6 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
         envOverrides: ['MNEMON_DATA_DIR'], excludeRel: ['market'],
       },
     ],
-  },
-  {
-    // 源码实测（lib/index.js:318-345、551-555）：主题设置 theme-config.json、上传的壁纸 wallpaper.jpg、
-    // 视频 wallpaper.<ext>（≤2GB）、字体、轮换池 rotation/ —— 全是用户资产，不是配置。
-    // 两个 *.upload.tmp / *.download.tmp 是上传/下载中途的临时文件（可能半截且巨大）⇒ 排除。
-    id: 'any-background',
-    packages: ['dsh-any-background'],
-    evidence: 'documented',
-    areas: [{
-      root: 'osHome', relPath: '.dsh/.dsh-any-background-data', role: 'assets', labelKey: 'pluginAreaLabel.anyBackground',
-      excludeRel: ['*.upload.tmp', '*.download.tmp'],
-    }],
-  },
-  {
-    // README 明示 ~/.opencode2dsh/adapter-status.json
-    id: 'opencode2dsh',
-    packages: ['@opencode2dsh/dsh-plugin'],
-    evidence: 'documented',
-    areas: [{ root: 'osHome', relPath: '.opencode2dsh', role: 'config', labelKey: 'pluginAreaLabel.opencode2dsh' }],
   },
   {
     // DSH 宿主自己的 storages/：三个单文件是配置类状态；会话工程缓存是可再生产物（只报告不收录）。
@@ -493,7 +444,7 @@ export function normalizeDeclaredRel(value: unknown): string | null {
  * `resolve.from` 的校验：相对主目录，且只允许 `~` 作为**首段**。
  *
  * 与 `normalizeHomeRel` 的差别只有这一处：`path` 里 `~` 一律非法，而配置文件常在主目录下的
- * 固定位置（`~/.dsh-wallpaper-engine/config.json`），作者会自然写 `~`。
+ * 固定位置（如 `~/.example/config.json`），作者会自然写 `~`。
  * 裸 `~`、中间的 `~` 段仍然拒绝 —— 那不是文件路径。
  */
 export function normalizeResolveFrom(value: unknown): string | null {
@@ -1019,7 +970,7 @@ export function detectNonParentOverlaps(
   const isLegitParentChild = (a: Item, b: Item): boolean => {
     if (a.source.id !== b.source.id) return false;
     if (!a.source.id.startsWith('declared:')) {
-      // 内置 / 预留来源：同源同根严格嵌套（如 wallpaper-engine、ds-bot、reserved）属既有合法父子
+      // 内置 / 预留来源：同源同根严格嵌套（如 ds-bot、reserved）属既有合法父子
       return a.area.root === b.area.root
         && (a.area.relPath.startsWith(b.area.relPath + '/') || b.area.relPath.startsWith(a.area.relPath + '/'));
     }
@@ -1237,8 +1188,8 @@ export function isUnderCacheHole(
 /**
  * 目录区域的排除判定（issue：**excludeRel 是区域相对路径，rel 是 home 相对路径**）。
  *
- * 必须先把 rel 折成区域相对再比：`excludeRel: ['uploads']` 配 `.dsh-wallpaper-engine` 区域时，
- * 真正的判别对象是 `uploads/a.mp4`（区域相对），不是 `.dsh-wallpaper-engine/uploads/a.mp4`（home 相对）——
+ * 必须先把 rel 折成区域相对再比：`excludeRel: ['uploads']` 配 `.mnemon` 区域时，
+ * 真正的判别对象是 `uploads/a.mp4`（区域相对），不是 `.mnemon/uploads/a.mp4`（home 相对）——
  * 直接拿 home 相对路径去 startsWith，排除项永远不命中，缓存与大资产会悄悄跟着配置分区一起进包。
  */
 export function isExcludedRel(area: PluginDataArea, rel: string): boolean {
@@ -1337,7 +1288,7 @@ export function relInArea(area: PluginDataArea, rel: string): boolean {
 /**
  * 路径 → 区域（最长前缀优先，root 必须相等）。
  *
- * 为什么必须最长优先：.dsh-wallpaper-engine 与 .dsh-wallpaper-engine/uploads 同时是区域，
+ * 为什么必须最长优先：.mnemon 与 .mnemon/data 同时是区域，
  * 短前缀先匹配会把上传的壁纸算进「配置」分区（用户取消勾选大资产也照样带走几百 MB）。
  *
  * 为什么必须带 root：`~/.dsh/bot` 与 `$DSH_HOME/bot` 的 relPath 都叫 `bot`，只按字符串匹配会

@@ -164,7 +164,7 @@ export const FILE_BASES: Readonly<Partial<Record<SectionId, string>>> = {
   agentInstructions: '', // homeDir 根（~/.dsh/AGENTS.md）
   pluginFiles: '',
   // 第三方插件数据：baseDir '' = home 根，ref 是**完整的 home 相对路径**
-  // （.dsh-wallpaper-engine/config.json / .mnemon/data/x.db）
+  // （.mnemon/data/x.db 等）
   pluginData: '',
   pluginAssets: '',
   sessions: 'sessions',
@@ -212,7 +212,7 @@ function profileDirOf(ctx: HostContext): string {
  * 以**系统 home 为根**的文件类分区（ref 是系统 home 相对路径）。
  *
  * 为什么单独一组：`FileSystemFacade` 被限制在 $DSH_HOME 内，而第三方插件的数据常在 $DSH_HOME 之外
- * （`~/.dsh-wallpaper-engine/`、`~/.mnemon/` …）。这两个分区的路径解析与 I/O 门面都换根，
+ * （如 `~/.mnemon/` …）。这两个分区的路径解析与 I/O 门面都换根，
  * 其余分区一字不动 —— 单根不变量只在**这两个分区**上被显式放宽，且仍然只允许白名单区域。
  */
 export const OS_HOME_FILE_SECTIONS: ReadonlySet<SectionId> = new Set<SectionId>(['pluginData', 'pluginAssets']);

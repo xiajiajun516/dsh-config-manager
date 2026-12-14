@@ -6,11 +6,11 @@
 
 | 插件 | 数据目录 | 依据 | 取证 |
 |---|---|---|---|
-| `dsh-plugin-wallpaper-engine`（1270 star） | `~/.dsh-wallpaper-engine/`（`config.json`、`uploads/`、`cache/`、`bin/`） | README「配置与数据」表逐项明示；环境变量 `DSH_WE_DATA_DIR` / `DSH_WE_CACHE_DIR` / `DSH_WE_UPLOAD_DIR` | documented |
+| `dsh-plugin-wallpaper-engine`（1270 star） | `~/.dsh-wallpaper-engine/`（`config.json`、`uploads/`、`cache/`、`bin/`） | README「配置与数据」表逐项明示；环境变量 `DSH_WE_DATA_DIR` / `DSH_WE_CACHE_DIR` / `DSH_WE_UPLOAD_DIR`；**2026-12-14 移出内置来源**，改由 `dsh.dataDirs` 自述声明提供 | documented（已移除内置） |
 | `dsh-mnemon`（542 star） | `~/.mnemon/{runtime,data,documents,skills}/`；环境变量 `MNEMON_DATA_DIR` | 本机实测目录存在；包内 `globalRoot = process.env.MNEMON_DATA_DIR \|\| "~/.mnemon"`；`skills/ledger.json`存已安装技能与草稿（2026-11-30 实读），`skills/market` 只是市场清单缓存 | measured |
 | `dsh-ops`（1517 star） | `~/.fastctx/` | README 只说「默认不删 `~/.fastctx/`」（`--purge-fastctx` 才删），**当前版本没有任何读写路径**：那是已移除的 FastCtx 后台组件留下的遗留态 ⇒ 2026-11-30 按 A 方案**整条移除内置来源**（不再采集一个永不更新的目录；重新启用时按实测加回） | documented（已移除） |
-| `dsh-any-background`（44 star） | `~/.dsh/.dsh-any-background-data/` | 源码 `lib/index.js:318-345,551-555,1217`：`theme-config.json` + `wallpaper.jpg` + `wallpaper.<ext>`（≤2GB）+ 字体 + `rotation/`；上游称之为 store，内容是用户上传物 ⇒ 2026-11-30 由 `config` 改判 `assets`，并排除 `*.upload.tmp` / `*.download.tmp` | measured |
-| `@opencode2dsh/dsh-plugin`（196 star） | `~/.opencode2dsh/` | README：`~/.opencode2dsh/adapter-status.json`；源码 `lib/index.js:2078-2081`：`agent-config.json` 是配置、`agent-token.txt` 是 sidecar **令牌** ⇒ 令牌由 `isSensitiveHomeRel` 的令牌形态拦截（2026-11-30 新增） | measured |
+| `dsh-any-background`（44 star） | `~/.dsh/.dsh-any-background-data/` | 源码 `lib/index.js:318-345,551-555,1217`：`theme-config.json` + `wallpaper.jpg` + `wallpaper.<ext>`（≤2GB）+ 字体 + `rotation/`；上游称之为 store，内容是用户上传物 ⇒ 2026-11-30 由 `config` 改判 `assets`，并排除 `*.upload.tmp` / `*.download.tmp`；**2026-12-14 移出内置来源**，改由 `dsh.dataDirs` 自述声明提供 | measured（已移除内置） |
+| `@opencode2dsh/dsh-plugin`（196 star） | `~/.opencode2dsh/` | README：`~/.opencode2dsh/adapter-status.json`；源码 `lib/index.js:2078-2081`：`agent-config.json` 是配置、`agent-token.txt` 是 sidecar **令牌** ⇒ 令牌由 `isSensitiveHomeRel` 的令牌形态拦截（2026-11-30 新增）；**2026-12-14 移出内置来源**，改由 `dsh.dataDirs` 自述声明提供 | measured（已移除内置） |
 
 **有数据目录但刻意不收录**（凭据风险 —— 文件类分区的内容不进 SecretScanner 的剥离路径，带出去就是明文）：
 `@mars-sea/dsh-commandcode-provider`（389 star，`~/.commandcode/auth.json`）、`dsh-agy-link`（111 star，`~/.dsh/agy-accounts/pool.json` 为账号池）。
@@ -30,9 +30,9 @@
 
 ### 3.1 `excludeRel` 是**区域相对**路径，不是 home 相对
 
-`excludeRel: ['cache']` 配区域 `.dsh-wallpaper-engine` 时，判别对象是 `cache/…`（区域相对），
-而遍历产出的是 `.dsh-wallpaper-engine/cache/…`（home 相对）。直接 `startsWith` 会让排除**永不命中**：
-缓存与上传的壁纸会跟着配置分区一起进包（用户取消勾选大资产也照样带走几百 MB）。
+`excludeRel: ['cache']` 配区域 `.mnemon` 时，判别对象是 `cache/…`（区域相对），
+而遍历产出的是 `.mnemon/cache/…`（home 相对）。直接 `startsWith` 会让排除**永不命中**：
+缓存与上传的大资产会跟着配置分区一起进包（用户取消勾选大资产也照样带走几百 MB）。
 由 `src/core/plugin-data-registry.test.ts` 的「最长前缀归属」用例钉住。
 
 ### 3.2 声明来源缓存必须带 ctx 键（`homeDir|profile`）
@@ -97,8 +97,8 @@
 `PluginDataSource` 都带 `packages: readonly string[]` —— 两者一拼就是「这个插件还有哪些数据区域」。
 
 - **插件数据目录 / 大文件可以归到具体插件**：`pluginData` / `pluginAssets` 由**同一批来源**按
-  `role`（config / assets）分流，因此同一来源可能在两个分区各有一个区域（wallpaper-engine：
-  `.dsh-wallpaper-engine` 进 pluginData、`.dsh-wallpaper-engine/uploads` 进 pluginAssets）。
+  `role`（config / assets）分流，因此同一来源可能在两个分区各有一个区域（例如主目录进
+  pluginData、其 `uploads` 子目录进 pluginAssets）。
   `role === 'cache'` 的区域不属于任何分区，**绝不进树**（可再生产物，列出来只会诱导用户带走）。
 - **pluginFiles 归不了**：它的单元是「相对 `~/.dsh` 根的路径」——白名单文件名（`dsh-ssh.json` /
   `pet.json`）加 `plugin-config/<任意目录名>/…`，**没有任何包名字段**；目录名也不保证等于包名

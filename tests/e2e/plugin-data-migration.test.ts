@@ -5,7 +5,7 @@
  * 经过完整管道（Exporter → ZIP → Importer 分析 → 计划 → 执行），在**两个不同的 home 目录**之间迁移：
  *  ① 配置类内容逐字节落到目标 home；
  *  ② 可再生成缓存（cache/）绝不出现；
- *  ③ 大资产只随 pluginAssets 走，不随配置分区走；
+ *  ③ 大资产只随 pluginAssets 走，不随配置分区走（wallpaper-engine 已移出内置来源，这里用夹具来源保持覆盖）；
  *  ④ 目标机既有文件判 Conflict → **不被覆盖**（conflict 不默认覆盖的端到端证据）；
  *  ⑤ 包内路径不在白名单内（.credentials.yaml / 未声明插件目录）→ 计划里 Error、执行期零写入。
  */
@@ -18,7 +18,8 @@ import path from 'node:path';
 import { Exporter } from '../../src/core/exporter.ts';
 import { Importer } from '../../src/core/importer.ts';
 import { PluginDataAdapter, judgeBundleAreas } from '../../src/adapters/plugin-data.ts';
-import { buildIdentityTable } from '../../src/core/plugin-data-registry.ts';
+import { BUILTIN_PLUGIN_DATA_SOURCES, buildIdentityTable } from '../../src/core/plugin-data-registry.ts';
+import type { PluginDataSource } from '../../src/core/plugin-data-registry.ts';
 import { restore, revertRestore } from '../../src/core/restore.ts';
 import { runDoctorCommand, type DoctorReport } from '../../src/cli/doctor.ts';
 import { makeContext, MemSnapshotStore, type MockHostContext } from '../../src/adapters/test-helpers.ts';
@@ -143,9 +144,32 @@ function diskCtx(osHome: string): MockHostContext {
   return ctx;
 }
 
+/** wallpaper-engine 已移出内置来源：E2E 迁移用例用显式夹具来源保留原有覆盖。 */
+const E2E_SOURCES: readonly PluginDataSource[] = [
+  ...BUILTIN_PLUGIN_DATA_SOURCES,
+  {
+    id: 'fixture-wallpaper',
+    packages: ['dsh-plugin-wallpaper-engine'],
+    evidence: 'fixture',
+    areas: [
+      {
+        root: 'osHome',
+        relPath: '.dsh-wallpaper-engine',
+        role: 'config',
+        excludeRel: ['cache', 'uploads', 'bin'],
+      },
+      { root: 'osHome', relPath: '.dsh-wallpaper-engine/uploads', role: 'assets' },
+      { root: 'osHome', relPath: '.dsh-wallpaper-engine/cache', role: 'cache' },
+    ],
+  },
+];
+
 function adapters() {
   // env 传空对象：端到端验证不依赖运行机器的环境变量（真机由 process.env 决定）
-  return [new PluginDataAdapter('pluginData', { env: {} }), new PluginDataAdapter('pluginAssets', { env: {} })];
+  return [
+    new PluginDataAdapter('pluginData', { env: {}, sources: E2E_SOURCES }),
+    new PluginDataAdapter('pluginAssets', { env: {}, sources: E2E_SOURCES }),
+  ];
 }
 
 async function exportSection(ctx: MockHostContext, only: SectionId[], outPath: string): Promise<void> {
