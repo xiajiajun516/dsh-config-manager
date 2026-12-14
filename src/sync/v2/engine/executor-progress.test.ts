@@ -457,3 +457,168 @@ test('g) reportProgress 支持写入 phase（verifying / committing）并经 jou
     await fs.rm(dir, { recursive: true, force: true })
   }
 })
+
+test('h) 高频进度事件单飞合并：2074 条事件只触发有界次数的 reportProgress 且不漏最终进度', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-runner-coalesce-'))
+  try {
+    const queue = new PersistentTaskQueue({ dir, now: () => Date.parse('2026-12-14T00:00:00.000Z') })
+    const enqueued = await queue.enqueue({
+      kind: 'sync',
+      groupId: 'g1',
+      priority: 1,
+      idempotencyKey: 'k-runner-coalesce',
+      payload: { sectionId: 'skills', trigger: 'manual' },
+    })
+
+    const calls: Array<{ readonly progress?: { done: number; total: number; sectionId?: string }; readonly log?: readonly string[] }> = []
+    const wrappedQueue = Object.create(queue) as PersistentTaskQueue
+    wrappedQueue.reportProgress = async (id, patch) => {
+      calls.push({
+        ...(patch.progress === undefined ? {} : { progress: patch.progress }),
+        ...(patch.log === undefined ? {} : { log: [...patch.log] }),
+      })
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      await queue.reportProgress(id, patch)
+    }
+
+    let report: ((event: SectionProgressEvent) => void) | undefined
+    const total = 2074
+    const result: SyncRunResult = {
+      groupId: 'g1',
+      mode: 'independent',
+      trigger: 'manual',
+      direction: 'pull',
+      phase: 'completed',
+      verdict: 'PASS',
+      outcomes: [{ sectionId: 'skills', providerId: 'provider-p', status: 'succeeded' }],
+      landed: [{ sectionId: 'skills', providerId: 'provider-p' }],
+      notLanded: [],
+      baselineAdvance: [{ sectionId: 'skills', providerId: 'provider-p' }],
+      baselineComplete: true,
+      landedObjects: [],
+      retries: [],
+      diagnostics: [],
+    }
+    const engine = {
+      async runSync(): Promise<SyncRunResult> {
+        for (let i = 1; i <= 1000; i += 1) {
+          report?.({ sectionId: 'skills', done: i, total, line: `\u2013 skills/item-${i}` })
+        }
+        await new Promise((resolve) => setTimeout(resolve, 15))
+        for (let i = 1001; i <= total; i += 1) {
+          report?.({ sectionId: 'skills', done: i, total, line: `\u2013 skills/item-${i}` })
+        }
+        return result
+      },
+    }
+
+    const runReport = await runPending(wrappedQueue, engine, {
+      maxTasks: 1,
+      buildRequest: () => ({
+        groupId: 'g1',
+        runKey: enqueued.id,
+        trigger: 'manual',
+        direction: 'pull',
+        baseline: null,
+        remote: { status: 'missing' },
+        plan: [{ sectionId: 'skills', providerId: 'provider-p' }],
+      }),
+      attachProgress: (_task, callback) => {
+        report = callback
+        return () => {
+          report = undefined
+        }
+      },
+    })
+
+    assert.equal(runReport.succeeded, 1)
+    assert.ok(calls.length >= 2 && calls.length <= 6, `2074 条并发事件应被单飞合并为少数几次落盘，实际 ${calls.length} 次`)
+    for (const call of calls) {
+      assert.ok(
+        call.progress !== undefined || (call.log !== undefined && call.log.length > 0),
+        '禁止出现无新进度且无新日志的空刷盘',
+      )
+    }
+    const settled = await queue.get(enqueued.id)
+    assert.deepEqual(settled?.progress, { done: total, total, sectionId: 'skills' })
+    assert.equal(settled?.log?.at(-1), `\u2013 skills/item-${total}`)
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('i) 在飞 reportProgress 瞬时失败不打断任务完成，且收尾 drainFlush 会把最终进度补齐', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-runner-flush-err-'))
+  try {
+    const queue = new PersistentTaskQueue({ dir, now: () => Date.parse('2026-12-14T00:00:00.000Z') })
+    const enqueued = await queue.enqueue({
+      kind: 'sync',
+      groupId: 'g1',
+      priority: 1,
+      idempotencyKey: 'k-runner-flush-err',
+      payload: { sectionId: 'skills', trigger: 'manual' },
+    })
+
+    let attempt = 0
+    const wrappedQueue = Object.create(queue) as PersistentTaskQueue
+    wrappedQueue.reportProgress = async (id, patch) => {
+      attempt += 1
+      if (attempt === 1) throw new Error('simulated transient lock rejection')
+      await queue.reportProgress(id, patch)
+    }
+
+    let report: ((event: SectionProgressEvent) => void) | undefined
+    const result: SyncRunResult = {
+      groupId: 'g1',
+      mode: 'independent',
+      trigger: 'manual',
+      direction: 'push',
+      phase: 'completed',
+      verdict: 'PASS',
+      outcomes: [{ sectionId: 'skills', providerId: 'provider-p', status: 'succeeded' }],
+      landed: [{ sectionId: 'skills', providerId: 'provider-p' }],
+      notLanded: [],
+      baselineAdvance: [{ sectionId: 'skills', providerId: 'provider-p' }],
+      baselineComplete: true,
+      landedObjects: [],
+      retries: [],
+      diagnostics: [],
+    }
+    const engine = {
+      async runSync(): Promise<SyncRunResult> {
+        for (let i = 1; i <= 30; i += 1) {
+          report?.({ sectionId: 'skills', done: i, total: 30, line: `\u2713 s-${i}` })
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return result
+      },
+    }
+
+    const runReport = await runPending(wrappedQueue, engine, {
+      maxTasks: 1,
+      buildRequest: () => ({
+        groupId: 'g1',
+        runKey: enqueued.id,
+        trigger: 'manual',
+        direction: 'push',
+        baseline: null,
+        remote: { status: 'missing' },
+        plan: [{ sectionId: 'skills', providerId: 'provider-p' }],
+      }),
+      attachProgress: (_task, callback) => {
+        report = callback
+        return () => {
+          report = undefined
+        }
+      },
+    })
+
+    assert.equal(runReport.succeeded, 1)
+    assert.ok(attempt >= 2, '首刷失败后收尾应补刷成功')
+    const settled = await queue.get(enqueued.id)
+    assert.deepEqual(settled?.progress, { done: 30, total: 30, sectionId: 'skills' })
+    assert.equal(settled?.log?.at(-1), '\u2713 s-30')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})

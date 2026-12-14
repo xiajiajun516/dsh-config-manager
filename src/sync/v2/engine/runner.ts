@@ -282,40 +282,65 @@ export async function runPending(
     claimed += 1;
 
     // 本任务的进度缓冲：只留「最近一次 done/total」+「尚未 flush 的新行」。
+    // 单飞合并（in-flight coalescing）：同一时刻至多 1 个在飞落盘 + 1 次尾随标记，
+    // 防止大分区并发事件把上千次重复刷盘串进队列。
     let progress: SyncTask['progress'];
+    let progressDirty = false;
     const pendingLines: string[] = [];
     const clock = options.now ?? Date.now;
     const flushIntervalMs = options.progressFlushIntervalMs ?? PROGRESS_FLUSH_INTERVAL_MS;
     let lastFlushAt = -Infinity;
-    let flushChain: Promise<void> = Promise.resolve();
-    const flushNow = async (): Promise<void> => {
-      if (reporter === undefined) return;
-      if (progress === undefined && pendingLines.length === 0) return;
-      const lines = pendingLines.splice(0, pendingLines.length);
-      const snapshot = progress;
-      await reporter.reportProgress(task.id, {
-        ...(snapshot === undefined ? {} : { progress: snapshot }),
-        ...(lines.length === 0 ? {} : { log: lines }),
-      });
+    let flushing: Promise<void> | null = null;
+    let flushRequested = false;
+    const hasPending = (): boolean => progressDirty || pendingLines.length > 0;
+    const runFlushLoop = async (): Promise<void> => {
+      try {
+        while (flushRequested) {
+          flushRequested = false;
+          if (reporter === undefined || !hasPending()) continue;
+          const lines = pendingLines.splice(0, pendingLines.length);
+          const snapshot = progressDirty ? progress : undefined;
+          progressDirty = false;
+          await reporter.reportProgress(task.id, {
+            ...(snapshot === undefined ? {} : { progress: snapshot }),
+            ...(lines.length === 0 ? {} : { log: lines }),
+          });
+        }
+      } finally {
+        flushing = null;
+      }
     };
-    const flush = (): Promise<void> => {
-      flushChain = flushChain.then(flushNow, flushNow);
-      return flushChain;
+    const scheduleFlush = (): Promise<void> => {
+      if (reporter === undefined || !hasPending()) return flushing ?? Promise.resolve();
+      flushRequested = true;
+      if (flushing === null) {
+        flushing = runFlushLoop();
+      }
+      return flushing;
+    };
+    const drainFlush = async (): Promise<void> => {
+      if (flushing !== null) {
+        await flushing.catch(() => undefined);
+      }
+      if (hasPending()) {
+        await scheduleFlush().catch(() => undefined);
+      }
     };
 
     const detach = options.attachProgress?.(task, (event) => {
       // `sectionId` 必须一起写回：分区粒度的 `done/total` 各自从 0 起算，丢了分区身份，
       // 界面只能把多个分区的计数当成一条进度条（会回跳），也画不出分区 badge。
       progress = { done: event.done, total: event.total, sectionId: event.sectionId };
+      progressDirty = true;
       if (event.line !== undefined) pendingLines.push(event.line);
-      // 首条立即刷盘、到量或到时间节流点再刷一次（不在这里 await，靠 flushChain 串行排空）。
+      // 首条立即刷盘、到量或到时间节流点再刷一次（不在这里 await，靠单飞合并在后台排空）。
       const nowMs = clock();
       if (pendingLines.length >= PROGRESS_FLUSH_LINES || nowMs - lastFlushAt >= flushIntervalMs) {
         lastFlushAt = nowMs;
         // 进度上报是**尽力而为**：它要写队列（跨进程状态写锁），他进程持锁时会如实拒绝。
         // 这里必须自己吞掉 —— fire-and-forget 的拒绝没人接，会被宿主当成未处理异常
         // （真机形态：另开一个 DSH 实例时，本进程启动后 1–3 分钟被这一条打死）。
-        void flush().catch(() => undefined);
+        void scheduleFlush().catch(() => undefined);
       }
     });
 
@@ -325,7 +350,7 @@ export async function runPending(
       const triggerMode = scanTriggerOf(triggerOfTask(task));
       const result = await withScanTriggerAsync(triggerMode, async () => await engine.runSync(await options.buildRequest(task)));
       options.onTaskResult?.(task, result);
-      await flush();
+      await drainFlush();
       const failure = verdictFailure(result);
       if (failure === null) {
         await options.onTaskSuccess?.(task, result);
@@ -342,7 +367,7 @@ export async function runPending(
         await record(task, failure);
       }
     } catch (error) {
-      await flush();
+      await drainFlush();
       // **中止不是失败**：用户按了取消（或宿主正在收摊），这一条剩下的对象不再跑。
       // 队列里把它落成 `cancelled`（客户端若已先落，`settle` 认它的 `task-state`），
       // 绝不记成 failed —— 那会先弹「同步失败」再弹「已取消」，两句话互相打脸。

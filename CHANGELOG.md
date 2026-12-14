@@ -94,6 +94,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🔧 变更 · Changed
 
+- **现已支持 DSH 0.3（0.3.0-rc.1）**：插件可通过 DSH 0.3 的兼容性预检并正常加载，同时保留对旧版 DSH（含 0.2 系列）的兼容范围。
+  **DSH 0.3 (0.3.0-rc.1) support**: the plugin passes the host compatibility preflight and loads on DSH 0.3 while keeping its compatible range for earlier releases, including the 0.2 line.
+
 - **「本地改动即时同步」不再刷屏「运行中」与底部状态栏**：开启这一项后，每保存一次配置就会跑一轮自动同步；这类由你自己的改动直接触发的轮次不再占一张任务卡片、也不在底部状态栏闪「同步执行」。定时兜底、远端轮询与手动重试的轮次照常显示，失败与冲突仍会在同步页的自动同步状态、迁移历史与首页健康提示里说清。
   **Local-change sync no longer floods the Running panel or the status bar**: with "sync local changes immediately" on, every config save runs a round; those rounds no longer add a task card or flash "sync running" in the status bar, while scheduled, remote-poll, and manual rounds still appear and failures or conflicts are still reported on the Sync page, in Migration History, and in the Home health notice.
 
@@ -207,8 +210,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
-- **同步进度到 100% 后不再长时间卡住**：对象搬运完成后，收尾阶段原本会为了算分区摘要把整个分区**再读一遍**（两千多个文件的技能分区实测要等好几分钟，期间进度条停在 100% 且 CPU、内存被占满，看起来像卡死）；现在收尾直接复用本轮扫描已算出的摘要，进度满格后立即进入核对与提交。
-  **No more long stall right after sync progress reaches 100%**: the wrap-up phase used to re-read every file in the section just to compute the section digest (minutes of waiting on a 2,000-file skills section, with the bar pinned at 100% and CPU/memory saturated); it now reuses the digest the current scan already produced, so the run moves straight into verification and commit.
+- **同步进度到 100% 后不再长时间卡住**：大分区对象搬运完成后，收尾阶段不再为了算摘要把整个分区**再读一遍**，同时后台进度落盘会合并高频状态更新、不再在千余个文件上排队阻塞；无论是推送还是拉取，进度满格后都能立即进入核对、提交与完成。
+  **No more long stall right after sync progress reaches 100%**: once object transfers finish on large sections, wrap-up now reuses the scan digest instead of re-reading every file and coalesces high-frequency progress writes instead of queueing thousands of disk flushes, so both pushes and pulls move straight into verification, commit, and completion.
 
 - **同步页推送与拉取进度条不再长时间停在 100%**：多分区同步时会优先展示仍在传输中的当前分区进度，不再卡在已完成分区的 100%；对象读写完成后进入本地校对或远端批量提交推送时，进度条自动切换为明确阶段提示（「正在校对并更新本地状态…」「正在提交并推送到远端…」）并保留取消入口。
   **Sync page push and pull progress bars no longer stay stuck at 100%**: multi-section runs now prioritize the section actively transferring objects instead of locking onto an already-finished section at 100%, and once object transfers finish, the activity bar transitions to explicit phase feedback ("Verifying and updating local state…" / "Committing and pushing to remote…") while keeping cancellation available.
