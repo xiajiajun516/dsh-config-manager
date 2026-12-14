@@ -201,6 +201,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **同步页推送与拉取进度条不再长时间停在 100%**：多分区同步时会优先展示仍在传输中的当前分区进度，不再卡在已完成分区的 100%；对象读写完成后进入本地校对或远端批量提交推送时，进度条自动切换为明确阶段提示（「正在校对并更新本地状态…」「正在提交并推送到远端…」）并保留取消入口。
+  **Sync page push and pull progress bars no longer stay stuck at 100%**: multi-section runs now prioritize the section actively transferring objects instead of locking onto an already-finished section at 100%, and once object transfers finish, the activity bar transitions to explicit phase feedback ("Verifying and updating local state…" / "Committing and pushing to remote…") while keeping cancellation available.
+
 - **底部状态栏现实时展示全部运行中的事件**：不再只看界面内发起的少数操作，同步执行、配置写操作、自动同步、定时备份、档案与维护操作等所有后台运行中的任务都会实时汇总并全部显示在底部栏（多任务同跑时并列展示、过长时自动省略并支持悬停查看全称），不再出现「运行中面板有任务在跑，底部栏却显示就绪」的漏报。
   **Bottom status bar now displays all currently running events in real time**: instead of tracking only a few UI-initiated actions, all active background tasks (including sync runs, config write operations, auto-sync, scheduled backups, and profile/maintenance operations) are now aggregated and listed together in the bottom bar (with ellipsis and full tooltip when narrow), eliminating cases where the Running panel showed an active task while the bottom bar still said Idle.
 

@@ -17,10 +17,10 @@ import { Button } from '../common/primitives/ui.tsx'
 import { progressPercentFromRatio } from '../common/feedback/progress-view.ts'
 import css from '../config-manager.module.css'
 
-export type SyncActivityPhase = 'preview' | 'sync' | 'push' | 'retry'
+export type SyncActivityPhase = 'preview' | 'sync' | 'push' | 'retry' | 'verifying' | 'committing'
 
 export interface SyncActivityBarProps {
-  /** 'preview' = 正在拉远端快照做预览；'sync' = 正在同步；'push' = 正在推送；'retry' = 正在重试未落地分区。 */
+  /** 'preview' = 正在拉远端快照做预览；'sync' = 正在同步；'push' = 正在推送；'retry' = 正在重试未落地分区；'verifying' = 正在校对本地状态；'committing' = 正在提交并推送到远端。 */
   phase: SyncActivityPhase
   t: TranslateNS<'config-manager-sync'>
   /** 真实进度（拿不到就是 `null`/缺省）：有它才显示数字，没有就只说对应阶段文案。 */
@@ -41,11 +41,15 @@ export function SyncActivityBar({ phase, t, progress, onCancel, cancelling = fal
     ? t('syncflow.checkingRemote')
     : phase === 'retry'
       ? t('syncflow.retrying')
-      : hasProgress
-        ? t('v2.progress.doneTotal', { done: String(progress.done), total: String(progress.total) })
-        : phase === 'push'
-          ? t('syncflow.pushing')
-          : t('syncflow.syncing')
+      : phase === 'committing'
+        ? t('syncflow.committingRemote')
+        : phase === 'verifying'
+          ? t('syncflow.verifyingLocal')
+          : hasProgress
+            ? t('v2.progress.doneTotal', { done: String(progress.done), total: String(progress.total) })
+            : phase === 'push'
+              ? t('syncflow.pushing')
+              : t('syncflow.syncing')
 
   return (
     <div className={css.syncActivity} role="status" aria-live="polite">

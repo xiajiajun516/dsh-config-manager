@@ -691,6 +691,8 @@ const groups = makeSyncV2Groups({
             const current = existingGroup?.localManifest ?? (await store.read(task.groupId))
             // C3：执行器没上报落地记录 = 协议错误，绝不当成「本轮零落地」。
             const landed = requireLandedObjects(result, task.id)
+            // 对象循环已到 100%，接下来要重扫本分区算摘要与基线；先切 verifying，避免界面卡在 100%。
+            await queue.reportProgress(task.id, { phase: 'verifying' }).catch(() => undefined)
             const computed = await computeNextBaseline(
               current,
               task.groupId,
@@ -723,6 +725,16 @@ const groups = makeSyncV2Groups({
         })
         // 收尾顺序（BUG-08）：按组算远端新清单 → 条件写（CAS）→ 批量提交推送 → 成功才落本机基线。
         // 写失败或 push 失败就不许 `store.write`：否则基线推进了、远端却没接受，下一轮按「远端未改」误判。
+        const willCommitRemote = [...pendingByGroup.values()].some(
+          (entry) => entry.wroteRemote && provider.capabilities.has('write'),
+        )
+        if (willCommitRemote) {
+          // 进入远端清单 CAS 与批量提交推送（Git 的 add / commit / push）：把在途任务切到 committing，
+          // 让前端从「2074/2074 100%」切到远端提交态，不再误导用户以为推送已完成却卡死。
+          for (const taskId of deferredTaskIds) {
+            await queue.reportProgress(taskId, { phase: 'committing' }).catch(() => undefined)
+          }
+        }
         let casAttempts = 1
         for (const [targetGroupId, entry] of pendingByGroup.entries()) {
           if (entry.wroteRemote && provider.capabilities.has('write')) {

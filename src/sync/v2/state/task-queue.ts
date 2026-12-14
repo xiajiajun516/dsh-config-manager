@@ -383,7 +383,11 @@ export class PersistentTaskQueue implements TaskQueue {
    */
   async reportProgress(
     id: string,
-    patch: { readonly progress?: SyncTask['progress']; readonly log?: readonly string[] },
+    patch: {
+      readonly progress?: SyncTask['progress'];
+      readonly log?: readonly string[];
+      readonly phase?: SyncTask['phase'];
+    },
   ): Promise<void> {
     await this.serialWrite(() => this.reportProgressLocked(id, patch));
   }
@@ -577,7 +581,11 @@ export class PersistentTaskQueue implements TaskQueue {
 
   private async reportProgressLocked(
     id: string,
-    patch: { readonly progress?: SyncTask['progress']; readonly log?: readonly string[] },
+    patch: {
+      readonly progress?: SyncTask['progress'];
+      readonly log?: readonly string[];
+      readonly phase?: SyncTask['phase'];
+    },
   ): Promise<void> {
     await this.ensureLoaded();
     const task = this.tasks.get(id);
@@ -586,6 +594,7 @@ export class PersistentTaskQueue implements TaskQueue {
 
     const next: PersistedSyncTask = { ...task, updatedAt: toIso(this.now()) };
     if (patch.progress !== undefined) next.progress = { ...patch.progress };
+    if (patch.phase !== undefined) next.phase = patch.phase;
     const incoming = patch.log ?? [];
     if (incoming.length > 0) {
       const merged = [...(task.log ?? []), ...incoming];

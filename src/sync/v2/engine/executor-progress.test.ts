@@ -431,3 +431,29 @@ test('f) 小分区（<25 对象）首条立即刷盘、达到时间节流阈值�
     await fs.rm(dir, { recursive: true, force: true })
   }
 })
+
+test('g) reportProgress 支持写入 phase（verifying / committing）并经 journal 回放，终态后忽略', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-phase-progress-'))
+  try {
+    const open = (): PersistentTaskQueue => new PersistentTaskQueue({ dir, now: () => Date.parse('2026-12-14T00:00:00.000Z') })
+    const queue = open()
+    const enqueued = await queue.enqueue({ kind: 'sync', groupId: 'g1', priority: 1, idempotencyKey: 'k-phase', payload: {} })
+    await queue.claim()
+
+    await queue.reportProgress(enqueued.id, { progress: { done: 2074, total: 2074, sectionId: 'sessions' }, phase: 'verifying' })
+    assert.equal((await queue.get(enqueued.id))?.phase, 'verifying')
+
+    await queue.reportProgress(enqueued.id, { phase: 'committing' })
+    assert.equal((await queue.get(enqueued.id))?.phase, 'committing')
+    assert.deepEqual((await queue.get(enqueued.id))?.progress, { done: 2074, total: 2074, sectionId: 'sessions' }, '仅更新 phase 时保留原 progress')
+
+    const replayed = await open().get(enqueued.id)
+    assert.equal(replayed?.phase, 'committing', 'journal 回放后 phase 必须保留')
+
+    await queue.complete(enqueued.id)
+    await queue.reportProgress(enqueued.id, { phase: 'verifying' })
+    assert.equal((await queue.get(enqueued.id))?.phase, 'committing', '终态后不再接受 phase 变更')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})

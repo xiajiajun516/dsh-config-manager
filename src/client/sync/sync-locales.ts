@@ -165,6 +165,8 @@ export const zh = {
   'syncflow.alertShowLog': '看详情',
   'syncflow.syncing': '正在同步…',
   'syncflow.pushing': '正在推送…',
+  'syncflow.committingRemote': '正在提交并推送到远端…',
+  'syncflow.verifyingLocal': '正在校对并更新本地状态…',
   'syncflow.retrying': '正在重试未落地分区…',
   // 阶段文案：一键同步先拉远端快照做只读合并预览（最慢的一步），必须有可见反馈
   'syncflow.checkingRemote': '正在检查远端变更…',
@@ -1036,6 +1038,8 @@ export const en: Record<keyof typeof zh, string> = {
   'syncflow.alertShowLog': 'Details',
   'syncflow.syncing': 'Syncing…',
   'syncflow.pushing': 'Pushing…',
+  'syncflow.committingRemote': 'Committing and pushing to remote…',
+  'syncflow.verifyingLocal': 'Verifying and updating local state…',
   'syncflow.retrying': 'Retrying unlanded sections…',
   'syncflow.checkingRemote': 'Checking remote changes…',
   // Three-way labels for conflict items (restored 2026-12-05)
