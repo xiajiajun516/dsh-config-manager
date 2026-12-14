@@ -526,7 +526,7 @@
 .skeletonBars > .skeletonBar:nth-child(4)::after { animation-delay: 180ms; }
 .skeletonBars > .skeletonBar:nth-child(n + 5)::after { animation-delay: 240ms; }
 
-/* 条目卡骨架：与 .card 同款表面（bg-layer-2 + 细边框），骨架 → 真实卡片不跳变 */
+/* 条目卡骨架：与 .card 同款表面（页面底色 + 细边框），骨架 → 真实卡片不跳变 */
 .skeletonCard {
   display: flex;
   flex-direction: column;

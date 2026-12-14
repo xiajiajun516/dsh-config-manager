@@ -40,6 +40,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **Sync v2 推送与拉取提速**：减少任务队列的重复日志回放与日志膨胀开销，多分区同步不再被队列写放大拖慢。
   **Faster Sync v2 pushes and pulls**: reduced repeated journal replay and journal growth in the task queue so multi-section syncs are no longer slowed by queue write amplification.
 
+- **页面底色**：彻底移除所有页面中的 #2c2c2e 灰色背景，页面与卡片统一使用宿主页面底色、只靠描边区分层次。
+  **Page backgrounds**: Removed the #2c2c2e gray background from every page; pages and cards now share the host base background and rely on borders for separation.
+- **DS Bot 设置页兼容**：在 DS Bot 的设置页中，插件页面按面板高度自适应，最近活动等列表可独立滚动，底部状态栏固定可见。
+  **DS Bot settings compatibility**: In DS Bot's settings page, the plugin now fits the panel height, list scrolling stays inside the activity table, and the status bar stays visible at the bottom.
+
 ### 🐛 修复 · Fixed
 
 - **同步升级不再卡在「target-conflict」**：旧的升级交接文件在同步数据变化后会自动更新；需要人工处理时，同步页会给出明确的「归档并重置升级产物」入口，不再每次进入页面都弹出机器码提示。

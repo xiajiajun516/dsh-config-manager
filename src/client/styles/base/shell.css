@@ -1,9 +1,8 @@
 /* ==== @section kind=base id=shell num=2 title=Shell ==== */
 
 /* —— 顶部导航条：42px 底线导航栏（左/中页签 + 0.38s 主色短条弹簧滑块，右 ⌘K 与快捷菜单）——
-   刻意**不铺背景色**：宿主设置面板底色随主题变化（暗色面板 = #2c2c2e，
-   而 --dsw-alias-bg-base = #151517），铺底色会在导航条形成比面板更暗的通栏色块。
-   底部分界由 1px 发丝线（--cm-line-1）承担，与页面内容平滑衔接。 */
+   刻意**不铺背景色**：页面根 `.section` 已统一铺页面底色（`--cm-bg-base`），
+   导航条透明即可与内容区连成一片；底部分界由 1px 发丝线（--cm-line-1）承担。 */
 .shellNav {
   position: relative;
   display: flex;
@@ -409,10 +408,25 @@
   flex-direction: column;
 }
 
-/* 底色 = **面板色**（`--cm-surface-2` = `--dsw-alias-bg-layer-2`），与 `.shellNav` 同一条坑：
-   暗色下 layer-1 = #232324 而宿主设置面板 = #2c2c2e，铺 layer-1 会让整块内容区比周围深一档
-   （2026-11-28 用户反馈「很多页面有更深的背景色」）。卡片与面板同色、靠 `border-l1` 分界，
-   与宿主原生 `settings-card-fill`（= layer-2）+ 卡描边同口径。
+/* —— DS Bot 设置页宿主兼容 ——
+   DS Bot 的 settings.section 把插件放进 `.bt-settings-scroll > .bt-dsh-section`（高度 auto、
+   整页滚动），与 DSH 原生设置壳不同：插件根 `.section` 的 height:100% 会解析成 auto，导致
+   整页被内容撑高、列表失去内滚、状态栏掉到内容末尾。这里只在本插件根节点
+   `#dsh-config-manager-root` 存在时生效，把外层滚动交回插件自己的 `.shellMain`；
+   DSH 原生壳没有这些 class，规则不会命中。 */
+:global(.bt-settings-scroll):has(> :global(.bt-dsh-section) :global(#dsh-config-manager-root)) {
+  overflow-y: hidden;
+  min-height: 0;
+}
+
+:global(.bt-settings-scroll):has(> :global(.bt-dsh-section) :global(#dsh-config-manager-root)) > :global(.bt-dsh-section) {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 底色 = 页面底色（`--cm-bg-base`；`--cm-surface-2` 也已统一到它，2026-12-14 用户要求
+   彻底移除 #2c2c2e 灰底）。卡片/面板同底、靠 `border-l1` 分界，不再铺宿主 layer-2 灰。
    必须是**不透明**色：底下的页面不卸载（见 TaskShell 头注释），透明会露出下层页面。 */
 .taskPanel {
   position: absolute;

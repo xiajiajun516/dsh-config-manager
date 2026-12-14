@@ -104,7 +104,7 @@ v3 删掉了页面级那张绑定「隐式当前通道」的分区卡（它此�
 |---|---|---|
 | 主要 / 次级 / 弱化文字 | `--cm-text-1/2/3` | `--dsw-alias-label-primary/secondary/tertiary` |
 | 主色按钮上的文字 | `--cm-text-on-accent` | `--dsw-alias-label-primary-foreground` |
-| 页面 / 卡片表面、hover 底 | `--cm-surface-1/2`、`--cm-surface-hover` | `--dsw-alias-bg-layer-1/2`、`--dsw-alias-interactive-bg-hover` |
+| 页面 / 卡片表面、hover 底 | `--cm-surface-1/2`、`--cm-surface-hover` | `--dsw-alias-bg-layer-1`、`--dsw-alias-bg-base`（`--cm-surface-2` 与页面同底，不铺 layer-2 灰底）、`--dsw-alias-interactive-bg-hover` |
 | 描边 L1 / L2 | `--cm-line-1/2` | `--dsw-alias-border-l1/l2` |
 | 输入框背景 | `--cm-input-bg` | `--dsw-specific-input-major` |
 | 聊天流用户消息气泡底 | `--cm-chat-bubble` | `--dsw-specific-bubble`（缺档回落 `color-mix(in srgb, var(--cm-text-1) 12%, transparent)` —— **兜底必须是可见色**，bg-layer-2 在浅色 = #fff 等于没兜底） |
