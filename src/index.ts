@@ -56,7 +56,7 @@ import { endpoint, registerRoutes, requireJsonObject, writeJson, readJsonBody, e
 // 备份包专用 ZIP 限额（2 GiB）：只有本插件自己的备份包走它，外部来源 ZIP 仍守 DEFAULT（utils/zip.ts）
 import { BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from './utils/zip.ts'
 import { installHostRequestTrust } from './routes/request-trust.ts'
-import { installWebPortWhenReady } from './routes/web-port-ready.ts'
+import { installWebPortWhenReady } from './core/web-port-ready.ts'
 import type { RouteEnvInferred, SelectionView } from './routes/context.ts'
 export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'

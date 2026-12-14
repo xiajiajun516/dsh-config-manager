@@ -1,12 +1,12 @@
 /**
- * DSH 0.3 端口就绪装配（src/routes/web-port-ready.ts）：
+ * DSH 0.3 端口就绪装配（src/core/web-port-ready.ts）：
  * 0.3 起 `WebServer.port` 在 listen 前为 `undefined`，端口赋值与带端口心跳必须延后到
  * `appReady.onReady()`；路由与请求信任由调用方无条件装配，不能因端口未就绪被一起跳过。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { installWebPortWhenReady, type AppReadyLike, type WebPortEffectContext } from '../../src/routes/web-port-ready.ts';
+import { installWebPortWhenReady, type AppReadyLike, type WebPortEffectContext } from '../../src/core/web-port-ready.ts';
 
 function fakeCtx(services: Record<string, unknown> = {}) {
   const effects: Array<{ label: string; dispose: () => void; active: boolean }> = [];
