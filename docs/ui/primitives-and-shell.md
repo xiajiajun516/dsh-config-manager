@@ -313,17 +313,18 @@
     当前页被藏进「更多」时按钮高亮（`.navMore[data-active]`），否则用户看不出「我在哪」。
   - **动作区是三个纯图标按钮**（⌘K / 活动 / 关于）：v1 那两个文字按钮在英文界面下
     各吃掉约 90px，等于每加一个动作就压缩一格页签容量。
-  - **`.shellNav` 不铺背景色**（与 `.statusBar` 一致）：宿主设置面板底色随主题变化，
-    实测暗色下 `--dsw-alias-bg-base`=#151517 而面板底色=#2c2c2e，铺底色会在导航条两侧
-    形成一条比面板更暗的通栏色块（亮色下两者同为 #fff 才看不出来）。页签分组感由
-    `.navStrip` 自身的 `bg-layer-2` 底色 + 描边承担。
-  - **面板级表面只能铺面板色（`.taskPanel` 是 `.shellNav` 的同一条坑，2026-11-28 用户反馈）**：
-    宿主设置面板底色 = `--dsw-alias-bg-layer-2`（暗色 #2c2c2e；亮色 = #fff），而 layer-1 暗色是
-    #232324（**深一档**）、bg-base 是 #151517。流程面板覆盖整个 `.shellContent`，铺 layer-1 就变成
-    一条比面板更深的通栏暗带 —— 用户看到的正是「深色模式下很多页面有更深的背景色」。现取
-    `--cm-surface-2`（面板色）：卡片与页面同色、靠 `border-l1` 分界，与宿主原生
-    `settings-card-fill`（= layer-2）+ 卡描边同一口径，也与四个主页面的现状一致。
-    该底色**必须不透明**（底下的页面不卸载，透明会露出下层页面）。
+  - **`.shellNav` 不铺背景色**（与 `.statusBar` 一致）：页面根 `.section` 已统一铺页面底色
+    （`--cm-bg-base`），导航条透明即可与内容区连成一片。
+  - **DS Bot 设置页宿主兼容**：DS Bot 的 `settings.section` 把插件放进
+    `.bt-settings-scroll > .bt-dsh-section`（外层整页滚动、高度 auto），插件根 `.section` 的
+    `height:100%` 会退化成 auto。`shell.css` 用只匹配 `#dsh-config-manager-root` 的 `:has`
+    规则把外层滚动交给插件的 `.shellMain`，使列表内滚与底部状态栏在 DS Bot 中同样成立；
+    DSH 原生设置壳没有这些 class，规则不命中。
+  - **页面与卡片统一铺页面底色（2026-12-14 用户要求彻底移除 #2c2c2e 灰底）**：
+    此前 `.taskPanel`/`.section` 与卡片都借宿主 `--dsw-alias-bg-layer-2` 的灰底；现
+    `--cm-surface-2` 统一派生自 `--dsw-alias-bg-base`，`.section` 自己铺不透明页面底色
+    （覆盖宿主设置面板的灰底），卡片/表格/面板只靠 `border-l1` 分界。
+    `.taskPanel` 仍**必须不透明**（底下的页面不卸载，透明会露出下层页面）。
     **深色「井」不清除**：`.logScroll/.diffScroll/.reportScroll` 等 `bg-base` 滚动区是**卡内局部**，
     宿主自己也这么做（`TaskManagerPage` / `ToolRow` / `FilesBody`），与页面级表面是两件事。
 - Dialog：`.dialogMask/.dialogCard([data-size=sm|lg])/.dialogHeaderRow/.dialogHeader/.dialogBody(.dialogBodyScroll)

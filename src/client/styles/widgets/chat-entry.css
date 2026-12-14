@@ -23,7 +23,7 @@
 .chatEntryScope {
   --cm-text-1: var(--dsw-alias-label-primary);
   --cm-text-3: var(--dsw-alias-label-tertiary); --cm-text-dimmed: var(--dsw-alias-label-dimmed);
-  --cm-surface-2: var(--dsw-alias-bg-layer-2); --cm-bg-base: var(--dsw-alias-bg-base);
+  --cm-surface-2: var(--dsw-alias-bg-base); --cm-bg-base: var(--dsw-alias-bg-base);
   /* 气泡底色**不**走 --cm-surface-2（浅色下 = #fff = 页面底色 ⇒ 气泡消失），
      跟随宿主的 --dsw-specific-bubble；兜底是可见的中性 scrim（不是 bg-layer-2）。
      取值与理由见 §1 body 的同名定义行。 */
