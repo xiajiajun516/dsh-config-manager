@@ -148,6 +148,45 @@ test('双机场景：远端已有他机 v2 对象时绝不盲目 push 覆盖，�
   }
 });
 
+test('旧迁移产物 + v1 状态变化：不报 target-conflict，probe 回到 needed 并可刷新交接文档', async () => {
+  const syncDir = await makeTempSyncDir();
+  try {
+    await seedV1State(syncDir);
+    const first = await probeAutoMigration({ syncDir, readConfig: gitConfig });
+    assert.equal(first.status, 'needed');
+    if (first.status !== 'needed') return;
+    const firstRun = await runAutoMigration({ syncDir, readConfig: gitConfig, sections: ['settings'] }, first.planId);
+    assert.equal(firstRun.status, 'done');
+    const target = join(syncDir, 'v2', 'migrated-state.json');
+    const before = await readFile(target, 'utf8');
+
+    // v1 状态后来变化（lastSyncAt 推进）→ 重新计算的交接文档字节与旧目标不同
+    await writeFile(join(syncDir, 'sync-state.json'), JSON.stringify({
+      schemaVersion: 3,
+      deviceId: 'dev-a',
+      lastSyncAt: '2026-12-14T12:00:00.000Z',
+      lastSnapshotId: 'snap-1',
+      ancestorId: 'snap-1',
+      transport: { type: 'git', ref: 'https://github.com/acme/sync.git' },
+      sections: {
+        settings: { hash: 'sha256:' + 'a'.repeat(64), updatedAt: '2026-12-14T12:00:00.000Z' },
+      },
+    }), 'utf8');
+
+    const second = await probeAutoMigration({ syncDir, readConfig: gitConfig });
+    assert.equal(second.status, 'needed', '自己写过的交接文档应可刷新，不得卡在 blocked');
+    if (second.status !== 'needed') return;
+    const secondRun = await runAutoMigration({ syncDir, readConfig: gitConfig, sections: ['settings'] }, second.planId);
+    assert.equal(secondRun.status, 'done');
+    assert.equal(secondRun.localMigrated, true);
+    const after = await readFile(target, 'utf8');
+    assert.notEqual(after, before, '交接文档应刷新到最新 v1 状态');
+    assert.equal(JSON.parse(after).lastSyncAt, '2026-12-14T12:00:00.000Z');
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
 test('损坏/冲突目标：probe 返回 blocked，resetAutoMigration 归档迁移目标但不删 v1 原文件', async () => {
   const syncDir = await makeTempSyncDir();
   try {

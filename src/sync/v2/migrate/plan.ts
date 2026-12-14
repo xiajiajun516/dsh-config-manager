@@ -91,6 +91,26 @@ async function readExistingTarget(path: string): Promise<Uint8Array | null> {
   }
 }
 
+/**
+ * 已存在的 `v2/migrated-state.json` 是否是本迁移器此前写下的交接文档。
+ *
+ * 本文件是逐字节重算的交接快照：只要目标写出后 v1 状态或快照集合有变，期望字节就会不同。
+ * 那是「本机自己的旧产物需要刷新」，不是「外来文件需要人工确认」—— 只有 schema 属于本迁移器
+ * 且版本受支持的目标才放行覆盖（外来/损坏的仍按 target-conflict 阻断）。执行前仍会由
+ * `executeMigration` 落事务快照，旧字节可回滚。
+ */
+function isOwnMigratedStateDoc(bytes: Uint8Array): boolean {
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const record = parsed as Record<string, unknown>;
+    return record['schema'] === MIGRATED_STATE_SCHEMA
+      && record['schemaVersion'] === MIGRATED_STATE_VERSION;
+  } catch {
+    return false;
+  }
+}
+
 function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
   if (left.length !== right.length) return false;
   for (let index = 0; index < left.length; index += 1) {
@@ -462,8 +482,9 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
   });
 
   const targets: MigrationTarget[] = [];
+  const stateTargetPath = join(manifestDir, V2_STATE_FILE);
   if (built.doc !== null) {
-    targets.push(await planTarget(join(manifestDir, V2_STATE_FILE), serializeMigratedDoc(built.doc)));
+    targets.push(await planTarget(stateTargetPath, serializeMigratedDoc(built.doc)));
   }
   let resolvedManifestPath: string | null = null;
   if (manifestResult !== null && manifestResult.manifest !== null) {
@@ -476,6 +497,11 @@ export async function planMigration(options: PlanMigrationOptions): Promise<Migr
 
   for (const target of targets) {
     if (target.existedBefore && !target.identicalBefore) {
+      // 本机自己写过的交接文档：允许按当前 v1 状态刷新（旧字节由执行前事务快照保全）。
+      if (target.path === stateTargetPath) {
+        const existing = await readExistingTarget(target.path);
+        if (existing !== null && isOwnMigratedStateDoc(existing)) continue;
+      }
       blockers.push({
         reason: 'target-conflict',
         path: target.path,

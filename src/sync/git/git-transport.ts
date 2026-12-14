@@ -120,6 +120,8 @@ export interface GitWorkDirBusy {
   readonly startedAtMs: number | null;
   /** 本次自检等锁等了多久（毫秒） */
   readonly waitedMs: number;
+  /** 持锁者只做只读工作（不是同步）；状态接口据此不报「同步中」等待态 */
+  readonly readOnly?: boolean;
 }
 
 /** 一条未推提交：`sha` 是短 sha（`%h`），`subject` 是提交标题首行。 */
@@ -225,6 +227,7 @@ function busyWorkDirFacts(workDir: string, err: WorkdirLockError): GitWorkDirFac
       op: holder?.op ?? null,
       startedAtMs: Number.isNaN(startedAtMs) ? null : startedAtMs,
       waitedMs: err.waitedMs,
+      readOnly: holder?.readOnly === true,
     },
   };
 }
@@ -908,7 +911,12 @@ export class GitTransport implements SyncTransport {
           } finally {
             this.workdirLockDepth -= 1;
           }
-        }, opts.lockTimeoutMs === undefined ? {} : { timeoutMs: opts.lockTimeoutMs });
+        }, {
+          ...(opts.lockTimeoutMs === undefined ? {} : { timeoutMs: opts.lockTimeoutMs }),
+          owner: opts.readonly === true
+            ? { op: 'inspect', readOnly: true }
+            : { op: 'v1-sync' },
+        });
       } catch (err) {
         // 等锁超时 = 别人正在同步（另一个 DSH 实例 / 另一个同步任务），不是通道故障：
         // 给可操作文案并标记 retryable，别让它伪装成「git 命令失败」。

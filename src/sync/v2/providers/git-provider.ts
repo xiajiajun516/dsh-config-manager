@@ -250,9 +250,12 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
    *
    * 不改 `WorkdirLockError` 本身、不改 provider 的其它错误分类：非锁错误原样抛。
    */
-  private async withLock<T>(fn: () => Promise<T>): Promise<T> {
+  private async withLock<T>(fn: () => Promise<T>, opts: { readOnly?: boolean } = {}): Promise<T> {
     try {
-      return await withWorkdirLock(this.workdir, fn, { timeoutMs: this.timeoutMs });
+      return await withWorkdirLock(this.workdir, fn, {
+        timeoutMs: this.timeoutMs,
+        ...(opts.readOnly === true ? { owner: { op: 'v2-connect', readOnly: true } } : {}),
+      });
     } catch (error) {
       if (error instanceof WorkdirLockError) {
         throw new SyncTransportError(
@@ -317,7 +320,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         }
       }
       this.lastFetchAtMs = Date.now();
-    });
+    }, { readOnly: true });
   }
 
   /** 自检：仓库可读 + 远端是否配置。 */

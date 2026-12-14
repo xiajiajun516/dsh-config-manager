@@ -76,6 +76,8 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
       interval: '30m',
       startupMinIntervalMs: 300_000,
       consecutiveFailures: 2,
+      lastRunSkipReason: 'conflict',
+      lastRunSkipCount: 4,
     };
     let v1Called = 0;
     let v2Called = 0;
@@ -115,6 +117,8 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
     assert.equal(v2Called, beforeManual + 1);
     assert.equal(v1Called, 0);
     assert.equal(cfg.consecutiveFailures, 0, '成功后连续失败计数归零');
+    assert.equal(cfg.lastRunSkipReason, undefined, 'v2 轮次成功必须清掉 v1 遗留的跳过原因');
+    assert.equal(cfg.lastRunSkipCount, undefined, 'v2 轮次不产生 conflict 计数，旧计数不得继续展示');
 
     blocked = true;
     const beforeBlocked = v2Called;

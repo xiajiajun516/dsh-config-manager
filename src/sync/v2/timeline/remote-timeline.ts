@@ -329,7 +329,7 @@ export async function listGitV2Timeline(options: GitTimelineOptions): Promise<re
       }
       return versions
     },
-    { timeoutMs: TIMELINE_LOCK_TIMEOUT_MS, owner: { op: 'v2-timeline' } },
+    { timeoutMs: TIMELINE_LOCK_TIMEOUT_MS, owner: { op: 'v2-timeline', readOnly: true } },
   )
 }
 
@@ -370,7 +370,7 @@ export async function readGitV2VersionObjects(
         data: projectManifestToSnapshotObjects(options.snapshotId, parsed.manifest),
       }
     },
-    { timeoutMs: TIMELINE_LOCK_TIMEOUT_MS, owner: { op: 'v2-version-objects' } },
+    { timeoutMs: TIMELINE_LOCK_TIMEOUT_MS, owner: { op: 'v2-version-objects', readOnly: true } },
   )
 }
 
@@ -446,7 +446,7 @@ export async function readGitV2ObjectBytes(
       }
       return null
     },
-    { timeoutMs: TIMELINE_LOCK_TIMEOUT_MS, owner: { op: 'v2-object-history' } },
+    { timeoutMs: TIMELINE_LOCK_TIMEOUT_MS, owner: { op: 'v2-object-history', readOnly: true } },
   )
 }
 

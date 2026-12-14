@@ -328,7 +328,23 @@ test('A1 锁文件写入后可读回身份三字段（scopeDir / op / startedAt�
   assert.equal(seen.workDir, workDir);
   assert.equal(seen.scopeDir, path.dirname(path.resolve(workDir)), 'scopeDir 由 workDir 父目录推导');
   assert.equal(seen.op, 'push');
+  assert.equal(seen.readOnly, false, '未声明 readOnly 的写锁按 false 处理');
   assert.ok(seen.startedAt !== null && Number.isFinite(Date.parse(seen.startedAt)), 'startedAt 必须是可解析的 ISO');
+});
+
+test('A1b readOnly 身份落盘：只读持锁可被识别，旧格式缺字段按 false', async (t) => {
+  const dir = await makeDir(t);
+  const workDir = path.join(dir, 'work');
+  const seen = await withWorkdirLock(workDir, async () => readWorkdirLockHolder(workDir), {
+    owner: { op: 'inspect', readOnly: true },
+  });
+  assert.equal(seen?.op, 'inspect');
+  assert.equal(seen?.readOnly, true, '只读持锁必须能被状态接口认出来');
+
+  const legacy = path.join(dir, 'legacy-work');
+  await fs.writeFile(workdirLockPath(legacy), JSON.stringify({ pid: 2 ** 22 + 9, workDir: legacy, op: 'push' }));
+  const holder = await readWorkdirLockHolder(legacy);
+  assert.equal(holder?.readOnly, false, '旧锁没有 readOnly 字段 ⇒ 保守按写锁处理');
 });
 
 test('A2 旧格式锁（只有 pid + workDir）：缺字段读成 null，且不影响接手', async (t) => {

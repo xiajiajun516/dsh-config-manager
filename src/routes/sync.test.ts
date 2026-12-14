@@ -16,7 +16,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
@@ -454,6 +454,140 @@ test('SYNC-SCOPE-01 兜底告警文案：含档案名 / 来源 / 作用域目录
   assert.match(text, /default/, '要报来源，便于对照四级判定');
   assert.match(text, /\/home\/u\/\.dsh\/dsh-config-manager\/sync/, '要报当前作用域目录');
   assert.doesNotMatch(text, /\{profile\}|\{source\}|\{syncDir\}/, '占位不许漏填');
+});
+
+const STATUS_BASE = '/api/dsh-config-manager/sync/status';
+
+function statusRouteOf(env: unknown): WebRoute {
+  const routes = syncRoutes(env as never);
+  const found = routes.find((r) => routeSpecOf(r)?.path === STATUS_BASE);
+  assert.ok(found !== undefined, '必须能找到 sync/status 路由');
+  return found;
+}
+
+/** status 路由的最小 env 替身：只提供 GET /sync/status 读取的端口。 */
+function statusEnv(syncDir: string, busy?: Record<string, unknown>): unknown {
+  const base = envWith(syncDir, { set: 0, unset: 0 }) as Record<string, unknown>;
+  return {
+    ...base,
+    msg: zhMsg,
+    host: { log: { level: 'info', debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined } },
+    selectionView: async () => ({}),
+    selectionViewByChannel: async () => ({}),
+    syncCredentialsByChannelView: async () => ({}),
+    syncWorkDir: {
+      inspect: async () => ({
+        facts: {
+          path: join(syncDir, 'v2', 'work'),
+          exists: true,
+          origin: null,
+          pushUrl: null,
+          match: true,
+          ahead: null,
+          dirty: null,
+          remoteSnapshots: null,
+          commits: null,
+          ...(busy === undefined ? {} : {
+            busy: {
+              pid: process.pid,
+              profile: 'web',
+              op: 'v2-timeline',
+              startedAtMs: Date.now(),
+              waitedMs: 1500,
+              ...busy,
+            },
+          }),
+        },
+      }),
+    },
+  };
+}
+
+function seedSyncFiles(dir: string, transport: 'git' | 'gist'): void {
+  writeFileSync(join(dir, 'sync-state.json'), JSON.stringify({
+    schemaVersion: 3,
+    deviceId: 'dev-a',
+    lastSyncAt: '2026-12-04T18:28:40.679Z',
+    lastSnapshotId: '',
+    ancestorId: '',
+    transport: { type: transport, ref: '' },
+    sections: {},
+    pendingMerge: {
+      remoteSnapshotId: 'snap-old',
+      sections: ['settings', 'providers', 'plugins', 'skills'],
+      since: '2026-12-04T18:28:40.679Z',
+    },
+  }), 'utf8');
+  // 只测 status 对「活动通道」的分流：git 命名空间存在 + transport 指针即够（云端点通道的
+  // 配置本体落在 sync-cloud-config.json，与这条 pendingMerge 可见性判据无关）。
+  writeFileSync(join(dir, 'sync-config.json'), JSON.stringify({
+    schemaVersion: 3,
+    transport,
+    git: { repoUrl: 'https://github.com/acme/sync.git' },
+  }), 'utf8');
+}
+
+test('sync/status：v2 生效的非 Gist 通道不下发 v1 遗留 pendingMerge；Gist 仍下发', async () => {
+  await withTempDir(async (dir) => {
+    seedSyncFiles(dir, 'git');
+    const gitServer = http.createServer((req, res) => { void statusRouteOf(statusEnv(dir)).handler(req, res); });
+    await new Promise<void>((resolve) => { gitServer.listen(0, '127.0.0.1', () => resolve()); });
+    try {
+      const addr = gitServer.address();
+      const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+      const res = await fetch(`http://127.0.0.1:${String(port)}${STATUS_BASE}?detail=0`);
+      assert.equal(res.status, 200);
+      const body = await res.json() as Record<string, unknown>;
+      assert.equal(body['transport'], 'git');
+      assert.equal(body['pendingMerge'], undefined, 'v1 旧待裁决记录在 v2 通道上不得再变成待裁决横幅');
+    } finally {
+      await new Promise<void>((resolve) => { gitServer.close(() => resolve()); });
+    }
+
+    seedSyncFiles(dir, 'gist');
+    const gistServer = http.createServer((req, res) => { void statusRouteOf(statusEnv(dir)).handler(req, res); });
+    await new Promise<void>((resolve) => { gistServer.listen(0, '127.0.0.1', () => resolve()); });
+    try {
+      const addr = gistServer.address();
+      const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+      const res = await fetch(`http://127.0.0.1:${String(port)}${STATUS_BASE}?detail=0`);
+      assert.equal(res.status, 200);
+      const body = await res.json() as Record<string, unknown>;
+      assert.equal(body['transport'], 'gist');
+      assert.deepEqual(
+        (body['pendingMerge'] as { sections?: string[] } | undefined)?.sections,
+        ['settings', 'providers', 'plugins', 'skills'],
+        'Gist 仍由 v1 同步，待裁决记录必须照旧下发',
+      );
+    } finally {
+      await new Promise<void>((resolve) => { gistServer.close(() => resolve()); });
+    }
+  });
+});
+
+test('sync/status：只读锁（readOnly:true）不作为 workdirLock 等待态下发，写锁照旧', async () => {
+  await withTempDir(async (dir) => {
+    seedSyncFiles(dir, 'git');
+    const fetchStatus = async (env: unknown): Promise<Record<string, unknown>> => {
+      const server = http.createServer((req, res) => { void statusRouteOf(env).handler(req, res); });
+      await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', () => resolve()); });
+      try {
+        const addr = server.address();
+        const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+        const res = await fetch(`http://127.0.0.1:${String(port)}${STATUS_BASE}?detail=0`);
+        assert.equal(res.status, 200);
+        return await res.json() as Record<string, unknown>;
+      } finally {
+        await new Promise<void>((resolve) => { server.close(() => resolve()); });
+      }
+    };
+
+    const readOnly = await fetchStatus(statusEnv(dir, { op: 'v2-timeline', readOnly: true }));
+    assert.equal(readOnly['workdirLock'], null, '只读时间线占锁不是同步中，不得把按钮打成等待态');
+
+    const writing = await fetchStatus(statusEnv(dir, { op: 'v2-sync', readOnly: false }));
+    assert.equal((writing['workdirLock'] as { op?: string } | null)?.op, 'v2-sync', '真正的同步写锁仍要如实报告');
+  });
 });
 
 test('sync/selection：pluginDataInclude 归一化、回显、省略保留与非法类型 400', async () => {

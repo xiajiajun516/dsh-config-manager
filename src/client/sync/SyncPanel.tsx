@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { Banner, Card } from '../common/primitives/ui.tsx'
+import { Banner, Button, Card } from '../common/primitives/ui.tsx'
 import { redact } from '../../security/redaction.ts'
 import type { SyncApi } from './sync-api.ts'
 import { syncStatusNotices, workdirWaitActive } from './sync-api.ts'
@@ -37,7 +37,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   const {
     state, uiT, sectionName, channelStateOf, patchChannelOf,
     setClearTarget, syncPhase, githubBusy,
-    loadStatus, loadSnapshots, openChannelDialogFor, openSyncSettingsFor,
+    loadStatus, loadSnapshots, migrationBlocked, resetMigrationBlocked, openChannelDialogFor, openSyncSettingsFor,
     runPushPreview, runSync, runSyncSmart, retryUnlanded, switchChannel,
     remoteReadyOf, setDiffOpen, setRestoreOpen,
     isChannelExpanded, toggleChannelExpanded, channelContentId,
@@ -123,6 +123,22 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         refreshing={state.loading || pageTop.refreshing}
         configured={state.statusInfo?.configured === true}
       />
+
+      {migrationBlocked !== null && migrationBlocked.length > 0 && (
+        <Banner kind="warn">
+          <span data-sync-notice="migration">
+            {t('migration.blockedTitle')} {t(migrationBlocked.includes('target-conflict')
+              ? 'migration.blockedTargetConflict'
+              : 'migration.blockedOther')}
+          </span>
+          {' '}
+          {migrationBlocked.includes('target-conflict') && (
+            <Button size="sm" variant="ghost" onClick={() => { void resetMigrationBlocked() }}>
+              {t('migration.reset')}
+            </Button>
+          )}
+        </Banner>
+      )}
 
       {/* 忙是**状态**不是失败：warn 级 + 一句「会自己恢复」，不给重试按钮、不设失败态 */}
       {busyNotice !== undefined && (

@@ -7,7 +7,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { buildAutosyncStatus, buildAutosyncStatusByChannel, planToConfirmItems } from './route-support.ts'
+import { buildAutosyncStatus, buildAutosyncStatusByChannel, legacyPendingMergeVisible, planToConfirmItems } from './route-support.ts'
 import type { ImportPlan } from '../core/types.ts'
 import { writeAutosyncConfig, type AutosyncConfig } from '../sync/autosync-config.ts'
 
@@ -143,4 +143,11 @@ test('planToConfirmItems：透传两方 conflictPreview 并出口脱敏；缺 pr
   // 3) Warning 项不生成 conflict
   const warn = out[2]!
   assert.equal(warn.conflict, undefined)
+})
+
+test('legacyPendingMergeVisible：只有仍走 v1 引擎的 Gist 通道展示 sync-state.pendingMerge', () => {
+  assert.equal(legacyPendingMergeVisible('gist'), true, 'Gist 仍由 v1 同步，待裁决记录是活的')
+  assert.equal(legacyPendingMergeVisible('git'), false, '非 Gist 已默认走 Sync v2，v1 残留不得再变成待裁决横幅')
+  assert.equal(legacyPendingMergeVisible('webdav'), false)
+  assert.equal(legacyPendingMergeVisible('s3'), false)
 })

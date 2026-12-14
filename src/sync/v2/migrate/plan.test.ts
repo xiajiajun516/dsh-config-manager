@@ -313,6 +313,31 @@ test('blocked/target-conflict：目标已存在且字节不同时拒绝覆盖', 
   }
 });
 
+test('旧迁移产物（schema 属于本迁移器）不算 target-conflict：期望字节变化后按 ready 刷新', async () => {
+  const root = await makeRoot();
+  try {
+    const syncDir = join(root, 'sync');
+    const snapDir = join(root, 'snapshots', 'snap-1');
+    await writeState(syncDir);
+    await writeSnapshot(snapDir);
+    const target = join(syncDir, 'v2', 'migrated-state.json');
+    await mkdir(dirname(target), { recursive: true });
+    // 上一次迁移写下的交接文档（本机自己的产物），但当前 v1 状态/快照已变 → 字节不同
+    await writeFile(target, JSON.stringify({
+      schema: 'dcm-sync-migrated-state',
+      schemaVersion: 1,
+      generatedAt: '2026-12-01T00:00:00.000Z',
+      source: { statePath: join(syncDir, 'sync-state.json'), stateSha256: '0'.repeat(64), syncDir },
+    }, null, 2), 'utf8');
+
+    const plan = await planMigration(baseOptions(syncDir, [snapDir]));
+    assert.equal(plan.status, 'ready', '自己的旧交接文档应可刷新，而不是永远 blocked');
+    assert.equal(plan.blockers.length, 0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('blocked/unknown-section：快照声明了注册表不认识的分区时拒绝迁移', async () => {
   const root = await makeRoot();
   try {
