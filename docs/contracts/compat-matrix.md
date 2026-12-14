@@ -95,7 +95,7 @@ node:https   ← 仅出现在解释历史 bug 的注释文本里，不是真实�
 
 | 包 | 用途 | 取证位置 |
 |---|---|---|
-| `@deepseek-ai/dsh-client-runtime` | `ClientContext` 类型来源 | `src/client/client-types.ts:12` |
+| `@deepseek-ai/dsh-client-ui-renderer` | `ctx.slots` 的 `Context` 声明合并（0.3 起由渲染器提供；`ClientContext` 基础类型改为 `@deepseek-ai/cordis` 的 `Context`） | `src/client/client-types.ts:13-16` |
 | `@deepseek-ai/dsh-client-locale` | 拉入 `ctx.locale` 的 `Context` 合并（`locale.register` / `bind` / `getLocale`） | `src/client/index.ts:18`；`src/client/index.ts:87-105` |
 | `@deepseek-ai/dsh-client-ui-settings` | 拉入 `settings.section` 的 `SlotMap` 合并 | `src/client/index.ts:20`；`src/client/index.ts:111` |
 | `@deepseek-ai/dsh-client-ui-slots` | `SlotMap` / `LocaleNamespaceMap` / `TranslateNS` / `PropsRuntime` 合并表 | `src/client/client-types.ts`；`src/client/ConfigManagerSection.tsx:23`；`src/client/index.ts:22,50-63` |
@@ -111,8 +111,8 @@ node:https   ← 仅出现在解释历史 bug 的注释文本里，不是真实�
   "bundle": { "patch": "./cordis.patch.yml" },
   "client": {
     "inject": [
-      "@deepseek-ai/dsh-client-runtime",
       "@deepseek-ai/dsh-client-connection",
+      "@deepseek-ai/dsh-client-ui-renderer",
       "@deepseek-ai/dsh-client-ui-settings"
     ],
     "platform": "web"
@@ -149,7 +149,9 @@ react, react/jsx-runtime, react-dom, react-dom/client,
 
 ### 3.1 peer 声明（`package.json` 的 `peerDependencies`，共 **18** 条 = **16** 个官方包 + react/react-dom）
 
-`@deepseek-ai/dsh-agent-presets`、`dsh-client-connection`、`dsh-client-locale`、`dsh-client-runtime`、`dsh-client-ui-primitives`、`dsh-client-ui-settings`、`dsh-client-ui-slots`、`dsh-commands`、`dsh-credentials`、`dsh-home-paths`、`dsh-host-plugin-inventory`、`dsh-host-webserver`、`dsh-llm`、`dsh-settings`、`dsh-system-prompt`、`dsh-tools` —— **全部声明为 `>=0.1.0-rc.6 <0.3.0-0`**（0.1.66 起，显式上下界；改前为带预发布版的 caret `^0.1.0-rc.6`，见 §3.3）；`react` / `react-dom` 为 `^18.2.0`。
+`@deepseek-ai/dsh-client-connection`、`dsh-client-locale`、`dsh-client-ui-primitives`、`dsh-client-ui-renderer`、`dsh-client-ui-settings`、`dsh-client-ui-slots`、`dsh-commands`、`dsh-credentials`、`dsh-home-paths`、`dsh-host-plugin-inventory`、`dsh-host-webserver`、`dsh-llm`、`dsh-settings`、`dsh-system-prompt`、`dsh-tools`、`dsh-util-values` —— **全部声明为 `>=0.1.0-rc.6 <0.4.0-0`**（显式上下界；改前为带预发布版的 caret `^0.1.0-rc.6`，见 §3.3）；`react` / `react-dom` 为 `^18.2.0`。
+
+> 2026-12-14：DSH 0.3 适配后，peer 上界放宽为 `<0.4.0-0`；移除 0.3 已不存在的 `dsh-client-runtime` 与复数 `dsh-agent-presets`，补入 `dsh-client-ui-renderer`（`ctx.slots` 声明合并）与 `dsh-util-values`（`JsonValue` 类型来源）。下文涉及 `<0.3.0-0` 的历史实测表格与结论保留为当时取证记录，当前值以 `package.json` 与 `tests/packaging-contract.test.ts` 为准。
 
 ### 3.2 本机三套并存的实际版本
 

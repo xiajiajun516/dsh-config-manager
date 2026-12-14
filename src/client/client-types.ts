@@ -3,13 +3,14 @@
  * 其余组件只从 `../client-types.ts` 引用，避免类型散落与误用值导入。
  *
  * p3 构建前需安装的依赖（见 docs/architecture/client-dependencies.md）：
- *   - @deepseek-ai/dsh-client-runtime（ClientContext 声明合并）
+ *   - @deepseek-ai/cordis（Context 基础类型；0.3 起客户端上下文即 Cordis Context）
  *   - @deepseek-ai/dsh-client-locale（ctx.locale 声明合并）
+ *   - @deepseek-ai/dsh-client-ui-renderer（ctx.slots 声明合并；0.3 起由渲染器提供）
  *   - @deepseek-ai/dsh-client-ui-settings（settings.section SlotMap 声明合并）
  *   - @deepseek-ai/dsh-client-ui-slots（SlotMap / LocaleNamespaceMap / TranslateNS）
- *   - @deepseek-ai/cordis（Context 基础类型）
  */
-import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
+import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 
 export type { ClientContext }
