@@ -1167,7 +1167,10 @@ function localTargetOf(
     ? objectPath.slice(basePath.length + 1)
     : objectPath;
 
-  const { fs, abs } = resolveFileTargetWithFs(host, section, ref);
+  const { fs, abs: rawAbs } = resolveFileTargetWithFs(host, section, ref);
+  // 根比较与越界判定要在同一坐标系：`rootAbsOf` 已 resolve 候选根，目标同样归一化，
+  // 否则 host 根不是规范绝对路径（如 Windows 风格路径跑在 POSIX 上）时会把合法目标误判为越界。
+  const abs = resolve(rawAbs);
   const rootAbs = rootAbsOf(host, abs);
   if (rootAbs === null) {
     throw localTargetRejected(section, objectPath, 'target is outside both the DSH home and the OS home');
