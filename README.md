@@ -5,6 +5,7 @@
 [![GitHub stars](https://img.shields.io/github/stars/xiajiajun516/dsh-config-manager?label=stars)](https://github.com/xiajiajun516/dsh-config-manager/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/xiajiajun516/dsh-config-manager/blob/main/LICENSE)
 [![DSH plugin](https://img.shields.io/badge/DSH-plugin-blueviolet)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH support](https://img.shields.io/badge/DSH%20support-%3E%3D0.1.0--rc.6%20%3C0.4.0--0-blueviolet)](https://github.com/xiajiajun516/dsh-config-manager/blob/main/docs/contracts/compat-matrix.md)
 
 **DeepSeek Harness Backup, Restore & Migration Plugin.**
 
