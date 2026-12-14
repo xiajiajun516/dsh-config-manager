@@ -53,3 +53,11 @@
 - **现象**：同一 HEAD、同一 `node_modules`，共享工作区跑 `npm test` 得 5476 tests / 5441 pass / **33 fail**（`tests/i18n-hardcoded-guard.test.ts` 的 A1、文件体积棘轮 F-01、`clear:true` 凭据组），而干净 worktree 里是 5474 pass / **0 fail** / 2 skipped。差异全部来自另一会话的在途改动（`git status` 里 8 个 `M` + 1 个 `??`，其中 `src/sync/sync-scope.ts` 在磁盘上但既不在 `HEAD` 也不在 `origin/main`）。
 - **手法**：`git worktree add .tmp/wt-head HEAD`，再给新树接依赖：`node -e "require('node:fs').symlinkSync('<repo>/node_modules','<repo>/.tmp/wt-head/node_modules','junction')"` —— MSYS 里 `cmd //c mklink /J` 的 `/J` 会被参数转换吞掉（只剩 cmd 横幅，junction 建不出来）。
 - **判据**：`git status --porcelain` 出现别人的 `M`/`??` 时，既不要把共享树的红灯当成自己改动的结论，也不要为了跑绿去删改别人的在途文件；改动归属只看「`git diff` 是否为空 + 该文件是否在 HEAD 里」。
+
+## macOS arm64 托管 runner 容量不足会取消未开跑的 job（2026-12-14，待处理）
+
+- **现象**：PR #181 的 CI（run `49390108549`，commit `655f4ff8`）里 ubuntu / windows 的 `Typecheck / Test / Build` 均成功；`macos-latest` 的 job 一直 `queued`，约 15 分钟后变成 `completed/cancelled`，`runner_name` 为空、没有任何 step 执行记录。前一次 run `49385803681` 的 macOS job 也是同一形态（20:31:57Z 开始、20:46:58Z cancelled）。
+- **判据**：该 macOS job 的 check-run annotations 原文为 `The job was not acquired by Runner of type hosted even after multiple attempts` 与 `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.`；同一时间 GitHub Actions 状态页没有事故记录。`.github/workflows/ci.yml` 的 macOS 矩阵项是 `experimental: true` + `continue-on-error: ${{ matrix.experimental == true }}` —— 这是平台没给机器，不是测试红，也不是 workflow 语法错误。
+- **已尝试**：对 run `49390108549` 的 macOS job 用 `POST /repos/xiajiajun516/dsh-config-manager/actions/jobs/<id>/rerun` 重跑两次，均在等待 15 分钟后再次 cancelled，始终没有 `runner_name`。
+- **本次处理**：不再等待，PR #181 在 ubuntu / windows 绿灯下合并（merge commit `a4ec6aaf`）。**macOS 分支本轮没有任何真机验证，不要写成已通过。**
+- **待处理（后续做）**：runner 容量恢复后对 `main` 补跑一次 macOS CI；或临时把 macOS 矩阵换成 `macos-26-intel`（x64）先跑通，再切回 `macos-latest`。若 arm64 长期不可用，需要评估是否永久使用 Intel 标签，并同步调整 `experimental` 的退场条件。
