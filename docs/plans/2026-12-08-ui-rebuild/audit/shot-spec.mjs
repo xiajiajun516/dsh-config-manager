@@ -14,7 +14,7 @@
  *
  * 610×688 ≠ 真机 564×690（skill `sync-page-design` 的口径）：
  *   差 46px 宽。Mockup 的外壳与真机外壳不是同一套尺寸，比对时必须先归一，
- *   否则「差异 3%」全被尺寸差吃掉。归一策略见 `docs/plans/2026-12-08-ui-rebuild/verify.md`。
+ *   否则「差异 3%」全被尺寸差吃掉。归一策略见 `docs/plans/2026-12-08-ui-rebuild/walkthrough.md`。
  */
 
 /** 打开 Mockup 用的视口（外壳按 1280 宽设计）。 */
@@ -35,7 +35,7 @@ export const MAX_DIFF_PIXEL_RATIO = 0.03
 /** 基准图目录（PNG 不进 git，清单进 git）。 */
 export const OUT_DIR = 'docs/plans/2026-12-08-ui-rebuild/audit/baseline-shots'
 
-/** 设计空间 → 真实宿主页（与 plan.md §3 的映射一致）。 */
+/** 设计空间 → 真实宿主页（与 implementation_plan.md §3 的映射一致）。 */
 export const SPACES = {
   'sync-page': 'sync',
   'home-page': 'home',

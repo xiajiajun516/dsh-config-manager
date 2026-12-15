@@ -8,6 +8,7 @@
 ## 全局红线与验证
 
 - **一道门**：改动后 `npm run check:all` 须 0 违规（架构、文档、CSS/i18n、布局、typecheck 都在里面）；基线见 `docs/architecture/architecture-guardrails.md`。
+- **先复述再写计划**：接到需求先复述范围、口径与改动点并等确认；非平凡改动先建 `docs/plans/<YYYY-MM-DD>-<slug>/` 三件套（规则见 `docs/plans/README.md`），确认后再改代码。
 - **验证顺序**：`npm run typecheck` → `npm test` →（动 client/样式）`npm run build` →（大改）`npm run smoke`。
 - **TEMP 口径**：`TEMP`/`TMP` 只给 build/install（→ `.tmp/buildtmp`），`npm test` 用系统 `TEMP`（`docs/evidence/git-and-release.md`）。
 - **变更记录**：用户可见的功能、行为与修复须同轮写进 `CHANGELOG.md` 的 `## [Unreleased]`（落位见 skill `changelog-writing`）。

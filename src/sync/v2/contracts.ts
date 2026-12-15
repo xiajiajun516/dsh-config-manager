@@ -5,7 +5,7 @@
  * 确需变更（增删字段、改联合成员、改方法签名）必须先上报 captain 裁决，
  * 由 captain 评估影响面并通知全部 importers 同步调整。
  *
- * 权威来源：`docs/plans/2026-12-sync-2.0-rearchitecture.md` §6（§6.1–§6.6）。
+ * 权威来源：`docs/plans/2026-12-02-sync-2-rearchitecture/implementation_plan.md` §6（§6.1–§6.6）。
  * 计划里写了的一律照写（字段名、联合成员、注释语义、方法签名），计划没写的不加；
  * 本文件与计划冲突时以计划为准。
  *

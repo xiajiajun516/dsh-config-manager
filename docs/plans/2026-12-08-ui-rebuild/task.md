@@ -17,7 +17,7 @@
 | **首页·导入导出·产物库** | `home-lib-plan.md` 229L | 四处接线（`ede56bb7`） |
 | **同步页重构** | `sync-plan.md` 277L | 无（Phase A 只读） |
 | **三页组与面板** | `three-pages-plan.md` 304L | 刚开始（`about/history` 12-09 00:09） |
-| **总队长（我）** | `plan.md`、`tasks.md`、`verify.md`、`audit/baseline.mjs` | `playwright.config.ts`、131 张基准图 |
+| **总队长（我）** | `implementation_plan.md`、`task.md`、`walkthrough.md`、`audit/baseline.mjs` | `playwright.config.ts`、131 张基准图 |
 | **市场聊天设计**（新，2026-12-09） | `market-chat-screen-list.md` | 无（只出设计台 Mockup，不写 `src/**`） |
 
 ---
@@ -175,7 +175,7 @@ node docs/plans/2026-12-08-ui-rebuild/audit/real-device-probe.mjs "<URL>" "环�
 | 截图 | ✅ `.tmp/real-ui/` |
 | **不可用**：像素 diff 对基准图 | 基准图是 **Mockup**（610×688 槽位），真机走真壳层；两者本来就有差异，不能直接 diff |
 
-- [x] **真机验证首次落地**：P0「点维护与诊断白屏」→ 13 次采样全 `present: true`、0 pageerror、0 #185，面板正常渲染。证据在 `verify.md` §P0
+- [x] **真机验证首次落地**：P0「点维护与诊断白屏」→ 13 次采样全 `present: true`、0 pageerror、0 #185，面板正常渲染。证据在 `walkthrough.md` §P0
 - [x] **Playwright 装上 + 配置统一** → `@playwright/test` 1.65.2 / Chromium v1255，`playwright.config.ts`（视口 1280×800、`maxDiffPixelRatio 0.03`、尺寸唯一来源 `audit/shot-spec.mjs`）。commit `f515d771` / `197a1b37`
 - [x] **Mockup 基准图集** → 45 屏 / 131 张 / 610×688 / 4.12 MB / 0 空屏，`audit/capture-baseline.mjs` 可重建，`manifest.json` 进 git
 - [x] **R1 严重缺陷修复**：核实后**代码不需要改** —— `.stepperDot[data-state='done']` 早在 R1 那轮就走了 `--cm-ok-label` 文字档。实测：浅色 **1.99 → 5.09**、暗色 **5.19 → 7.23**、最不利 6.20。commit `0657d01c`（只补证据 + DESIGN.md）
@@ -223,7 +223,7 @@ node docs/plans/2026-12-08-ui-rebuild/audit/real-device-probe.mjs "<URL>" "环�
 
 ### 前置门（缺一不开工）
 
-1. 阶段 3 全部 Phase B + 阶段 4 收口，`npm test` 只剩 `verify.md` 记的两条已知 flake
+1. 阶段 3 全部 Phase B + 阶段 4 收口，`npm test` 只剩 `walkthrough.md` 记的两条已知 flake
 2. 工作树干净（当前 52 处未提交改动属 `dataDirs v3` 线，不是这条线）
 3. 一个域一个提交，用 `git mv`，`git show --stat` 里重命名须识别成 `R`
 4. **同轮改 AGENTS.md** 的「复用优先查库序（`client/common/*` → `ui/*` → `core/*` → `utils/*` → `security/*`）」—— 那份清单写的就是现在这个形状

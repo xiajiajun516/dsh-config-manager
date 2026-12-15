@@ -12,13 +12,13 @@
 | 去重前（每个空间各算一份共享层） | 676 | 5 份 `sync-ui.css` + 多份 `dsh-shell.css`/`home-ui.css` 副本 |
 | 去重后（当前全量） | **229** | `selector\|prop\|value` 规则级去重 + 按值计数 |
 | 其中 `market-chat/`（**第 6 空间，不在 45 屏内**） | **10** | 见附录 A |
-| **45 屏口径（5 空间）** | **219** | ✅ 与 `plan.md` §5 的 219 逐项吻合 |
+| **45 屏口径（5 空间）** | **219** | ✅ 与 `implementation_plan.md` §5 的 219 逐项吻合 |
 
-**为什么实测会看到 229**：`plan.md` 写 219 时 Mockup 是 **16 份** CSS；现在是 **20 份**，多出的是 `market-chat/`（4 份：`market-chat-ui.css` / `home-ui.css` / `sync-ui.css` / `dsh-shell.css`）。它做的是配置市场与聊天节点，属 45 屏之外的补屏，贡献 10 条。**219 + 10 = 229**，差额 0。
+**为什么实测会看到 229**：`implementation_plan.md` 写 219 时 Mockup 是 **16 份** CSS；现在是 **20 份**，多出的是 `market-chat/`（4 份：`market-chat-ui.css` / `home-ui.css` / `sync-ui.css` / `dsh-shell.css`）。它做的是配置市场与聊天节点，属 45 屏之外的补屏，贡献 10 条。**219 + 10 = 229**，差额 0。
 
-### 0.1 四级分布（45 屏口径，与 plan.md §5 逐格对齐）
+### 0.1 四级分布（45 屏口径，与 implementation_plan.md §5 逐格对齐）
 
-| 级别 | 本轮实测 | plan.md §5 | 内容 |
+| 级别 | 本轮实测 | implementation_plan.md §5 | 内容 |
 | --- | --- | --- | --- |
 | L1 机械 snap | **110** | 110 | 间距奇数档 3/5/7/9/11/13（80）+ 圆角 2/3/5/6px（30） |
 | L2 token 替换 | **64** | 64 | 硬编码 hex 40 + rgb/hsl 24 |

@@ -78,7 +78,7 @@ foreign/claude-sessions.ts                    ← 没移
 且它们与 `foreign/*.test.ts`、`registry.ts`、`session-ir.ts` 的引用面更广。
 
 **建议**：5.3 的完整形态应该是「一产品一目录」，把同产品的 `read-*` 与 `<product>*.ts` 一起移。
-那需要单开一轮（且要先核那批文件的未提交改动）。本轮只做 `read-*`，把这个缺口写进 `tasks.md`。
+那需要单开一轮（且要先核那批文件的未提交改动）。本轮只做 `read-*`，把这个缺口写进 `task.md`。
 
 ---
 

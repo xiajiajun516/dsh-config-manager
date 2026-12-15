@@ -200,5 +200,5 @@ grep -rn "\.pull(\|\.applyMerge(" src/client
 | 文档 | 关系 |
 | --- | --- |
 | `sync-v2-audit-ui.md` | 2026-11 的能力缺口审计（十项：无 4 / 半 4 / 有 2）。本份不重复其结论，只修正一处时点变化（`mergePreview` 已被主按钮使用），并补上「接线」这一维度 |
-| `docs/plans/2026-12-sync-2.0-rearchitecture.md` §15 / §16 | 24 行映射表的逐项判定，与本份的 §3.A 对应（A1/A2/B1/A10 卡在 executor） |
+| `docs/plans/2026-12-02-sync-2-rearchitecture/implementation_plan.md` §15 / §16 | 24 行映射表的逐项判定，与本份的 §3.A 对应（A1/A2/B1/A10 卡在 executor） |
 | `AGENTS.md` 同步节 | 本份不新增规则；`/sync/v2/*` 四条端点「界面不接」的现状由 `routes.ts:166` 注释承载 |

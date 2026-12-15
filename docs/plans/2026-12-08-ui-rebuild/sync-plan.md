@@ -1050,4 +1050,4 @@ SY-06 那句尤其要常驻 —— `reclone` 会**丢弃**这些提交（`workdi
 | F-1 目录级勾选 | 扩 `includeItems` 会改冲突粒度，已裁「诚实占位」 |
 | F-3 对象级三侧 hash | 数据源不存在 |
 | v2 端点契约族 | 九条契约节 + conformance 用例，单独一轮 |
-| undo 账本 | 对象库 + `ledger/<txId>.jsonl` + 执行器，见 `2026-12-sync-2.0-rearchitecture.md` §16.3 |
+| undo 账本 | 对象库 + `ledger/<txId>.jsonl` + 执行器，见 `../2026-12-02-sync-2-rearchitecture/implementation_plan.md` §16.3 |

@@ -1,7 +1,7 @@
 # 全项目 UI 重构 · 最终报告
 
 > 2026-12-09。范围：`dsh-config-manager` 的 54 屏界面落地 + 全局 Design System + 真实业务接线。
-> 计划与过程文档见本目录 `plan.md` / `tasks.md` / `verify.md` 与 `audit/`。
+> 计划与过程文档见本目录 `implementation_plan.md` / `task.md` / `walkthrough.md` 与 `audit/`。
 
 ---
 
@@ -28,7 +28,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `plan.md` / `tasks.md` / `verify.md` | 计划 / 盘面 / 验证记录（487 行，含三条假红灯与真机清单） |
+| `implementation_plan.md` / `task.md` / `walkthrough.md` | 计划 / 盘面 / 验证记录（487 行，含三条假红灯与真机清单） |
 | `screen-map.md` + `.json` | 45 屏 → 真实代码映射（三跳法） |
 | `design-system-skeleton.md`（651 行） | 20 个分节锚点 + 机读判据 |
 | `snap-ledger.md`（412 行） | **219 条** snap 台账，四级分类 |

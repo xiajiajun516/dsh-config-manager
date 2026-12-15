@@ -33,6 +33,7 @@
 | 决定这次改动要不要写文档、写哪份 | `docs/contributing/doc-maintenance.md` |
 | 文档质量四道门怎么跑、豁免为什么这么定 | `docs/contributing/doc-quality.md` |
 | 决定下一个版本号 | `docs/contributing/versioning.md` |
+| 开工写计划 / 看实施与验收记录 | `docs/plans/README.md` |
 | 处理 issue、wayfinder 地图、领域词表 | `docs/agents/` |
 | 查当时的审计与设计稿（**只读历史**） | `docs/archive/` |
 
@@ -49,6 +50,8 @@
 | `docs/contributing/` | 怎么写文档 / 怎么定版本 | `docs/contributing/README.md` | 规则 |
 | `docs/archive/` | 当时看到了什么 | `docs/archive/README.md` | **只读冻结** |
 | `docs/agents/` | 技能与协作配置 | `docs/agents/README.md` | 配置 |
+
+`docs/plans/` 是计划工作区，不在两跳索引内，规则见 `docs/plans/README.md`。
 
 ## 2. 归位约定（新文档放哪）
 
@@ -89,7 +92,7 @@
 
 需要时按路径从 git 历史取回（`git log --diff-filter=D --oneline -- docs` 找删除提交）：阶段交接记录（原 handoff 目录 2 份，全部失效）、曝光与收录记录（原 seo 目录 3 份，与功能无关）、设计存档里 7 份零引用的过期稿（面板状态持久化、self 分区、生态清单、迁移咨询、会话日志压缩、会话格式处置、2026-09 UI 审计）。
 
-**2026-12-02 清理游离目录**：docs/plans（11 份计划 + 10 份 `.state.json` + 4 个 POC 脚本）、docs/reviews、docs/research、docs/proposals、docs/design 整目录删除 —— 它们从不在本页分区表内，因此不受两跳索引与路径守卫覆盖，是文档漂移的主要来源。删除前已处置两个硬依赖：① 被活文档引用的两份计划（2026-11-28-sync-attachments.md、2026-11-29-plugin-data-abc.md）移入 `docs/archive/`；② 三个被 `docs/evidence/sessions-import-export.md` 引用为复现命令的 POC 脚本迁到 `scripts/poc/`。
+**2026-12-02 清理游离目录**：docs/plans（11 份计划 + 10 份 `.state.json` + 4 个 POC 脚本）、docs/reviews、docs/research、docs/proposals、docs/design 整目录删除 —— 它们从不在本页分区表内，因此不受两跳索引与路径守卫覆盖，是文档漂移的主要来源。删除前已处置两个硬依赖：① 被活文档引用的两份计划（2026-11-28-sync-attachments.md、2026-11-29-plugin-data-abc.md）移入 `docs/archive/`；② 三个被 `docs/evidence/sessions-import-export.md` 引用为复现命令的 POC 脚本迁到 `scripts/poc/`。2026-12-15 起重启 `docs/plans/` 作为计划工作区，规则与历史迁移见 `docs/plans/README.md`。
 
 **2026-12-02 退役 docs/adr/**：8 份决策记录整目录移除（ADR 从未被当作日常查阅入口）。决策结论本就在 `AGENTS.md` 对应域的判据行，裁决口径（优先序 / 抽象准入五问 / 平台强制边界 / 提案六字段）并入 `docs/architecture/core.md` §7，其余背景与证据在 `docs/architecture/*` 与 `docs/evidence/*`；原文按路径从 git 历史取回。分区数 8 → 7，守卫脚本与两跳索引同步。
 

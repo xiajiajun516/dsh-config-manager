@@ -35,6 +35,7 @@
 | 客户端装配、页面、状态、i18n、原语清单 | `docs/architecture/client-ui.md` | `DEVELOPERS.md` |
 | 对外契约（第三方能照着实现） | `docs/contracts/` | 域文档（改写链接指向 spec） |
 | 一次性取舍的「为什么」 | `docs/architecture/<域>.md` 的取舍段（口径 → `core.md` §7） | `docs/evidence/`（那里是可复用经验与证据） |
+| 有明确起止的实施计划、任务清单与交付记录 | `docs/plans/<YYYY-MM-DD>-<slug>/`（`implementation_plan.md` / `task.md` / `walkthrough.md`） | 域文档、`docs/archive/`（那里只收失效历史） |
 | 真机事故、量化数据、复现脚本 | `docs/evidence/<域>.md` | `AGENTS.md`（只留一行判据 + 指针） |
 | 已知债、硬限制 | `docs/known-issues/tech-debt.md`、`known-limits.md` | 域文档（域文档指过来） |
 | 用户可见的功能/行为/修复 | `CHANGELOG.md` 的 `## [Unreleased]` | 域文档（域文档写行为，不写「本次更新」） |
@@ -117,7 +118,7 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 **怎么找文档**：`docs/index.md` §1「我想做什么」是唯一起点；不要 grep 整个 `docs/` 猜。
 找不到对应文档 = 这块是空白 → 按 §3 判据决定扩写还是新建，不要默认「没文档就不用写」。
 
-**改前**：确认要改的这段事实在 §2 表里的**唯一**落点，别顺着「README 里也有一句」去重复维护。
+**改前**：确认要改的这段事实在 §2 表里的**唯一**落点，别顺着「README 里也有一句」去重复维护；非平凡改动先按 `docs/plans/README.md` 复述确认并建计划。
 
 **完成前自检三项**：
 
@@ -135,9 +136,10 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 | 每次真机事故/线上问题 | 先写 `docs/evidence/<域>.md` 证据，再回 `AGENTS.md` 补一行判据 | 当事人 |
 | 每季度，或「连续两次发现文档说法被代码证伪」 | 跑 §7.2 清单人工审一遍活文档 | 维护负责人 |
 
-### 7.1 能自动化的（只有这六类，不再增加）
+### 7.1 能自动化的（只有这七类，不再增加）
 
 - **路径存在性**：`node scripts/check-doc-paths.mjs`（反引号路径与相对链接；不含 docs/archive/、docs/evidence/ 与 known-gaps 台账等历史区）。
+- **计划工作区**：`node scripts/check-plans.mjs`（目录命名、新计划必填件、task 勾完后的 walkthrough、模板完整性）。
 - **索引可达性（两跳）**：同一个脚本的 `[doc-index]` 段——① 七个分区各自的 `README.md` 必须在 `docs/index.md` 的表格行/列表项出现；② 分区内每份 md 的裸文件名必须在所属分区 `README.md` 出现（`docs/archive/` 免第二跳，`docs/overview.md` 由 `index.md` 直连）。
 - **版本声明一致性**：`node scripts/check-doc-versions.mjs`（三处版本号 + 活文档里标注适用版本的句子）。
 - **体例**：`npm run docs:lint`（`markdownlint-cli2`，规则与豁免理由 → `docs/contributing/doc-quality.md`）。
@@ -180,7 +182,7 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 ## 8. 明确不做
 
 - 不按固定模板重建 `docs/` 目录结构；目录服务于检索，不服务于整齐。
-- **不在八分区之外新建目录**：`docs/` 下只允许 `docs/index.md`、`docs/overview.md` 与七个分区目录。临时方案、竞品研究、过期设计稿一律进 `docs/archive/`（`YYYY-MM-DD-主题.md`）——游离目录既进不了两跳索引，也不受任何守卫覆盖，就是文档漂移的主源（2026-12-02 一次清掉 `plans`/`reviews`/`research`/`proposals`/`design` 五个）。
+- **不在分区之外新建自由目录**：`docs/` 下只允许 `docs/index.md`、`docs/overview.md`、七个分区目录，以及计划工作区 `docs/plans/` 与审计快照 `docs/audits/`。临时方案、竞品研究、过期设计稿一律进 `docs/archive/`（`YYYY-MM-DD-主题.md`）——游离目录既进不了两跳索引，也不受任何守卫覆盖，就是文档漂移的主源（2026-12-02 一次清掉 `reviews`/`research`/`proposals`/`design` 四个；`docs/plans/` 于 2026-12-15 重启并有自己的守卫）。
 - 不为每个源文件生成索引或说明（源码索引会立刻腐烂）。
 - 不引入文档生成器、frontmatter 校验、覆盖率指标等新系统（linter 不算：`markdownlint` 只判体例，不产出内容）。
 - 不把 `CHANGELOG.md` 当架构说明，不把 `docs/evidence/` 当规则清单。

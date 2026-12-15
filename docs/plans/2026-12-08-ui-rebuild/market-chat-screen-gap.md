@@ -7,7 +7,7 @@
 >
 > **接线已收口，不在此清单内**：`MarketPanel.tsx` 真调 `api.status()`（:264）/ `api.refresh()`（:310）/
 > `api.browse()`（:311,:327），四态原语齐（`Skeleton`/`SkeletonList`/`Empty`/`Banner`/`ErrorBanner`），
-> 全目录 0 个空壳 `onClick`、0 处 TODO/占位（`tasks.md` L116 已记）。
+> 全目录 0 个空壳 `onClick`、0 处 TODO/占位（`task.md` L116 已记）。
 > `chat` 的正文委托规则由 `src/client/chat/chat-user-content-guard.test.ts` 六条守卫钉住（`c2bba184`）。
 
 ## 一、`market/**` 需要的屏（6 张）

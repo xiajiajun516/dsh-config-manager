@@ -1,7 +1,7 @@
 # `src/sync/v2/engine/sources.ts` 审查（W22 任务 B · 只读）
 
 > 审查对象：`src/sync/v2/engine/sources.ts`（619 行，作者＝「同步核心」/WS-A）与 `src/sync/v2/engine/sources.test.ts`（463 行 / 16 用例）。
-> 对照口径：`docs/plans/2026-12-sync-2.0-rearchitecture.md` §6.2（Provider 能力面）、§6.5（合并）、§11.1 的 R-04 / R-08，另参考 §6.3 状态机与 `src/sync/v2/contracts.ts` 的 `UndoPlan`。
+> 对照口径：`docs/plans/2026-12-02-sync-2-rearchitecture/implementation_plan.md` §6.2（Provider 能力面）、§6.5（合并）、§11.1 的 R-04 / R-08，另参考 §6.3 状态机与 `src/sync/v2/contracts.ts` 的 `UndoPlan`。
 > 方法：整读 `sources.ts` 全部 619 行与 `port.ts` / `view-types.ts` / `contracts.ts` / `coordinator/safety-gate.ts` 的相关片段，`sources.test.ts` 读用例名与 undo/diff 两组正文；**未改任何他人文件**，未跑 `npm test` / `npm run typecheck`（本轮约束：全项目 `npm test` 被 i18n 守卫染红，只跑自己目录；v2 全域测试在我方提交前为 328 pass / 0 fail，`engine/sources.test.ts` 含在这 328 里）。
 > 行号＝本次读取的工作副本行号。
 > 未确证项一律写「未验」并给出「要看到什么才能确证」，汇总在 §5。

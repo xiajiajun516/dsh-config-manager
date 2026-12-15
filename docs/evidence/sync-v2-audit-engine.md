@@ -4,7 +4,7 @@
 > 方法：`code-investigation` 口径 —— grep 定位 + 定点读，未整读任何 >400 行文件；未运行 `npm test` / `npm run build`；未改任何源码；未动 git 索引/历史。
 > 证据口径：每条结论带 `路径:行号`，行号 = 本次审计读取的工作副本行号（工作区有他人在飞改动，若后续重排需按符号名复核）。
 > 未确证项一律写「未确证」并给出「要看到什么才能确证」，汇总在 §8。
-> 引用计划：`docs/plans/2026-12-sync-2.0-rearchitecture.md`（下称「计划」），对策编号用其 §6.x / §10 编号。
+> 引用计划：`docs/plans/2026-12-02-sync-2-rearchitecture/implementation_plan.md`（下称「计划」），对策编号用其 §6.x / §10 编号。
 
 ---
 
