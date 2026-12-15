@@ -53,4 +53,5 @@
 | Agent 工具面（model tools） | `docs/architecture/agent-tools.md` | `src/core/model-tools.ts` |
 | 分层 / 路由全景 / 架构护栏 | `docs/architecture/core.md` | `docs/architecture/architecture-guardrails.md` |
 | 文档维护 / 索引 / 证据 / 限制 | `docs/contributing/doc-maintenance.md` | `docs/index.md`、`docs/evidence/README.md`、`docs/known-issues/known-limits.md`、`docs/archive/` |
+| Agent 工作流 / 规则与 skill 自更新 | `docs/agents/workflow.md` | `docs/plans/README.md`、`docs/contributing/doc-maintenance.md` |
 | Issue / Triage / Domain 词表 | `docs/agents/issue-tracker.md`、`docs/agents/triage-labels.md` | `docs/agents/domain.md` |

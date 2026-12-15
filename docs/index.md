@@ -34,7 +34,7 @@
 | 文档质量四道门怎么跑、豁免为什么这么定 | `docs/contributing/doc-quality.md` |
 | 决定下一个版本号 | `docs/contributing/versioning.md` |
 | 开工写计划 / 看实施与验收记录 | `docs/plans/README.md` |
-| 处理 issue、wayfinder 地图、领域词表 | `docs/agents/` |
+| 处理 issue、agent 工作流与自更新、领域词表 | `docs/agents/` |
 | 查当时的审计与设计稿（**只读历史**） | `docs/archive/` |
 
 ## 1. 分区

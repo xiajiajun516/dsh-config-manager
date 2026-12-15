@@ -2,7 +2,7 @@
 
 有明确起止的改动在 `docs/plans/` 下先写计划再动手。本文件是计划规则的唯一出处；`docs/plans/` 不在两跳文档索引分区内，规则由 `scripts/check-plans.mjs` 机检。
 
-操作步骤见项目 skill `.dsh/skills/plan-writing/SKILL.md`；与本文件冲突时以本文件为准。
+整体开发流程与自更新协议见 `docs/agents/workflow.md`；操作步骤见项目 skill `.dsh/skills/plan-writing/SKILL.md`；与本文件冲突时以本文件为准。
 
 ## 1. 何时写计划
 

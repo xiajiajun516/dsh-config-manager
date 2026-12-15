@@ -136,10 +136,11 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 | 每次真机事故/线上问题 | 先写 `docs/evidence/<域>.md` 证据，再回 `AGENTS.md` 补一行判据 | 当事人 |
 | 每季度，或「连续两次发现文档说法被代码证伪」 | 跑 §7.2 清单人工审一遍活文档 | 维护负责人 |
 
-### 7.1 能自动化的（只有这七类，不再增加）
+### 7.1 能自动化的（当前清单）
 
 - **路径存在性**：`node scripts/check-doc-paths.mjs`（反引号路径与相对链接；不含 docs/archive/、docs/evidence/ 与 known-gaps 台账等历史区）。
 - **计划工作区**：`node scripts/check-plans.mjs`（目录命名、新计划必填件、task 勾完后的 walkthrough、模板完整性）。
+- **项目 skill**：`node scripts/check-skills.mjs`（frontmatter、name 与目录名一致、description 与正文非空；覆盖 `.dsh/skills/*`）。
 - **索引可达性（两跳）**：同一个脚本的 `[doc-index]` 段——① 七个分区各自的 `README.md` 必须在 `docs/index.md` 的表格行/列表项出现；② 分区内每份 md 的裸文件名必须在所属分区 `README.md` 出现（`docs/archive/` 免第二跳，`docs/overview.md` 由 `index.md` 直连）。
 - **版本声明一致性**：`node scripts/check-doc-versions.mjs`（三处版本号 + 活文档里标注适用版本的句子）。
 - **体例**：`npm run docs:lint`（`markdownlint-cli2`，规则与豁免理由 → `docs/contributing/doc-quality.md`）。

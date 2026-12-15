@@ -7,6 +7,7 @@
 | `issue-tracker.md` | issue tracker 选型（GitHub Issues）、六个位置（kind）与各自标签/正文形状、地图五节与 `## 进度`、评论免责声明与关闭三类、`gh` 子 issue/依赖/frontier 操作、本仓附加约定（回复队列与 CHANGELOG） |
 | `triage-labels.md` | 分类（`bug`/`enhancement`）与状态（`needs-triage`/`needs-info`/`ready-for-*`/`wontfix`）两层角色、`confirmed`/`fixed` 只作进度标记、`needs-repro` 退役、`wayfinder:*` 不与 triage 同现 |
 | `domain.md` | 领域文档布局（single-context：根 `GLOSSARY.md` + `docs/architecture/`）、什么时候写词条、决策往哪落 |
+| `workflow.md` | 开发流程与自更新协议：复述确认 → 查事实 → 写计划 → 隔离 TDD 实施 → 质量门 → 收尾归档；文档 / 规则 / skill 的可维护范围、触发条件、自检与当前项目 skill 表 |
 
 ## 加一条
 
@@ -14,5 +15,5 @@
 
 ## 不变量
 
-- `AGENTS.md` 的 `## Agent skills` 三段（Issue tracker / Triage labels / Domain docs）各留一行摘要 + 指向本区的指针。
 - 本区文档不复制 `AGENTS.md` 规则正文，只写流程与命令。
+- 新增本区文档：本表加一行；`docs/index.md` 通过本区 README 两跳可达。
