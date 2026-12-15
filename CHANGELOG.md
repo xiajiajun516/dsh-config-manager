@@ -32,6 +32,13 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+### 🐛 修复 · Fixed
+
+- **修复同步推送连点时的误报提示**：推送确认按钮重复点击不再发出两次请求，页面只会提示「已有一轮 v2 同步正在跑」而不会同时先提示「已在后台开始执行」；已有同步轮次在跑时也不会再把本次任务留在队列里。
+  **Fix misleading toasts on sync push double-click**: confirming a push twice no longer sends two requests, so the page no longer claims both "started in the background" and "a v2 sync is already running"; an already-running round also no longer leaves the new tasks queued.
+- **修复后台自动同步占用时手动合并/推送被立即拒绝**：手动点击「从远端合并到本机」或「推送到远端」时若后台自动同步轮次正在跑，会等它自然结束后继续执行本轮，不再立即提示「已有一轮 v2 同步正在跑」。
+  **Manual merge/push waits for a running background auto-sync round**: clicking merge or push while an automatic background sync round is running now waits for it to finish and then runs the requested round instead of immediately showing "a v2 sync is already running".
+
 ## [0.15.0] - 2026-12-14
 
 > **同步迈入 2.0，恢复可反悔，数据与进度都说清楚**：Sync v2 成为日常同步与后台自动同步的默认通道，带来多版本时间线、对象级冲突裁决、大对象分块与 v1 → v2 自动迁移；恢复可一键反悔，插件数据可按自身声明精确勾选且记忆默认进包，DSH 0.3 适配与全站界面、进度条也一并落地。

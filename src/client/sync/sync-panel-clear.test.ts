@@ -43,3 +43,15 @@ test('G-4 关闭配置弹窗复位脏标记', () => {
   assert.ok(from > 0, '找不到 closeChannelDialog');
   assert.ok(panel.slice(from, from + 800).includes('dirtyRef.current = resetDirty(); setChannelOpen(false)'), '关闭=放弃未落盘输入，脏标记必须复位');
 });
+
+
+test('G-5 push confirm must not double-fire v2 run or pre-toast startedInBackground', () => {
+  const from = panel.indexOf('const runPush = async');
+  assert.ok(from > 0);
+  const head = panel.slice(from, from + 520);
+  assert.ok(head.includes('if (stateRef.current.busy !== null) return'));
+  assert.equal(head.includes('startedInBackground'), false);
+  const smartFrom = panel.indexOf('const runSyncSmart = async');
+  assert.ok(smartFrom > 0);
+  assert.ok(panel.slice(smartFrom, smartFrom + 260).includes('if (stateRef.current.busy !== null) return'));
+});
