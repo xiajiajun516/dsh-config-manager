@@ -10,6 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 
 import { SharedAgentsAdapter, isAllowedSharedAgentsRel } from './index.ts';
 import { MemFs, makeContext, makeImportContext, sha256Hex } from '../test-helpers.ts';
@@ -207,7 +208,7 @@ test('注册表、同步目录与快照路径解析一致：默认不勾、手�
   assert.equal(entry.autoSyncEligible, true);
 
   const ctx = makeDualRootContext();
-  assert.equal(resolveFileTarget(ctx, 'sharedAgents', 'AGENTS.md'), '/home/me/.agents/AGENTS.md');
+  assert.equal(resolveFileTarget(ctx, 'sharedAgents', 'AGENTS.md'), path.join(OS_HOME, '.agents', 'AGENTS.md'));
   assert.equal(resolveFileTargetRel('sharedAgents', 'skills/a/SKILL.md'), '.agents/skills/a/SKILL.md');
   const resolved = resolveFileTargetWithFs(ctx, 'sharedAgents', 'skills/a/SKILL.md');
   assert.equal(resolved.fs, ctx.homeFs);

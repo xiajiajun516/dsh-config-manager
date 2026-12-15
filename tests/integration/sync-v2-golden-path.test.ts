@@ -254,7 +254,7 @@ function hashOf(text: string): ContentHash {
  * 而本夹具的 `scan(section)` 一次只扫一个分区。这里按**真实分区全集**补全：
  * 被扫分区填真实摘要，其余分区填「本快照里该分区 0 个对象」。
  *
- * 不写 `{} as ManifestV2['sections']`：那种写法会让类型系统以为 19 个分区都带了摘要，
+ * 不写 `{} as ManifestV2['sections']`：那种写法会让类型系统以为 20 个分区都带了摘要，
  * 正是本轮要反转掉的「会撒谎的 fixture」。
  *
  * 摘要口径与生产扫描器逐字一致（`src/sync/v2/engine/scan.ts:130` 的 `sectionHashOf`）：
@@ -278,7 +278,7 @@ function sectionDigestsOf(
   };
   const empty = digestOf([]);
   const pick = (id: SectionId): SectionDigest => (id === section ? digestOf(entries) : empty);
-  // 显式 19 键 + `Record<SectionId, …>` 注解：新增分区而这里没补键时**编译失败**，
+  // 显式 20 键 + `Record<SectionId, …>` 注解：新增分区而这里没补键时**编译失败**，
   // 用类型系统保证「分区全集被覆盖」，而不是靠人记得回来加一行。
   const sections: Record<SectionId, SectionDigest> = {
     settings: pick('settings'),
@@ -299,6 +299,7 @@ function sectionDigestsOf(
     pluginData: pick('pluginData'),
     pluginAssets: pick('pluginAssets'),
     attachments: pick('attachments'),
+    sharedAgents: pick('sharedAgents'),
     extras: pick('extras'),
   };
   return sections;
