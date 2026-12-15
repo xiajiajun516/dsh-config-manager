@@ -1,8 +1,9 @@
 # 共享校验阶梯（composite action）：ci.yml（PR / 主干门禁）与 publish.yml（发版）逐字共用同一份。
 #
 # 为什么存在（tech-debt #17）：两条流水线此前各自维护同一套 run 步骤
-# （install → typecheck → typecheck tests → test → 架构护栏 → build → bundle 护栏 →
-# AGENTS 预算守卫 → 文档体例守卫 → 文档路径守卫 → 计划三件套守卫 → 项目 skill 守卫 → 文档版本守卫 → pack）。新增一条检查要改两处，
+# （install → typecheck → typecheck tests → test → repo shape → 架构护栏 → build → bundle 护栏 →
+# AGENTS 预算守卫 → 文档体例守卫 → 文档路径守卫 → 计划三件套守卫 → 项目 skill 守卫 → 文档版本守卫 →
+# prose 防复述 → agent 上下文盘点 → CSS 守卫 → 布局守卫 → pack）。新增一条检查要改两处，
 # 漏一处就出现「PR 有门禁、发版没有」或反向的不对称。现在检查集只有这一处。
 #
 # 留在调用方的步骤（不进本 action，因为带调用方语义）：
@@ -19,7 +20,7 @@
 # 发布侧顺序提示：Package tarball 随本 action 提前到 Tag guard 之前执行；产物 dist/*.tgz
 # 仍留在调用方工作区，供后面的 GitHub Release 步骤作为附件使用。
 name: Verify (install + gates)
-description: install → typecheck → typecheck:tests → test → architecture → build → bundle guard → AGENTS budget → doc style → doc path → plan kit → project skills → doc version → pack
+description: install → typecheck → typecheck:tests → test → repo shape → architecture → build → bundle guard → AGENTS budget → doc style → doc path → plan kit → project skills → doc version → prose guard → context inventory → CSS guard → layout guard → pack
 
 runs:
   using: composite
@@ -52,6 +53,11 @@ runs:
       # 放在 Build 之前：拐错方向的依赖应该在产生产物之前就红。
       shell: bash
       run: npm run check:architecture
+
+    - name: Repo shape guard
+      # 根条目白名单与运行时依赖白名单（scripts/repo-shape.mjs）；与本地 check:shape 同源。
+      shell: bash
+      run: npm run check:shape
 
     - name: Build
       shell: bash
@@ -101,6 +107,26 @@ runs:
       # 发版前最容易踩的正是版本漂移。
       shell: bash
       run: node scripts/check-doc-versions.mjs
+
+    - name: Prose duplication guard
+      # 禁止把代码/测试已钉住的结论复述回指令层文档（AGENTS.md、*-rules.md、项目 skill）。
+      shell: bash
+      run: npm run check:prose
+
+    - name: Agent context inventory guard
+      # AGENTS.md 与项目 skill 变化后，docs/audits/agent-context-inventory.generated.md 必须重生成。
+      shell: bash
+      run: node scripts/audit-agent-context.mjs --check
+
+    - name: CSS guard
+      # CSS/i18n 结构与孤儿选择器守卫（与本地 check:css 同源；测试部分与 npm test 有重叠）。
+      shell: bash
+      run: npm run check:css
+
+    - name: Layout guard
+      # 单目录平铺上限与 index.ts 约定（与本地 check:layout 同源）。
+      shell: bash
+      run: npm run check:layout
 
     - name: Package tarball
       # 与发布流水线同构的打包校验：pack 失败说明 package.json "files" 白名单
