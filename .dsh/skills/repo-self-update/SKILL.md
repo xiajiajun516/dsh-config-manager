@@ -23,7 +23,7 @@ description: 要在 dsh-config-manager 里增删改规则、工作流文档、AG
    - 计划规则 → `docs/plans/README.md`
    - 可复用多步骤操作 → `.dsh/skills/<kebab>/SKILL.md`
 3. **先查重**：`ls .dsh/skills`、`rg -n "<关键词>" docs AGENTS.md .dsh`；能扩写现有文件就不新建。
-4. **写或改**：skill 的 `name` 等于目录名，触发语放 `description`；正文只写步骤与输出格式，规则链接到唯一出处；新增文档要在所属分区 README 与 `docs/index.md` 两跳登记（见 `docs/contributing/doc-maintenance.md`）。删改规则要写明被哪条真实案例证伪。
+4. **写或改**：skill 的 `name` 等于目录名，触发语放 `description`；正文只写步骤与输出格式，规则链接到唯一出处；新增 / 改名 / 删除 skill 后同步 `docs/agents/workflow.md` §4 表；新增文档要在所属分区 README 与 `docs/index.md` 两跳登记（见 `docs/contributing/doc-maintenance.md`）。新写规则条文用 RFC 2119 等级词（MUST / SHOULD / MAY），删改规则要写明被哪条真实案例证伪。
 5. **自检并收口**：
    - `node scripts/check-skills.mjs`（skill 的 frontmatter / 目录名 / 正文）
    - `node scripts/check-agents-budget.mjs`（动了 `AGENTS.md`）

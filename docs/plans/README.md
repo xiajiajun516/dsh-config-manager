@@ -47,6 +47,7 @@
 
 `node scripts/check-plans.mjs`（挂在 `check:docs` → `check:all`，也进 CI 共享校验阶梯）：
 
+- `node scripts/check-plans.mjs --list` 列出活跃计划（不含 archive）及其 `walkthrough.md` 状态与 `task.md` 完成数。
 - 根目录只允许 `README.md`、`_template/`、`archive/` 与 `<YYYY-MM-DD>-<slug>/` 计划目录，旧的平铺 `.md` 视为违规。
 - 2026-12-15 起的新计划必须有 `implementation_plan.md` 与 `task.md`；`implementation_plan.md` 必须有 `- 文档面：…` 行，行内反引号点名的 `.md` 必须存在（可写「无」）。
 - `task.md` 没有未完成项（`[ ]` / `[/]`）时必须已有 `walkthrough.md`。

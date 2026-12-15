@@ -17,6 +17,17 @@ export function parseWalkthroughStatus(text) {
   return WALKTHROUGH_STATUS.exec(text)?.[1] ?? null
 }
 
+/** 统计 task.md 的勾选完成数与总数。 */
+export function parseTaskCounts(taskText) {
+  let done = 0
+  let total = 0
+  for (const m of String(taskText).matchAll(/^\s*[-*]\s+\[([^\]])\]/gm)) {
+    total += 1
+    if (/[xX]/.test(m[1])) done += 1
+  }
+  return { done, total }
+}
+
 /** 取文档面行里反引号标注的 .md 路径；缺文档面行返回 null。 */
 export function extractDocSurfaceRefs(planText) {
   const line = DOC_SURFACE_LINE.exec(String(planText))
@@ -182,8 +193,38 @@ export function checkPlans(root = resolve(dirname(fileURLToPath(import.meta.url)
   return { planDirs, archivedDirs, errors }
 }
 
+/** 列出活跃计划（不含 archive）的状态与 task 完成数；不写回任何文件。 */
+export function listPlans(root = resolve(dirname(fileURLToPath(import.meta.url)), '..')) {
+  const plansDir = join(root, 'docs/plans')
+  if (!existsSync(plansDir)) return []
+  const rows = []
+  for (const entry of readdirSync(plansDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === 'archive' || entry.name === '_template') continue
+    if (!PLAN_DIR.test(entry.name)) continue
+    const dir = join(plansDir, entry.name)
+    const files = readdirSync(dir)
+    const taskText = files.includes('task.md') ? readFileSync(join(dir, 'task.md'), 'utf8') : ''
+    const counts = parseTaskCounts(taskText)
+    const strict = entry.name.slice(0, 10) >= STRICT_SINCE
+    let status = strict ? '无 walkthrough' : '无记录'
+    if (files.includes('walkthrough.md')) {
+      status =
+        parseWalkthroughStatus(readFileSync(join(dir, 'walkthrough.md'), 'utf8')) ??
+        (strict ? '缺状态行' : '未标注')
+    }
+    rows.push({ name: entry.name, status, done: counts.done, total: counts.total })
+  }
+  return rows.sort((a, b) => a.name.localeCompare(b.name))
+}
+
 const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (invokedDirectly) {
+  if (process.argv.includes('--list')) {
+    const rows = listPlans()
+    console.log(`活跃计划（${rows.length}）：`)
+    for (const r of rows) console.log(`  ${r.name}  ${r.status}  task ${r.done}/${r.total}`)
+    process.exit(0)
+  }
   const r = checkPlans()
   for (const e of r.errors) console.error('error ' + e)
   console.log(

@@ -58,17 +58,30 @@ test('checkSkills：缺 SKILL.md、根目录杂文件、坏目录名被拦，合
   const valid = '---\nname: good\ndescription: 触发。\n---\n\n# Good\n'
   const files = {
     '.dsh/skills/good/SKILL.md': valid,
+    '.dsh/skills/unlisted/SKILL.md': '---\nname: unlisted\ndescription: 触发。\n---\n\n# U\n',
     '.dsh/skills/noskill/README.md': '# no skill\n',
     '.dsh/skills/BadName/SKILL.md': '---\nname: BadName\ndescription: 触发。\n---\n\n# B\n',
     '.dsh/skills/stray.txt': 'x\n',
+    'docs/agents/workflow.md': '# workflow\n\n| `good`（`.dsh/skills/good/SKILL.md`） | x |\n',
   }
   withFixture(files, (root) => {
     const r = mod.checkSkills(root)
-    assert.equal(r.skills, 3)
+    assert.equal(r.skills, 4)
     assert.ok(r.errors.some((e) => e.includes('noskill') && e.includes('缺 SKILL.md')))
     assert.ok(r.errors.some((e) => e.includes('BadName') && e.includes('kebab-case')))
     assert.ok(r.errors.some((e) => e.includes('stray.txt')))
+    assert.ok(r.errors.some((e) => e.includes('unlisted') && e.includes('未在 docs/agents/workflow.md §4 登记')))
     assert.ok(!r.errors.some((e) => e.includes('/good')))
+  })
+})
+
+test('checkSkills：缺 workflow.md 索引文件时报错', () => {
+  const files = {
+    '.dsh/skills/good/SKILL.md': '---\nname: good\ndescription: 触发。\n---\n\n# Good\n',
+  }
+  withFixture(files, (root) => {
+    const r = mod.checkSkills(root)
+    assert.ok(r.errors.some((e) => e.includes('缺少 docs/agents/workflow.md')))
   })
 })
 

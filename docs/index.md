@@ -53,6 +53,8 @@
 
 `docs/plans/` 是计划工作区，不在两跳索引内，规则见 `docs/plans/README.md`。
 
+状态口径：上表分区为活文档（随代码更新）；`docs/archive/` 只读冻结；`docs/audits/*.generated.md` 为工具生成的禁手改产物；`docs/plans/` 是过程记录。维护者口径：改动方即 owner，见 `docs/contributing/doc-maintenance.md` §2。
+
 ## 2. 归位约定（新文档放哪）
 
 1. 对外文档（`README*` / `CHANGELOG` / `SECURITY` / `LICENSE`）与协作规范（`AGENTS` / `DEVELOPERS` / `DESIGN`）留在仓库根。

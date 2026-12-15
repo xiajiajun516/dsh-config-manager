@@ -1,0 +1,14 @@
+#!/bin/sh
+# 本地提交前快检（可选）：启用 git config core.hooksPath .githooks
+# 只跑仓库自带守卫；完整验证仍以 npm run check:all 为准。
+set -e
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "[pre-commit] 未找到 node，跳过检查" >&2
+  exit 0
+fi
+
+node scripts/check-doc-paths.mjs
+node scripts/check-plans.mjs
+node scripts/check-skills.mjs
+node scripts/check-agents-budget.mjs

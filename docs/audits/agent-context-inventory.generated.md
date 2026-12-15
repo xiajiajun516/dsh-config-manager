@@ -7,12 +7,12 @@
 | 类别 | 文件数 | 字节 | 估算 token |
 |---|---:|---:|---:|
 | 无条件注入（每会话必付） | 1 | 7422 | 2110 |
-| 路由表「必读」列点名（一开工就要求读） | 11 | 79958 | 23268 |
-| 技能（按需加载） | 3 | 12431 | 3633 |
+| 路由表「必读」列点名（一开工就要求读） | 11 | 82523 | 24022 |
+| 技能（按需加载） | 4 | 15470 | 4528 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
-| 根指令里提到过（按需打开） | 19 | 694473 | 200949 |
+| 根指令里提到过（按需打开） | 19 | 694754 | 201032 |
 | 无人点名（只有主动搜索才会打开） | 77 | 2679638 | 762573 |
-| **合计** | 113 | — | 1027918 |
+| **合计** | 114 | — | 1029650 |
 
 根指令 `AGENTS.md`：7422 B ≈ 2110 token（占无条件上下文 100%）。
 
@@ -21,20 +21,21 @@
 | 文件 | 类别 | 字节 | 估算 token | 行 | ## 节 | 列表项 |
 |---|---|---:|---:|---:|---:|---:|
 | `AGENTS.md` | 无条件注入（每会话必付） | 7422 | 2110 | 58 | 4 | 25 |
+| `docs/contributing/doc-maintenance.md` | 路由表「必读」列点名（一开工就要求读） | 17615 | 5218 | 213 | 8 | 26 |
 | `docs/architecture/core.md` | 路由表「必读」列点名（一开工就要求读） | 17346 | 4976 | 168 | 8 | 14 |
-| `docs/contributing/doc-maintenance.md` | 路由表「必读」列点名（一开工就要求读） | 16289 | 4823 | 191 | 8 | 26 |
 | `docs/architecture/agent-tools.md` | 路由表「必读」列点名（一开工就要求读） | 10228 | 2983 | 71 | 6 | 7 |
 | `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 7553 | 2131 | 125 | 23 | 32 |
 | `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 5931 | 1754 | 30 | 1 | 22 |
-| `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 4629 | 1374 | 54 | 4 | 10 |
+| `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 5868 | 1733 | 63 | 5 | 14 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 路由表「必读」列点名（一开工就要求读） | 4621 | 1319 | 34 | 3 | 20 |
 | `docs/architecture/client-ui-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3765 | 1084 | 32 | 3 | 18 |
 | `docs/architecture/recovery-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3628 | 1076 | 22 | 1 | 13 |
 | `docs/architecture/sync-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3533 | 1032 | 21 | 1 | 13 |
 | `docs/agents/triage-labels.md` | 路由表「必读」列点名（一开工就要求读） | 2435 | 716 | 47 | 7 | 2 |
 | `.dsh/skills/changelog-writing/SKILL.md` | 技能（按需加载） | 7352 | 2157 | 122 | 6 | 19 |
+| `.dsh/skills/technical-documentation/SKILL.md` | 技能（按需加载） | 2894 | 853 | 43 | 7 | 0 |
+| `.dsh/skills/repo-self-update/SKILL.md` | 技能（按需加载） | 2623 | 759 | 39 | 3 | 3 |
 | `.dsh/skills/plan-writing/SKILL.md` | 技能（按需加载） | 2601 | 759 | 32 | 3 | 5 |
-| `.dsh/skills/repo-self-update/SKILL.md` | 技能（按需加载） | 2478 | 717 | 39 | 3 | 3 |
 | `DESIGN.md` | 根目录长文（按需打开） | 68037 | 19824 | 688 | 10 | 75 |
 | `DEVELOPERS.md` | 根目录长文（按需打开） | 54738 | 15561 | 438 | 12 | 77 |
 | `docs/evidence/recovery-console.md` | 根指令里提到过（按需打开） | 160381 | 46689 | 1041 | 41 | 187 |
@@ -51,7 +52,7 @@
 | `docs/architecture/client-ui.md` | 根指令里提到过（按需打开） | 13937 | 3888 | 162 | 9 | 60 |
 | `docs/evidence/README.md` | 根指令里提到过（按需打开） | 13746 | 4032 | 49 | 1 | 0 |
 | `docs/evidence/git-and-release.md` | 根指令里提到过（按需打开） | 11575 | 3286 | 64 | 9 | 22 |
-| `docs/index.md` | 根指令里提到过（按需打开） | 8843 | 2485 | 106 | 6 | 0 |
+| `docs/index.md` | 根指令里提到过（按需打开） | 9124 | 2568 | 108 | 6 | 0 |
 | `docs/architecture/foreign-import.md` | 根指令里提到过（按需打开） | 8682 | 2493 | 116 | 10 | 7 |
 | `docs/architecture/architecture-guardrails.md` | 根指令里提到过（按需打开） | 6106 | 1765 | 91 | 8 | 2 |
 | `docs/architecture/client-dependencies.md` | 根指令里提到过（按需打开） | 5390 | 1488 | 95 | 4 | 0 |

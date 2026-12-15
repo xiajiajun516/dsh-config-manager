@@ -25,6 +25,8 @@ const mod = (await import(new URL('../scripts/check-plans.mjs', import.meta.url)
     opts?: { walkthroughText?: string },
   ) => string[]
   evaluateDocSurface: (planText: string, fileExists?: (rel: string) => boolean) => string[]
+  parseTaskCounts: (taskText: string) => { done: number; total: number }
+  listPlans: (root?: string) => { name: string; status: string; done: number; total: number }[]
 }
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -225,4 +227,27 @@ test('真实仓库：docs/plans 通过守卫', () => {
   const r = mod.checkPlans(REPO_ROOT)
   assert.deepEqual(r.errors, [])
   assert.ok(r.planDirs >= 5)
+})
+
+test('parseTaskCounts 与 listPlans：任务计数、状态与排序', () => {
+  assert.deepEqual(mod.parseTaskCounts('- [x] T1\n- [ ] T2\n- [/] T3\n- [X] T4\n'), { done: 2, total: 4 })
+  const files = {
+    'docs/plans/2026-12-15-b/implementation_plan.md': '# p\n\n- 文档面：无\n',
+    'docs/plans/2026-12-15-b/task.md': '- [x] T1\n- [ ] T2\n',
+    'docs/plans/2026-12-15-a/implementation_plan.md': '# p\n\n- 文档面：无\n',
+    'docs/plans/2026-12-15-a/task.md': '- [x] T1\n',
+    'docs/plans/2026-12-15-a/walkthrough.md': '> 状态：done\n',
+    'docs/plans/2026-12-14-old/implementation_plan.md': '# o\n',
+    'docs/plans/2026-12-14-old/task.md': '- [x] T1\n',
+    'docs/plans/2026-12-14-old/walkthrough.md': '# old\n',
+    'docs/plans/_template/implementation_plan.md': '# t\n',
+    'docs/plans/archive/2026-12-14-old/implementation_plan.md': '# o\n',
+  }
+  withFixture(files, (root) => {
+    const rows = mod.listPlans(root)
+    assert.deepEqual(
+      rows.map((r) => `${r.name}|${r.status}|${r.done}/${r.total}`),
+      ['2026-12-14-old|未标注|1/1', '2026-12-15-a|done|1/1', '2026-12-15-b|无 walkthrough|1/2'],
+    )
+  })
 })

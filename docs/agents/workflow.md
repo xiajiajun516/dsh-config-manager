@@ -31,6 +31,9 @@ agent 有权限也有责任在触发条件满足时维护下列内容，并在�
 - 同一事实只写一处，其他位置写指针；不复制规则正文。
 - 保留既有锚点（标题、编号）；删除或大幅重写规则前必须说明被哪条真实案例证伪。
 - 与代码冲突时以代码为准；代码本身是 bug 则先修代码再改文档。
+- **权限边界**：可自主维护上表对象；未经用户明确授权不得改 `LICENSE`、`SECURITY.md` 等发布 / 法律文件，也不得改 `.github/workflows/**` 的既有语义。
+- **约束等级词**：新增或重写的规则条文用 RFC 2119 的 `MUST` / `SHOULD` / `MAY`（或本仓既有「须 / 禁止」）；同一条规则不混用两套等级词，存量规则不强制回改。
+- **读取边界**：2026-12-15 对已安装 DSH 的文档与 `@deepseek-ai` 源包检索未发现读取 `.aiexclude` / `.aiignore`，因此不维护这类文件；入口仍以 `AGENTS.md`、`docs/index.md` 与 `.dsh/skills` 为准。
 
 ## 3 项目 skill 的维护
 
@@ -39,6 +42,7 @@ DSH 自动发现 `.dsh/skills/<name>/SKILL.md`；skill 是「按需加载的操�
 - **何时新建**：≥3 步、会重复发生、有明确产出；先查重（`ls .dsh/skills` 加 grep 关键词），能扩写现有 skill 就不新建。
 - **frontmatter**：`name` 必须与目录名逐字一致；`description` 写「做什么 + 什么时候用」的触发语，触发语不放进正文标题。
 - **正文结构**：何时使用 → 可执行步骤（带命令 / 路径）→ 输出格式；规则、背景与证据链接到唯一出处，不复制。
+- **登记**：新增 / 改名 / 删除 skill 时同步 §4 表；`check-skills` 会校验每个 skill 的 `.dsh/skills/<name>/SKILL.md` 出现在本文件。
 - **维护后自检**：`node scripts/check-skills.mjs`（frontmatter 与目录名校验）；改 `AGENTS.md` 跑 `node scripts/check-agents-budget.mjs`；文档路径跑 `node scripts/check-doc-paths.mjs`；指令层正文改动跑 `node scripts/check-prose-duplication.mjs`；改了 skill 或 `AGENTS.md` 后运行 `node scripts/audit-agent-context.mjs` 重生成清单。
 - 删除 skill 前先确认无引用：`rg "skill 名" .`。
 
@@ -49,5 +53,10 @@ DSH 自动发现 `.dsh/skills/<name>/SKILL.md`；skill 是「按需加载的操�
 | `plan-writing`（`.dsh/skills/plan-writing/SKILL.md`） | 写计划、拆任务、收尾验收 |
 | `changelog-writing`（`.dsh/skills/changelog-writing/SKILL.md`） | 写 CHANGELOG / 发版亮点段 |
 | `repo-self-update`（`.dsh/skills/repo-self-update/SKILL.md`） | 增删改规则、工作流文档或项目 skill |
+| `technical-documentation`（`.dsh/skills/technical-documentation/SKILL.md`） | 文档审计 / 重构 / 创建 / 维护 / 一致性 |
 
 规则冲突时以 `AGENTS.md` 与 `docs/` 的规则文件为准，skill 只作步骤指引。
+
+## 5 本地提交前钩子（可选）
+
+仓库提供 `.githooks/pre-commit`，跑 `check-doc-paths`、`check-plans`、`check-skills`、`check-agents-budget` 四个快检。启用：`git config core.hooksPath .githooks`（本地配置，不随仓库提交）；不启用时 CI 仍跑共享校验阶梯。

@@ -60,6 +60,9 @@ export function checkSkills(root = resolve(dirname(fileURLToPath(import.meta.url
   const skillsDir = join(root, '.dsh/skills')
   const errors = []
   if (!existsSync(skillsDir)) return { skills: 0, errors: ['缺少 .dsh/skills 目录'] }
+  const indexFile = join(root, 'docs/agents/workflow.md')
+  const indexText = existsSync(indexFile) ? readFileSync(indexFile, 'utf8') : null
+  if (indexText === null) errors.push('缺少 docs/agents/workflow.md（项目 skill 索引）')
   let skills = 0
   for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue
@@ -76,6 +79,11 @@ export function checkSkills(root = resolve(dirname(fileURLToPath(import.meta.url
     if (!existsSync(skillFile)) {
       errors.push(`.dsh/skills/${entry.name}: 缺 SKILL.md`)
       continue
+    }
+    if (indexText !== null && !indexText.includes(`.dsh/skills/${entry.name}/SKILL.md`)) {
+      errors.push(
+        `.dsh/skills/${entry.name}: 未在 docs/agents/workflow.md §4 登记（写 \`.dsh/skills/${entry.name}/SKILL.md\`）`,
+      )
     }
     for (const e of evaluateSkill(entry.name, readFileSync(skillFile, 'utf8'))) {
       errors.push(`.dsh/skills/${entry.name}: ${e}`)

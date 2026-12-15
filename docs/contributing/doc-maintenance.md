@@ -41,6 +41,8 @@
 | 用户可见的功能/行为/修复 | `CHANGELOG.md` 的 `## [Unreleased]` | 域文档（域文档写行为，不写「本次更新」） |
 | 「这条约束该写成文字还是写成机制」、已转机制的清单、面向 agent 文本的盘点 | `docs/audits/agent-context-audit-2026-12-12.md` | `AGENTS.md`（那里只留「机制优先」一行） |
 
+**owner 口径**：改动方即 owner——谁改了文档描述的行为，谁在同轮维护该文档；本仓不设逐文档 owner 列，避免与索引双写漂移。
+
 ## 3. 新增功能
 
 **必须更新**（任一成立即触发，且同轮完成）：
@@ -140,7 +142,7 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 
 - **路径存在性**：`node scripts/check-doc-paths.mjs`（反引号路径与相对链接；不含 docs/archive/、docs/evidence/ 与 known-gaps 台账等历史区）。
 - **计划工作区**：`node scripts/check-plans.mjs`（目录命名、新计划必填件、task 勾完后的 walkthrough、模板完整性）。
-- **项目 skill**：`node scripts/check-skills.mjs`（frontmatter、name 与目录名一致、description 与正文非空；覆盖 `.dsh/skills/*`）。
+- **项目 skill**：`node scripts/check-skills.mjs`（frontmatter、name 与目录名一致、description 与正文非空、必须在 `docs/agents/workflow.md` §4 登记；覆盖 `.dsh/skills/*`）。
 - **索引可达性（两跳）**：同一个脚本的 `[doc-index]` 段——① 七个分区各自的 `README.md` 必须在 `docs/index.md` 的表格行/列表项出现；② 分区内每份 md 的裸文件名必须在所属分区 `README.md` 出现（`docs/archive/` 免第二跳，`docs/overview.md` 由 `index.md` 直连）。
 - **版本声明一致性**：`node scripts/check-doc-versions.mjs`（三处版本号 + 活文档里标注适用版本的句子）。
 - **体例**：`npm run docs:lint`（`markdownlint-cli2`，规则与豁免理由 → `docs/contributing/doc-quality.md`）。
@@ -179,6 +181,26 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 - **过时**：文档句子与代码矛盾，且代码有测试背书 → 改文档（不是改测试）。
 - **重复**：同一事实出现在两份活文档 → 保留 §2 表规定的唯一落点，另一处改成一句指针。
 - **无价值**：删掉后，下一个改这块的人**不会因此犯错** → 合并进域文档或删除；删除要在 commit message 写明内容去了哪里，不要静默消失。
+
+### 7.4 删除 / 退场前四问
+
+识别为过时 / 重复 / 无价值后，先选动作再动手：
+
+| 动作 | 判据 | 做法 |
+|---|---|---|
+| MERGE | 两份讲同一事实，或一份是子集 | 并入唯一落点 → 旧路径登记「旧名 → 新址」→ 删旧文件 → 修所有入链 |
+| MOVE | 内容有效但放错分区 | 移动 → 更新分区 README 与 `docs/index.md` → 修入链 |
+| ARCHIVE | 有追溯价值但不再是活事实 | 移入 `docs/archive/`，正文不改写，只在顶部加注记 |
+| DELETE | 内容为假 / 纯临时且无追溯价值 | 过下面四问再删 |
+
+删除前四问（答不上来就不删）：
+
+1. 被代码、脚本、测试或 CI 引用吗？
+2. 被其他文档、README 或索引链接吗？
+3. 含不可替代的技术决策或证据吗？含 → 先抽到活文档或 `docs/evidence/`。
+4. 属于发布 / 法律必需文件（`LICENSE`、`SECURITY.md` 等）吗？是 → 不许删。
+
+删除要在 commit message 写明内容去了哪里，不要静默消失；历史文档（`docs/archive/`、`docs/plans/archive/`）不参与本流程。
 
 ## 8. 明确不做
 
