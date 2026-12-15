@@ -786,33 +786,13 @@ Found a bug, a misaligned panel, a button that does nothing — or just have an 
 
 ## 🙏 Contributors
 
-- **lux-liang (Jialiang Liang)** — [PR #44](https://github.com/xiajiajun516/dsh-config-manager/pull/44): independently fixed the
-  issue #43 "Back up now" false-success bug. Two details from that patch were more robust than the mainline implementation and
-  have been adopted into `main`: (1) when `failed` comes back with an empty / whitespace-only error text, fall back to the
-  generic message instead of rendering a dangling "Backup failed:"; (2) an unknown `skipReason` is mapped to a localized
-  message rather than echoing the raw machine token. In addition, so that GitHub's contributor list records the
-  contribution, commit `1248200` was landed on `main` through a **"keep the commit, take the mainline tree"** merge
-  (`122317b`) — that merge takes **none** of its code (the resulting tree is byte-identical to the mainline) and exists purely
-  to record authorship, so GitHub now counts this contribution instead of leaving it invisible behind a closed PR.
-- **OMSociety** — [PR #66](https://github.com/xiajiajun516/dsh-config-manager/pull/66), merged as `4170af4`: proposed and
-  implemented the 36×36 frame-less `icon.svg` (issue #61, aligning the plugin with the official bundle convention).
-  The report came with upstream evidence (host artwork frames of 48/36 px and 40/30 px, the official published bundle
-  icons, the fixture SVG) and the PR shipped a 16/30/36/48 × dark/light acceptance sheet plus a written argument for
-  keeping the proposal's palette over the plugin's brand blue.
-- **iuuuuuuuu** — [PR #67](https://github.com/xiajiajun516/dsh-config-manager/pull/67) (merge `780af10`),
-  [PR #68](https://github.com/xiajiajun516/dsh-config-manager/pull/68) (`16e13c1`) and
-  [PR #72](https://github.com/xiajiajun516/dsh-config-manager/pull/72) (`6e552a0`): (1) a **repository picker** for the git
-  sync channel — choose from the **private** repositories the token can see (sorted by most recently updated; public
-  repositories are never listed), or create a private one inline; the create request does not even carry `private`, so
-  there is no way to express "public" on the client and the constraint lives on the host side. Along the way it fixed
-  the link-traversal boundary check that mixed `realpath` spellings (Windows 8.3 short names and macOS `/var` →
-  `/private/var` were misjudged `outside-home`, so linked content was silently dropped while the backup reported
-  success). (2) The Overview first paint no longer waits for a full read-only preview — the `plugins` section gained a
-  `preview()` (no more one `npm pack` per local plugin) and `settings` / `credentialsStatus` are read back in one call
-  instead of one `describe` per namespace (24 namespaces × 12 local plugins, 27.6 s of preview on a real machine).
-  (3) The issue #71 fix — MCP servers and skills configured in the shell were not backed up at all: patch rows are now
-  read per layer and written back to their own layer, and skills are collected through the shell's `skills` service.
-  All three shipped with unit tests and route / source-level guards.
+| Contributor | PRs | Contribution |
+|---|---|---|
+| **lux-liang (Jialiang Liang)** | [#44](https://github.com/xiajiajun516/dsh-config-manager/pull/44) | Fixed the issue #43 "Back up now" false-success bug (adopted); empty error text falls back to a generic message and unknown `skipReason` values are localized |
+| **OMSociety** | [#66](https://github.com/xiajiajun516/dsh-config-manager/pull/66) | 36×36 frame-less `icon.svg` (issue #61) |
+| **iuuuuuuuu** | [#67](https://github.com/xiajiajun516/dsh-config-manager/pull/67), [#68](https://github.com/xiajiajun516/dsh-config-manager/pull/68), [#72](https://github.com/xiajiajun516/dsh-config-manager/pull/72) | Git sync repository picker; Overview preview performance; MCP / Skills backup fix (issue #71) |
+| **abworks-dev** | [#181](https://github.com/xiajiajun516/dsh-config-manager/pull/181) | DSH 0.3.0-rc.1 compatibility |
+| **FE-runner** | [#175](https://github.com/xiajiajun516/dsh-config-manager/pull/175), [#197](https://github.com/xiajiajun516/dsh-config-manager/pull/197) | Optional `sharedAgents` (`~/.agents`) sync section; Skills section no longer includes `~/.agents/skills` |
 
 > Maintainers & developers: start at the [documentation index](docs/index.md) — architecture, module docs, ADRs and known tech debt; [DEVELOPERS.md](DEVELOPERS.md) covers build, testing, auto-publishing and full technical notes.
 
