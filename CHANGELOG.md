@@ -32,6 +32,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+### 🆕 新增 · Added
+
+- **`dsh.dataDirs` 协议英文版**：插件数据目录声明协议重新提供英文规范，方便国际插件作者阅读和接入。
+  **English `dsh.dataDirs` specification**: The plugin data-directory declaration protocol is again available as an English specification for international plugin authors to read and adopt.
+
 ## [0.16.0] - 2026-12-15
 
 > **同步更稳更快，共享 Agents 目录可按需同步**：新增默认关闭的共享 Agents 目录分区；同步推送连点、升级迁移与冲突裁决的误报和失败得到修复，同步概览与推送拉取更快，页面底色与 DS Bot 设置页适配更统一。

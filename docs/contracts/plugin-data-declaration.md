@@ -1,6 +1,6 @@
 # 插件数据目录声明 `dsh.dataDirs`
 
-> **语言 / Language**：中文（本协议只维护中文版；原英文镜像已删除，见 `docs/audits/agent-context-audit-2026-12-12.md` §7）
+> **语言 / Language**：中文 | [English](./plugin-data-declaration.en.md)
 >
 > **协议版本：`dsh.dataDirsVersion = 1`（MVP 公共协议基线）**。协议版本与 DSH 软件版本独立治理：未写 `dsh.dataDirsVersion` 时默认按 `1` 解释，未知版本会被宿主与离线校验器明确拒绝（错误码 `unsupported-protocol-version`）。
 >
@@ -498,11 +498,13 @@ effectiveBackup = explicitBackup ?? (role === "cache" ? "skip" : "take");
 - **插件卸载后的残留可见性**：插件曾声明过的区域会进本机漂移台账；插件被卸载或移除后，如果对应目录在磁盘上仍然存在，导出检查会继续保留该卸载插件的可见记录与提示，而不是悄悄丢失。
 - **手动触发与默认/定时触发边界**：`dsh.dataDirs` 声明的区域与内置插件数据区域一致，默认均不进入自动/定时备份；用户可在手动导出或定时备份的「备份范围」树形选择器中显式勾选 `pluginData` / `pluginAssets` 分区或其下具体区域。
 - 一个包只有一份 `dsh.dataDirs`；数组里每个元素是一个区域，可通过 `children` 嵌套子区域（最多 5 层，按树中总节点数计入单包 100 / 全局 500 上限）。
+- **已安装依赖包扫描上限**：单次扫描按当前 profile `dependencies` 键名码点字典序最多读取 **300** 个已安装插件的 `package.json`（`MAX_DECLARED_PACKAGES`）；超出上限的依赖包不扫描，并产出结构化诊断 `declaration.package-cap-exceeded`（含截断包数 `truncatedPackages`），绝不静默截断。
 - **区域数量确定性上限与截断顺序**：
   1. 按 `packageName` 码点字典序排列插件（不依赖依赖表顺序、文件系统遍历或并发完成顺序）；
   2. 同一插件内部严格保留 `dataDirs` 原始数组顺序；
   3. 先应用单插件 **100** 个区域上限，再按上述顺序应用跨插件全局 **500** 个区域上限；
   4. 超出上限的条目不参与运行时处理，每个被截断的插件均产出结构化诊断 `declaration.area-cap-exceeded`（含包名与截断条目数）。
+- **告警展示上限**：每条声明的人类可读提示最多展开 **20** 条（`MAX_DECLARED_WARNINGS`），超出部分计入溢出数并产出 `declaration.warnings-truncated` 诊断；结构化的逐区域丢弃诊断不因展示上限而丢失。
 - **内置来源优先**：DSH 自己管着若干插件数据目录（内置插件与预留根），分两类，行为不同：
   - 落在**配置类 / 资源类**内置目录里：这条声明被丢弃并提示（在 `report.diagnostics` 中附带 `shadowedBy` 归属包名、分区与路径），不会被拼成"半个目录"；想收里面的子集，只能由 DSH 自己声明。
   - 落在**缓存类**内置目录里：声明本身有效、不会丢弃，但那个目录里的文件在默认配置下不会按配置收走。
@@ -541,7 +543,7 @@ interface DataDirDiagnostic {
 }
 ```
 
-常用稳定错误/诊断码：`unsupported-protocol-version`、`not-an-object`、`reserved-prefix`、`invalid-path`、`invalid-id`、`duplicate-id`、`invalid-children`、`max-depth-exceeded`、`child-excluded-by-parent`、`id-required`、`declaration.unknown-key`、`declaration.field-ignored`、`declaration.pattern-ignored`、`declaration.area-cap-exceeded`、`resolve.unsafe-path`、`resolve.invalid-value`、`resolve.missing` / `resolve.unreadable` / `resolve.too-large` / `resolve.not-regular` / `resolve.bad-json` / `resolve.key-absent` / `resolve.empty`、`position.env-invalid`、`position.not-allowed`、`position.forbidden`、`position.parent-unavailable`、`overlap.shadowed`、`overlap.conflict`、`scan.unsafe-path`、`scan.unreadable`、`area.required-missing`、`target-fence:*`、`target-conflict:*`。
+常用稳定错误/诊断码：`unsupported-protocol-version`、`not-an-object`、`reserved-prefix`、`invalid-path`、`invalid-id`、`duplicate-id`、`invalid-children`、`max-depth-exceeded`、`child-excluded-by-parent`、`id-required`、`invalid-data-dirs`、`declaration.unknown-key`、`declaration.field-ignored`、`declaration.pattern-ignored`、`declaration.area-cap-exceeded`、`declaration.package-cap-exceeded`、`declaration.warnings-truncated`、`resolve.unsafe-path`、`resolve.invalid-value`、`resolve.missing` / `resolve.unreadable` / `resolve.too-large` / `resolve.not-regular` / `resolve.bad-json` / `resolve.key-absent` / `resolve.empty`、`position.env-invalid`、`position.not-allowed`、`position.forbidden`、`position.parent-unavailable`、`position.absolute-unsupported`、`overlap.shadowed`、`overlap.conflict`、`scan.unsafe-path`、`scan.unreadable`、`area.required-missing`、`target-fence:*`、`target-conflict:*`。
 
 > **公共字段与内部策略边界**：插件 `package.json` 仅支持本规范第 2 节及 JSON Schema 列出的公共声明字段；宿主内部实现选项（如内部身份键迁移策略等）不属于公共协议字段，不得写入 `package.json`。
 

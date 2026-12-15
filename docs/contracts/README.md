@@ -10,7 +10,8 @@
 | `sync-v2-api-v1.md` | Sync 2.0 数据面与执行 API（9 条 `/sync/v2/*` 端点、统一信封、账本与冲突契约） |
 | `sync-v2-error-map.md` | 宿主错误应答 → 客户端可判别形状（423 锁家族拆 `retryable-now` / `blocked` 两档、未知 code fail-closed、`kind`/`bodyKind` 全集、判定顺序与禁止压平项） |
 | `market-index-v1.md` | 第三方市场仓库 `index.json` 的字段、校验规则与安全边界 |
-| `plugin-data-declaration.md` | 插件通过 `dsh.dataDirs` 自述数据目录的声明格式（v1 公共 MVP 协议；只维护中文版） |
+| `plugin-data-declaration.md` | 插件通过 `dsh.dataDirs` 自述数据目录的声明格式（v1 公共 MVP 协议；中文版） |
+| `plugin-data-declaration.en.md` | 上一份的英文镜像（English mirror，与中文版同步维护） |
 | `plugin-data-reserved-root.md` | `$DSH_HOME/plugin-data/<pkg>/` 预留根的目录形状、包名校验、身份与兼容边界（DSH 尚未落地） |
 | `headless-consumption.md` | 无 UI 消费契约：`/core` `/schema` `/client` 导出面与宿主注入要求 |
 | `compat-matrix.md` | DSH 版本兼容矩阵（host 服务 / client 包 / peer / engines）与升级风险 R1–R15、M1–M8 |
