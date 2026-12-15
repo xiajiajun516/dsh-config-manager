@@ -43,14 +43,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **共享 Agents 目录同步**：新增默认不勾选的「共享 Agents 目录」分区，勾选后可手动或自动同步系统主目录下的整个 `~/.agents` 目录（含 `skills/` 完整技能包、`AGENTS.md` 等共享文件，自动排除系统垃圾与敏感凭据文件）。（[#175](https://github.com/xiajiajun516/dsh-config-manager/pull/175)）
   **Shared Agents directory sync**: Added an opt-in "Shared Agents (~/.agents)" section (off by default; supports both manual and auto-sync once enabled) to sync your home `~/.agents` directory (including full skill bundles, `AGENTS.md`, and other shared files, excluding OS junk and sensitive credential files).
 
-### 🐛 修复 · Fixed
-
-- **修复同步推送连点时的误报提示**：推送确认按钮重复点击不再发出两次请求，页面只会提示「已有一轮 v2 同步正在跑」而不会同时先提示「已在后台开始执行」；已有同步轮次在跑时也不会再把本次任务留在队列里。（[#202](https://github.com/xiajiajun516/dsh-config-manager/pull/202)）
-  **Fix misleading toasts on sync push double-click**: confirming a push twice no longer sends two requests, so the page no longer claims both "started in the background" and "a v2 sync is already running"; an already-running round also no longer leaves the new tasks queued.
-
-- **修复后台自动同步占用时手动合并/推送被立即拒绝**：手动点击「从远端合并到本机」或「推送到远端」时若后台自动同步轮次正在跑，会等它自然结束后继续执行本轮，不再立即提示「已有一轮 v2 同步正在跑」。（[#202](https://github.com/xiajiajun516/dsh-config-manager/pull/202)）
-  **Manual merge/push waits for a running background auto-sync round**: clicking merge or push while an automatic background sync round is running now waits for it to finish and then runs the requested round instead of immediately showing "a v2 sync is already running".
-
 ### 🔧 变更 · Changed
 
 - **同步页概览更快显示**：进入同步页时先显示上次的差异四格，随后自动重新校验并更新；重新校验完成前不会显示「已是最新」或待推徽章，刷新状态可见。（[#200](https://github.com/xiajiajun516/dsh-config-manager/pull/200)）
@@ -67,6 +59,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Export plugin-count note moved to a hover title**: the note explaining why the backups plugin count excludes the backup plugin itself no longer takes up a visible line on the export page; hover the plugins row to see it as a title tooltip.
 
 ### 🐛 修复 · Fixed
+
+- **修复同步推送连点时的误报提示**：推送确认按钮重复点击不再发出两次请求，页面只会提示「已有一轮 v2 同步正在跑」而不会同时先提示「已在后台开始执行」；已有同步轮次在跑时也不会再把本次任务留在队列里。（[#202](https://github.com/xiajiajun516/dsh-config-manager/pull/202)）
+  **Fix misleading toasts on sync push double-click**: confirming a push twice no longer sends two requests, so the page no longer claims both "started in the background" and "a v2 sync is already running"; an already-running round also no longer leaves the new tasks queued.
+
+- **修复后台自动同步占用时手动合并/推送被立即拒绝**：手动点击「从远端合并到本机」或「推送到远端」时若后台自动同步轮次正在跑，会等它自然结束后继续执行本轮，不再立即提示「已有一轮 v2 同步正在跑」。（[#202](https://github.com/xiajiajun516/dsh-config-manager/pull/202)）
+  **Manual merge/push waits for a running background auto-sync round**: clicking merge or push while an automatic background sync round is running now waits for it to finish and then runs the requested round instead of immediately showing "a v2 sync is already running".
 
 - **同步升级不再卡在「target-conflict」**：旧的升级交接文件在同步数据变化后会自动更新；需要人工处理时，同步页会给出明确的「归档并重置升级产物」入口，不再每次进入页面都弹出机器码提示。（[#199](https://github.com/xiajiajun516/dsh-config-manager/pull/199)）
   **Sync upgrade no longer gets stuck on "target-conflict"**: an old upgrade handoff file now refreshes automatically when sync data changes, and when manual action is needed the Sync page offers a clear "Archive and reset upgrade artifacts" action instead of showing a raw machine code on every visit.
