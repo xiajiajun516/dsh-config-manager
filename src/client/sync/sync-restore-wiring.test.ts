@@ -118,8 +118,10 @@ test('W-05 结果页：三个数 + 失败逐条 + 安全副本，缺一条就红
   ]) {
     assert.ok(VIEWS.includes(key), '结果页缺一块：' + key)
   }
-  // 不许只给一句总结：失败项必须映射出**原因**（reason + detail）
-  assert.match(VIEWS, /item\.detail === null \? item\.reason : item\.reason \+ ' · ' \+ item\.detail/)
+  // 不许只给一句总结：失败项必须映射出**原因**（原因码经本地化映射，不直接露出机器码）
+  assert.match(VIEWS, /unavailableReasonText\(item\.reason, item\.detail \?\? undefined, t\)/)
+  assert.match(VIEWS, /outcomeText\(item, t\)/)
+  assert.match(VIEWS, /redact\(item\.detail/, 'request-failed 的原始错误文本展示前必须脱敏')
 })
 
 test('W-06 页面挂一个恢复弹窗，入口在通道卡 ⋯ 菜单，打开前先拉该通道快照', () => {

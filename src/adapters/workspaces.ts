@@ -12,7 +12,7 @@ import type { MsgFunc } from '../core/messages.ts';
 import { engineMsg } from './messages.ts';
 import type { WorkspaceRecord, WorkspacesSection } from '../schema/types.ts';
 import type {
-  ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
+  ApplyResult, ClearLocalResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, ValidationResult,
 } from '../core/types.ts';
 import { validateJsonSection } from './json-section.ts';
@@ -395,6 +395,35 @@ export class WorkspacesAdapter implements ConfigAdapter<WorkspacesSection> {
     results.push(...(await restorePinSet(ctx, data)));
     results.push(...(await restoreArchiveSet(ctx, data)));
     return results;
+  }
+
+  /**
+   * 结构化清空本机 workspaces：删除全部本机工作区记录。
+   *
+   * 归档/置顶是注册表级状态，当前 WorkspaceFacade 没有「反归档 / 取消置顶」原语：
+   * 导出里若存在任何归档或置顶条目就**拒绝并零写入**（不删记录、也不谎称清空）；
+   * 导出告警（有状态读不到）同样拒绝。空集合 / 宿主不支持该能力时删记录即可。
+   */
+  async clearLocal(ctx: HostContext): Promise<ClearLocalResult> {
+    const exported = await this.export(ctx, { includeSecrets: false });
+    if (exported.warnings.length > 0) {
+      throw new Error(`workspaces: cannot clear local section safely: ${exported.warnings.join('; ')}`);
+    }
+    const archivedCount = exported.data.archivedSessionIds?.length ?? 0;
+    const pinnedCount = exported.data.pinnedSessionIds?.length ?? 0;
+    if (archivedCount > 0 || pinnedCount > 0) {
+      throw new Error('workspaces: host workspace facade cannot clear archived/pinned session state');
+    }
+    const records = await ctx.workspace.listRecords();
+    if (records.length > 0 && typeof ctx.workspace.removeRecord !== 'function') {
+      throw new Error('workspaces: host workspace facade does not support removing records');
+    }
+    let cleared = 0;
+    for (const record of records) {
+      await ctx.workspace.removeRecord?.(record.id);
+      cleared += 1;
+    }
+    return { cleared };
   }
 
   async validate(data: WorkspacesSection, msg: MsgFunc = zhMsg): Promise<ValidationResult> {

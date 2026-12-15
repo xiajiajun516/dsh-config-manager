@@ -342,7 +342,9 @@ test('report 过不了契约：500 + audit-invalid（绝不把坏形状发给客
     cache: stubCache(broken),
   });
   assert.equal(result.status, 500);
-  assert.deepEqual(result.body, { error: 'coverage audit report failed contract check', code: 'audit-invalid' });
+  assert.equal(result.body.code, 'audit-invalid');
+  assert.equal(typeof result.body.error, 'string');
+  assert.notEqual(result.body.error, 'audit-invalid', 'error 必须给出可读说明而不是裸码');
 });
 
 /* ------------------------------------------------- 6) HTTP 边界 */
@@ -350,13 +352,17 @@ test('report 过不了契约：500 + audit-invalid（绝不把坏形状发给客
 test('POST {mode:"compare"}：501 + audit-compare-unimplemented（不静默当成本机体检）', async () => {
   const res = await call(stubEnv('/nonexistent'), 'POST', '', JSON.stringify({ mode: 'compare', a: '{}', b: '{}' }));
   assert.equal(res.status, 501);
-  assert.deepEqual(res.json(), { error: 'coverage audit compare is not implemented', code: 'audit-compare-unimplemented' });
+  const compareBody = res.json() as { error?: unknown; code?: unknown };
+  assert.equal(compareBody.code, 'audit-compare-unimplemented');
+  assert.notEqual(compareBody.error, 'audit-compare-unimplemented', 'error 必须给出可读说明而不是裸码');
 });
 
 test('POST 非法 JSON：400 + invalid-body', async () => {
   const res = await call(stubEnv('/nonexistent'), 'POST', '', '{not json');
   assert.equal(res.status, 400);
-  assert.deepEqual(res.json(), { error: 'invalid JSON body', code: 'invalid-body' });
+  const badJsonBody = res.json() as { error?: unknown; code?: unknown };
+  assert.equal(badJsonBody.code, 'invalid-body');
+  assert.notEqual(badJsonBody.error, 'invalid-body', 'error 必须给出可读说明而不是裸码');
 });
 
 test('POST 声明体积超 64 MiB：413 + audit-too-large（不落到通用 4 MiB 闸门误报成非法 JSON）', async () => {
@@ -368,7 +374,9 @@ test('POST 声明体积超 64 MiB：413 + audit-too-large（不落到通用 4 Mi
   (req.headers as Record<string, string>)['content-length'] = String(AUDIT_MAX_BODY_BYTES + 1);
   await route.handler(req, res.res);
   assert.equal(res.status, 413);
-  assert.deepEqual(res.json(), { error: 'coverage audit request too large', code: 'audit-too-large' });
+  const tooLargeBody = res.json() as { error?: unknown; code?: unknown };
+  assert.equal(tooLargeBody.code, 'audit-too-large');
+  assert.notEqual(tooLargeBody.error, 'audit-too-large', 'error 必须给出可读说明而不是裸码');
 });
 
 /* ------------------------------------------------- 7) 宿主 AuditFs 适配器 */

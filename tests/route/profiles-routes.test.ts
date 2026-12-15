@@ -355,7 +355,7 @@ test('P-08 GET detail：返回 manifest/patch 原文；越界名与不存在分�
 
     const noName = await call(h, '/detail', { method: 'GET' })
     assert.equal(noName.status, 400)
-    assert.equal(json(noName)['error'], 'name is required')
+    assert.match(String(json(noName)['error']), /name/, '缺少 name 必须给出可读说明')
     assert.equal((await call(h, '/detail', { method: 'GET', query: '?name=' })).status, 400)
 
     const missing = await call(h, '/detail', { method: 'GET', query: '?name=ghost' })

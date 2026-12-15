@@ -10,11 +10,13 @@ import { Button } from '../../common/primitives/ui.tsx'
 import { ErrorBanner } from '../../common/feedback/ErrorBanner.tsx'
 import { RowList, SectionCard } from '../../common/layout/index.ts'
 import { redact } from '../../../security/redaction.ts'
+import { conflictFailureKey, unavailableReasonText } from './v2-labels.ts'
 import type {
   SyncApi,
   SyncV2ConflictResolutionChoice,
   SyncV2ConflictSummary,
 } from '../sync-api.ts'
+import { SyncV2UnavailableError } from '../sync-api.ts'
 import css from '../../config-manager.module.css'
 
 export interface SyncConflictResolveCardProps {
@@ -41,11 +43,17 @@ export function SyncConflictResolveCard({
       const answer = await api.listSyncV2Conflicts()
       if (answer.available) {
         setConflicts(answer.data.conflicts)
+        return
       }
-    } catch {
-      // 读不到时静默保持空表，不阻断同步页主流程
+      // engine-not-implemented 是本构建的常态（未接线），保持零噪音；其它原因如实说明。
+      if (answer.reason !== 'engine-not-implemented') {
+        setErrorText(redact(unavailableReasonText(answer.reason, answer.detail, t)))
+      }
+    } catch (err) {
+      // 读不到冲突列表本身也是失败，不能静默装作「没有冲突」。
+      setErrorText(redact(err instanceof Error ? err.message : String(err)))
     }
-  }, [api])
+  }, [api, t])
 
   useEffect(() => {
     void reload()
@@ -67,9 +75,17 @@ export function SyncConflictResolveCard({
           await reload()
           return
         }
-        setErrorText(redact(answer.detail ?? t('v2Conflict.failed')))
+        const key = conflictFailureKey(answer.detail)
+        if (key === 'v2Conflict.planChanged') {
+          setErrorText(t(key))
+          await reload()
+          return
+        }
+        setErrorText(redact(answer.detail === undefined ? t(key) : t(key, { code: answer.detail })))
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
+        const msg = err instanceof SyncV2UnavailableError
+          ? unavailableReasonText(err.unavailableReason, err.detail, t)
+          : err instanceof Error ? err.message : String(err)
         setErrorText(redact(msg))
       } finally {
         setResolvingPath(null)

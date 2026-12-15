@@ -213,3 +213,15 @@ test('settings: value/base 共享同一嵌套对象不得触发强化 scanner �
   assert.ok(scanned!.hits.some((h) => h.path === 'namespaces.meow-memory.base.dream.apiKey'));
 });
 
+test('clearLocal：settings 把本机 namespace 重置为 base，不动 UI 类；已是 base 不再写', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice');
+  ctx.settings.ns.set('general', { value: { theme: 'dark' }, base: { theme: 'light' }, revision: 2, secrets: [] });
+  ctx.settings.ns.set('theme', { value: { mode: 'dark' }, base: { mode: 'light' }, revision: 4, secrets: [] });
+  const adapter = new SettingsAdapter(['general', 'theme']);
+  const res = await adapter.clearLocal!(ctx);
+  assert.equal(res.cleared, 1);
+  assert.deepEqual(ctx.settings.ns.get('general')?.value, { theme: 'light' });
+  assert.deepEqual(ctx.settings.ns.get('theme')?.value, { mode: 'dark' }, 'settings 不得动 UI namespace');
+  assert.equal((await adapter.clearLocal!(ctx)).cleared, 0, '已是 base → 不再制造写入');
+});
+

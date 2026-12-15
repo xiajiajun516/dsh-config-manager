@@ -269,9 +269,17 @@ function mapQueueError(error: unknown, operation: string): never {
   throw new SyncV2EngineError('queue-failed', `${operation}: ${describeError(error)}`, { cause: error });
 }
 
+/** 可安全回传的失败码形状（errno / kebab）；不合格才退回 message，交给路由的形状门再筛。 */
+const SAFE_CAUSE_CODE = /^(?:[A-Z][A-Z0-9_]{2,31}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$/;
+
 function wrapSourceError(error: unknown, code: SyncV2EngineErrorCode, source: string): never {
   if (error instanceof SyncV2EngineError || error instanceof SyncV2NotFoundError) throw error;
-  throw new SyncV2EngineError(code, `${source}: ${describeError(error)}`, { cause: error });
+  const causeCode = errorCodeOf(error);
+  // 底层码比自由文本（常带路径/整句）更能说清是哪一步失败，也天然满足回传形状门。
+  const detail = causeCode !== null && SAFE_CAUSE_CODE.test(causeCode)
+    ? `${source}: ${causeCode}`
+    : `${source}: ${describeError(error)}`;
+  throw new SyncV2EngineError(code, detail, { cause: error });
 }
 
 function requireSource<T>(value: T | undefined, name: string): T {

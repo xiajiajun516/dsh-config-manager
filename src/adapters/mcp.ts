@@ -19,10 +19,10 @@ import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
 import { writeImportFile } from './file-collection.ts';
 import type {
-  ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
-  ImportContext, PlanItem, ValidationResult,
+  ApplyResult, ClearLocalResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
+  ImportContext, PatchChange, PlanItem, ValidationResult,
 } from '../core/types.ts';
-import { locatePatchLineLayer, readEffectivePatchLines, resolveWriteLayer } from '../core/patch-layers.ts';
+import { locatePatchLineLayer, patchLayerRels, readEffectivePatchLines, resolveWriteLayer } from '../core/patch-layers.ts';
 import { findPatchKeyHazards } from '../utils/patch-yaml.ts';
 import { patchKeyHazardMessage } from './patch-key-guard.ts';
 import {
@@ -536,6 +536,58 @@ export class McpAdapter implements ConfigAdapter<McpExportSection> {
     const text = mergeConnectorIntoStoreText(store, record);
     await writeImportFile(ctx, { section: 'mcp', root: ctx.target.homeDir, target: MCP_CONNECTOR_STORE_REL, data: new TextEncoder().encode(text) });
     return { ok: true, needsRestart: true, message: msg('adapter.mcpConnectorWritten', { name: entry.name }) };
+  }
+
+  /**
+   * 结构化清空本机 MCP：
+   * ① 跨 home / profile 两层移除所有 MCP patch 行/条目（`stripMcpEntries` 同口径；整行只剩 MCP 时删行）；
+   * ② 连接器存储 `storages/mcp_connector.json` 存在且可解析时，清空 `tables.connections`，其它表原样保留
+   *    （grants / tool_catalog 等绝不重写）。存储存在但解析不了 → 拒绝（不覆盖读不出的文件）。
+   */
+  async clearLocal(ctx: HostContext): Promise<ClearLocalResult> {
+    let cleared = 0;
+    for (const file of patchLayerRels(ctx.profile)) {
+      const rows = await ctx.patchFile.readPatchLines(file);
+      const changes: PatchChange[] = [];
+      for (const row of rows) {
+        const stripped = stripMcpEntries(row.raw);
+        if (stripped === undefined) {
+          changes.push({ lineId: row.lineId, raw: row.raw, action: 'remove' });
+          cleared += 1;
+        } else if (!isDeepStrictEqual(stripped, row.raw)) {
+          changes.push({ lineId: row.lineId, raw: stripped, action: 'update' });
+          cleared += 1;
+        }
+      }
+      if (changes.length > 0) await ctx.patchFile.applyPatchChanges(file, changes);
+    }
+    const store = await readConnectorStore(ctx.fs);
+    if (store.exists && !store.parsed) {
+      throw new Error(`mcp: connector store unreadable: ${store.error ?? 'unknown'}`);
+    }
+    if (store.exists && store.parsed && store.raw !== undefined) {
+      const tables = store.raw['tables'];
+      if (tables !== null && typeof tables === 'object' && !Array.isArray(tables)) {
+        const tableRecord = tables as Record<string, unknown>;
+        const connections = tableRecord['connections'];
+        const connectionKeys = connections !== null && typeof connections === 'object' && !Array.isArray(connections)
+          ? Object.keys(connections as Record<string, unknown>)
+          : [];
+        if (connectionKeys.length > 0) {
+          const next = {
+            ...store.raw,
+            tables: { ...tableRecord, connections: {} },
+          };
+          await ctx.fs.writeFile(
+            MCP_CONNECTOR_STORE_REL,
+            new TextEncoder().encode(`${JSON.stringify(next, null, 2)}\n`),
+            { symlink: 'reject' },
+          );
+          cleared += connectionKeys.length;
+        }
+      }
+    }
+    return { cleared, needsRestart: cleared > 0 };
   }
 
   async validate(data: McpExportSection, msg: MsgFunc = zhMsg): Promise<ValidationResult> {

@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -303,4 +303,88 @@ test('BUG-17：osHome 分区的对象按 fsForPath 走系统 home 门面，不�
   assert.deepEqual(deletedFromOsHome, [rel], '删除必须走系统 home 门面');
   const stillThere = await stat(join(osHome, rel)).then(() => true, () => false);
   assert.equal(stillThere, false, '系统 home 的那份文件已被删除');
+});
+
+test('JSON 分区删除本机：前置校验 + 安全副本 + 适配器结构化清空；不支持清空的适配器如实失败', async () => {
+  const { home, syncDir } = await makeDirs();
+  let currentObj: Record<string, unknown> = { theme: 'dark' };
+  const currentBytes = canonicalJsonBytes(currentObj);
+  const currentHash = `sha256:${createHash('sha256').update(currentBytes).digest('hex')}` as const;
+  let clearCalls = 0;
+  const adapter = {
+    id: 'settings',
+    export: async () => ({ sectionId: 'settings', data: currentObj, counts: { namespaces: 1 }, warnings: [] }),
+    clearLocal: async () => {
+      clearCalls += 1;
+      currentObj = {};
+      return { cleared: 1 };
+    },
+  } as unknown as ConfigAdapter<unknown>;
+  const fakeHost = {
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    platform: 'win32',
+    log: { warn: () => undefined, info: () => undefined, error: () => undefined, debug: () => undefined },
+  } as unknown as HostContext;
+
+  const restore = makeHostRestoreVersion({
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    syncDir,
+    adapters: [adapter],
+    host: fakeHost,
+  });
+
+  // 前置条件不符（本机已不是冲突记录里的那一版）→ 拒删、不调用清空
+  await assert.rejects(
+    () => restore.removeLocalObject('config/settings.json', `sha256:${'0'.repeat(64)}`),
+    (error: unknown) => (error as { code?: string }).code === 'version-precondition-failed',
+  );
+  assert.equal(clearCalls, 0);
+
+  await restore.removeLocalObject('config/settings.json', currentHash);
+  assert.equal(clearCalls, 1);
+  assert.deepEqual(currentObj, {});
+
+  // pre-restore/<section>.json 安全副本必须留下，且是清空前的规范字节
+  const txRoot = join(syncDir, 'v2', 'restore-tx');
+  const txDirs = await readdir(txRoot);
+  const safetyCopies = await Promise.all(
+    txDirs.map(async (dir) => {
+      try {
+        return new Uint8Array(await readFile(join(txRoot, dir, 'pre-restore', 'settings.json')));
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const copy = safetyCopies.find((bytes) => bytes !== null);
+  assert.ok(copy !== undefined, '必须留下 pre-restore/settings.json 安全副本');
+  assert.deepEqual([...(copy as Uint8Array)], [...currentBytes]);
+
+  // 适配器没有 clearLocal → 明确报不支持，绝不退回裸文件删除或假装成功
+  const noClearAdapter = {
+    id: 'settings',
+    export: async () => ({ sectionId: 'settings', data: currentObj, counts: {}, warnings: [] }),
+  } as unknown as ConfigAdapter<unknown>;
+  const unsupported = makeHostRestoreVersion({
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    syncDir,
+    adapters: [noClearAdapter],
+    host: fakeHost,
+  });
+  const emptyHash = `sha256:${createHash('sha256').update(canonicalJsonBytes({})).digest('hex')}` as const;
+  await assert.rejects(
+    () => unsupported.removeLocalObject('config/settings.json', emptyHash),
+    (error: unknown) => {
+      const err = error as { code?: string; message?: string };
+      assert.equal(err.code, 'restore-write-failed');
+      assert.match(err.message ?? '', /does not support structured local clear/);
+      return true;
+    },
+  );
 });

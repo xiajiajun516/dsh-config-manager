@@ -119,6 +119,41 @@ export function unavailableReasonKey(reason: string, detail?: string): SyncKey {
   return tier === null ? base : STATE_UNREADABLE_TIER_KEYS[tier]
 }
 
+/**
+ * 原因码 + detail → 本地化文案：`state-unreadable` 按 detail 分档，未知档把 `{code}` 填上。
+ * 组件不得只调 `unavailableReasonKey(reason)` 丢掉 detail，否则权限/超时/路径/未知全落成一句笼统话。
+ */
+export function unavailableReasonText(
+  reason: string,
+  detail: string | undefined,
+  t: (key: SyncKey, params?: Record<string, string>) => string,
+): string {
+  const key = unavailableReasonKey(reason, detail)
+  return detail === undefined ? t(key) : t(key, { code: detail })
+}
+
+/* -------------------------------------------------------------- 冲突裁决失败码 */
+
+const CONFLICT_FAILURE_PATTERNS: ReadonlyArray<{ readonly key: SyncKey; readonly pattern: RegExp }> = [
+  { key: 'v2Conflict.planChanged', pattern: /(?:^|[:\s])(?:plan-changed|conflict-plan-changed|conflict-precondition-failed)(?=$|[:\s])/ },
+  { key: 'v2Conflict.reason.writeFailed', pattern: /(?:^|[:\s])(?:restore-write-failed|restore-verify-failed)(?=$|[:\s])/ },
+  { key: 'v2Conflict.reason.versionUnreadable', pattern: /(?:^|[:\s])(?:object-bytes-undetermined|object-bytes-unusable|version-undetermined|current-hashes-undetermined)(?=$|[:\s])/ },
+  { key: 'v2Conflict.reason.choiceInvalid', pattern: /(?:^|[:\s])conflict-choice-invalid(?=$|[:\s])/ },
+  { key: 'v2Conflict.reason.capabilityMissing', pattern: /(?:^|[:\s])capability-missing(?=$|[:\s])/ },
+  { key: 'v2Conflict.reason.sourceFailed', pattern: /(?:^|[:\s])conflict-source-failed(?=$|[:\s])/ },
+]
+
+/**
+ * 冲突裁决失败的 detail（可能是 `conflict-source-failed: resolve: restore-write-failed` 这样的链）
+ * → 本地化原因键。按最具体的内层码优先匹配；认不出保留通用键，由调用方附上原 detail。
+ */
+export function conflictFailureKey(detail: string | undefined): SyncKey {
+  if (detail === undefined || detail.trim() === '') return 'v2Conflict.failed'
+  for (const entry of CONFLICT_FAILURE_PATTERNS) {
+    if (entry.pattern.test(detail)) return entry.key
+  }
+  return 'v2Conflict.reason.unknown'
+}
 /* -------------------------------------------------------------- state-unreadable 的 detail 分档 */
 
 /**

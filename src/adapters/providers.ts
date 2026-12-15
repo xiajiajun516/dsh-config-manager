@@ -10,10 +10,10 @@ import { msgOf, zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import type { ProviderEntry } from '../schema/types.ts';
 import type {
-  ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
+  ApplyResult, ClearLocalResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, NamespaceInfo, PlanItem, ValidationResult,
 } from '../core/types.ts';
-import { resolveNamespaces, isEmptyValue, type NamespaceProvider } from './settings.ts';
+import { resetNamespaceValues, resolveNamespaces, isEmptyValue, type NamespaceProvider } from './settings.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
 import { entryByteSize, filterByUnits } from './units.ts';
@@ -205,6 +205,17 @@ export class ProvidersAdapter implements ConfigAdapter<ProviderExportSection> {
     }
     await ctx.target.settings.replace(entry.namespace, value, expected);
     return { ok: true };
+  }
+
+  /** 结构化清空本机 providers：把导出到的各 provider 所在 namespace 重置为默认值（base）。 */
+  async clearLocal(ctx: HostContext): Promise<ClearLocalResult> {
+    const exported = await this.export(ctx, { includeSecrets: false });
+    if (exported.warnings.length > 0) {
+      throw new Error(`providers: cannot clear local section safely: ${exported.warnings.join('; ')}`);
+    }
+    const namespaces = [...new Set(Object.values(exported.data.providers ?? {}).map((entry) => entry.namespace))];
+    const cleared = await resetNamespaceValues(ctx, namespaces);
+    return { cleared };
   }
 
   async validate(data: ProviderExportSection, msg: MsgFunc = zhMsg): Promise<ValidationResult> {

@@ -682,6 +682,9 @@ test('BK-01/③：snapshotId / attempt 带穿越（../、绝对路径）→ 400�
       ]) {
         const res = await fetch(base + '/pre-restore/export', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
         assert.equal(res.status, 400, JSON.stringify(body));
+        const payload = await res.json() as { error?: unknown; code?: unknown };
+        assert.equal(payload.code, 'invalid-input');
+        assert.notEqual(payload.error, 'invalid-input', 'error 必须是可读说明而不是裸机器码');
       }
       assert.deepEqual(readdirSync(f.out), [], '拒绝路径不得留下 zip');
     });

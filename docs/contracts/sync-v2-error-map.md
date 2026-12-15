@@ -203,6 +203,12 @@ interface HostErrorView {
 （空白前）或盘符 / 反斜杠，不是斜杠本身——按「含 `/` 就拒」会把真实的安全 message 一起拦掉。
 宁可丢 detail，也不带路径。
 
+引擎合成的 `detail` 可以是冒号分隔的安全码链（如 `conflict-source-failed: resolve: restore-write-failed`）：
+路由只保留开头连续通过同一形状门的段（最多 3 段），碰到路径或整句立即停止。客户端 `describeHostError`
+的 `SAFE_DETAIL` 同步接受最多 4 段的冒号安全码链（每段为 ASCII 标识符、≤64 字符），含路径、整句或超长链
+一律丢弃。客户端展示时须把已知失败码映射成本地化原因（`v2Conflict.reason.*` 等），不得把裸码直接当作
+给用户看的文案。
+
 ## 10. 禁止的压平行为
 
 1. 把四值锁码合并成一个（例如统一写 `mutation-locked`）。

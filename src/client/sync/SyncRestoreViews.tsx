@@ -12,6 +12,8 @@ import type { TranslateNS } from '../client-types.ts'
 import { Badge, Banner, Button, Card, Checkbox, Empty } from '../common/primitives/ui.tsx'
 import { CopyButton } from '../common/primitives/CopyButton.tsx'
 import css from '../config-manager.module.css'
+import { redact } from '../../security/redaction.ts'
+import { unavailableReasonText } from './v2/v2-labels.ts'
 import type { SyncSnapshotLite } from './sync-api.ts'
 import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
 import type { PluginKeptView } from '../../ui/plugin/kept-view.ts'
@@ -156,8 +158,15 @@ export interface RestoreResultBodyProps {
 }
 
 /** 结果导语：三个数 + 失败逐条 + 安全副本清单。 */
-function outcomeText(item: Extract<RestoreItemOutcome, { kind: 'failed' }>): string {
-  return item.detail === null ? item.reason : item.reason + ' · ' + item.detail
+function outcomeText(
+  item: Extract<RestoreItemOutcome, { kind: 'failed' }>,
+  t: TranslateNS<'config-manager-sync'>,
+): string {
+  if (item.reason === 'request-failed') {
+    return redact(item.detail ?? t('v2.unavailable.reason.unknown'))
+  }
+  const text = unavailableReasonText(item.reason, item.detail ?? undefined, t)
+  return item.detail === null || text.includes(item.detail) ? text : text + ' · ' + redact(item.detail)
 }
 
 /** ④ 结果：已写入 / 已是最新 / 失败 三数并列，失败与副本都逐条列。 */
@@ -182,7 +191,7 @@ export function RestoreResultBody({ result, t, pluginKept, pluginKeptCopyT }: Re
               <li key={item.path}>
                 <span className={css.mono}>{item.path}</span>
                 {' —— '}
-                {outcomeText(item)}
+                {outcomeText(item, t)}
               </li>
             ))}
           </ul>

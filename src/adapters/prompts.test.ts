@@ -8,6 +8,7 @@ import { PromptsAdapter, extractPrompts, mergePromptIntoLine } from './prompts.t
 import { makeContext, makeImportContext } from './test-helpers.ts';
 import type { PromptsExportSection } from './prompts.ts';
 import type { PlanItem } from '../core/types.ts';
+import { profilePatchRel } from '../core/patch-layers.ts';
 
 const LINES = [
   {
@@ -156,4 +157,28 @@ test('prompts: validate', async () => {
   assert.equal(ok.valid, true);
   const bad = await adapter.validate({ version: 1, prompts: [{ id: 'a', name: 1 as never, kind: 'systemPrompt', text: 't' }] });
   assert.equal(bad.valid, false);
+});
+
+test('clearLocal：prompts 从两层 patch 行移除 systemPrompt/planMode，保留其它配置', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice', 'web');
+  ctx.patchFile.lines.set('persona-line', {
+    lineId: 'persona-line',
+    raw: { id: 'persona-line', name: '@deepseek-ai/dsh-web', config: { systemPrompt: 'hello', other: 1 } },
+  });
+  const profile = ctx.patchFile.bucket(profilePatchRel('web'));
+  profile.set('plan-line', {
+    lineId: 'plan-line',
+    raw: { insert: [{ id: 'plan-line', name: 'plan-mode', config: { planMode: { sections: [{ name: 'plan', text: 't' }] } } }] },
+  });
+  const adapter = new PromptsAdapter();
+  const res = await adapter.clearLocal!(ctx);
+  assert.equal(res.needsRestart, true);
+  assert.equal(res.cleared, 2);
+
+  const homeRaw = ctx.patchFile.lines.get('persona-line')?.raw as Record<string, unknown>;
+  const homeConfig = homeRaw['config'] as Record<string, unknown>;
+  assert.equal('systemPrompt' in homeConfig, false);
+  assert.equal(homeConfig['other'], 1, '同一行里的其它配置必须原样保留');
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.equal(out.data.prompts.length, 0);
 });

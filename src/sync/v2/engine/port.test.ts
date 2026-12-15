@@ -498,3 +498,19 @@ test('BUG-23b：restoreVersion 透传 expected 前置条件并将 version-precon
   assert.ok(err !== null);
   assert.equal(err.code, 'restore-precondition-failed');
 });
+
+test('resolveConflict 包装失败时保留底层安全失败码，不把路径/整句塞进 detail', async () => {
+  const engine = createSyncV2Engine({
+    queue: { list: async () => [], cancel: async () => undefined },
+    resolveConflict: async () => {
+      throw new SyncV2SourceError('restore-write-failed', 'json section object cannot be deleted: C:\\secret\\settings.json');
+    },
+  });
+  const err = await engine
+    .resolveConflict!({ path: 'settings/a.json', choice: 'delete', planId: 'conflict-1' })
+    .then(() => null, (caught: unknown) => engineError(caught));
+  assert.ok(err !== null);
+  assert.equal(err.code, 'conflict-source-failed');
+  assert.equal(err.detail, 'resolve: restore-write-failed', '底层码是比自由文本更精确且安全的 detail');
+  assert.doesNotMatch(err.message, /secret/);
+});

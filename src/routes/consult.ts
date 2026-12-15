@@ -6,6 +6,7 @@
  */
 
 import { endpoint, readJsonBody, writeJson } from './kit.ts'
+import { engineMsg } from './messages.ts'
 import { isENOENT } from '../utils/guards.ts'
 import { redact } from '../security/redaction.ts'
 import type { WebRoute } from './kit.ts'
@@ -34,12 +35,12 @@ import { dirname, join } from 'node:path'
 function consultSourceFailure(error: unknown): { status: number; body: { error: string; code: string } } {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
   if (isENOENT(error) || code === 'ENOTDIR') {
-    return { status: 404, body: { error: 'consult source not found', code: 'consult-source-not-found' } }
+    return { status: 404, body: { error: engineMsg('route.consult.sourceNotFound'), code: 'consult-source-not-found' } }
   }
   if (typeof code === 'string' && CONSULT_SOURCE_UNREADABLE_CODES.includes(code)) {
-    return { status: 400, body: { error: 'consult source is not readable', code: 'consult-source-unreadable' } }
+    return { status: 400, body: { error: engineMsg('route.consult.sourceNotReadable'), code: 'consult-source-unreadable' } }
   }
-  return { status: 500, body: { error: 'consult failed', code: 'consult-failed' } }
+  return { status: 500, body: { error: engineMsg('route.consult.failed'), code: 'consult-failed' } }
 }
 
 export function consultRoutes(env: RoutesEnv): WebRoute[] {
@@ -64,11 +65,11 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
         const id = body?.['id']
         const snapshotId = body?.['snapshotId']
         if (typeof type !== 'string' || typeof id !== 'string' || id === '') {
-          writeJson(res, 400, { error: 'type and id are required' })
+          writeJson(res, 400, { error: engineMsg('route.consult.typeAndIdRequired') })
           return
         }
         if (!['export-zip', 'local-snapshot', 'remote-snapshot', 'profile'].includes(type)) {
-          writeJson(res, 400, { error: `unknown consult type: ${type}` })
+          writeJson(res, 400, { error: engineMsg('route.consult.unknownType', { type: String(type) }) })
           return
         }
         const ref: ConsultSourceRef = {
@@ -146,7 +147,7 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
           // /download 同一口径 —— 请求里的路径必须落在受控暂存区（roots = [exportsDir, tmpDir]）。
           // 此前这里把请求体里的 id 直接当路径交给 fs.readFile，任意绝对路径都会被打开。
           if (!isControlledPath(id, roots)) {
-            writeJson(res, 400, { error: 'id must reference a staged archive (export dir or upload staging area)' })
+            writeJson(res, 400, { error: engineMsg('route.consult.idNotStaged') })
             return
           }
           // 整包只过一遍：融合分析先跑（同时把条目摘要与文件分区文本扫完），随后用同一个归档读
@@ -172,7 +173,7 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
             if (detail !== '') {
               console.warn('[dsh-config-manager] consult remote-snapshot preview failed: ' + redact(detail))
             }
-            writeJson(res, 400, { error: 'remote snapshot unavailable', code: 'consult-remote-unavailable' })
+            writeJson(res, 400, { error: engineMsg('route.consult.remoteUnavailable'), code: 'consult-remote-unavailable' })
             return
           }
           try {
@@ -183,7 +184,7 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
           }
         } else if (type === 'local-snapshot') {
           if (!isValidSnapshotId(id)) {
-            writeJson(res, 400, { error: 'invalid snapshot id' })
+            writeJson(res, 400, { error: engineMsg('route.consult.invalidSnapshotId') })
             return
           }
           const verify = await verifySnapshot(snapshotsDir, id)
@@ -226,7 +227,7 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
           })
         } else {
           // 旧「配置档案」（profile.json 快照）源已随该功能一并移除：该类型不再有生产者。
-          writeJson(res, 400, { error: `unsupported consult source type: ${type}` })
+          writeJson(res, 400, { error: engineMsg('route.consult.unsupportedSourceType', { type: String(type) }) })
           return
         }
 

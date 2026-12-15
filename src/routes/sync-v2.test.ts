@@ -1143,3 +1143,34 @@ test('BUG-11：POST /conflict 支持 list（只读不过门）与 resolve（三�
     await harness.cleanup()
   }
 })
+
+test('POST /conflict resolve：底层安全失败码沿 detail 链回传，路径不进响应', async () => {
+  const harness = await makeHarness(fakeEngine({
+    resolveConflict: async () => {
+      throw Object.assign(
+        new Error('sync-v2-engine:conflict-source-failed: resolve: restore-write-failed: C:\\secret\\settings.json'),
+        {
+          code: 'conflict-source-failed',
+          detail: 'resolve: restore-write-failed: C:\\secret\\settings.json',
+        },
+      )
+    },
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_CONFLICT)
+    const answer = await call(
+      route,
+      fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({ action: 'resolve', path: 'settings/a.json', choice: 'delete', planId: 'conflict-1' }),
+      }),
+    )
+    assert.equal(answer.status, 503)
+    assert.equal(answer.body['available'], false)
+    assert.equal(answer.body['reason'], 'state-unreadable')
+    assert.equal(answer.body['detail'], 'conflict-source-failed: resolve: restore-write-failed')
+    assert.doesNotMatch(answer.raw, /secret/)
+  } finally {
+    await harness.cleanup()
+  }
+})

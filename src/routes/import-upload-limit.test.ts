@@ -89,7 +89,7 @@ test('upload 闸门：声明恰 2 GiB 放行，2 GiB + 1 立即 413（不读请�
 
   const over = await upload(BUNDLE_MAX_BYTES + 1)
   assert.equal(over.status, 413, '2 GiB + 1 必须 413')
-  assert.equal(over.body.error, 'upload body too large')
+  assert.match(over.body.error ?? '', /超过|exceeds/, '超限错误必须给出可读说明')
 });
 
 test('upload 流式写入：越过上限的那一块立刻 destroy（不整读请求体）', async () => {

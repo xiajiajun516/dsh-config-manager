@@ -74,8 +74,18 @@ function isUnavailableReason(value: unknown): value is SyncV2UnavailableReason {
   return typeof value === 'string' && Object.hasOwn(KNOWN_UNAVAILABLE_REASONS, value)
 }
 
-/** 数据面 `detail` 的可接受形状：ASCII 标识符碎片（不含 `/`、空格、中文），结构上不可能带出路径。 */
-const SAFE_DETAIL = /^[A-Za-z][A-Za-z0-9_-]{1,63}$/
+/** 数据面 `detail` 单段的可接受形状：ASCII 标识符碎片（不含 `/`、中文），结构上不可能带出路径。 */
+const SAFE_DETAIL_SEGMENT = /^[A-Za-z][A-Za-z0-9_-]{1,63}$/
+
+/**
+ * 数据面 `detail` 允许冒号分隔的安全码链（与路由 `composeEngineDetail` 一致，最多 4 段）。
+ * 每段都必须是单段形状，因此整体仍不可能带出路径/整句；冒号后允许一个空格仅是服务端拼接口径。
+ */
+const SAFE_DETAIL = /^[A-Za-z][A-Za-z0-9_-]{1,63}(?:: [A-Za-z][A-Za-z0-9_-]{1,63}){0,3}$/
+
+function isSafeDetail(detail: string): boolean {
+  return SAFE_DETAIL_SEGMENT.test(detail) || SAFE_DETAIL.test(detail)
+}
 
 /** 423 家族的机器码（四值与 `env-lock.ts` 的 `lockSkipToken()` 逐值对应）。 */
 export type MutationLockCode =
@@ -363,7 +373,7 @@ function readUnavailableEnvelope(record: Record<string, unknown>): UnavailableEn
   }
   if (!isUnavailableReason(reason)) return null
   const rawDetail = textField(record, 'detail')
-  const detail = rawDetail !== null && SAFE_DETAIL.test(rawDetail) ? rawDetail : null
+  const detail = rawDetail !== null && isSafeDetail(rawDetail) ? rawDetail : null
   const retryable = detail === 'provider-aborted'
     ? false
     : detail === 'observe-timeout'

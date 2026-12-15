@@ -311,7 +311,7 @@ export function EnvironmentProfilesView({ api, t, ctrl }: EnvironmentProfilesVie
       <ProfileActionDialogs api={api} ctrl={ctrl} t={t} />
 
       {state.error !== null && renameTarget === null && deleteTarget === null && copyTarget === null && (
-        <Banner kind="error">{state.error}</Banner>
+        <Banner kind="error">{redact(state.error)}</Banner>
       )}
     </div>
   )

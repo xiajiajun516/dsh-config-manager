@@ -17,7 +17,8 @@ import type {
 } from './sync-api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
-import { unavailableReasonKey } from './v2/v2-labels.ts'
+import { unavailableReasonKey, unavailableReasonText } from './v2/v2-labels.ts'
+export { unavailableReasonText }
 
 export interface SmartSyncDeps {
   api: SyncApi

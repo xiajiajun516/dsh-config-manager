@@ -55,3 +55,14 @@ test('ui: analyzeImport 与 applyItem 写回', async () => {
   assert.equal(r.ok, true);
   assert.deepEqual(dst.settings.ns.get('theme')?.value, { mode: 'dark' });
 });
+
+test('clearLocal：ui 把 UI namespace 重置为 base，不动非 UI 类', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice');
+  ctx.settings.ns.set('general', { value: { theme: 'dark' }, base: { theme: 'light' }, revision: 2, secrets: [] });
+  ctx.settings.ns.set('theme', { value: { mode: 'dark' }, base: { mode: 'light' }, revision: 4, secrets: [] });
+  const adapter = new UiAdapter(['general', 'theme']);
+  const res = await adapter.clearLocal!(ctx);
+  assert.equal(res.cleared, 1);
+  assert.deepEqual(ctx.settings.ns.get('theme')?.value, { mode: 'light' });
+  assert.deepEqual(ctx.settings.ns.get('general')?.value, { theme: 'dark' }, 'ui 不得动非 UI namespace');
+});

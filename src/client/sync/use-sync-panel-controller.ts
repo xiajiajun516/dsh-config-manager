@@ -12,7 +12,7 @@ import type {
   SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
 } from './sync-api.ts'
 import { isWorkdirBusyError, unlandedRoundsOf } from './sync-api.ts'
-import { describeSyncV2Run, runV2SyncAndClassify, type SyncV2RunCall } from './sync-entry.ts'
+import { describeSyncV2Run, runV2SyncAndClassify, type SyncV2RunCall, unavailableReasonText } from './sync-entry.ts'
 import { buildPluginKeptView, type PluginKeptView } from '../../ui/plugin/kept-view.ts'
 import { skipReasonKey } from './history-model.ts'
 import { consumeMergeDecision } from './merge-request.ts'
@@ -618,7 +618,7 @@ export function useSyncPanelController(
         const res = await api.runSyncV2Migration(probe.data.planId, sections)
         if (cancelled || !mountedRef.current) return
         if (!res.available) {
-          toast.error(t('toast.syncV2Unavailable', { reason: redact(res.detail ?? res.reason) }))
+          toast.error(t('toast.syncV2Unavailable', { reason: unavailableReasonText(res.reason, res.detail, t) }))
           return
         }
         if (res.data.status === 'done' && (res.data.localMigrated || res.data.remoteBootstrapped)) {
@@ -855,7 +855,7 @@ export function useSyncPanelController(
           : diffRes.stage === 'shape-mismatch'
             ? `HTTP ${String(diffRes.status)}`
             : !diffRes.answer.available
-              ? (diffRes.answer.detail ?? diffRes.answer.reason)
+              ? unavailableReasonText(diffRes.answer.reason, diffRes.answer.detail, t)
               : ''
         patch({ busy: null })
         toast.error(t('toast.pushPreviewFailed') + t('common.labelSeparator') + redact(detail))

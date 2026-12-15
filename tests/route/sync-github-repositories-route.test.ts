@@ -158,7 +158,7 @@ test('POST /sync/github/repositories：缺 name → 400，且绝不调 GitHub', 
     const res = fakeResponse()
     await route.handler(fakeRequest({ method: 'POST', body }), res.res)
     assert.equal(res.status(), 400, '空名字必须挡回：' + body)
-    assert.equal((res.json() as { error: string }).error, 'name is required')
+    assert.match((res.json() as { error: string }).error, /name/, '缺少 name 必须给出可读说明')
   }
   assert.deepEqual(h.calls, [], '非法请求不得触达 GitHub API')
 })

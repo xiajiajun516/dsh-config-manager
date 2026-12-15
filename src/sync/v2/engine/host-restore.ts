@@ -323,8 +323,44 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     if (!HASH_SHAPE.test(expectedHash)) {
       throw new SyncV2SourceError('version-record-invalid', `${expectedHash} is not a content hash`)
     }
-    if (jsonSectionOf(path) !== null) {
-      throw new SyncV2SourceError('restore-write-failed', `json section object cannot be deleted as raw file: ${path}`)
+    const jsonSection = jsonSectionOf(path);
+    if (jsonSection !== null) {
+      // JSON 分区没有原始文件可删：经该分区适配器的结构化清空路径（settings 回默认值 /
+      // patch 行移除 / workspace 记录删除 / 插件卸载等）。先按导出的规范字节复核当前版本，
+      // 再留 pre-restore 安全副本，最后调 clearLocal；绝不退回裸文件删除。
+      const adapter = adapterById.get(jsonSection);
+      if (adapter === undefined || options.host === undefined) {
+        throw new SyncV2SourceError('restore-write-failed', `json section object cannot be deleted without adapter/host: ${path}`);
+      }
+      if (typeof adapter.clearLocal !== 'function') {
+        throw new SyncV2SourceError(
+          'restore-write-failed',
+          `json section object cannot be deleted: adapter ${jsonSection} does not support structured local clear: ${path}`,
+        );
+      }
+      const currentExported = await adapter.export(options.host, { includeSecrets: false });
+      const currentBytes = currentExported.data === undefined ? null : canonicalJsonBytes(currentExported.data);
+      const currentHash = currentBytes === null ? null : hashBytes(currentBytes);
+      if (currentHash !== expectedHash) {
+        throw new SyncV2SourceError(
+          'version-precondition-failed',
+          `${path} expected ${expectedHash}, found ${currentHash ?? 'absent'}`,
+        );
+      }
+      if (currentBytes !== null) {
+        const preDir = join(options.syncDir, 'v2', 'restore-tx', `${now()}-${randomUUID()}`, 'pre-restore');
+        await mkdir(preDir, { recursive: true });
+        await writeFile(join(preDir, `${jsonSection}.json`), currentBytes);
+      }
+      try {
+        await adapter.clearLocal(options.host);
+      } catch (error) {
+        throw new SyncV2SourceError(
+          'restore-write-failed',
+          `${path}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      return;
     }
     // BUG-17：删除前的存在/内容复核同样必须读该分区自己的根。
     const targetFs = fsOf(path)

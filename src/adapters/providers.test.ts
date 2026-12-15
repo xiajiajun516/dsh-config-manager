@@ -140,3 +140,23 @@ test('providers: 两端 namespace 值皆空（{}）→ Skip（此前恒判 Creat
   assert.equal(items.length, 1);
   assert.equal(items[0]?.kind, 'Skip', '两端皆 {} → Skip');
 });
+
+test('clearLocal：providers 重置其 provider namespace 到 base', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice');
+  ctx.settings.ns.set('llm-deepseek', {
+    value: { apiKeyEnv: 'DEEPSEEK_API_KEY', model: 'custom' },
+    base: { model: 'deepseek-chat' },
+    revision: 2,
+    secrets: [],
+  });
+  ctx.settings.ns.set('llm-pi-ai', {
+    value: { providers: { openai: { apiKeyEnv: 'OPENAI_API_KEY', models: ['gpt-4o'] } } },
+    base: { providers: {} },
+    revision: 3,
+    secrets: [],
+  });
+  const res = await new ProvidersAdapter().clearLocal!(ctx);
+  assert.equal(res.cleared, 2);
+  assert.deepEqual(ctx.settings.ns.get('llm-deepseek')?.value, { model: 'deepseek-chat' });
+  assert.deepEqual(ctx.settings.ns.get('llm-pi-ai')?.value, { providers: {} });
+});

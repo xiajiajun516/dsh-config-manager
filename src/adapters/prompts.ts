@@ -12,16 +12,17 @@
  * issue #71：数据源与 mcp 分区同因 —— patch 有 home 层与 profile 层两层，此前只读 home 层，
  * 于是写进 profile 层的 systemPrompt / planMode 在备份里全部丢失。现在两层都读、写回原层。
  */
+import { isDeepStrictEqual } from 'node:util';
 import { msgOf, zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 // t6：注册 adapters 域追加目录（本模块只消费注入的 msg，故只引它的注册副作用）。
 import './messages.ts';
 import type { PromptEntry } from '../schema/types.ts';
 import type {
-  ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
-  ImportContext, PlanItem, ValidationResult,
+  ApplyResult, ClearLocalResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
+  ImportContext, PatchChange, PlanItem, ValidationResult,
 } from '../core/types.ts';
-import { locatePatchLineLayer, readEffectivePatchLines, resolveWriteLayer } from '../core/patch-layers.ts';
+import { locatePatchLineLayer, patchLayerRels, readEffectivePatchLines, resolveWriteLayer } from '../core/patch-layers.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
 import { entryByteSize, filterByUnits } from './units.ts';
@@ -120,6 +121,37 @@ export function buildPromptLine(lineId: string, prompt: PromptExportEntry): Reco
     return { id: lineId, name, config: { planMode: { sections: [{ name: prompt.name, text: prompt.text }] } } };
   }
   return { id: lineId, name, config: { systemPrompt: { persona: prompt.text } } };
+}
+
+/** 从一行 patch raw（单行或 insert 块）里移除 prompt 专有配置键；无变化时返回原引用。 */
+function stripPromptFields(raw: unknown): unknown {
+  if (raw === null || typeof raw !== 'object') return raw;
+  const obj = raw as Record<string, unknown>;
+  if (Array.isArray(obj['insert'])) {
+    let changed = false;
+    const insert = (obj['insert'] as unknown[]).map((entry) => {
+      if (entry === null || typeof entry !== 'object') return entry;
+      const e = entry as Record<string, unknown>;
+      const cfg = e['config'];
+      if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) return entry;
+      const c = cfg as Record<string, unknown>;
+      if (!('systemPrompt' in c) && !('planMode' in c)) return entry;
+      const nextConfig = { ...c };
+      delete nextConfig['systemPrompt'];
+      delete nextConfig['planMode'];
+      changed = true;
+      return { ...e, config: nextConfig };
+    });
+    return changed ? { ...obj, insert } : raw;
+  }
+  const cfg = obj['config'];
+  if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) return raw;
+  const c = cfg as Record<string, unknown>;
+  if (!('systemPrompt' in c) && !('planMode' in c)) return raw;
+  const nextConfig = { ...c };
+  delete nextConfig['systemPrompt'];
+  delete nextConfig['planMode'];
+  return { ...obj, config: nextConfig };
 }
 
 export class PromptsAdapter implements ConfigAdapter<PromptsExportSection> {
@@ -265,6 +297,27 @@ export class PromptsAdapter implements ConfigAdapter<PromptsExportSection> {
       message: msg('adapter.promptWritten', { name: prompt.name, ref })
         + (writtenDowngraded ? ' ' + msg('adapter.patchLineDowngraded', { ids: written.downgraded.join(', ') }) : ''),
     };
+  }
+
+  /**
+   * 结构化清空本机 prompts：跨 home / profile 两层，把所有 patch 行里的
+   * `config.systemPrompt` / `config.planMode` 字段移除（保留行本身与其他配置）。
+   * 两层都清，避免「上层行清空后把下层同名行暴露出来」。
+   */
+  async clearLocal(ctx: HostContext): Promise<ClearLocalResult> {
+    let cleared = 0;
+    for (const file of patchLayerRels(ctx.profile)) {
+      const rows = await ctx.patchFile.readPatchLines(file);
+      const changes: PatchChange[] = [];
+      for (const row of rows) {
+        const stripped = stripPromptFields(row.raw);
+        if (isDeepStrictEqual(stripped, row.raw)) continue;
+        changes.push({ lineId: row.lineId, raw: stripped, action: 'update' });
+        cleared += 1;
+      }
+      if (changes.length > 0) await ctx.patchFile.applyPatchChanges(file, changes);
+    }
+    return { cleared, needsRestart: cleared > 0 };
   }
 
   async validate(data: PromptsExportSection, msg: MsgFunc = zhMsg): Promise<ValidationResult> {
