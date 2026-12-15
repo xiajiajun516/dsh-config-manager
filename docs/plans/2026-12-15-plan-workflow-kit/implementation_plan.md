@@ -25,6 +25,7 @@
 ## 2 改动面
 
 - 新增 `docs/plans/README.md` 与 `docs/plans/_template/` 三件套模板。
+- 文档面：`docs/plans/README.md`、`docs/index.md`、`docs/contributing/doc-maintenance.md`（另同步 `AGENTS.md` 一条）。
 - 新增 `scripts/check-plans.mjs`、`tests/check-plans.test.ts`，接入 `package.json` 的 `check:docs`。
 - 迁移：三个目录的三件套文件名、`2026-12-11-overnight/report.md`、平铺同步计划；同步所有指向旧路径的引用。
 - 规则同步：`AGENTS.md` 加一行；`docs/index.md`、`docs/contributing/doc-maintenance.md` 登记计划工作区与守卫。

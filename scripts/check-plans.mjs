@@ -8,23 +8,49 @@ import { fileURLToPath } from 'node:url'
 export const PLAN_DIR = /^(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const PLAN_KIT = ['implementation_plan.md', 'task.md', 'walkthrough.md']
 export const STRICT_SINCE = '2026-12-15'
-export const ALLOWED_NON_PLAN = ['README.md', '_template']
+export const ALLOWED_NON_PLAN = ['README.md', '_template', 'archive']
 export const WALKTHROUGH_STATUS = /^>\s*状态：(进行中|done|stalled|abandoned)\s*$/m
+export const DOC_SURFACE_LINE = /^[-*]\s*文档面[：:](.*)$/m
 
 /** 解析 walkthrough 的状态行；缺失或非法返回 null。 */
 export function parseWalkthroughStatus(text) {
   return WALKTHROUGH_STATUS.exec(text)?.[1] ?? null
 }
 
+/** 取文档面行里反引号标注的 .md 路径；缺文档面行返回 null。 */
+export function extractDocSurfaceRefs(planText) {
+  const line = DOC_SURFACE_LINE.exec(String(planText))
+  if (!line) return null
+  return [...line[1].matchAll(/`([^`\n]+\.md)`/g)].map((m) => m[1].trim())
+}
+
+/** 校验文档面声明：新计划必须有 `- 文档面：…` 行，且行内点名的 .md 必须存在。 */
+export function evaluateDocSurface(planText, fileExists = () => true) {
+  const refs = extractDocSurfaceRefs(planText)
+  if (refs === null) {
+    return ['implementation_plan.md 缺文档面声明（写 `- 文档面：…`，没有就写「无」）']
+  }
+  const errors = []
+  for (const ref of refs) {
+    if (!fileExists(ref)) errors.push(`文档面引用的文档不存在：${ref}`)
+  }
+  return errors
+}
+
 /**
  * 纯函数：判定一个计划目录。
  * - 目录名必须 <YYYY-MM-DD>-<slug>；
  * - 2026-12-15 起的新计划必须有 implementation_plan.md 与 task.md；
+ * - 新计划的 implementation_plan.md 必须有文档面声明且点名的 .md 存在；
  * - task.md 没有未完成项（[ ] / [/]）时必须已有 walkthrough.md；
  * - 新计划写了 walkthrough.md 就必须有合法状态行；task 全部勾完后状态不能仍是「进行中」；
  * - 早于 STRICT_SINCE 的历史计划只校验目录名，不强制补齐。
  */
-export function evaluatePlanDir(name, files, { taskText = '', walkthroughText = '' } = {}) {
+export function evaluatePlanDir(
+  name,
+  files,
+  { taskText = '', walkthroughText = '', planText = '', docExists = () => true } = {},
+) {
   const errors = []
   const m = PLAN_DIR.exec(name)
   if (!m) {
@@ -37,6 +63,9 @@ export function evaluatePlanDir(name, files, { taskText = '', walkthroughText = 
     if (!fileSet.has(required)) {
       errors.push(`新计划缺 ${required}（模板见 docs/plans/_template/）`)
     }
+  }
+  if (fileSet.has('implementation_plan.md')) {
+    errors.push(...evaluateDocSurface(planText, docExists))
   }
   const taskOpen = /^\s*[-*]\s+\[(?: |\/)\]/m.test(taskText)
   const hasWalkthrough = fileSet.has('walkthrough.md')
@@ -54,6 +83,32 @@ export function evaluatePlanDir(name, files, { taskText = '', walkthroughText = 
   return errors
 }
 
+/**
+ * 纯函数：判定一个归档计划目录。
+ * - 目录名必须 <YYYY-MM-DD>-<slug>；
+ * - 2026-12-15 起的新计划归档时必须三件套齐全，且 walkthrough 状态为 done / stalled / abandoned；
+ * - 早于 STRICT_SINCE 的历史归档只校验目录名。
+ */
+export function evaluateArchivedPlanDir(name, files, { walkthroughText = '' } = {}) {
+  const errors = []
+  const m = PLAN_DIR.exec(name)
+  if (!m) return [`归档目录名必须为 <YYYY-MM-DD>-<slug>：${name}`]
+  if (m[1] < STRICT_SINCE) return errors
+  const fileSet = new Set(files)
+  for (const required of PLAN_KIT) {
+    if (!fileSet.has(required)) errors.push(`归档计划缺 ${required}`)
+  }
+  if (fileSet.has('walkthrough.md')) {
+    const status = parseWalkthroughStatus(walkthroughText)
+    if (!status) {
+      errors.push('walkthrough.md 缺状态行（首部写 `> 状态：进行中|done|stalled|abandoned`）')
+    } else if (status === '进行中') {
+      errors.push('已归档计划的状态不能是「进行中」，必须是 done/stalled/abandoned')
+    }
+  }
+  return errors
+}
+
 /** 扫描 docs/plans 目录树；root 为仓库根。 */
 export function checkPlans(root = resolve(dirname(fileURLToPath(import.meta.url)), '..')) {
   const plansDir = join(root, 'docs/plans')
@@ -61,7 +116,33 @@ export function checkPlans(root = resolve(dirname(fileURLToPath(import.meta.url)
   if (!existsSync(plansDir)) return { planDirs: 0, errors: ['缺少 docs/plans/ 目录'] }
   if (!existsSync(join(plansDir, 'README.md'))) errors.push('缺少 docs/plans/README.md')
   let planDirs = 0
+  let archivedDirs = 0
   for (const entry of readdirSync(plansDir, { withFileTypes: true })) {
+    if (entry.name === 'archive') {
+      if (!entry.isDirectory()) {
+        errors.push('docs/plans/archive 必须是目录')
+        continue
+      }
+      const archiveDir = join(plansDir, 'archive')
+      if (!existsSync(join(archiveDir, 'README.md'))) errors.push('缺少 docs/plans/archive/README.md')
+      for (const sub of readdirSync(archiveDir, { withFileTypes: true })) {
+        if (sub.name === 'README.md') continue
+        if (!sub.isDirectory()) {
+          errors.push(`docs/plans/archive/${sub.name}: 归档目录只允许 README.md 与 <YYYY-MM-DD>-<slug>/ 计划目录`)
+          continue
+        }
+        archivedDirs += 1
+        const dir = join(archiveDir, sub.name)
+        const files = readdirSync(dir)
+        const walkthroughText = files.includes('walkthrough.md')
+          ? readFileSync(join(dir, 'walkthrough.md'), 'utf8')
+          : ''
+        for (const e of evaluateArchivedPlanDir(sub.name, files, { walkthroughText })) {
+          errors.push(`docs/plans/archive/${sub.name}: ${e}`)
+        }
+      }
+      continue
+    }
     if (ALLOWED_NON_PLAN.includes(entry.name)) {
       if (entry.name === '_template') {
         if (!entry.isDirectory()) {
@@ -86,17 +167,28 @@ export function checkPlans(root = resolve(dirname(fileURLToPath(import.meta.url)
     const walkthroughText = files.includes('walkthrough.md')
       ? readFileSync(join(dir, 'walkthrough.md'), 'utf8')
       : ''
-    for (const e of evaluatePlanDir(entry.name, files, { taskText, walkthroughText })) {
+    const planText = files.includes('implementation_plan.md')
+      ? readFileSync(join(dir, 'implementation_plan.md'), 'utf8')
+      : ''
+    for (const e of evaluatePlanDir(entry.name, files, {
+      taskText,
+      walkthroughText,
+      planText,
+      docExists: (rel) => existsSync(join(root, rel)),
+    })) {
       errors.push(`docs/plans/${entry.name}: ${e}`)
     }
   }
-  return { planDirs, errors }
+  return { planDirs, archivedDirs, errors }
 }
 
 const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (invokedDirectly) {
   const r = checkPlans()
   for (const e of r.errors) console.error('error ' + e)
-  console.log(`plans: ${r.planDirs} 个计划目录；` + (r.errors.length ? `${r.errors.length} error` : 'OK'))
+  console.log(
+    `plans: ${r.planDirs} 个计划目录（archive ${r.archivedDirs}）；` +
+      (r.errors.length ? `${r.errors.length} error` : 'OK'),
+  )
   process.exit(r.errors.length ? 1 : 0)
 }

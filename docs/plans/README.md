@@ -24,10 +24,10 @@
 
 ## 3. 生命周期
 
-1. **开工**：写 `implementation_plan.md` 与 `task.md`。
-2. **实施**：完成一项勾一项；未完成用 `[ ]`，进行中用 `[/]`。
+1. **开工**：写 `implementation_plan.md`（含 `- 文档面：…`）与 `task.md`。
+2. **实施**：大改在独立分支或 worktree 进行，先补失败测试再实现；完成一项勾一项；未完成用 `[ ]`，进行中用 `[/]`；事实或范围变了回写计划。
 3. **收尾**：写 `walkthrough.md`，AC 逐条判定 PASS / FAIL / NOT VERIFIED；没跑过的不写 PASS，要写清未验证原因。
-4. **完结**：目录原地保留，本轮不移动归档；被活文档继续引用的结论要抽到 `docs/architecture/` 或对应活文档，计划只作过程记录。
+4. **归档**：计划结束后可整体移入 `docs/plans/archive/<同名目录>/`（不强制）；正文不改写，只在文件顶部加一行 `> 归档于 <YYYY-MM-DD>；状态：<done|stalled|abandoned>`；续做停摆计划时新建目录并引用旧档，不复活归档文件。被活文档继续引用的结论要抽到 `docs/architecture/` 等活文档，计划只作过程记录。
 
 ## 4. 历史迁移（2026-12-15）
 
@@ -47,7 +47,9 @@
 
 `node scripts/check-plans.mjs`（挂在 `check:docs` → `check:all`，也进 CI 共享校验阶梯）：
 
-- 根目录只允许 `README.md`、`_template/` 与 `<YYYY-MM-DD>-<slug>/` 计划目录，旧的平铺 `.md` 视为违规。
-- 2026-12-15 起的新计划必须有 `implementation_plan.md` 与 `task.md`；`task.md` 没有未完成项（`[ ]` / `[/]`）时必须已有 `walkthrough.md`。
+- 根目录只允许 `README.md`、`_template/`、`archive/` 与 `<YYYY-MM-DD>-<slug>/` 计划目录，旧的平铺 `.md` 视为违规。
+- 2026-12-15 起的新计划必须有 `implementation_plan.md` 与 `task.md`；`implementation_plan.md` 必须有 `- 文档面：…` 行，行内反引号点名的 `.md` 必须存在（可写「无」）。
+- `task.md` 没有未完成项（`[ ]` / `[/]`）时必须已有 `walkthrough.md`。
 - 新计划一旦写了 `walkthrough.md`，必须有合法状态行；`task.md` 全勾后状态必须是 `done` / `stalled` / `abandoned`。
+- `archive/` 只允许 `README.md` 与归档计划目录；历史归档只校验命名；2026-12-15 起的归档计划必须三件套齐全且状态为 `done` / `stalled` / `abandoned`。
 - `_template/` 必须三件套齐全。
