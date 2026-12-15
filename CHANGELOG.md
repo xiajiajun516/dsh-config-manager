@@ -32,6 +32,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+### 🆕 新增 · Added
+
+- **共享 Agents 目录同步**：新增默认不勾选的「共享 Agents 目录」分区，勾选后可手动或自动同步系统主目录下的整个 `~/.agents` 目录（含 `skills/` 完整技能包、`AGENTS.md` 等共享文件，自动排除系统垃圾与敏感凭据文件）。
+  **Shared Agents directory sync**: Added an opt-in "Shared Agents (~/.agents)" section (off by default; supports both manual and auto-sync once enabled) to sync your home `~/.agents` directory (including full skill bundles, `AGENTS.md`, and other shared files, excluding OS junk and sensitive credential files).
+
 ### 🐛 修复 · Fixed
 
 - **修复同步推送连点时的误报提示**：推送确认按钮重复点击不再发出两次请求，页面只会提示「已有一轮 v2 同步正在跑」而不会同时先提示「已在后台开始执行」；已有同步轮次在跑时也不会再把本次任务留在队列里。
@@ -59,7 +64,6 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Sync upgrade no longer gets stuck on "target-conflict"**: an old upgrade handoff file now refreshes automatically when sync data changes, and when manual action is needed the Sync page offers a clear "Archive and reset upgrade artifacts" action instead of showing a raw machine code on every visit.
 - **同步页不再误报「待裁决」与「同步中」**：非 Gist 通道不再显示旧版遗留的待裁决分区；查看历史版本、快照等只读操作占用工作副本时，也不会再把按钮置成「同步中…（等占用结束）」。
   **The Sync page no longer falsely reports "awaiting decision" or "syncing"**: channels that no longer use the legacy sync engine stop showing its leftover pending sections, and read-only work such as loading versions or snapshots no longer disables the buttons as "Syncing… (waiting for lock)".
-
 ## [0.15.0] - 2026-12-14
 
 > **同步迈入 2.0，恢复可反悔，数据与进度都说清楚**：Sync v2 成为日常同步与后台自动同步的默认通道，带来多版本时间线、对象级冲突裁决、大对象分块与 v1 → v2 自动迁移；恢复可一键反悔，插件数据可按自身声明精确勾选且记忆默认进包，DSH 0.3 适配与全站界面、进度条也一并落地。

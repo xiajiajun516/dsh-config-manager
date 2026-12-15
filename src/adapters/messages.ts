@@ -118,6 +118,9 @@ export const zh = {
   'adapter.pluginDataEnvInvalid': '{name} 的 {path} 所配置的环境变量 {env} 路径规范化失败（{reason}）：已安全跳过该区域，不回退默认路径',
   'adapter.pluginDataResolveFail.unsafePath': '配置文件路径不安全（格式非法、越界或经符号链接/junction），已拒绝读取',
   'adapter.pluginDataResolveFail.invalidValue': '配置键值不是合法安全的路径',
+  // ---------- sharedAgents（~/.agents） ----------
+  'adapter.sharedAgentsPathNotAllowed': '路径不在共享 Agents 目录（~/.agents）允许范围内，已拒绝写入: {path}',
+  'adapter.sharedAgentsNoOsHome': '共享 Agents 目录位于系统主目录（~/.agents）下，当前宿主未提供系统主目录文件通道（旧版本宿主）：本次不读取也不导入',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -217,6 +220,8 @@ export const en: Record<keyof typeof zh, string> = {
   'adapter.pluginDataEnvInvalid': '{name}: environment variable {env} for {path} failed path normalization ({reason}); skipped safely without falling back to default path',
   'adapter.pluginDataResolveFail.unsafePath': 'config file path is unsafe (invalid format, outside home, or via symlink/junction); read refused',
   'adapter.pluginDataResolveFail.invalidValue': 'the configured key value is not a valid safe path',
+  'adapter.sharedAgentsPathNotAllowed': 'The path is outside the allowed scope of the shared Agents directory (~/.agents) and was refused: {path}',
+  'adapter.sharedAgentsNoOsHome': 'The shared Agents directory lives under the system home (~/.agents), but this host offers no file channel for it (older host): nothing is read or imported this time',
 };
 
 registerMessageCatalog({ id: 'adapters-domain', zh, en });

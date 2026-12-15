@@ -60,6 +60,8 @@ export const WATCH_REATTACH_MAX_ATTEMPTS = 6;
 export interface SyncWatcherOptions {
   /** `$DSH_HOME` 绝对路径 */
   homeDir: string;
+  /** 系统主目录（`~`）绝对路径；供 `root === 'osHome'` 的监听目标解析 */
+  osHomeDir?: string;
   /** 监听目标（`watch-scope.buildWatchTargets` 的产物） */
   targets: readonly WatchTarget[];
   log: Logger;
@@ -91,6 +93,7 @@ interface Attachment {
 
 export class SyncWatcher {
   private readonly homeDir: string;
+  private readonly osHomeDir: string | undefined;
   private readonly log: Logger;
   private readonly onFlush: (changed: readonly string[]) => void;
   private readonly debounceMs: number;
@@ -116,6 +119,7 @@ export class SyncWatcher {
 
   constructor(opts: SyncWatcherOptions) {
     this.homeDir = opts.homeDir;
+    this.osHomeDir = opts.osHomeDir;
     this.targets = opts.targets;
     this.log = opts.log;
     this.onFlush = opts.onFlush;
@@ -213,7 +217,7 @@ export class SyncWatcher {
   }
 
   private attach(target: WatchTarget): boolean {
-    const abs = targetAbsPath(this.homeDir, target);
+    const abs = targetAbsPath(this.homeDir, target, this.osHomeDir);
     const isDir = target.kind === 'dir';
     const watchedDir = isDir ? abs : path.dirname(abs);
     const fileBase = isDir ? null : path.basename(abs);
@@ -275,10 +279,13 @@ export class SyncWatcher {
       if (filename === null) return;
       abs = path.join(watchedDir, filename);
     }
-    const rel = toHomeRelPath(this.homeDir, abs);
+    const rootDir = target.root === 'osHome' && this.osHomeDir !== undefined && this.osHomeDir !== ''
+      ? this.osHomeDir
+      : this.homeDir;
+    const rel = toHomeRelPath(rootDir, abs);
     if (rel === null || isNoiseRelPath(rel)) return;
-    void target; // sections 仅用于诊断；判定交给引擎的分区 hash
-    this.pending.add(rel);
+    const key = target.root === 'osHome' ? `~/${rel}` : rel;
+    this.pending.add(key);
     this.scheduleFlush(quietRemainingMs > 0 ? quietRemainingMs + this.debounceMs : this.debounceMs);
   }
 

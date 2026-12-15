@@ -330,7 +330,7 @@ import { rebuildBundle } from './tests/conformance/corpus.ts';
 
 - **`APPLY_ORDER` 的末位是 `self`，不是 `extras`**：`APPLY_ORDER` 先按 `APPLY_PHASE` 分层
   （`mcp` / `plugins` / `credentialsStatus` / `self` 被推后），`extras` 留在相位 0。
-  `extras.applyOrder === 19` 是**注册表末位**（`SECTION_IDS` 升序末项），`EX-01` 钉的是这个
+  `extras.applyOrder === 20` 是**注册表末位**（`SECTION_IDS` 升序末项），`EX-01` 钉的是这个
   以及「extras 晚于 settings」，不是数组末位。
 - **`kind:'Error'` 的缺口没有 `path`**：结构类错误在计划期就没有 `target`（连「写到哪」都不给），
   缺口靠 `itemId` + 文案里的路径定位；敏感类错误**保留** `target.ref`，因此有 `path`。
