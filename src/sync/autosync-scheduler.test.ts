@@ -1746,13 +1746,25 @@ function makeRealtimeScheduler(cfg: AutosyncConfig, opts: { minTriggerGapMs?: nu
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
+/**
+ * 等启动触发那一轮真正跑完再发本地改动。
+ * startupRuns 先逐个通道 await readConfig 才进入 runOnce（此时 lastRunAtMs 才被写入）；
+ * CI 负载高时两个 tick 不够，本地改动会抢在启动轮之前触发 → 直接跑成新一轮而不是排 gap 延迟定时器。
+ */
+const waitForStartupRound = async (h: RealtimeHarness): Promise<void> => {
+  for (let i = 0; i < 500; i += 1) {
+    await tick();
+    if (h.engineCalls.push >= 1 && Reflect.get(h.scheduler, 'running') !== true) return;
+  }
+  assert.fail('启动触发轮在等待预算内未结束');
+};
+
 test('realtime：本地改动 → 立刻触发一轮（不等 interval），runOnce 期间挂起监听、结束后恢复', async () => {
   const cfg: AutosyncConfig = { enabled: true, interval: '24h', startupMinIntervalMs: 300000, consecutiveFailures: 0 };
   // gap 归零：本用例只测「监听回调 → 立刻跑一轮」，间隔合并另有用例
   const h = makeRealtimeScheduler(cfg, { minTriggerGapMs: 0 });
   h.scheduler.start();
-  await tick();
-  await tick();
+  await waitForStartupRound(h);
   assert.equal(h.watcher.started, true, '开启实时同步必须挂上本地改动监听');
   const pushesBefore = h.engineCalls.push;
   const suspendedBefore = h.watcher.suspended;
@@ -1771,8 +1783,7 @@ test('realtime：间隔下限（minTriggerGapMs）内的第二次触发排成延
   const cfg: AutosyncConfig = { enabled: true, interval: '24h', startupMinIntervalMs: 300000, consecutiveFailures: 0 };
   const h = makeRealtimeScheduler(cfg, { minTriggerGapMs: 3000 });
   h.scheduler.start();
-  await tick();
-  await tick();
+  await waitForStartupRound(h);
   const before = h.timers.length;
   const pushesBefore = h.engineCalls.push;
   h.fireLocalChange(['settings.yaml']);
