@@ -792,6 +792,7 @@ export function useSyncPanelController(
   const closePushReport = (): void => { patch({ pushReport: null }) }
 
   const runPushPreview = async (channelOverride?: SyncChannel): Promise<void> => {
+    if (stateRef.current.busy !== null) return
     const ch = channelOverride ?? stateRef.current.channel
     if (ch !== stateRef.current.channel) switchChannel(ch)
     patch({ busy: 'push', pushReport: null })
@@ -833,10 +834,12 @@ export function useSyncPanelController(
   }
 
   const runPush = async (): Promise<void> => {
+    // 重入守卫：确认按钮在弹窗收起前可能被连点，第二次进入必须直接忽略，
+    // 否则两次并发 /sync/v2/run 必有一次撞上 host-run 的 busy 并弹出「已有一轮在跑」。
+    if (stateRef.current.busy !== null) return
     const ch = stateRef.current.channel
     const pushSectionCounts = sectionCountsOf(stateRef.current.pushPreview.preview?.sections)
     patch({ busy: 'push', pushReport: null, pushSectionCounts, pushPreview: { preview: null, open: false } })
-    toast.info(cmT('common.startedInBackground'))
     setSyncPhase('push')
     try {
       await persistEncryptPassword(ch)
@@ -988,6 +991,8 @@ export function useSyncPanelController(
   }
 
   const runSyncSmart = async (channel: SyncChannel): Promise<void> => {
+    // 重入守卫：与 runPush 同理，连点/重复触发不得再发一次 /sync/v2/run。
+    if (stateRef.current.busy !== null) return
     // P1-08：必须在置 busy 之前切换通道，否则 switchChannel 会因 state.busy !== null 短路失效。
     switchChannel(channel)
     const targetChState = stateRef.current.byChannel[channel]

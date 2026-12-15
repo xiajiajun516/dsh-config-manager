@@ -270,6 +270,8 @@ export interface SyncV2RunHostPort {
   >
   /** 中止当前正在执行的轮次（无阻塞，P1-11）。 */
   abort?(): void
+  /** 当前是否有轮在跑（可选；有则 /run 在入队前短路，不留下「排了但本轮没跑」的残留）。 */
+  isRunning?(): boolean
 }
 
 /**
@@ -949,6 +951,11 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         }
 
         try {
+          // 已有轮次在跑：直接回 busy，绝不再入队（否则这些任务挂着本轮没跑，下一轮会被顺带消费）。
+          if (action === 'run' && host.isRunning?.() === true) {
+            writeJson(gatedRes, 200, available({ enqueued: [], busy: true, report: null }, state))
+            return
+          }
           // 这个端点是**用户点出来的**（POST /run）：档位必须是 manual。
           // 不传的话任务 payload 没有 trigger ⇒ 引擎按 `timer`（自动档）处理 ⇒ 用户勾的
           // sessions / workspaces / pluginData 在载荷里被剥掉，而界面看不出原因。
