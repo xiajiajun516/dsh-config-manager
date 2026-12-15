@@ -10,9 +10,9 @@
 | 路由表「必读」列点名（一开工就要求读） | 11 | 82523 | 24022 |
 | 技能（按需加载） | 4 | 15470 | 4528 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
-| 根指令里提到过（按需打开） | 19 | 694754 | 201032 |
-| 无人点名（只有主动搜索才会打开） | 78 | 2715723 | 772739 |
-| **合计** | 115 | — | 1039871 |
+| 根指令里提到过（按需打开） | 19 | 695334 | 201204 |
+| 无人点名（只有主动搜索才会打开） | 78 | 2735465 | 778065 |
+| **合计** | 115 | — | 1045369 |
 
 根指令 `AGENTS.md`：7617 B ≈ 2165 token（占无条件上下文 100%）。
 
@@ -41,7 +41,7 @@
 | `docs/evidence/recovery-console.md` | 根指令里提到过（按需打开） | 160381 | 46689 | 1041 | 41 | 187 |
 | `docs/evidence/sync-channel.md` | 根指令里提到过（按需打开） | 137245 | 39754 | 1082 | 33 | 156 |
 | `docs/evidence/sessions-import-export.md` | 根指令里提到过（按需打开） | 70233 | 20314 | 318 | 29 | 98 |
-| `docs/contracts/sync-channel-v1.md` | 根指令里提到过（按需打开） | 67161 | 19775 | 664 | 8 | 46 |
+| `docs/contracts/sync-channel-v1.md` | 根指令里提到过（按需打开） | 67741 | 19947 | 667 | 8 | 46 |
 | `docs/known-issues/known-limits.md` | 根指令里提到过（按需打开） | 47759 | 14064 | 303 | 35 | 95 |
 | `docs/evidence/profiles-and-instances.md` | 根指令里提到过（按需打开） | 38765 | 11059 | 132 | 16 | 72 |
 | `docs/architecture/sync.md` | 根指令里提到过（按需打开） | 28670 | 8188 | 192 | 13 | 63 |
@@ -58,7 +58,7 @@
 | `docs/architecture/client-dependencies.md` | 根指令里提到过（按需打开） | 5390 | 1488 | 95 | 4 | 0 |
 | `docs/agents/domain.md` | 根指令里提到过（按需打开） | 3067 | 856 | 51 | 4 | 3 |
 | `docs/archive/2026-11-01-technical-audit.md` | 无人点名（只有主动搜索才会打开） | 207755 | 59601 | 1724 | 20 | 45 |
-| `docs/contracts/bundle-format-v1.md` | 无人点名（只有主动搜索才会打开） | 175868 | 50152 | 1413 | 13 | 34 |
+| `docs/contracts/bundle-format-v1.md` | 无人点名（只有主动搜索才会打开） | 176035 | 50201 | 1413 | 13 | 34 |
 | `docs/architecture/data-dirs-v3-migration-plan.md` | 无人点名（只有主动搜索才会打开） | 139763 | 40268 | 1554 | 13 | 207 |
 | `docs/archive/2026-10-known-pitfalls.md` | 无人点名（只有主动搜索才会打开） | 123026 | 35579 | 637 | 11 | 80 |
 | `docs/archive/2026-11-29-plugin-data-abc.md` | 无人点名（只有主动搜索才会打开） | 105203 | 29805 | 634 | 9 | 65 |
@@ -68,12 +68,12 @@
 | `docs/archive/2026-10-08-i18n-en-hardcoding.md` | 无人点名（只有主动搜索才会打开） | 74079 | 20837 | 974 | 11 | 48 |
 | `docs/archive/2026-11-28-sync-attachments.md` | 无人点名（只有主动搜索才会打开） | 73938 | 21220 | 427 | 12 | 56 |
 | `docs/evidence/sync-v2-audit-engine.md` | 无人点名（只有主动搜索才会打开） | 68146 | 19204 | 521 | 11 | 76 |
+| `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 65178 | 19394 | 651 | 8 | 63 |
 | `docs/architecture/p0-remediation-ledger.md` | 无人点名（只有主动搜索才会打开） | 64469 | 18462 | 616 | 15 | 29 |
+| `docs/contracts/plugin-data-declaration.en.md` | 无人点名（只有主动搜索才会打开） | 62322 | 15538 | 643 | 8 | 61 |
 | `docs/archive/2026-10-02-ui-rebuild-v2-skeleton.md` | 无人点名（只有主动搜索才会打开） | 60432 | 17253 | 754 | 14 | 51 |
 | `docs/evidence/sync-v2-audit-ui.md` | 无人点名（只有主动搜索才会打开） | 59448 | 16727 | 479 | 12 | 37 |
 | `docs/architecture/p0-remediation-plan.md` | 无人点名（只有主动搜索才会打开） | 59261 | 17074 | 571 | 14 | 8 |
-| `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 55871 | 16676 | 602 | 8 | 52 |
-| `docs/contracts/plugin-data-declaration.en.md` | 无人点名（只有主动搜索才会打开） | 52054 | 12979 | 594 | 8 | 50 |
 | `docs/ui/primitives-and-shell.md` | 无人点名（只有主动搜索才会打开） | 50056 | 14674 | 459 | 4 | 38 |
 | `docs/evidence/ui-consistency-audit.md` | 无人点名（只有主动搜索才会打开） | 48060 | 13505 | 445 | 9 | 20 |
 | `docs/archive/2026-10-04-foreign-import-v1.md` | 无人点名（只有主动搜索才会打开） | 47549 | 13419 | 437 | 8 | 23 |

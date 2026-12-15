@@ -601,6 +601,8 @@ root ∈ { osHome, dshHome }
 两个根下的同名 `relPath` 是**两个不同区域**。只写 `plugin-data/<relPath>/…` 会让它们在包内撞名。
 实现见 `src/core/backup-plan.ts:516-545`（归档名 = `filePrefix` + `area.root` + `/` + 相对该 root 的路径，拼在 `:538`）。
 
+协议 v2 声明的 `root: "dshHome"` 区域与内置 `dshHome` 区域同口径进入 `dshHome` 段，包内 ref 为 `@$/<relPath>`；跨机恢复按目标机当前 `$DSH_HOME` 解析，不记录源机绝对路径。导出前自述声明已过 `$DSH_HOME` 禁认领过滤（`reserved-dsh-path`），内置 `storages`/`bot` 等来源照旧可认领自己的路径（口径见 `plugin-data-declaration.md` §5.13）。
+
 `absolute` 根（`allowOutsideHome` 解析到主目录外）**不进离线归档**：这个 root 在包内没有可重建语义
 （目标机的绝对路径不是「按主目录推出来」的），离线侧跳过并告警（§8.2）。
 
@@ -622,6 +624,7 @@ GUI 走 `:123` 的 `ctx.fs` 包装，离线 CLI 直接传 `node:fs/promises`。�
 | 根是 `absolute` | 不收该区域 | `core.backupPlan.pluginDataAbsoluteSkipped` |
 | 声明了 `envOverrides`，且该环境变量确实被设置（非空） | 不收该区域（位置由环境决定，离线不复现） | `core.backupPlan.pluginDataEnvOverridden` |
 | 声明本身非法（形状 / 协议版本 / 保留前缀 / 重复 id … 见 `adapter.pluginDataDropReason.*`） | 只丢那一条声明，同一插件的其它区域照收 | `core.backupPlan.pluginDataDropped` |
+| 声明认领 `$DSH_HOME` 禁认领路径（含 `osHome` 声明经本机前缀映射命中） | 不收该区域并告警 | `core.backupPlan.pluginDataDropped` |
 
 区域内部还有一层同口径筛选：保留内部路径与 `isSensitivePluginFile` 命中的文件
 （凭据 / 私钥 / `dsh-ssh.json` 等）即便区域被显式选中也不收（`src/core/backup-plan.ts:529`，

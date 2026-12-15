@@ -57,7 +57,7 @@ import {
   BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection,
   buildIdentityTable,
   cacheHolesOf, detectNonParentOverlaps, dshHomePrefixInOsHome, encodeRootRef, isDeductedRel, isExcludedByDeclaration,
-  isExcludedRel, isForbiddenAbsolutePath, isUnderCacheHole, isWithinAnyPrefix, normalizeEnvPath, normalizeResolveFrom,
+  isExcludedRel, isForbiddenAbsolutePath, isForbiddenDshHomeClaim, isUnderCacheHole, isWithinAnyPrefix, normalizeEnvPath, normalizeResolveFrom,
   resolveAreaLabel, resolveDeclaredOverlaps, reservedRootSources, splitRootRef, storedAbsoluteToOsPath,
 } from '../core/plugin-data-registry.ts';
 import { declaredProfileName, readProfileDependencies, scanDeclaredDataSources } from '../core/plugin-data-declared.ts';
@@ -234,6 +234,8 @@ const DROP_REASON_KEYS: Readonly<Record<PluginDataDroppedArea['reason'], string>
   'max-depth-exceeded': 'adapter.pluginDataDropReason.maxDepthExceeded',
   'child-excluded-by-parent': 'adapter.pluginDataDropReason.childExcludedByParent',
   'id-required': 'adapter.pluginDataDropReason.idRequired',
+  'invalid-root': 'adapter.pluginDataDropReason.invalidRoot',
+  'reserved-dsh-path': 'adapter.pluginDataDropReason.reservedDshPath',
   'unsupported-protocol-version': 'adapter.pluginDataDropReason.unsupportedProtocolVersion',
   'invalid-data-dirs': 'adapter.pluginDataDropReason.invalidDataDirs',
 };
@@ -625,18 +627,16 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     readonly resolveWarnings: string[];
     readonly resolveWarningsOverflow: number;
     readonly positionDiagnostics: ReportDiagnostic[];
+    readonly forbiddenDropped: readonly { readonly packageName: string; readonly path: string }[];
   }> {
     const resolveWarnings: string[] = [];
     let resolveWarningsOverflow = 0;
     const positionDiagnostics: ReportDiagnostic[] = [];
+    const forbiddenDropped: { packageName: string; path: string }[] = [];
     const cache = new Map<string, ResolveReadResult>();
     const homeAbs = osHomeDirOf(ctx);
     const out: PluginDataSource[] = [];
     for (const source of sources) {
-      if (!source.areas.some((a) => a.resolve !== undefined || a.envOverrides !== undefined)) {
-        out.push(source);
-        continue;
-      }
       const pkgName = declaredPackageOf(source) ?? source.id;
       const resolvedByIndex = new Map<number, { area: PluginDataArea; movedByOwn: boolean }>();
       for (let i = 0; i < source.areas.length; i += 1) {
@@ -706,7 +706,10 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           resolvedByIndex.set(i, { area, movedByOwn: false });
           continue;
         }
-        const pos = resolveAreaPosition(area, value, homeAbs, ctx.platform ?? process.platform);
+        const pos = resolveAreaPosition(area, value, homeAbs, ctx.platform ?? process.platform, {
+          dshHomeAbs: ctx.homeDir,
+          classifyDshHome: source.protocolVersion === 2,
+        });
         if (pos.disposition === 'fallback') {
           // AUD-03：第一个非空 env 变量若无法落到合法子目录（例如恰好指向用户主目录本身），
           // 必须按 position.env-invalid 跳过该区域，绝不静默回退默认 path。
@@ -875,9 +878,24 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         oldToNew.set(i, areas.length);
         areas.push(candidate);
       }
-      out.push({ ...source, areas });
+      // 禁认领闸门（只作用于自述声明）：dshHome 声明、以及 osHome 声明经本机前缀映射后落进
+      // $DSH_HOME 控制面/噪声入口的，都在收集/导入白名单之前剔除并留诊断。
+      // 内置/预留来源不经 applyPosition，不受此限（内置 storages 等照旧可认领）。
+      const prefix = dshHomePrefixInOsHome(osHomeDirOf(ctx), ctx.homeDir);
+      const allowed: PluginDataArea[] = [];
+      for (const candidate of areas) {
+        if (isForbiddenDshHomeClaim(candidate.root, candidate.relPath, prefix)) {
+          forbiddenDropped.push({
+            packageName: pkgName,
+            path: candidate.declaredRelPath ?? candidate.relPath,
+          });
+        } else {
+          allowed.push(candidate);
+        }
+      }
+      out.push({ ...source, areas: allowed });
     }
-    return { sources: out, resolveWarnings, resolveWarningsOverflow, positionDiagnostics };
+    return { sources: out, resolveWarnings, resolveWarningsOverflow, positionDiagnostics, forbiddenDropped };
   }
 
   /** 读 `resolve` 指向的配置键（P1-11）：返回成功值或七类失败原因之一（不抛）。 */
@@ -1084,7 +1102,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         message: capMsg,
       });
     }
-    const declarationWarningsOverflow =
+    let declarationWarningsOverflow =
       scanWarningsOverflow
       + Math.max(0, patterns.length - MAX_DECLARATION_WARNINGS)
       + Math.max(0, dropped.length - MAX_DECLARATION_WARNINGS);
@@ -1093,6 +1111,22 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const externalRaw = scanned.filter((s) => !s.packages.some((name) => isReservedSelfPackage(name)));
     // `resolve` 指向的位置先读出来，再参与覆盖/阴影判定（理由见 applyResolve 的注释）
     const positioned = await this.applyPosition(ctx, externalRaw, patternWarnings, patternHints);
+    for (const forbidden of positioned.forbiddenDropped) {
+      const msg = engineMsg('adapter.pluginDataDeclarationDropped', {
+        name: forbidden.packageName,
+        path: forbidden.path,
+        reason: engineMsg(DROP_REASON_KEYS['reserved-dsh-path']),
+      });
+      if (declarationWarnings.length < MAX_DECLARATION_WARNINGS) declarationWarnings.push(msg);
+      else declarationWarningsOverflow += 1;
+      declDiagnostics.push({
+        code: 'declaration.reserved-dsh-path',
+        severity: 'error',
+        packageName: forbidden.packageName,
+        detail: { plugin: forbidden.packageName, path: clipReportValue(forbidden.path), reason: 'reserved-dsh-path' },
+        message: msg,
+      });
+    }
     const external = positioned.sources;
     const prefix = dshHomePrefixInOsHome(osHomeDirOf(ctx), ctx.homeDir);
     const resolved = resolveDeclaredOverlaps(this.builtin, external, prefix);
@@ -2026,8 +2060,11 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           }
         }
         const area = areaOfPath(entries, decoded.root, decoded.rel);
+        const declaredForbidden = area !== null && area.source.id.startsWith('declared:')
+          && isForbiddenDshHomeClaim(decoded.root, decoded.rel, dshHomePrefixInOsHome(osHomeDirOf(target), target.homeDir));
         if (
           area === null
+          || declaredForbidden
           || isExcludedRel(area.area, decoded.rel)
           || !this.includeAllows(area.area, decoded.rel)
           || isUnderCacheHole(decoded.root, decoded.rel, holes)
@@ -2153,8 +2190,11 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     const entries = await this.allowedEntries(ctx.target);
     const sources = await this.allSources(ctx.target);
     const area = areaOfPath(entries, decoded.root, decoded.rel);
+    const declaredForbidden = area !== null && area.source.id.startsWith('declared:')
+      && isForbiddenDshHomeClaim(decoded.root, decoded.rel, dshHomePrefixInOsHome(osHomeDirOf(ctx.target), ctx.target.homeDir));
     if (
       area === null
+      || declaredForbidden
       || isExcludedRel(area.area, decoded.rel)
       || !this.includeAllows(area.area, decoded.rel)
       || isUnderCacheHole(decoded.root, decoded.rel, cacheHolesOf(sources))

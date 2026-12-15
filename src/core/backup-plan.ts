@@ -50,6 +50,7 @@ import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
 import type { ListRecursiveOptions, SkippedLink } from '../utils/recursive-walk.ts';
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
 import { normalizePath, isPathSafe, isReservedInternalRel, isSensitiveHomeRel } from '../utils/paths.ts';
+import { areaKey, dshHomePrefixInOsHome, isForbiddenDshHomeClaim } from './plugin-data-registry.ts';
 import { SECTION_FILE_PREFIXES, SECTION_IDS, requireSectionMeta } from '../schema/config.ts';
 import type { FileSectionExclusionReason, SectionId } from '../schema/types.ts';
 import {
@@ -368,7 +369,7 @@ export interface CollectBackupOptions {
   readonly resumeAfterRel?: string;
   /** profile 名：`pluginData` 的区域表取本 profile 实际安装的插件声明（缺省 `web`） */
   readonly profile?: string;
-  /** 区域级白名单（键形 `pluginData:<relPath>`）；缺省 = 该 profile 全部声明区域 */
+  /** 区域级白名单（键形 `pluginData:<relPath>`，dshHome 区域为 `pluginData:@$<relPath>`）；缺省 = 该 profile 全部声明区域 */
   readonly includeItems?: readonly string[];
   /** OS 主目录（`pluginData` 的 `osHome` 根；缺省 `os.homedir()`，测试可注入） */
   readonly osHomeDir?: string;
@@ -401,13 +402,26 @@ async function resolvePluginDataAreas(
   }
   const want = options.includeItems === undefined ? null : new Set(options.includeItems);
   const osHome = options.osHomeDir ?? homedir();
+  const prefix = dshHomePrefixInOsHome(osHome, homeDir);
   const areas: PluginDataAreaTarget[] = [];
   let excluded = 0;
   for (const src of scan.sources) {
     for (const area of src.areas) {
-      if (want !== null && !want.has('pluginData:' + area.relPath)) continue;
+      const key = areaKey(area.root, area.relPath);
+      if (want !== null && (key === null || !want.has('pluginData:' + key))) continue;
       if (area.root === 'absolute') {
         warnings.push(engineMsg('core.backupPlan.pluginDataAbsoluteSkipped', { path: area.relPath }));
+        excluded += 1;
+        continue;
+      }
+      // 禁认领闸门（与 GUI 导出同口径）：dshHome 声明、以及 osHome 声明经本机前缀映射后
+      // 落进 $DSH_HOME 控制面/噪声入口的，离线也不收录并留告警。
+      if (isForbiddenDshHomeClaim(area.root, area.relPath, prefix)) {
+        warnings.push(engineMsg('core.backupPlan.pluginDataDropped', {
+          packageName: src.packages[0] ?? src.id,
+          path: area.relPath,
+          reason: 'reserved-dsh-path',
+        }));
         excluded += 1;
         continue;
       }

@@ -24,8 +24,22 @@
  */
 import type { SectionId } from '../schema/types.ts';
 
-/** `dsh.dataDirs` 协议版本（与 DSH 软件版本解耦；未声明时默认按 1 解释）。 */
-export const DATA_DIRS_PROTOCOL_VERSION = 1;
+/**
+ * `dsh.dataDirs` 当前协议版本（与 DSH 软件版本解耦；未声明时默认按 1 解释）。
+ *
+ * 历史：
+ *  - 1：原始协议（`path` 只相对 OS 主目录）；
+ *  - 2：新增 `root: "osHome" | "dshHome"`（缺省随父/顶层 osHome），v2 的 env/resolve 结果按物理包含归类。
+ */
+export const DATA_DIRS_PROTOCOL_VERSION = 2;
+
+/** 当前运行时/离线校验器仍接受的协议版本（旧声明无需改写）。 */
+export const SUPPORTED_DATA_DIRS_VERSIONS: readonly number[] = Object.freeze([1, 2]);
+
+/** `dsh.dataDirsVersion` 是否受当前实现支持（非整数、字符串一律不支持）。 */
+export function isSupportedDataDirsVersion(version: unknown): version is 1 | 2 {
+  return version === 1 || version === 2;
+}
 
 /** 统一机器可读诊断结构（跨运行时、离线校验器与 `dcm doctor` 同口径）。 */
 export interface DataDirDiagnostic {
@@ -176,6 +190,13 @@ export interface PluginDataSource {
   readonly packages: readonly string[];
   readonly evidence: PluginDataEvidence;
   readonly areas: readonly PluginDataArea[];
+  /**
+   * 来源的协议版本（仅自述声明来源会带）。
+   *
+   * 省略 = v1 语义：env/resolve 解析结果永远按 OS 主目录归类；2 = v2 语义：按物理包含归
+   * `dshHome` / `osHome` / `absolute`。只影响 `resolveAreaPosition` 的调用口径，不进包。
+   */
+  readonly protocolVersion?: 1 | 2;
 }
 
 /**
@@ -588,16 +609,84 @@ export interface ResolvedAreaPosition {
   readonly disposition: 'resolved' | 'fallback' | 'not-allowed' | 'forbidden';
 }
 
+/** v2 归类选项：给出 `$DSH_HOME` 绝对路径并把落在其内的结果归到 `dshHome`。 */
+export interface ResolveAreaPositionOptions {
+  readonly dshHomeAbs?: string;
+  readonly classifyDshHome?: boolean;
+}
+
 export function resolveAreaPosition(
   area: PluginDataArea,
   value: string | null,
   homeAbs: string,
   platform: string = process.platform,
+  options?: ResolveAreaPositionOptions,
 ): ResolvedAreaPosition {
   const fallback: ResolvedAreaPosition = { root: area.root, relPath: area.relPath, disposition: 'fallback' };
   if (value === null) return fallback;
   const raw = value.trim().replace(/\\/g, '/');
   if (raw === '') return fallback;
+
+  const classify = options?.classifyDshHome === true;
+  const homeNorm = normalizeAbsolutePath(homeAbs);
+  const dshHomeNorm = classify && typeof options?.dshHomeAbs === 'string' && options.dshHomeAbs !== ''
+    ? normalizeAbsolutePath(options.dshHomeAbs)
+    : null;
+  const caseInsensitiveOf = (v: string): boolean =>
+    platform === 'win32' || /^[A-Za-z]:\//.test(v);
+
+  /** v2 归类：先更具体的 `$DSH_HOME`，再 OS 主目录；落在根自身上视为不合法位置（fallback） */
+  const classifyAbsolute = (absNorm: string): ResolvedAreaPosition | null | 'root-self' => {
+    const cmp = (v: string) => (caseInsensitiveOf(absNorm) ? v.toLowerCase() : v);
+    const a = cmp(absNorm);
+    if (dshHomeNorm !== null) {
+      const d = cmp(dshHomeNorm);
+      if (a === d) return 'root-self';
+      if (isRelWithin(a, d)) {
+        const rel = normalizeHomeRel(absNorm.slice(dshHomeNorm.length + 1));
+        if (rel !== null) return { root: 'dshHome', relPath: rel, disposition: 'resolved' };
+        return null;
+      }
+    }
+    if (homeNorm !== null) {
+      const h = cmp(homeNorm);
+      if (a === h) return 'root-self';
+      if (isRelWithin(a, h)) {
+        const rel = normalizeHomeRel(absNorm.slice(homeNorm.length + 1));
+        if (rel !== null) return { root: 'osHome', relPath: rel, disposition: 'resolved' };
+        return null;
+      }
+    }
+    return null;
+  };
+
+  if (classify) {
+    // 1) `~/...` 与相对形态先展开成绝对候选；相对值按声明 root 的基准解析
+    if (raw.startsWith('~')) {
+      if (!raw.startsWith('~/')) return fallback;
+      const rel = normalizeHomeRel(raw.slice(2));
+      if (rel === null || homeNorm === null) return fallback;
+      const cls = classifyAbsolute(homeNorm + '/' + rel);
+      if (cls === 'root-self' || cls === null) return fallback;
+      return cls;
+    }
+    const asInput = normalizeAbsolutePath(raw);
+    if (asInput === null) {
+      const rel = normalizeHomeRel(raw);
+      if (rel === null) return fallback;
+      const base = area.root === 'dshHome' ? dshHomeNorm : homeNorm;
+      if (base === null) return fallback;
+      const cls = classifyAbsolute(base + '/' + rel);
+      if (cls === 'root-self' || cls === null) return fallback;
+      return cls;
+    }
+    const cls = classifyAbsolute(asInput);
+    if (cls === 'root-self') return fallback;
+    if (cls !== null) return cls;
+    if (area.allowOutsideHome !== true) return { ...fallback, disposition: 'not-allowed' };
+    if (isForbiddenAbsolutePath(raw, homeAbs, platform)) return { ...fallback, disposition: 'forbidden' };
+    return { root: 'absolute', relPath: asInput, disposition: 'resolved' };
+  }
 
   if (raw.startsWith('~/')) {
     const rel = normalizeHomeRel(raw.slice(2));
@@ -617,7 +706,6 @@ export function resolveAreaPosition(
    * P1-03：仅在 Windows 平台或盘符路径下执行大小写折叠；POSIX 大小写敏感系统必须严格区分，
    * 避免 `/home/Alice/data` 被误判落在 `/home/alice` 内。
    */
-  const homeNorm = normalizeAbsolutePath(homeAbs);
   if (homeNorm !== null) {
     const caseInsensitive = platform === 'win32' || /^[A-Za-z]:\//.test(asInput) || /^[A-Za-z]:\//.test(homeNorm);
     const cmp = (v: string) => (caseInsensitive ? v.toLowerCase() : v);
@@ -1636,6 +1724,59 @@ export function claimedDshHomeTopLevels(
   }
   return [...out].sort();
 }
+
+/**
+ * `$DSH_HOME` 下插件自述声明**不可认领**的路径（顶层段或具体文件，按完整段边界命中）。
+ *
+ * 来源分三类：
+ *  ① DSH 宿主/控制面：profiles / sessions / credentials / settings.yaml / .credentials.yaml /
+ *    cordis.patch.yml / storages / attachments / skills / .agent-presets / AGENTS.md；
+ *  ② 本插件自身控制面与预留根：dsh-config-manager（含 snapshots/transactions/locks 等内部）、
+ *    sync / market / exports、plugin-data；
+ *  ③ 结构性噪声：node_modules / .git / cache / logs / tmp / .tmp（extras 排除表同源）。
+ *
+ * 只限制**自述声明**；内置来源与预留根仍可合法认领 storages / bot 等路径。
+ * 大小写不敏感比较（与 `isReservedInternalRel` 同口径，防 Windows 大小写绕过）。
+ */
+export const FORBIDDEN_DSH_HOME_PATHS: readonly string[] = Object.freeze([
+  'settings.yaml', 'cordis.patch.yml', 'AGENTS.md', '.credentials.yaml',
+  'profiles', 'sessions', 'credentials', 'storages', 'attachments', 'skills', '.agent-presets',
+  'dsh-config-manager', 'sync', 'market', 'exports', 'plugin-data',
+  'node_modules', '.git', 'cache', 'logs', 'tmp', '.tmp',
+]);
+
+/** `relPath`（`dshHome` 相对）是否命中 `$DSH_HOME` 禁认领集合。 */
+export function isForbiddenDshHomeRel(relPath: string): boolean {
+  const norm = normalizeHomeRel(relPath);
+  if (norm === null) return false;
+  const lower = norm.toLowerCase();
+  return FORBIDDEN_DSH_HOME_PATHS.some((prefix) => {
+    const p = prefix.toLowerCase();
+    return lower === p || lower.startsWith(p + '/');
+  });
+}
+
+/**
+ * 任意根下的区域是否构成「对 `$DSH_HOME` 禁认领路径的认领」。
+ *
+ * - `dshHome`：直接看 rel 是否命中禁认领集合；
+ * - `osHome`：给 `prefix`（`$DSH_HOME` 在 OS home 内的相对前缀，`''` = 两权重合）时换算后判断 ——
+ *   默认 `$DSH_HOME=~/.dsh` 下，`osHome` 声明 `.dsh/profiles` 物理上就是 `$DSH_HOME/profiles`；
+ * - `absolute` 与无前缀的 osHome：无法静态换算，返回 false（由绝对路径禁区与运行时其他闸门负责）。
+ */
+export function isForbiddenDshHomeClaim(
+  root: PluginDataRoot,
+  relPath: string,
+  prefix: string | null = null,
+): boolean {
+  if (root === 'dshHome') return isForbiddenDshHomeRel(relPath);
+  if (root !== 'osHome' || prefix === null) return false;
+  const norm = normalizeHomeRel(relPath);
+  if (norm === null) return false;
+  const mapped = dshHomeRelOfOsHomeRel(prefix, norm);
+  if (mapped === null) return false;
+  return mapped === '' || isForbiddenDshHomeRel(mapped);
+}
 /** 预留根清单的读取上限（超过即停并报码：目录可能被其它进程灌满，遍历成本不受控） */
 export const RESERVED_ROOT_MAX_ENTRIES = 1000;
 
@@ -1693,7 +1834,9 @@ export interface PluginDataDroppedArea {
    * invalid-children：`children` 不是非空数组；
    * max-depth-exceeded：`children` 嵌套深度超过 MAX_DECLARED_NESTING_DEPTH；
    * child-excluded-by-parent：父级静态字面 `exclude` 直接覆盖了子区域 `path`；
-   * id-required：`allowOutsideHome: true` 却没有最终身份
+   * id-required：`allowOutsideHome: true` 却没有最终身份；
+   * invalid-root：v2 的 root 不是 osHome / dshHome；
+   * reserved-dsh-path：dshHome 根的 path 认领了 $DSH_HOME 禁认领路径
    */
   readonly reason:
     | 'not-an-object'
@@ -1705,16 +1848,19 @@ export interface PluginDataDroppedArea {
     | 'max-depth-exceeded'
     | 'child-excluded-by-parent'
     | 'id-required'
+    | 'invalid-root'
+    | 'reserved-dsh-path'
     | 'unsupported-protocol-version'
     | 'invalid-data-dirs';
 }
 
 /**
- * 声明条目合法的 12 个契约字段名（`P1-10` 未知键差集；与 `docs/contracts/plugin-data-declaration.md` 同口径）。
+ * 声明条目合法的 13 个契约字段名（`P1-10` 未知键差集；与 `docs/contracts/plugin-data-declaration.md` 同口径）。
+ * `root` 只在协议 v2 合法；v1 里出现按未知键告警并忽略（离线校验器报 `root-requires-v2`）。
  */
 export const KNOWN_DECLARED_AREA_KEYS: ReadonlySet<string> = new Set([
   'path', 'role', 'backup', 'id', 'children', 'include', 'exclude', 'env', 'required', 'label',
-  'resolve', 'allowOutsideHome',
+  'resolve', 'allowOutsideHome', 'root',
 ]);
 
 /**
@@ -1961,7 +2107,7 @@ export function parseDeclaredAreas(
   const dsh = (manifest as { dsh?: unknown }).dsh;
   if (dsh === null || typeof dsh !== 'object') return empty;
   const rawVersion = (dsh as { dataDirsVersion?: unknown }).dataDirsVersion;
-  if (rawVersion !== undefined && rawVersion !== DATA_DIRS_PROTOCOL_VERSION) {
+  if (rawVersion !== undefined && !isSupportedDataDirsVersion(rawVersion)) {
     return {
       source: null,
       areas: [],
@@ -1971,6 +2117,7 @@ export function parseDeclaredAreas(
       areasTruncated: 0,
     };
   }
+  const version: 1 | 2 = rawVersion === undefined ? 1 : rawVersion;
   const raw = (dsh as { dataDirs?: unknown }).dataDirs;
   if (raw === undefined) return empty;
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -1998,6 +2145,7 @@ export function parseDeclaredAreas(
   interface ParentContext {
     readonly index: number;
     readonly relPath: string;
+    readonly root: 'osHome' | 'dshHome';
     readonly areaId?: string;
     readonly literalExcludes: readonly string[];
   }
@@ -2018,6 +2166,8 @@ export function parseDeclaredAreas(
    * 前序 DFS 展开嵌套 `children` 为摊平 `PluginDataArea[]`：
    *  - 父恒在子之前进入 `areas`（`parentIndex < childIndex`）；
    *  - 位置随父（子 `path` 相对父），策略不继承（`role`/`backup`/`include`/`exclude`/`required` 各自独立）；
+   *  - v2：`root` 顶层缺省 osHome、子区域省略随父继承；显式写另一根即脱离父（不拼父路径、不挂 parentIndex）；
+   *    `dshHome` 根的路径命中 `$DSH_HOME` 禁认领集合时整条丢弃（`reserved-dsh-path`）；
    *  - 父级静态字面 `exclude` 直接覆盖子节点 `path` 时报 `child-excluded-by-parent` 并丢弃该子节点。
    */
   const visitList = (
@@ -2048,7 +2198,7 @@ export function parseDeclaredAreas(
       const rec = item as {
         path?: unknown; role?: unknown; backup?: unknown; id?: unknown; children?: unknown;
         include?: unknown; required?: unknown; env?: unknown; exclude?: unknown; label?: unknown;
-        resolve?: unknown; allowOutsideHome?: unknown;
+        resolve?: unknown; allowOutsideHome?: unknown; root?: unknown;
       };
       // `@$` 是 dshHome 的保留前缀：自述声明一律相对 OS home，出现该前缀说明条目在试探编码空间，
       // 整条丢弃（不剥前缀、不猜根），避免与 dshHome 区域撞同一身份。
@@ -2061,13 +2211,33 @@ export function parseDeclaredAreas(
         dropped.push({ path: describeDeclaredPath(rec.path), reason: 'invalid-path' });
         continue;
       }
-      const fullRelPath = parent !== null ? parent.relPath + '/' + relSeg : relSeg;
-      if (parent !== null) {
+      // 根：v1 恒为 osHome（root 字段按未知键告警忽略）；v2 顶层缺省 osHome、子区域随父继承，
+      // 显式写另一根视为脱离父目录独立生效。
+      let root: 'osHome' | 'dshHome';
+      if (version === 1 || rec.root === undefined) {
+        root = version === 1 ? 'osHome' : (parent !== null ? parent.root : 'osHome');
+      } else if (rec.root === 'osHome' || rec.root === 'dshHome') {
+        root = rec.root;
+      } else {
+        dropped.push({ path: describeDeclaredPath(rec.path), reason: 'invalid-root' });
+        continue;
+      }
+      const detached = parent !== null && root !== parent.root;
+      const fullRelPath = parent !== null && !detached ? parent.relPath + '/' + relSeg : relSeg;
+      if (parent !== null && !detached) {
         const excludedByParent = parent.literalExcludes.some((ex) => ex === relSeg || relSeg.startsWith(ex + '/'));
         if (excludedByParent) {
           dropped.push({ path: fullRelPath, reason: 'child-excluded-by-parent' });
           continue;
         }
+      }
+      if (root === 'dshHome' && isForbiddenDshHomeRel(fullRelPath)) {
+        dropped.push({ path: fullRelPath, reason: 'reserved-dsh-path' });
+        continue;
+      }
+      if (version === 1 && rec.root !== undefined) {
+        // 保持 v1 旧行为：未知字段告警并忽略，不因新增协议字段改变 v1 语义
+        pushDeclaredWarning(warningSink, { path: fullRelPath, field: 'unknownKey', value: 'root' });
       }
       for (const key of Object.keys(item as Record<string, unknown>)) {
         if (!KNOWN_DECLARED_AREA_KEYS.has(key)) {
@@ -2158,13 +2328,13 @@ export function parseDeclaredAreas(
       if (declaredId !== null) seenIds.add(declaredId);
       const myIndex = areas.length;
       areas.push({
-        root: 'osHome',
+        root,
         relPath: fullRelPath,
         role,
         ...(backup !== undefined ? { backup } : {}),
         ...(areaId !== undefined ? { areaId } : {}),
         ...(declaredId !== null ? { declaredId } : {}),
-        ...(parent !== null ? { parentIndex: parent.index, parentRelPath: relSeg } : {}),
+        ...(parent !== null && !detached ? { parentIndex: parent.index, parentRelPath: relSeg } : {}),
         ...(resolve !== undefined ? { resolve } : {}),
         ...(allowOutsideHome ? { allowOutsideHome: true } : {}),
         ...(includes.length > 0 ? { includeRel: includes } : {}),
@@ -2181,6 +2351,7 @@ export function parseDeclaredAreas(
           {
             index: myIndex,
             relPath: fullRelPath,
+            root,
             ...(areaId !== undefined ? { areaId } : {}),
             literalExcludes,
           },
@@ -2193,7 +2364,13 @@ export function parseDeclaredAreas(
   visitList(raw, 1, null, 'dataDirs');
   const source: PluginDataSource | null = areas.length === 0
     ? null
-    : { id: 'declared:' + packageName, packages: [packageName], evidence: 'documented', areas };
+    : {
+      id: 'declared:' + packageName,
+      packages: [packageName],
+      evidence: 'documented',
+      areas,
+      ...(version === 2 ? { protocolVersion: 2 as const } : {}),
+    };
   return { source, areas, dropped, warnings: warningSink.list, warningsOverflow: warningSink.overflow, areasTruncated };
 }
 

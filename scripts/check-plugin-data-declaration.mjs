@@ -15,11 +15,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  DATA_DIRS_PROTOCOL_VERSION,
   KNOWN_DECLARED_AREA_KEYS,
   MAX_DECLARED_AREAS_PER_PACKAGE,
   MAX_DECLARED_NESTING_DEPTH,
+  SUPPORTED_DATA_DIRS_VERSIONS,
   hasUnsupportedGlobSyntax,
+  isSupportedDataDirsVersion,
   normalizeAreaLabel,
   normalizeDeclaredRel,
   normalizeResolveFrom,
@@ -51,8 +52,8 @@ export function validateDeclarationManifest(manifest) {
     errors.push({ index: 0, field: 'dsh.dataDirs', code: 'invalid-data-dirs', message: 'dsh.dataDirs 必须是非空数组' });
     return { ok: false, areas: 0, errors, warnings, diagnostics: [{ code: 'invalid-data-dirs', severity: 'error', field: 'dsh.dataDirs', message: 'dsh.dataDirs 必须是非空数组' }] };
   }
-  if (dsh.dataDirsVersion !== undefined && dsh.dataDirsVersion !== DATA_DIRS_PROTOCOL_VERSION) {
-    const msg = `dsh.dataDirsVersion 协议版本不受支持（当前仅支持版本 ${DATA_DIRS_PROTOCOL_VERSION}）`;
+  if (dsh.dataDirsVersion !== undefined && !isSupportedDataDirsVersion(dsh.dataDirsVersion)) {
+    const msg = `dsh.dataDirsVersion 协议版本不受支持（当前支持版本 ${SUPPORTED_DATA_DIRS_VERSIONS.join('、')}）`;
     errors.push({ index: 0, field: 'dsh.dataDirsVersion', code: 'unsupported-protocol-version', message: msg });
     return { ok: false, areas: 0, errors, warnings, diagnostics: [{ code: 'unsupported-protocol-version', severity: 'error', field: 'dsh.dataDirsVersion', message: msg }] };
   }
@@ -61,7 +62,8 @@ export function validateDeclarationManifest(manifest) {
     return { ok: false, areas: 0, errors, warnings, diagnostics: [{ code: 'invalid-data-dirs', severity: 'error', field: 'dsh.dataDirs', message: 'dsh.dataDirs 必须是非空数组' }] };
   }
 
-  const validateList = (list, depth) => {
+  const protocolVersion = dsh.dataDirsVersion === undefined ? 1 : dsh.dataDirsVersion;
+  const validateList = (list, depth, version) => {
     for (let i = 0; i < list.length; i += 1) {
       const item = list[i];
       const entryIndex = i + 1;
@@ -91,6 +93,13 @@ export function validateDeclarationManifest(manifest) {
       }
       if (item.allowOutsideHome !== undefined && typeof item.allowOutsideHome !== 'boolean') {
         errors.push({ index: entryIndex, field: 'allowOutsideHome', code: 'invalid-allowOutsideHome', message: 'allowOutsideHome 必须是布尔值' });
+      }
+      if (item.root !== undefined) {
+        if (version < 2) {
+          errors.push({ index: entryIndex, field: 'root', code: 'root-requires-v2', message: 'root 字段仅在 dsh.dataDirsVersion: 2 中可用' });
+        } else if (item.root !== 'osHome' && item.root !== 'dshHome') {
+          errors.push({ index: entryIndex, field: 'root', code: 'invalid-root', message: 'root 只允许 osHome / dshHome' });
+        }
       }
       if (item.label !== undefined && normalizeAreaLabel(item.label) === undefined) {
         errors.push({ index: entryIndex, field: 'label', code: 'invalid-label', message: 'label 必须是 1..40 字符且不含控制字符的非空字符串，或按语言键（如 zh / en）映射的多语言对象' });
@@ -159,12 +168,12 @@ export function validateDeclarationManifest(manifest) {
         if (!Array.isArray(item.children) || item.children.length === 0) {
           errors.push({ index: entryIndex, field: 'children', code: 'invalid-children', message: 'children 必须是非空数组' });
         } else {
-          validateList(item.children, depth + 1);
+          validateList(item.children, depth + 1, version);
         }
       }
     }
   };
-  validateList(dsh.dataDirs, 1);
+  validateList(dsh.dataDirs, 1, protocolVersion);
 
   const pkgName = typeof manifest.name === 'string' && manifest.name.trim() !== '' ? manifest.name.trim() : 'unknown-package';
   const parsed = parseDeclaredAreas(pkgName, manifest, { unlimitedWarnings: true });

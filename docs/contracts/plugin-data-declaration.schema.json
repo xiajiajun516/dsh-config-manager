@@ -11,8 +11,14 @@
   "$defs": {
     "DataDirsVersion": {
       "type": "integer",
-      "const": 1,
-      "description": "Optional protocol version field at dsh.dataDirsVersion (defaults to 1 when omitted)."
+      "enum": [1, 2],
+      "description": "Optional protocol version field at dsh.dataDirsVersion (defaults to 1 when omitted). Version 1 is the original protocol; version 2 adds the area field root (osHome | dshHome). Because this schema describes only the dataDirs array and cannot see the sibling dsh.dataDirsVersion, the version/root linkage is enforced by the offline semantic validator, dcm doctor, and the runtime: root is rejected in v1 declarations with root-requires-v2."
+    },
+    "AreaRoot": {
+      "type": "string",
+      "enum": ["osHome", "dshHome"],
+      "default": "osHome",
+      "description": "Path base root. Valid only when dsh.dataDirsVersion is 2; top-level defaults to osHome, children inherit the parent's root when omitted, and an explicit different root detaches the child from its parent."
     },
     "RelativeHomePath": {
       "type": "string",
@@ -78,6 +84,9 @@
       "properties": {
         "path": {
           "$ref": "#/$defs/RelativeHomePath"
+        },
+        "root": {
+          "$ref": "#/$defs/AreaRoot"
         },
         "role": {
           "type": "string",
@@ -151,6 +160,7 @@
       "description": "Child area under children[]; may omit explicit id when inheriting derived id from an ancestor (enforced by offline validator & runtime).",
       "properties": {
         "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "root": { "$ref": "#/$defs/AreaRoot" },
         "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
         "backup": { "type": "string", "enum": ["take", "skip"] },
         "id": { "$ref": "#/$defs/AreaId" },

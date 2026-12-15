@@ -372,7 +372,7 @@ export const COMMAND_HELP: readonly CommandHelp[] = [
         title: '选项',
         entries: [
           { flag: '--sections <a,b,c>', desc: '分区白名单（缺省 ' + DEFAULT_BACKUP_SECTIONS.join(',') + '）' },
-          { flag: '--include-items <k,k>', desc: '区域级白名单，键形 pluginData:<relPath>（缺省收全部声明区域）' },
+          { flag: '--include-items <k,k>', desc: '区域级白名单，键形 pluginData:<relPath>（dshHome 区域为 pluginData:@$<relPath>；缺省收全部声明区域）' },
   { flag: '--profile <name>', desc: '读哪个档案安装的插件声明（缺省 web）' },
   { flag: '--out <path>', desc: '输出 ZIP 路径（缺省导出目录自动命名，绝不覆盖既有文件）' },
           { flag: '--dry-run', desc: '只打印待打包清单，零写入' },

@@ -191,19 +191,19 @@ test('MVP 协议版本（P1-2）与统一诊断（P1-4）：省略与 version=1 
   assert.equal(explicitV1.areas.length, 1);
   assert.equal(explicitV1.dropped.length, 0);
 
-  const unknownV2 = { name: 'pkg-v2', dsh: { dataDirsVersion: 2, dataDirs: [{ path: '.v2' }] } };
-  const runtimeV2 = parseDeclaredAreas('pkg-v2', unknownV2);
-  assert.equal(runtimeV2.source, null);
-  assert.equal(runtimeV2.dropped[0]?.reason, 'unsupported-protocol-version');
+  const unknownV3 = { name: 'pkg-v3', dsh: { dataDirsVersion: 3, dataDirs: [{ path: '.v3' }] } };
+  const runtimeV3 = parseDeclaredAreas('pkg-v3', unknownV3);
+  assert.equal(runtimeV3.source, null);
+  assert.equal(runtimeV3.dropped[0]?.reason, 'unsupported-protocol-version');
 
-  const offlineV2 = await validateOffline(unknownV2);
-  assert.equal(offlineV2.ok, false);
-  assert.ok(offlineV2.errors.some((e) => e.code === 'unsupported-protocol-version'));
-  assert.ok(offlineV2.diagnostics.some((d) => d.code === 'unsupported-protocol-version' && d.severity === 'error'));
+  const offlineV3 = await validateOffline(unknownV3);
+  assert.equal(offlineV3.ok, false);
+  assert.ok(offlineV3.errors.some((e) => e.code === 'unsupported-protocol-version'));
+  assert.ok(offlineV3.diagnostics.some((d) => d.code === 'unsupported-protocol-version' && d.severity === 'error'));
 
   await withTmp(async (tmp) => {
     const pkgFile = path.join(tmp, 'package.json');
-    await fs.writeFile(pkgFile, JSON.stringify(unknownV2), 'utf8');
+    await fs.writeFile(pkgFile, JSON.stringify(unknownV3), 'utf8');
     const out: string[] = [];
     const code = await runDoctorCommand(
       { positionals: [pkgFile], json: true },
@@ -1506,8 +1506,8 @@ test('AUD-04 / AUD-07 / AUD-10 / AUD-11 / AUD-12：结构丢弃、三端门禁�
   assert.equal(badChildren.dropped[0]?.reason, 'invalid-children');
 
   // AUD-07：dataDirsVersion 必须在空 dataDirs 之前作为第一门禁判定
-  const verFirst = { name: 'pkg-v2-empty', dsh: { dataDirsVersion: 2, dataDirs: [] } };
-  assert.equal(parseDeclaredAreas('pkg-v2-empty', verFirst).dropped[0]?.reason, 'unsupported-protocol-version');
+  const verFirst = { name: 'pkg-v3-empty', dsh: { dataDirsVersion: 3, dataDirs: [] } };
+  assert.equal(parseDeclaredAreas('pkg-v3-empty', verFirst).dropped[0]?.reason, 'unsupported-protocol-version');
   const offlineVerFirst = await validateOffline(verFirst);
   assert.equal(offlineVerFirst.ok, false);
   assert.equal(offlineVerFirst.errors[0]?.code, 'unsupported-protocol-version');

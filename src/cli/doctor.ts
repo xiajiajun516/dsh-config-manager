@@ -8,9 +8,10 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  DATA_DIRS_PROTOCOL_VERSION,
   KNOWN_DECLARED_AREA_KEYS,
   MAX_DECLARED_AREAS_PER_PACKAGE,
+  SUPPORTED_DATA_DIRS_VERSIONS,
+  isSupportedDataDirsVersion,
   parseDeclaredAreas,
   type DataDirDiagnostic,
   type PluginDataDroppedArea,
@@ -99,13 +100,23 @@ const DROP_REASON_GUIDE: Readonly<Record<PluginDataDroppedArea['reason'], { fiel
   },
   'unsupported-protocol-version': {
     field: 'dsh.dataDirsVersion',
-    reason: `dsh.dataDirsVersion 协议版本不受当前宿主支持（当前仅支持版本 ${DATA_DIRS_PROTOCOL_VERSION}）`,
-    fix: `将 dsh.dataDirsVersion 设为 ${DATA_DIRS_PROTOCOL_VERSION} 或省略该字段`,
+    reason: `dsh.dataDirsVersion 协议版本不受当前宿主支持（当前支持版本 ${SUPPORTED_DATA_DIRS_VERSIONS.join('、')}）`,
+    fix: `将 dsh.dataDirsVersion 设为 ${SUPPORTED_DATA_DIRS_VERSIONS.join(' 或 ')}，或省略该字段（按 v1 解释）`,
   },
   'invalid-data-dirs': {
     field: 'dsh.dataDirs',
     reason: 'dsh.dataDirs 必须是非空数组',
     fix: '将 dsh.dataDirs 改为非空对象数组，每项至少包含 "path"',
+  },
+  'invalid-root': {
+    field: 'root',
+    reason: 'root 只允许 osHome / dshHome',
+    fix: '将 root 设为 "osHome" 或 "dshHome"',
+  },
+  'reserved-dsh-path': {
+    field: 'path',
+    reason: '$DSH_HOME 下的宿主控制面、本插件控制面或噪声目录不可被插件声明认领',
+    fix: '改声明 $DSH_HOME/<插件自己的目录> 这类普通目录，不要指向 profiles / sessions / credentials / settings.yaml / .credentials.yaml / storages / plugin-data / dsh-config-manager 等路径',
   },
 };
 
@@ -184,7 +195,7 @@ export function inspectDeclaredManifest(packageName: string, manifest: unknown):
     return { validAreas: 0, issues };
   }
   const rawVersion = (dsh as { dataDirsVersion?: unknown }).dataDirsVersion;
-  if (rawVersion !== undefined && rawVersion !== DATA_DIRS_PROTOCOL_VERSION) {
+  if (rawVersion !== undefined && !isSupportedDataDirsVersion(rawVersion)) {
     const guide = DROP_REASON_GUIDE['unsupported-protocol-version'];
     issues.push({
       severity: 'error',
@@ -240,6 +251,18 @@ export function inspectDeclaredManifest(packageName: string, manifest: unknown):
   for (const warn of parsed.warnings) {
     const idx = findItemIndexByPath(raw, warn.path);
     if (warn.field === 'unknownKey') {
+      if (warn.value === 'root') {
+        issues.push({
+          severity: 'error',
+          packageName,
+          index: idx,
+          field: 'root',
+          code: 'root-requires-v2',
+          reason: 'root 字段仅在 dsh.dataDirsVersion: 2 中可用（v1 声明里会被当作未知字段忽略）',
+          fix: '将 dsh.dataDirsVersion 设为 2，并将 root 设为 "osHome" 或 "dshHome"',
+        });
+        continue;
+      }
       issues.push({
         severity: 'error',
         packageName,

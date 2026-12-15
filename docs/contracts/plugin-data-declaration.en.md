@@ -2,7 +2,7 @@
 
 > **Language**: English | [中文](./plugin-data-declaration.md)
 >
-> **Protocol version: `dsh.dataDirsVersion = 1` (public MVP contract baseline).** The protocol version is governed independently from the DSH software version: omitting `dsh.dataDirsVersion` defaults to `1`, and any unknown version is explicitly rejected by the host and offline validators (error code `unsupported-protocol-version`).
+> **Protocol versions: `dsh.dataDirsVersion = 1` and `2` are supported.** The protocol version is governed independently from the DSH software version: omitting `dsh.dataDirsVersion` defaults to `1` and v1 behavior is unchanged; `2` adds the area field `root` (`osHome` / `dshHome`) on top of v1. Any unknown version is explicitly rejected by the host and offline validators (error code `unsupported-protocol-version`).
 >
 > **Capability labels**: This document strictly distinguishes **Stable** (implemented and tested in MVP), **Limited** (implemented with explicit bounds), and **Future** (deferred and not supported in the current version). See Section 7 (Host Capability Matrix) and Section 8 (Deferred Capabilities).
 >
@@ -12,7 +12,7 @@
 
 ## 1. Three-Minute Quick Start
 
-Declarations live in `dsh.dataDirs` inside your plugin's `package.json`. It is an array where each element describes **one directory**, alongside an optional sibling field `dsh.dataDirsVersion` (currently integer `1`; omitting it defaults to `1`). Paths are relative to the user's home directory by default (`C:/Users/<you>` on Windows, `/Users/<you>` on macOS) and use `/` as the separator.
+Declarations live in `dsh.dataDirs` inside your plugin's `package.json`. It is an array where each element describes **one directory**, alongside an optional sibling field `dsh.dataDirsVersion` (versions `1` and `2` are supported; omitting it defaults to `1`). Paths are relative to the user's home directory by default (`C:/Users/<you>` on Windows, `/Users/<you>` on macOS) and use `/` as the separator; in v2, `"root": "dshHome"` on an area makes `path` relative to the DSH home (`$DSH_HOME`, usually `~/.dsh`).
 
 All three examples below can be pasted directly into `package.json` (JSON does not allow comments, so explanations follow each block).
 
@@ -104,9 +104,9 @@ Each field is documented in four parts: **What it is**, **When to use it**, **Mi
 
 ### 2.0 `dsh.dataDirsVersion` (top-level, optional)
 
-**What it is**: An integer protocol version field placed directly under `dsh` as a sibling of `dataDirs`, decoupling the `dsh.dataDirs` protocol version from the DSH software version. The only valid value in this specification is `1`.
+**What it is**: An integer protocol version field placed directly under `dsh` as a sibling of `dataDirs`, decoupling the `dsh.dataDirs` protocol version from the DSH software version. The supported values are `1` (original protocol) and `2` (adds the area field `root`, see 2.13); v1 declarations behave exactly as before.
 
-**When to use it**: Recommended on new declarations (`"dataDirsVersion": 1`); omitting it defaults to `1`, so existing declarations keep working unchanged.
+**When to use it**: Recommended on new declarations; existing v1 declarations keep working unchanged. You must set `"dataDirsVersion": 2` to use the `root` field.
 
 **Minimal example**:
 
@@ -114,11 +114,11 @@ Each field is documented in four parts: **What it is**, **When to use it**, **Mi
 { "dsh": { "dataDirsVersion": 1, "dataDirs": [{ "path": ".config/my-plugin", "role": "config" }] } }
 ```
 
-**Interactions**: Evaluated first before any area entry (see 5.1). Any value other than integer `1` (such as `2`, `"1"`, or `0`) rejects the entire declaration with `unsupported-protocol-version` in both runtime and offline validators, preventing an older host from misinterpreting a future protocol. Place it under `dsh`, **not** inside individual area objects (where it would be flagged as an unknown key).
+**Interactions**: Evaluated first before any area entry (see 5.1). Any value other than integer `1` or `2` (such as `3`, `"1"`, or `0`) rejects the entire declaration with `unsupported-protocol-version` in both runtime and offline validators, preventing an older host from misinterpreting a future protocol. Place it under `dsh`, **not** inside individual area objects (where it would be flagged as an unknown key).
 
 ### 2.1 `path` (required)
 
-**What it is**: The directory location relative to the user's home directory, separated by `/` (for example `AppData/Roaming/MyPlugin`). Inside a parent area's `children`, `path` is relative to the parent area instead (see 2.5).
+**What it is**: The directory location relative to the chosen root, separated by `/` (for example `AppData/Roaming/MyPlugin`). Top-level areas default to the user home (`root: "osHome"`); in v2, `"root": "dshHome"` resolves `path` relative to the DSH home (`$DSH_HOME`, see 2.13). Inside a parent area's `children` that inherits the parent's root, `path` is relative to the parent area instead (see 2.5).
 
 **When to use it**: Always required. Missing or invalid `path` causes the entire entry to be dropped (DSH never guesses a path). Do not write absolute paths, `~`, `.`, `..`, backslashes, duplicate `//`, or a trailing `/`—all are rejected as `invalid-path`.
 
@@ -212,7 +212,7 @@ The parent backs up only `config.json` (all other unmentioned caches/temp dirs a
 
 **Interactions (location follows parent, policies stay independent)**:
 
-- **Location follows parent**: Children without their own `env`/`resolve` automatically rebase when the parent relocates. A child with its own `env`/`resolve` that resolves outside the parent (or across roots) detaches as an independent area (subject to `allowOutsideHome` and overlap checks) instead of being dropped.
+- **Location follows parent**: Children without their own `env`/`resolve` automatically rebase when the parent relocates. In v2 a child that omits `root` inherits its parent's root, while an explicit different `root` immediately detaches the child (`path` resolves against its own root, no longer deducted from the parent). A child with its own `env`/`resolve` that resolves outside the parent (or across roots) detaches as an independent area (subject to `allowOutsideHome` and overlap checks) instead of being dropped.
 - **Policies stay independent**: Parent `role`, `backup`, `include`, `exclude`, and `required` apply only to the parent's own files and **never inherit** into `children`.
 - **Conflict check**: If a parent's static literal `exclude` directly covers a `child.path` (e.g. parent `exclude: ["media"]` with child `path: "media"`), validators and runtime reject the conflicting child with `child-excluded-by-parent`.
 - **Non-empty**: `children` must be a non-empty array when present (`invalid-children`). **Precedence: ownership deduction happens before parent filtering; static literal `exclude` colliding with a child path is an error.**
@@ -367,6 +367,29 @@ effectiveBackup = explicitBackup ?? (role === "cache" ? "skip" : "take");
 
 **Current host status**: Without `allowOutsideHome: true` or when targeting a forbidden directory, the area collects **0 files** with a warning and hint (never falling back to `path`). With `allowOutsideHome: true` and an explicit `id` resolving to a non-forbidden external directory, the host creates a per-area confined file channel scoped strictly to that directory, supporting export, restore, pre-import snapshots, and rollback. Symlink/junction area roots are refused with `scan.unsafe-path`, cross-machine path mismatches are refused with 0 bytes written, and older hosts without `absoluteFsOf` safely skip with a notice. **Precedence: off by default; unauthorized or forbidden targets collect 0 files without fallback.**
 
+### 2.13 `root` (new in protocol v2, optional)
+
+**What it is**: The base root for the area path: `"osHome"` (user home, default) or `"dshHome"` (the DSH home `$DSH_HOME`, usually `~/.dsh`). Valid only with `dsh.dataDirsVersion: 2`.
+
+**When to use it**: When plugin data lives under `$DSH_HOME/<plugin-dir>/` (for example `$DSH_HOME/dsh-pet`) rather than at the top level of the user home. Top-level areas default to `osHome`; inside `children`, an omitted `root` inherits the parent's root.
+
+**Minimal example**:
+
+```json
+{ "dsh": { "dataDirsVersion": 2, "dataDirs": [{ "path": "dsh-pet", "root": "dshHome", "role": "config" }] } }
+```
+
+This represents `$DSH_HOME/dsh-pet`.
+
+**Interactions**:
+
+- `path` resolves against the chosen root; `path` still must not start with `@$` (`reserved-prefix`).
+- A child that explicitly declares a different `root` than its parent detaches from the parent: its `path` resolves against its own root, it is not joined to the parent path, it is no longer deducted from the parent, and it still goes through non-parent-child overlap checks.
+- **`env` / `resolve` (v2 only)**: resolve to a physical location first and then classify it — inside `$DSH_HOME` ⇒ `dshHome`; otherwise inside the user home ⇒ `osHome`; outside both ⇒ `absolute` (requiring `allowOutsideHome: true` and `id` per 2.12). Relative values resolve against the declared `root` base; when `$DSH_HOME` is nested inside the user home the more specific `$DSH_HOME` wins; when both roots coincide the result is `dshHome`. v1 declarations keep the old rule (physically inside `$DSH_HOME` still records `osHome`).
+- A `dshHome` area (and, with the default `$DSH_HOME=~/.dsh`, an `osHome` declaration whose path maps into `$DSH_HOME`) must not claim host control-plane or noise paths; the complete list is in 5.13.
+- `root` is v2-only: in a v1 declaration it is reported as an unknown key and ignored by runtime (the area still resolves under `osHome`), while the offline validator and `dcm doctor` report `root-requires-v2`; a v2 value other than `osHome` / `dshHome` drops the entry with `invalid-root`.
+- **Identity and bundle representation**: reuses the existing built-in `dshHome` encoding — unit key `@$dsh-pet`, bundle ref `@$/dsh-pet/...`, `manifest.areas[].root = dshHome`. Cross-machine restore recomputes against the target machine's current `$DSH_HOME` and never records the source machine's absolute path (selection identity follows `id` or declaration path per 2.4).
+
 ## 3. Quick Combination Matrix
 
 Find your scenario; "—" means omit.
@@ -381,6 +404,7 @@ Find your scenario; "—" means omit.
 | Relocatable directory via env | default path | `assets` | — | `["MYPLUGIN_DATA"]` | — | — | default | Uses env target when set; otherwise default path |
 | Directory outside home | default path | any | — | or `resolve` | or `{...}` | — | default | Requires `allowOutsideHome: true` + `id`; unauthorized skips with 0 files; authorized non-forbidden paths export, restore, and roll back via a per-area confined channel (cross-machine path mismatch refused) |
 | Exclude cache from backup | cache dir | `cache` | — | — | — | — | — | Skipped by default and deducted from parent |
+| Plugin data under `$DSH_HOME` (protocol v2) | plugin's own dir name | `config` | — | — | — | — | default | Set `root: "dshHome"` with `dataDirsVersion: 2`; represents `$DSH_HOME/<path>`, bundle ref `@$/...`, restored under the target `$DSH_HOME`; path must not hit the 5.13 forbidden list |
 
 ## 4. Failure Modes
 
@@ -404,6 +428,10 @@ Most declaration errors drop only the offending entry while keeping valid entrie
 | Path mismatch on target machine | Bundle recorded an absolute path that differs on the target machine | Expected: refused with 0 bytes written to prevent writing to the wrong path |
 | Host absolute-path channel unavailable | Outside home with `allowOutsideHome: true` | Only occurs on older hosts that do not provide the confined `absoluteFsOf` channel; safely skips without falling back to home |
 | Invalid `include`/`exclude` item | Trailing `/`, leading `/`, `~`, `.`, `..`, or empty segment | Item is dropped and reported; write `diag` instead of `diag/` |
+| Unsupported protocol version | `dataDirsVersion` is not 1 or 2 (or not an integer) | Set it to 1 or 2, or omit it (interpreted as v1) |
+| `root` requires v2 | `root` appears in a v1 declaration | Set `"dataDirsVersion": 2` and use `osHome` / `dshHome` |
+| Invalid `root` | v2 `root` is neither `osHome` nor `dshHome` | Use one of those two values |
+| Path cannot be claimed (`reserved-dsh-path`) | A `dshHome` path hits the 5.13 list (e.g. `profiles`, `sessions`, `credentials`, `settings.yaml`, `.credentials.yaml`, `storages`, `plugin-data`, `dsh-config-manager`, `cache`) | Declare a normal directory such as `$DSH_HOME/<your-plugin-dir>` |
 
 ## 5. Normative Specification
 
@@ -411,22 +439,22 @@ Most declaration errors drop only the offending entry while keeping valid entrie
 
 When multiple fields are present, evaluation proceeds in this fixed order (earlier rejections are never undone by later steps):
 
-1. **Protocol version (`dsh.dataDirsVersion`)**: Optional integer; omitted equals `1`; any value other than `1` rejects the entire declaration with `unsupported-protocol-version`.
+1. **Protocol version (`dsh.dataDirsVersion`)**: Optional integer; omitted equals `1`; only `1` and `2` are accepted and any other value (including non-integers) rejects the entire declaration with `unsupported-protocol-version`. `root` is legal only in `2`; in `1` it is reported as an unknown key and ignored at runtime, while the offline validator and `dcm doctor` report `root-requires-v2`.
 2. **Entry shape**: Each element must be a JSON object (`not-an-object`).
-3. **Field types, unknown keys, and defaults**: Offline Schema and `check-plugin-data-declaration.mjs` report errors on unknown keys and invalid fields; runtime uses bounded tolerance with mandatory diagnostics (`declaration.unknown-key` / `declaration.field-ignored`). Unified defaults: `role = "config"`, `effectiveBackup = explicitBackup ?? (role === "cache" ? "skip" : "take")`, `allowOutsideHome = false`, `required = false`. Invalid structural fields (`path`, `id`, `children`, `allowOutsideHome` without `id`) drop the affected entry.
+3. **Field types, unknown keys, and defaults**: Offline Schema and `check-plugin-data-declaration.mjs` report errors on unknown keys and invalid fields; runtime uses bounded tolerance with mandatory diagnostics (`declaration.unknown-key` / `declaration.field-ignored`). Unified defaults: `role = "config"`, `effectiveBackup = explicitBackup ?? (role === "cache" ? "skip" : "take")`, `allowOutsideHome = false`, `required = false`, `root = parent?.root ?? "osHome"` (top-level defaults to `osHome`; children inherit the parent's root). Invalid structural fields (`path`, `id`, `children`, `allowOutsideHome` without `id`, invalid `root`) drop the affected entry.
 4. **`id`, `children` depth, and static conflict checks**: Valid `id` format, unique across the entire tree; `children` must be a non-empty array with nesting depth ≤ 5 (`max-depth-exceeded`); parent static literal `exclude` must not cover a `child.path` (`child-excluded-by-parent`).
-5. **`path` validation**: Rejects empty string, absolute paths (`/` or `X:` / `X:/`), UNC (`\\server\share` / `//server/share`), `~`, `.`, `..`, `//`, trailing `/`, and NUL (`invalid-path`). Leading `@$` is dropped as `reserved-prefix`. Base: parent area inside `children`, otherwise user home.
-6. **Position resolution and parent-child rebasing**: `env` (first non-empty variable; invalid/unauthorized skips entire area) → `resolve` (security failure skips area; normal failure falls back) → `path`. Children without their own `env`/`resolve` rebase under the parent's new location (or drop with `position.parent-unavailable` if the parent is unavailable). Children with their own `env`/`resolve` that resolve outside the parent or across roots detach as independent areas (subject to `allowOutsideHome` and overlap checks).
-7. **Root and authorization**: Inside home → normal collection; outside home → without `allowOutsideHome: true` or in forbidden paths collects 0 files without fallback; with `allowOutsideHome: true` + `id` marks `absolute` root and uses a per-area confined host channel for export/restore/snapshot/rollback (safely skipped on older hosts without that channel).
+5. **`path` validation**: Rejects empty string, absolute paths (`/` or `X:` / `X:/`), UNC (`\\server\share` / `//server/share`), `~`, `.`, `..`, `//`, trailing `/`, and NUL (`invalid-path`). Leading `@$` is dropped as `reserved-prefix`. Base: chosen `root` (default `osHome`) for top-level areas; inside `children`, the parent area when inheriting its root, otherwise the child's own root.
+6. **Position resolution and parent-child rebasing**: `env` (first non-empty variable; invalid/unauthorized skips entire area) → `resolve` (security failure skips area; normal failure falls back) → `path`. Children without their own `env`/`resolve` rebase under the parent's new location (or drop with `position.parent-unavailable` if the parent is unavailable). Children with their own `env`/`resolve` that resolve outside the parent or across roots detach as independent areas (subject to `allowOutsideHome` and overlap checks). In v2 the resolved physical location is then classified by containment: inside `$DSH_HOME` ⇒ `dshHome`; otherwise inside the user home ⇒ `osHome`; outside both ⇒ `absolute`. Relative values resolve against the declared `root`; when both roots coincide the result is `dshHome`. v1 keeps the old rule.
+7. **Root and authorization**: Inside `osHome` or `dshHome` → normal collection; outside both → without `allowOutsideHome: true` or in forbidden paths collects 0 files without fallback; with `allowOutsideHome: true` + `id` marks `absolute` root and uses a per-area confined host channel for export/restore/snapshot/rollback (safely skipped on older hosts without that channel). A `dshHome` area hitting the 5.13 forbidden list is dropped with `reserved-dsh-path` before collection/import.
 8. **Parent-child deduction and scan pruning**: Fixed v1 semantic (cannot be disabled): child subtrees remaining inside the parent (`config`, `assets`, `cache`, `backup: "skip"`) are deducted from the parent area and pruned during directory scanning.
 9. **`exclude` / `include`**: Evaluated per collected file path; `exclude` always overrides `include`.
 10. **`role` and `backup`**: Unified `effectiveBackup` formula; `skip` is excluded, `config` → `pluginData`, `assets` and `cache + take` → `pluginAssets`.
 11. **Non-parent-child overlap and restore conflicts**: Non-parent-child areas overlapping across any sections (`config`/`assets`/`cache`) are skipped on both sides with `overlap.conflict`; restore plans with multiple writes to the same physical target are blocked at plan time with `target-conflict`.
 
-### 5.2 Three Roots
+### 5.2 Roots and Addressing
 
-- **User home (`osHome`, default)**: Default base for top-level `path`, `env` relative values, and `resolve`. Windows: `C:/Users/<user>`; macOS: `/Users/<user>`.
-- **DSH home (`dshHome`)**: `@$/...` is reserved exclusively for DSH built-in and reserved-root internal encoding. Plugin `dsh.dataDirs` entries must never start with `@$` (`reserved-prefix`).
+- **User home (`osHome`, default)**: Default base for top-level `path`; absolute `env`/`resolve` results are classified by containment in v2 (v1 keeps the old inside/outside-user-home rule). Relative values resolve against the user home in v1 and with `root: "osHome"`. Windows: `C:/Users/<user>`; macOS: `/Users/<user>`.
+- **DSH home (`dshHome`, protocol v2 declarations)**: A v2 area may set `"root": "dshHome"`, making `path` relative to `$DSH_HOME` (e.g. `"dsh-pet"` ⇒ `$DSH_HOME/dsh-pet`). The area is then isomorphic with built-in `dshHome` areas: bundle ref `@$/dsh-pet/...`, unit key `@$dsh-pet`, and cross-machine restore recomputes against the target machine's current `$DSH_HOME`. Plugin `path` values still must never start with `@$` (`reserved-prefix`); `@$/...` is only the internal/bundle encoding.
 - **Absolute path (`absolute`)**: Produced when `env`/`resolve` resolves outside home with `allowOutsideHome: true`. Encoded in bundles with a `//` prefix (e.g. `//D:/GameData/media` or `//home/other/media`). `//` is a bundle-internal encoding only and is illegal in `package.json` `path`.
 
 ### 5.3 Parent-Child Ownership Deduction and Policy Isolation
@@ -435,7 +463,7 @@ Deducting `children` subtrees that remain inside their parent/ancestor area is a
 
 **Location follows parent, policies stay independent**:
 
-- Child `path` is resolved relative to the parent; children without their own `env`/`resolve` rebase with the parent. A child with its own `env`/`resolve` that resolves outside the parent or across roots detaches as an independent area (no longer deducted from the parent, still subject to `allowOutsideHome` and overlap checks).
+- Child `path` is resolved relative to the parent; in v2 a child that omits `root` inherits the parent's root, while an explicit different `root` detaches it (`path` resolves against its own root, no longer deducted from the parent). Children without their own `env`/`resolve` rebase with the parent. A child with its own `env`/`resolve` that resolves outside the parent or across roots detaches as an independent area (no longer deducted from the parent, still subject to `allowOutsideHome` and overlap checks).
 - Parent `role`, `backup`, `include`, `exclude`, and `required` apply only to the parent's own files and never cascade into `children`. A parent static literal `exclude` covering a `child.path` is rejected with `child-excluded-by-parent`.
 
 ### 5.4 `role` and `cache`
@@ -471,10 +499,11 @@ Failures are strictly divided into two classes (each emits `resolve.<reason>`):
 
 ### 5.7 Import-Side Path Verification
 
-When restoring to another machine, home-relative paths are recomputed against the target machine's home directory. Absolute paths are compared strictly after normalization (`/` separators, no trailing `/`, uppercase Windows drive letter):
+When restoring to another machine, `osHome` paths are recomputed against the target machine's user home and `dshHome` paths (bundle refs prefixed with `@$/`) against the target machine's current `$DSH_HOME`. Absolute paths are compared strictly after normalization (`/` separators, no trailing `/`, uppercase Windows drive letter):
 
 - Exact match ⇒ normal conflict/create planning;
 - Mismatch ⇒ refused for the entire area (**0 bytes written**, no guessing);
+- Import writes must still pass the local declaration whitelist (exact `(root, rel)` match, see 5.9 and 5.13), sensitive-file checks, and forbidden-claim checks. A `@$/profiles/...` path in a bundle **does not grant permission**; without a valid local declaration it is rejected item by item with zero bytes written.
 - Missing host absolute channel or unauthorized ⇒ safely skipped with a notice.
 
 ### 5.8 Non-Parent-Child Area Overlap Handling
@@ -499,14 +528,14 @@ Built-in sources still shadow declared areas on the same path (`overlap.shadowed
   4. Truncated entries are excluded from runtime processing, and each truncated plugin emits a structured `declaration.area-cap-exceeded` diagnostic with `packageName` and `truncated` count.
 - **Installed-package scan cap**: A single scan reads at most **300** installed plugin `package.json` files, ordered by code point over the current profile's `dependencies` keys (`MAX_DECLARED_PACKAGES`); packages beyond the cap are not scanned, and a structured `declaration.package-cap-exceeded` diagnostic (with the `truncatedPackages` count) is emitted — never a silent truncation.
 - **Warning display cap**: Human-readable hints are expanded up to **20** entries per declaration (`MAX_DECLARED_WARNINGS`); any excess is counted and reported through the `declaration.warnings-truncated` diagnostic, while structured per-area drop diagnostics are never lost to this display cap.
-- **Built-in precedence**: Declared areas falling inside built-in `config`/`assets` directories are dropped with `overlap.shadowed` (including `shadowedBy` details); built-in `cache` areas do not shadow declarations.
+- **Built-in precedence**: Declared areas falling inside built-in `config`/`assets` directories are dropped with `overlap.shadowed` (including `shadowedBy` details); built-in `cache` areas do not shadow declarations. Declarations must not claim the `$DSH_HOME` control-plane/noise paths listed in 5.13 (dropped with `reserved-dsh-path`).
 - Missing directories are silently skipped unless `required: true`.
 - Declarations describe data locations only and **do not grant write permissions** outside backup/restore operations.
 
 ### 5.10 Bundle Representation
 
 - `config` areas go to `pluginData`; `assets` (and `cache + backup: "take"`) go to `pluginAssets`, grouped by area for per-area selection and diffing.
-- Home-relative paths are stored relative to home; absolute paths are stored with a `//` prefix for 5.7 verification.
+- `osHome` paths are stored relative to the user home; `dshHome` paths are stored as `@$/<root-relative path>` (unit key `@$<root-relative path>`) and restored against the target's current `$DSH_HOME`; absolute paths are stored with a `//` prefix for 5.7 verification. `manifest.areas[]` records `root: "dshHome"` for `dshHome` areas.
 - `label` is display-only and not written into the bundle.
 
 ### 5.11 Responsibility Boundaries (Schema / Offline Validator / Runtime) and Diagnostics
@@ -514,9 +543,9 @@ Built-in sources still shadow declared areas on the same path (`overlap.shadowed
 Validation and enforcement are divided into three clear layers (the JSON Schema uses **standard Draft 2020-12 only, with no custom extensions**, covering static structure and recursive `children` shape, while cross-element uniqueness and semantic checks belong to the offline validator):
 
 1. **JSON Schema (`docs/contracts/plugin-data-declaration.schema.json`, standard Draft 2020-12)**:
-   - Static structural validation: field types, required fields (`path`, and `id` when `allowOutsideHome: true`), recursive non-empty `children` arrays, enums (`role`, `backup`), string formats and lengths, `additionalProperties: false` (unknown keys), protocol version definition (`$defs.DataDirsVersion`), and array/object structure.
+   - Static structural validation: field types, required fields (`path`, and `id` when `allowOutsideHome: true`), recursive non-empty `children` arrays, enums (`role`, `backup`, `root`), string formats and lengths, `additionalProperties: false` (unknown keys), protocol version definition (`$defs.DataDirsVersion`, enum `[1, 2]`), and array/object structure. Because the Schema root is the `dataDirs` array and cannot see the sibling `dataDirsVersion`, the rule that `root` is v2-only is enforced by the offline semantic validator, `dcm doctor`, and runtime (the Schema only declares the `root` enum and default).
 2. **Offline Semantic Validator (`scripts/check-plugin-data-declaration.mjs`, `dcm doctor`)**:
-   - Cross-field and cross-element semantic checks beyond standard JSON Schema: tree-wide `id` uniqueness, max nesting depth (≤ 5), parent static literal `exclude` conflicts with `children`, reserved `@$` prefix, and `dsh.dataDirsVersion` validation.
+   - Cross-field and cross-element semantic checks beyond standard JSON Schema: tree-wide `id` uniqueness, max nesting depth (≤ 5), parent static literal `exclude` conflicts with `children`, reserved `@$` prefix, `dsh.dataDirsVersion` validation, `root`/version linkage (`root-requires-v2` for v1 declarations), and forbidden `$DSH_HOME` claims (`reserved-dsh-path`).
    - **Pre-release declarations must pass both Schema and offline semantic validation**; runtime tolerance never makes an invalid declaration compliant.
 3. **Runtime (`PluginDataAdapter` and import/restore engine)**:
    - Runtime safety: dynamic path resolution (`env`/`resolve`), filesystem object checks, symlink and Windows junction protection, parent-child rebasing and independent child detachment, scan-time `deductedRel` directory pruning, non-parent-child physical overlap detection, restore target safety fences, and host capability limits.
@@ -535,7 +564,7 @@ interface DataDirDiagnostic {
 }
 ```
 
-Stable diagnostic codes: `unsupported-protocol-version`, `not-an-object`, `reserved-prefix`, `invalid-path`, `invalid-id`, `duplicate-id`, `invalid-children`, `max-depth-exceeded`, `child-excluded-by-parent`, `id-required`, `invalid-data-dirs`, `declaration.unknown-key`, `declaration.field-ignored`, `declaration.pattern-ignored`, `declaration.area-cap-exceeded`, `declaration.package-cap-exceeded`, `declaration.warnings-truncated`, `resolve.unsafe-path`, `resolve.invalid-value`, `resolve.missing` / `resolve.unreadable` / `resolve.too-large` / `resolve.not-regular` / `resolve.bad-json` / `resolve.key-absent` / `resolve.empty`, `position.env-invalid`, `position.not-allowed`, `position.forbidden`, `position.parent-unavailable`, `position.absolute-unsupported`, `overlap.shadowed`, `overlap.conflict`, `scan.unsafe-path`, `scan.unreadable`, `area.required-missing`, `target-fence:*`, `target-conflict:*`.
+Stable diagnostic codes: `unsupported-protocol-version`, `root-requires-v2`, `invalid-root`, `reserved-dsh-path`, `not-an-object`, `reserved-prefix`, `invalid-path`, `invalid-id`, `duplicate-id`, `invalid-children`, `max-depth-exceeded`, `child-excluded-by-parent`, `id-required`, `invalid-data-dirs`, `declaration.unknown-key`, `declaration.field-ignored`, `declaration.pattern-ignored`, `declaration.area-cap-exceeded`, `declaration.package-cap-exceeded`, `declaration.warnings-truncated`, `resolve.unsafe-path`, `resolve.invalid-value`, `resolve.missing` / `resolve.unreadable` / `resolve.too-large` / `resolve.not-regular` / `resolve.bad-json` / `resolve.key-absent` / `resolve.empty`, `position.env-invalid`, `position.not-allowed`, `position.forbidden`, `position.parent-unavailable`, `position.absolute-unsupported`, `overlap.shadowed`, `overlap.conflict`, `scan.unsafe-path`, `scan.unreadable`, `area.required-missing`, `target-fence:*`, `target-conflict:*`.
 
 > **Public fields vs. internal host strategies**: `package.json` supports only the public fields defined in Section 2 and the JSON Schema. Internal host implementation options (such as internal identity-migration toggles) are not public protocol fields and must not be placed in `package.json`.
 
@@ -546,15 +575,33 @@ Stable diagnostic codes: `unsupported-protocol-version`, `not-an-object`, `reser
 - **Rollback boundary (Limited)**: Reuses pre-import snapshots (`createSnapshot`), staging, and `rollbackOnError` (enabled by default). Write failures trigger reverse compensation and report `ok: false` (never reporting partial success as full success). **Does not guarantee** cross-filesystem atomic transactions or power-loss crash recovery.
 - **Residual risks (explicitly disclosed)**: A classic TOCTOU window remains between `lstat`/`realpath` checks and subsequent `open`/`write` calls; non-symlink platform reparse points (such as some cloud-storage placeholders) fall back to `realpath` boundary checks if not flagged by `lstat`.
 
+### 5.13 Forbidden `$DSH_HOME` claims (protocol v2)
+
+Plugin declarations (`dsh.dataDirs`) must not claim the host control plane, this plugin's own control plane, or noise entries under `$DSH_HOME`. Matching is segment-aware and case-insensitive (case-folding also folds `.`/`..` before comparison so Windows case-insensitive filesystems cannot bypass it). A hit drops the whole area with `reserved-dsh-path` — the same predicate is used by export, offline collection, import whitelisting, and offline validators:
+
+- **Host/control-plane files**: `settings.yaml`, `cordis.patch.yml`, `AGENTS.md`, `.credentials.yaml`;
+- **Host/control-plane directories**: `profiles`, `sessions`, `credentials`, `storages`, `attachments`, `skills`, `.agent-presets`;
+- **This plugin's control plane and reserved root**: `dsh-config-manager` (including its internal `snapshots` / `transactions` / `locks` / `safe-mode` / `recovery-history` / `migration-history` / `vault` / `sync` subdirectories), `sync`, `market`, `exports`, `plugin-data`;
+- **Structural noise**: `node_modules`, `.git`, `cache`, `logs`, `tmp`, `.tmp`.
+
+Rules:
+
+1. Prefixes match on full segment boundaries: `storages` and everything under it are forbidden, while `storages-extra` is not; the same applies to `profiles-notes`.
+2. Only plugin declarations are restricted: built-in sources (such as `dsh-storages` and ds-bot's `bot`) and the reserved root `plugin-data/<pkg>` may still claim their own paths. Other paths claimed by built-ins continue to be handled by built-in precedence shadowing (5.9).
+3. `osHome` declarations are subject to the same rule: when `$DSH_HOME` is nested inside the user home (the default `$DSH_HOME=~/.dsh`), declaring `.dsh/profiles` physically targets `$DSH_HOME/profiles`; runtime maps and rejects it, and offline collection/import whitelisting use the same rule.
+4. When `env` / `resolve` dynamically resolves to a forbidden path, the final `(root, relPath)` is checked again after position resolution; the area is dropped with a diagnostic, never written or bundled.
+5. Sensitive-file predicates (`.credentials.yaml` / `credentials*` / `secrets.*` / `.env*` / token shapes / private keys) and the `isReservedInternalRel` gate remain unchanged as independent defenses; forbidden claims do not replace them.
+6. Import side: `@$/...` bundle paths must match the target machine's local declaration or built-in whitelist by exact `(root, rel)`. Even a mis-declared forbidden path is filtered out before joining the whitelist; unknown/unauthorized paths are rejected item by item with zero bytes written.
+
 ## 6. Glossary
 
 | Term | Meaning |
 |---|---|
 | User home / home | Current user's home directory (`C:/Users/<you>` on Windows, `/Users/<you>` on macOS) |
-| DSH home | DSH's own data directory (`$DSH_HOME`); `@$/` is internal-only and forbidden in declarations |
+| DSH home | DSH's own data directory (`$DSH_HOME`); v2 declarations can use `root: "dshHome"` to address plugin directories inside it, while `path` still must not start with `@$/` (`@$/` is only bundle/internal identity encoding) |
 | Area | One element of `dataDirs`, describing one directory |
 | `id` | Stable area identifier used for selection anchoring across path relocations |
-| Root | Path base: user home (`osHome`), DSH home (`dshHome`), or `absolute` |
+| Root | Path base: user home (`osHome`), DSH home (`dshHome`, v2 declarations), or `absolute`; `@$` is the bundle/identity marker for `dshHome` |
 | Hard exclusion | Files matched by `exclude` never enter the bundle and cannot be restored by `include` |
 | Parent-child deduction | Subtrees owned by child areas are automatically carved out of their parent area |
 | `config` / `assets` / `cache` | The three `role` values controlling section routing and default inclusion |
@@ -563,14 +610,16 @@ Stable diagnostic codes: `unsupported-protocol-version`, `not-an-object`, `reser
 
 | Capability | Status | Notes & Limitations |
 |---|---|---|
-| Basic area declarations (`path` / `role` / `label` / `id` / `required`) | **Stable** | Safe relative paths inside user home only |
+| Basic area declarations (`path` / `role` / `label` / `id` / `required`, plus v2 `root`) | **Stable** | Safe relative paths inside the chosen root (`osHome` by default; v2 may choose `dshHome`) |
 | Unified `backup` default (`cache` → `skip`, others → `take`, explicit override) | **Stable** | `cache + take` routes to `pluginAssets` |
 | Parent-child ownership deduction (`children`) | **Stable** | Fixed v1 semantic (cannot be turned off); deducts `config`/`assets`/`cache`/`backup: "skip"`; up to 5 nesting levels with scan-time pruning |
 | Non-parent-child overlap protection (across all sections) | **Stable** | Covers identical paths, unlinked nesting, symlink realpath overlaps, and unverifiable errors; skips with `overlap.conflict` |
 | `include` / `exclude` (`*` and `**`) | **Stable** | Does not support `?`, `[...]`, `{a,b}`, or `!` |
 | `env` / `resolve` dynamic paths (inside home) | **Stable** | Invalid `env` emits `position.env-invalid` and skips; `resolve` reads 1 regular file ≤ 64 KiB, 1 top-level key |
 | Scan & restore link/junction protection + restore target-conflict blocking | **Stable** | Does not follow directory links/junctions; classic TOCTOU window remains |
-| Protocol versioning (`dsh.dataDirsVersion = 1`) & `DataDirDiagnostic` | **Stable** | Omitted defaults to `1`; unknown versions rejected |
+| Protocol versioning (`dsh.dataDirsVersion = 1 / 2`) & `DataDirDiagnostic` | **Stable** | Omitted defaults to `1`; 2 adds `root`; unknown versions rejected with `unsupported-protocol-version`; `root` in v1 warns and is ignored at runtime and reports `root-requires-v2` |
+| `root: "dshHome"` declarations (protocol v2) | **Stable** | Isomorphic with built-in `dshHome` areas: bundle ref `@$/...`, unit key `@$...`, restore against target `$DSH_HOME`; forbidden claims report `reserved-dsh-path` |
+| `env` / `resolve` containment classification (protocol v2) | **Stable** | Inside `$DSH_HOME` ⇒ `dshHome`; else inside user home ⇒ `osHome`; outside both ⇒ `absolute`; coinciding roots pick `dshHome`; v1 keeps the old rule |
 | Offline validation (Schema / `check-plugin-data-declaration.mjs` / `dcm doctor`) | **Stable** | Strictly validates declaration compliance; does not replace runtime FS safety |
 | `allowOutsideHome` outside-home absolute paths | **Stable** | Per-area confined absolute-path channel supports export, restore, snapshot, and rollback; refuses forbidden paths/symlink roots and cross-machine mismatches (safely skipped on older hosts) |
 | Restore rollback protection | **Limited** | Reuses pre-import snapshots and `rollbackOnError`; no cross-FS atomic transactions or crash recovery |
