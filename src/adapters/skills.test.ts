@@ -52,8 +52,9 @@ function skillsSection(files: FileEntry[]): FilesSection {
 
 /* ------------------------------------------------------------ 判据 */
 
-test('isMigratableSkillSource：只有 bundled 不可迁移；undefined（旧宿主）必须放行', () => {
+test('isMigratableSkillSource：bundled 与 user-agents 不可迁移；undefined（旧宿主）必须放行', () => {
   assert.equal(isMigratableSkillSource('bundled'), false);
+  assert.equal(isMigratableSkillSource('user-agents'), false, '~/.agents/skills 经服务兜底只会产出残缺 SKILL.md 且错写进 ~/.dsh/skills');
   assert.equal(isMigratableSkillSource(undefined), true, '旧宿主不报来源 —— 判成不可迁移会让技能分区恒空');
   assert.equal(isMigratableSkillSource('user-dsh'), true);
   assert.equal(isMigratableSkillSource('custom'), true);
@@ -62,7 +63,7 @@ test('isMigratableSkillSource：只有 bundled 不可迁移；undefined（旧宿
 
 /* ------------------------------------------------------ 导出侧（①） */
 
-test('导出：service 侧 bundled 技能不进备份，其它来源与磁盘技能照旧（issue #102）', async () => {
+test('导出：service 侧 bundled 与 user-agents 技能不进备份，其它来源与磁盘技能照旧（issue #102）', async () => {
   const ctx = makeContext('win32', HOME);
   await ctx.fs.writeFile('skills/disk-a/SKILL.md', bytes('---\nname: disk-a\ndescription: d\n---\n\nbody'));
 
@@ -70,13 +71,15 @@ test('导出：service 侧 bundled 技能不进备份，其它来源与磁盘技
     { name: 'disk-a', description: 'on disk source wins', source: 'user-dsh' },
     { name: 'legit-custom', description: 'custom dir skill', source: 'custom' },
     { name: 'diagnose-windows-sandbox-acl', description: 'bundled by a plugin', source: 'bundled' },
+    { name: 'shared-agent-skill', description: 'shared skill under ~/.agents/skills', source: 'user-agents' },
   ]);
 
   const exported = await new SkillsAdapter().export(ctx, { includeSecrets: false });
   const rels = exported.data.files.map((f) => f.relativePath).sort();
 
-  assert.deepEqual(rels, ['disk-a/SKILL.md', 'legit-custom/SKILL.md'], 'bundled 技能必须被排除，其余两路照旧');
+  assert.deepEqual(rels, ['disk-a/SKILL.md', 'legit-custom/SKILL.md'], 'bundled 与 user-agents 技能必须被排除，其余两路照旧');
   assert.ok(rels.every((r) => !r.startsWith('diagnose-windows-sandbox-acl')), 'bundled 技能不得写出任何影子文件');
+  assert.ok(rels.every((r) => !r.startsWith('shared-agent-skill')), 'user-agents 技能不得以残缺影子写进 skills 分区');
 });
 
 test('导出：service 不报 source（旧宿主形态）时照旧收录，不因判据丢技能', async () => {
