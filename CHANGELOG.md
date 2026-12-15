@@ -37,6 +37,9 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **修复同步推送连点时的误报提示**：推送确认按钮重复点击不再发出两次请求，页面只会提示「已有一轮 v2 同步正在跑」而不会同时先提示「已在后台开始执行」；已有同步轮次在跑时也不会再把本次任务留在队列里。
   **Fix misleading toasts on sync push double-click**: confirming a push twice no longer sends two requests, so the page no longer claims both "started in the background" and "a v2 sync is already running"; an already-running round also no longer leaves the new tasks queued.
 
+- **修复后台自动同步占用时手动合并/推送被立即拒绝**：手动点击「从远端合并到本机」或「推送到远端」时若后台自动同步轮次正在跑，会等它自然结束后继续执行本轮，不再立即提示「已有一轮 v2 同步正在跑」。
+  **Manual merge/push waits for a running background auto-sync round**: clicking merge or push while an automatic background sync round is running now waits for it to finish and then runs the requested round instead of immediately showing "a v2 sync is already running".
+
 ### 🔧 变更 · Changed
 
 - **同步页概览更快显示**：进入同步页时先显示上次的差异四格，随后自动重新校验并更新；重新校验完成前不会显示「已是最新」或待推徽章，刷新状态可见。
