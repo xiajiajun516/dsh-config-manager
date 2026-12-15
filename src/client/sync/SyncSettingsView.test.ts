@@ -154,7 +154,11 @@ test('t42: 组件按职责物理拆分成独立文件（各自导出 + 主文件
   //   · updateAutosyncOptions：一次 api.autosyncUpdate + 两处 patchChannelOf（就地回填 autosync/interval/realtime）；
   //   · 卡片新增 onUpdateOptions 接线与 import 两个类型（realtime / 分档 / 冲突策略都是通道级状态）。
   //   没有可再下沉的纯逻辑：判定与文案都在 ui 层（sync-settings-view.ts）与字典里，这里只是 state 通道。
-  assert.ok(viewLines <= 1600, '主文件行数必须保持在拆分后的量级（实际 ' + viewLines + ' 行）')
+  // 1600 → 1610（修复推送连点误报 / 手动合并与推送等待后台自动同步）：
+  //   · runPushPreview / runPush / runSyncSmart 各加一处 busy 重入守卫（控制器状态机入口，无法下沉到 ui 层）；
+  //   · 删除提前的 startedInBackground toast，净增约 7 行。
+  //   三处守卫都是装配层对在途状态的短路，没有可再下沉的纯逻辑，故按仓库惯例抬上限并记录理由。
+  assert.ok(viewLines <= 1610, '主文件行数必须保持在拆分后的量级（实际 ' + viewLines + ' 行）')
 })
 
 test('t42: 通道卡必须是渲染函数（内联组件 = 每次渲染新类型 → 子树重挂、Select 展开态清零）', () => {
