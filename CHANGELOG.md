@@ -32,6 +32,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+## [0.16.0] - 2026-12-15
+
+> **同步更稳更快，共享 Agents 目录可按需同步**：新增默认关闭的共享 Agents 目录分区；同步推送连点、升级迁移与冲突裁决的误报和失败得到修复，同步概览与推送拉取更快，页面底色与 DS Bot 设置页适配更统一。
+>
+> **Theme**: More reliable, faster sync plus an opt-in Shared Agents directory: sync no longer shows false double-click or migration/conflict alarms, the overview and pushes/pulls are faster, and pages share a unified background with better DS Bot settings fit.
+
 ### 🆕 新增 · Added
 
 - **共享 Agents 目录同步**：新增默认不勾选的「共享 Agents 目录」分区，勾选后可手动或自动同步系统主目录下的整个 `~/.agents` 目录（含 `skills/` 完整技能包、`AGENTS.md` 等共享文件，自动排除系统垃圾与敏感凭据文件）。（[#175](https://github.com/xiajiajun516/dsh-config-manager/pull/175)）
