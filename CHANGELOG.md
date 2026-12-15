@@ -32,6 +32,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+### 🐛 修复 · Fixed
+
+- **技能分区不再误捞 `~/.agents/skills`**：导出或同步「技能」分区时，不再把 `~/.agents/skills` 下的共享技能以残缺副本（丢失脚本与附属文件）错误写进 `~/.dsh/skills`。
+  **Stop shadowing `~/.agents/skills` in the Skills section**: Exporting or syncing the Skills section no longer copies shared skills from `~/.agents/skills` as incomplete shadow files (missing scripts and assets) into `~/.dsh/skills`.
+
 ## [0.15.0] - 2026-12-14
 
 > **同步迈入 2.0，恢复可反悔，数据与进度都说清楚**：Sync v2 成为日常同步与后台自动同步的默认通道，带来多版本时间线、对象级冲突裁决、大对象分块与 v1 → v2 自动迁移；恢复可一键反悔，插件数据可按自身声明精确勾选且记忆默认进包，DSH 0.3 适配与全站界面、进度条也一并落地。
