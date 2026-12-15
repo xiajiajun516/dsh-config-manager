@@ -267,6 +267,8 @@ export interface SyncV2RunHostPort {
   abort?(): void
   /** 当前是否有轮在跑（可选；有则 /run 在入队前短路，不留下「排了但本轮没跑」的残留）。 */
   isRunning?(): boolean
+  /** 等待在跑的轮次结束（可选；手动入口先等后台轮次跑完再开自己的轮，避免“假忙”）。 */
+  waitForIdle?(): Promise<void>
 }
 
 /**
@@ -866,6 +868,15 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
      */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/run', methods: ['POST'] }, async (req, res) => {
       const host = resolveSyncV2RunHost(env)
+      // 用户在后台自动同步轮次在跑时点「合并/推送」：先等那一轮自然结束（不抢锁、不丢用户点击），
+      // 再走自己的写入门与一轮执行；否则会立即返回 busy，界面看起来「没有任何 v2 在跑」。
+      if (host?.isRunning?.() === true && typeof host.waitForIdle === 'function') {
+        try {
+          await withTimeout(host.waitForIdle(), 120_000, 'sync-v2-run-wait-idle-timeout')
+        } catch {
+          // 等不到就让下面的 normal path 回 busy（绝不在这里伪造成功）。
+        }
+      }
       const state = await probeOrFail(res, env)
       if (state === undefined) return
 

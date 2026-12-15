@@ -61,6 +61,8 @@ export interface SyncV2RunHost {
   abort(): void
   /** 诊断用：当前是否有轮在跑。 */
   readonly isRunning: () => boolean
+  /** 等待当前在跑的轮次结束（没在跑立即返回）；供手动入口先让后台自动轮次跑完再启动。 */
+  waitForIdle(): Promise<void>
 }
 
 /** 入队至少要一个分区：缺省猜「全部」就是替用户决定动哪些分区。 */
@@ -83,6 +85,12 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
   let cachedFingerprint: string | undefined
   let running = false
   let activeController: AbortController | null = null
+  let idleWaiters: Array<() => void> = []
+  const notifyIdle = (): void => {
+    const waiters = idleWaiters
+    idleWaiters = []
+    for (const resolve of waiters) resolve()
+  }
 
   const computeFingerprint = async (): Promise<string | undefined> => {
     // 测试注入了自定义 runtimeFactory 时，沿用原先「成功即复用」语义，避免破坏纯桩测试。
@@ -151,6 +159,7 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
         }
         if (activeController === controller) activeController = null
         running = false
+        notifyIdle()
       }
     },
 
@@ -159,5 +168,11 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
     },
 
     isRunning: () => running,
+
+    async waitForIdle(): Promise<void> {
+      while (running) {
+        await new Promise<void>((resolve) => { idleWaiters.push(resolve) })
+      }
+    },
   }
 }
