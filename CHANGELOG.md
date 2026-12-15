@@ -34,52 +34,52 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
-- **共享 Agents 目录同步**：新增默认不勾选的「共享 Agents 目录」分区，勾选后可手动或自动同步系统主目录下的整个 `~/.agents` 目录（含 `skills/` 完整技能包、`AGENTS.md` 等共享文件，自动排除系统垃圾与敏感凭据文件）。
+- **共享 Agents 目录同步**：新增默认不勾选的「共享 Agents 目录」分区，勾选后可手动或自动同步系统主目录下的整个 `~/.agents` 目录（含 `skills/` 完整技能包、`AGENTS.md` 等共享文件，自动排除系统垃圾与敏感凭据文件）。（[#175](https://github.com/xiajiajun516/dsh-config-manager/pull/175)）
   **Shared Agents directory sync**: Added an opt-in "Shared Agents (~/.agents)" section (off by default; supports both manual and auto-sync once enabled) to sync your home `~/.agents` directory (including full skill bundles, `AGENTS.md`, and other shared files, excluding OS junk and sensitive credential files).
 
 ### 🐛 修复 · Fixed
 
-- **修复同步推送连点时的误报提示**：推送确认按钮重复点击不再发出两次请求，页面只会提示「已有一轮 v2 同步正在跑」而不会同时先提示「已在后台开始执行」；已有同步轮次在跑时也不会再把本次任务留在队列里。
+- **修复同步推送连点时的误报提示**：推送确认按钮重复点击不再发出两次请求，页面只会提示「已有一轮 v2 同步正在跑」而不会同时先提示「已在后台开始执行」；已有同步轮次在跑时也不会再把本次任务留在队列里。（[#202](https://github.com/xiajiajun516/dsh-config-manager/pull/202)）
   **Fix misleading toasts on sync push double-click**: confirming a push twice no longer sends two requests, so the page no longer claims both "started in the background" and "a v2 sync is already running"; an already-running round also no longer leaves the new tasks queued.
 
-- **修复后台自动同步占用时手动合并/推送被立即拒绝**：手动点击「从远端合并到本机」或「推送到远端」时若后台自动同步轮次正在跑，会等它自然结束后继续执行本轮，不再立即提示「已有一轮 v2 同步正在跑」。
+- **修复后台自动同步占用时手动合并/推送被立即拒绝**：手动点击「从远端合并到本机」或「推送到远端」时若后台自动同步轮次正在跑，会等它自然结束后继续执行本轮，不再立即提示「已有一轮 v2 同步正在跑」。（[#202](https://github.com/xiajiajun516/dsh-config-manager/pull/202)）
   **Manual merge/push waits for a running background auto-sync round**: clicking merge or push while an automatic background sync round is running now waits for it to finish and then runs the requested round instead of immediately showing "a v2 sync is already running".
 
 ### 🔧 变更 · Changed
 
-- **同步页概览更快显示**：进入同步页时先显示上次的差异四格，随后自动重新校验并更新；重新校验完成前不会显示「已是最新」或待推徽章，刷新状态可见。
+- **同步页概览更快显示**：进入同步页时先显示上次的差异四格，随后自动重新校验并更新；重新校验完成前不会显示「已是最新」或待推徽章，刷新状态可见。（[#200](https://github.com/xiajiajun516/dsh-config-manager/pull/200)）
   **Faster sync overview**: entering the Sync page now shows the previous diff tiles immediately and revalidates in the background; until revalidation finishes it does not claim "up to date" or pending counts, and refresh state stays visible.
 
-- **Sync v2 推送与拉取提速**：减少任务队列的重复日志回放与日志膨胀开销，多分区同步不再被队列写放大拖慢。
+- **Sync v2 推送与拉取提速**：减少任务队列的重复日志回放与日志膨胀开销，多分区同步不再被队列写放大拖慢。（[#200](https://github.com/xiajiajun516/dsh-config-manager/pull/200)）
   **Faster Sync v2 pushes and pulls**: reduced repeated journal replay and journal growth in the task queue so multi-section syncs are no longer slowed by queue write amplification.
 
-- **页面底色**：彻底移除所有页面中的 #2c2c2e 灰色背景，页面与卡片统一使用宿主页面底色、只靠描边区分层次。
+- **页面底色**：彻底移除所有页面中的 #2c2c2e 灰色背景，页面与卡片统一使用宿主页面底色、只靠描边区分层次。（[#201](https://github.com/xiajiajun516/dsh-config-manager/pull/201)）
   **Page backgrounds**: Removed the #2c2c2e gray background from every page; pages and cards now share the host base background and rely on borders for separation.
-- **DS Bot 设置页兼容**：在 DS Bot 的设置页中，插件页面按面板高度自适应，最近活动等列表可独立滚动，底部状态栏固定可见。
+- **DS Bot 设置页兼容**：在 DS Bot 的设置页中，插件页面按面板高度自适应，最近活动等列表可独立滚动，底部状态栏固定可见。（[#201](https://github.com/xiajiajun516/dsh-config-manager/pull/201)）
   **DS Bot settings compatibility**: In DS Bot's settings page, the plugin now fits the panel height, list scrolling stays inside the activity table, and the status bar stays visible at the bottom.
 - **导出页插件计数说明改为悬浮提示**：导出页「本次将导出」里插件分区的口径说明不再占一行正文，改为把鼠标悬浮在插件行上查看 title。
   **Export plugin-count note moved to a hover title**: the note explaining why the backups plugin count excludes the backup plugin itself no longer takes up a visible line on the export page; hover the plugins row to see it as a title tooltip.
 
 ### 🐛 修复 · Fixed
 
-- **同步升级不再卡在「target-conflict」**：旧的升级交接文件在同步数据变化后会自动更新；需要人工处理时，同步页会给出明确的「归档并重置升级产物」入口，不再每次进入页面都弹出机器码提示。
+- **同步升级不再卡在「target-conflict」**：旧的升级交接文件在同步数据变化后会自动更新；需要人工处理时，同步页会给出明确的「归档并重置升级产物」入口，不再每次进入页面都弹出机器码提示。（[#199](https://github.com/xiajiajun516/dsh-config-manager/pull/199)）
   **Sync upgrade no longer gets stuck on "target-conflict"**: an old upgrade handoff file now refreshes automatically when sync data changes, and when manual action is needed the Sync page offers a clear "Archive and reset upgrade artifacts" action instead of showing a raw machine code on every visit.
-- **同步页不再误报「待裁决」与「同步中」**：非 Gist 通道不再显示旧版遗留的待裁决分区；查看历史版本、快照等只读操作占用工作副本时，也不会再把按钮置成「同步中…（等占用结束）」。
+- **同步页不再误报「待裁决」与「同步中」**：非 Gist 通道不再显示旧版遗留的待裁决分区；查看历史版本、快照等只读操作占用工作副本时，也不会再把按钮置成「同步中…（等占用结束）」。（[#199](https://github.com/xiajiajun516/dsh-config-manager/pull/199)）
   **The Sync page no longer falsely reports "awaiting decision" or "syncing"**: channels that no longer use the legacy sync engine stop showing its leftover pending sections, and read-only work such as loading versions or snapshots no longer disables the buttons as "Syncing… (waiting for lock)".
 
-- **技能分区不再误捞 `~/.agents/skills`**：导出或同步「技能」分区时，不再把 `~/.agents/skills` 下的共享技能以残缺副本（丢失脚本与附属文件）错误写进 `~/.dsh/skills`。
+- **技能分区不再误捞 `~/.agents/skills`**：导出或同步「技能」分区时，不再把 `~/.agents/skills` 下的共享技能以残缺副本（丢失脚本与附属文件）错误写进 `~/.dsh/skills`。（[#197](https://github.com/xiajiajun516/dsh-config-manager/pull/197)）
   **Stop shadowing `~/.agents/skills` in the Skills section**: Exporting or syncing the Skills section no longer copies shared skills from `~/.agents/skills` as incomplete shadow files (missing scripts and assets) into `~/.dsh/skills`.
 
-- **未裁决冲突的「采用远端」恢复可用**：本机同步目录里存在旧版备份快照时，不再把可用的远端版本误判为无法读取，冲突面板点「采用远端」现在能正常应用。
+- **未裁决冲突的「采用远端」恢复可用**：本机同步目录里存在旧版备份快照时，不再把可用的远端版本误判为无法读取，冲突面板点「采用远端」现在能正常应用。（[#198](https://github.com/xiajiajun516/dsh-config-manager/pull/198)）
   **Conflict resolution "Use remote" works again**: when legacy backup snapshots sit alongside sync snapshots on the machine, an available remote version is no longer misreported as unreadable and "Use remote" now applies successfully.
 
-- **JSON 分区的「删除本机」改为结构化清空**：设置、界面偏好、模型提供方、提示词、MCP、工作区与插件等以 JSON 保存的分区，在冲突裁决中选择「删除本机」时会按各自分区语义清空本机数据（插件分区会卸载本机已装插件），不再因不支持按原始文件删除而失败。
+- **JSON 分区的「删除本机」改为结构化清空**：设置、界面偏好、模型提供方、提示词、MCP、工作区与插件等以 JSON 保存的分区，在冲突裁决中选择「删除本机」时会按各自分区语义清空本机数据（插件分区会卸载本机已装插件），不再因不支持按原始文件删除而失败。（[#198](https://github.com/xiajiajun516/dsh-config-manager/pull/198)）
   **"Delete local" now clears JSON sections structurally**: conflict resolution's "Delete local" on JSON-backed sections such as settings, UI preferences, providers, prompts, MCP, workspaces and plugins now clears the local data through each section's own semantics (plugins uninstall locally installed plugins) instead of failing because no raw file can be deleted.
 
-- **同步错误提示说清具体原因**：未裁决冲突裁决失败、同步页读不出数据或同步操作未能执行时，提示会显示具体是写入失败、版本内容读不出、冲突状态已变化还是权限/超时等原因，而不再只剩一个笼统的失败码；冲突列表读取失败也不再静默忽略。
+- **同步错误提示说清具体原因**：未裁决冲突裁决失败、同步页读不出数据或同步操作未能执行时，提示会显示具体是写入失败、版本内容读不出、冲突状态已变化还是权限/超时等原因，而不再只剩一个笼统的失败码；冲突列表读取失败也不再静默忽略。（[#198](https://github.com/xiajiajun516/dsh-config-manager/pull/198)）
   **Clearer sync error messages**: when a conflict resolution fails, sync data cannot be read, or a sync operation does not run, the message now names the concrete cause (write failed, version content unreadable, conflict state changed, permission or timeout, and so on) instead of only a generic failure code, and a failed conflict list read is no longer silently ignored.
 
-- **导入、市场与恢复等非同步页面的错误提示按界面语言给出可读说明**：上传、下载、备份导入、市场刷新与下载、我的配置上传、外部来源导入、恢复与会话修复、档案与快照操作、覆盖面体检和迁移咨询失败时，宿主不再返回写死的英文技术句子或裸机器码；恢复前副本导出也返回可读原因并保留稳定错误码。
+- **导入、市场与恢复等非同步页面的错误提示按界面语言给出可读说明**：上传、下载、备份导入、市场刷新与下载、我的配置上传、外部来源导入、恢复与会话修复、档案与快照操作、覆盖面体检和迁移咨询失败时，宿主不再返回写死的英文技术句子或裸机器码；恢复前副本导出也返回可读原因并保留稳定错误码。（[#198](https://github.com/xiajiajun516/dsh-config-manager/pull/198)）
   **Readable, localized errors on import, market, and recovery pages**: when uploads, downloads, backup imports, market refresh/download, My Configs uploads, foreign-source imports, recovery and session repair, profile or snapshot operations, coverage audits, or migration consultations fail, the host now returns a localized explanation instead of hardcoded English technical text or a bare machine code; pre-restore copy export also returns a readable reason while keeping its stable error code.
 
 ## [0.15.0] - 2026-12-14
