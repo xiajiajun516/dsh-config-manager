@@ -8,10 +8,10 @@ import { zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { engineMsg } from './messages.ts';
 import type {
-  ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
+  ApplyResult, ClearLocalResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, PlanItem, ValidationResult,
 } from '../core/types.ts';
-import { collectNamespaceRecords, isUiNamespace, planNamespaceItems, applyNamespaceItem, resolveNamespaces, type NamespaceProvider } from './settings.ts';
+import { collectNamespaceRecords, isUiNamespace, planNamespaceItems, applyNamespaceItem, resetNamespaceValues, resolveNamespaces, type NamespaceProvider } from './settings.ts';
 export { KNOWN_UI_NAMESPACE_PREFIXES, isUiNamespace } from './settings.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
@@ -85,6 +85,16 @@ export class UiAdapter implements ConfigAdapter<UiSection> {
 
   async applyItem(item: PlanItem, ctx: ImportContext): Promise<ApplyResult> {
     return applyNamespaceItem(item, 'ui', ctx);
+  }
+
+  /** 结构化清空本机 UI 偏好：把导出到的每个 UI namespace 重置为默认值（base）。 */
+  async clearLocal(ctx: HostContext): Promise<ClearLocalResult> {
+    const exported = await this.export(ctx, { includeSecrets: false });
+    if (exported.warnings.length > 0) {
+      throw new Error(`ui: cannot clear local section safely: ${exported.warnings.join('; ')}`);
+    }
+    const cleared = await resetNamespaceValues(ctx, Object.keys(exported.data.namespaces ?? {}));
+    return { cleared };
   }
 
   async validate(data: UiSection, msg: MsgFunc = zhMsg): Promise<ValidationResult> {

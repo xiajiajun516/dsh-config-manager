@@ -29,6 +29,7 @@
 import type { IncomingMessage } from 'node:http'
 
 import { endpoint, queryParam, readJsonBody, writeJson, writeJsonError } from './kit.ts'
+import { engineMsg } from './messages.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { withTimeout } from './route-support.ts'
@@ -279,7 +280,7 @@ export async function runCoverageAuditRoute(
   // 出门前过一遍唯一那份契约解析器：引擎给了不合规的报告就当场红灯，绝不把坏形状发给客户端。
   const parsed = parseAuditReport(JSON.stringify(page))
   if (!parsed.ok) {
-    return { status: 500, body: { error: 'coverage audit report failed contract check', code: 'audit-invalid' } }
+    return { status: 500, body: { error: engineMsg('route.audit.reportContractFailed'), code: 'audit-invalid' } }
   }
   return { status: 200, body: { ok: true, report: parsed.report } }
 }
@@ -336,16 +337,16 @@ export function auditRoutes(env: RoutesEnv): WebRoute[] {
       if (req.method === 'POST') {
         // 先看声明的体积：64 MiB 以上直接拒（不把「太大」在 4 MiB 的通用闸门上误报成「非法 JSON」）。
         if (declaredBodyBytes(req) > AUDIT_MAX_BODY_BYTES) {
-          writeJsonError(res, 413, 'coverage audit request too large', 'audit-too-large')
+          writeJsonError(res, 413, engineMsg('route.audit.requestTooLarge'), 'audit-too-large')
           return
         }
         const body = await readJsonBody(req, AUDIT_MAX_BODY_BYTES)
         if (body === undefined) {
-          writeJsonError(res, 400, 'invalid JSON body', 'invalid-body')
+          writeJsonError(res, 400, engineMsg('route.error.invalidJsonBody'), 'invalid-body')
           return
         }
         if (body['mode'] === 'compare') {
-          writeJsonError(res, 501, 'coverage audit compare is not implemented', 'audit-compare-unimplemented')
+          writeJsonError(res, 501, engineMsg('route.audit.compareUnimplemented'), 'audit-compare-unimplemented')
           return
         }
         await respond(res, deps, {

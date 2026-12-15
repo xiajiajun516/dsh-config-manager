@@ -27,7 +27,7 @@ import { findPatchKeyHazards } from '../utils/patch-yaml.ts';
 import { patchKeyHazardMessage } from './patch-key-guard.ts';
 import { PLUGIN_PATCH_REF_PREFIX, PLUGIN_PROFILE_MANIFEST_REF } from '../core/backup.ts';
 import { writeImportFile } from './file-collection.ts';
-import { readEffectivePatchLines, resolveWriteLayer, USER_PATCH_FILE } from '../core/patch-layers.ts';
+import { patchLayerRels, readEffectivePatchLines, resolveWriteLayer, USER_PATCH_FILE } from '../core/patch-layers.ts';
 import { providedByOtherLayers, readPatchChainIndex } from '../core/patch-chain.ts';
 import { applyPatchSecretGuard } from '../core/patch-secret-guard.ts';
 import { stripMcpEntries } from './mcp.ts';
@@ -36,8 +36,8 @@ import {
 } from './pnpm-workspace.ts';
 import type { LocalPluginTarball, PatchLine, PluginEntry, PluginsSection, PnpmPatchFile } from '../schema/types.ts';
 import type {
-  ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
-  ImportContext, PlanItem, PluginAreaRef, SectionPreview, SensitiveHit, ValidationResult,
+  ApplyResult, ClearLocalResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
+  ImportContext, PatchChange, PlanItem, PluginAreaRef, SectionPreview, SensitiveHit, ValidationResult,
 } from '../core/types.ts';
 import { areasForSection, resolveAreaLabel } from '../core/plugin-data-registry.ts';
 import type { PluginDataArea, PluginDataSource } from '../core/plugin-data-registry.ts';
@@ -1310,6 +1310,59 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
         : { ok: true, needsRestart: true, message };
     }
     return { ok: true, needsRestart: true, message: msg('adapter.patchWritten', { ref }) };
+  }
+
+  /**
+   * 结构化清空本机 plugins（破坏性最强的一类「删除本机」）：
+   * ① 经插件门面卸载本机全部已装插件（自身除外；不打包本地源）；单个失败会继续尝试其余项，
+   *    最终若仍有失败则抛错并如实点名（预恢复安全副本保留）；
+   * ② 跨 home / profile 两层移除所有属于本分区（非纯 MCP）的 patch 行；
+   * ③ 删除本 profile 的 pnpm-workspace.yaml 与本分区导出过的 patches 文件。
+   */
+  async clearLocal(ctx: HostContext): Promise<ClearLocalResult> {
+    const exported = await this.collect(ctx, { includeSecrets: false }, false);
+    const failures: string[] = [];
+    let cleared = 0;
+    const installed = await ctx.plugins.listInstalled();
+    for (const plugin of installed) {
+      if (this.selfName !== '' && plugin.name === this.selfName) continue;
+      try {
+        await ctx.plugins.uninstall(plugin.name);
+        cleared += 1;
+      } catch (error) {
+        failures.push(`${plugin.name}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (failures.length > 0) {
+      // 卸载已经有失败 → 先停：不再继续抹 patch 行 / pnpm-workspace，免得「插件还在、配置先没了」。
+      throw new Error(`plugins: local clear incomplete; plugin uninstall failed: ${failures.join('; ')}`);
+    }
+    for (const file of patchLayerRels(ctx.profile)) {
+      const rows = await ctx.patchFile.readPatchLines(file);
+      const changes: PatchChange[] = [];
+      for (const row of rows) {
+        // 纯 MCP 行属于 mcp 分区；其余（含混合 insert 块里仍留非 MCP 条目的行）都是本分区 PatchLine
+        if (stripMcpEntries(row.raw) === undefined) continue;
+        changes.push({ lineId: row.lineId, raw: row.raw, action: 'remove' });
+        cleared += 1;
+      }
+      if (changes.length > 0) await ctx.patchFile.applyPatchChanges(file, changes);
+    }
+    const workspaceRel = PNPM_WORKSPACE_REL(ctx.profile);
+    if (await ctx.fs.exists(workspaceRel)) {
+      await ctx.fs.remove(workspaceRel);
+      cleared += 1;
+    }
+    for (const pf of exported.data.patchFiles ?? []) {
+      const rel = normalizePath(pf.relativePath);
+      if (rel === '' || !isPathSafe(rel)) continue;
+      const target = `${PNPM_PROFILE_DIR(ctx.profile)}/${rel}`;
+      if (await ctx.fs.exists(target)) {
+        await ctx.fs.remove(target);
+        cleared += 1;
+      }
+    }
+    return { cleared, needsRestart: cleared > 0 };
   }
 
   async validate(data: PluginsSection, msg: MsgFunc = zhMsg): Promise<ValidationResult> {

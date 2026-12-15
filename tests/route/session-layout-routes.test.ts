@@ -348,7 +348,7 @@ test('E1 ⑧ 既有字节级路由未被牵连：/sessions 仍是 GET 只读，/
       repairRes.res,
     );
     assert.equal(repairRes.status(), 400);
-    assert.equal(repairRes.json()['error'], 'unitId required');
+    assert.match(String(repairRes.json()['error']), /unitId/, '缺少 unitId 必须给出具体字段');
 
     const wrongMethod = fakeResponse();
     await route.handler(fakeRequest({ method: 'GET', url: BASE + '/sessions/layout' }), wrongMethod.res);

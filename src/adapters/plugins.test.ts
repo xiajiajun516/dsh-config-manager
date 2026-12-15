@@ -1561,3 +1561,37 @@ test('B-01 kept（密钥字段保留本机明文）⇒ ok:true 且 warning:true�
   assert.match(String(applied.message), /保留本机原有内容/, `必须报出保留事实: ${applied.message}`)
   assert.ok(!String(applied.message).includes(localSecret), '告警不得带本机密钥值')
 })
+
+test('clearLocal：plugins 卸载已装插件（自身除外）、移除非 MCP patch 行与 pnpm-workspace，保留 MCP 行', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice', 'web');
+  ctx.plugins.installed.set('alpha', { name: 'alpha', version: '1.0.0', enabled: true });
+  ctx.plugins.installed.set('dsh-config-manager', { name: 'dsh-config-manager', version: '0.15.0', enabled: true });
+  ctx.patchFile.lines.set('plugin-line', {
+    lineId: 'plugin-line',
+    raw: { id: 'plugin-line', name: '@deepseek-ai/dsh-web', config: { a: 1 } },
+  });
+  ctx.patchFile.lines.set('mcp-line', {
+    lineId: 'mcp-line',
+    raw: { id: 'mcp-line', name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'fs', command: 'npx', transport: 'stdio' } },
+  });
+  await ctx.fs.writeFile('profiles/web/pnpm-workspace.yaml', new TextEncoder().encode('allowBuilds:\n  x: true\n'));
+
+  const res = await new PluginsAdapter().clearLocal!(ctx);
+  assert.equal(res.needsRestart, true);
+  assert.equal(ctx.plugins.installed.has('alpha'), false);
+  assert.equal(ctx.plugins.installed.has('dsh-config-manager'), true, '插件自身不得被卸载');
+  assert.equal(ctx.patchFile.lines.has('plugin-line'), false);
+  assert.equal(ctx.patchFile.lines.has('mcp-line'), true, '纯 MCP 行归 mcp 分区，不得被本分区删掉');
+  assert.equal(await ctx.fs.exists('profiles/web/pnpm-workspace.yaml'), false);
+
+  // 卸载失败必须先停：不能「插件还在、patch 配置先被抹掉」
+  const failing = makeContext('win32', 'C:\\Users\\alice', 'web');
+  failing.plugins.installed.set('alpha', { name: 'alpha', version: '1.0.0', enabled: true });
+  failing.plugins.failUninstall = true;
+  failing.patchFile.lines.set('keep-line', {
+    lineId: 'keep-line',
+    raw: { id: 'keep-line', name: '@deepseek-ai/dsh-web', config: { a: 1 } },
+  });
+  await assert.rejects(() => new PluginsAdapter().clearLocal!(failing), /plugin uninstall failed/);
+  assert.equal(failing.patchFile.lines.has('keep-line'), true);
+})

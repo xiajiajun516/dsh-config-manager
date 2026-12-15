@@ -40,6 +40,7 @@ import { redact } from '../security/redaction.ts'
 import { trackOperation, updateCurrentOperation } from '../core/run-registry.ts'
 import type { Platform } from '../schema/types.ts'
 import { endpoint, requireJsonObject, writeJson } from './kit.ts'
+import { engineMsg } from './messages.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import {
@@ -103,7 +104,7 @@ export function foreignRoutes(env: RoutesEnv): WebRoute[] {
       const body = await requireJsonObject(req)
       const sourceId = typeof body?.['source'] === 'string' ? body['source'] : ''
       if (sourceId === '') {
-        writeJson(res, 400, { error: 'source is required', code: FOREIGN_IMPORT_MISSING_SOURCE_CODE })
+        writeJson(res, 400, { error: engineMsg('route.foreign.sourceRequired'), code: FOREIGN_IMPORT_MISSING_SOURCE_CODE })
         return
       }
       /**
@@ -165,7 +166,7 @@ export function foreignRoutes(env: RoutesEnv): WebRoute[] {
         // 空结果**绝不静默成功**：自检能过，但用户拿到的是一个什么都没有的包（与 CLI 同口径）。
         if (result.sections.length === 0) {
           writeJson(res, 400, {
-            error: 'nothing to import: the source has no convertible configuration on this machine',
+            error: engineMsg('route.foreign.nothingToImport'),
             code: FOREIGN_IMPORT_EMPTY_CODE,
             skipped: result.skipped,
           })
@@ -200,7 +201,7 @@ export function foreignRoutes(env: RoutesEnv): WebRoute[] {
          */
         if (!isInsideStaging(outPath, roots)) {
           await fs.rm(outPath, { force: true }).catch(() => undefined)
-          writeJson(res, 500, { error: 'bundle path escaped the controlled staging area' })
+          writeJson(res, 500, { error: engineMsg('route.error.bundleEscapedStaging') })
           return
         }
 

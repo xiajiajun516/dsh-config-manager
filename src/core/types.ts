@@ -1029,6 +1029,18 @@ export interface ApplyResult {
   category?: string;
 }
 
+/**
+ * `ConfigAdapter.clearLocal()` 的结果（未裁决冲突「删除本机」的 JSON 分区路径）。
+ *
+ * `cleared` = 实际被清掉的本机条目/行数；`needsRestart` 透传宿主要求（如卸载插件、改 patch）；
+ * `warnings` 只放非致命说明（不改变「已清空」这一结论，调用方不得据此把失败说成成功）。
+ */
+export interface ClearLocalResult {
+  cleared: number;
+  needsRestart?: boolean;
+  warnings?: string[];
+}
+
 /* ---------------- 三段式输入输出 ---------------- */
 
 /* ---------------- P3：会话逐条比对（导入前体检） ---------------- */
@@ -1732,6 +1744,15 @@ export interface ConfigAdapter<TSection = unknown> {
 
   /** 执行单个计划项（Importer 引擎按阶段调度） */
   applyItem(item: PlanItem, ctx: ImportContext): Promise<ApplyResult>;
+
+  /**
+   * 可选：**结构化清空本机该分区的可同步数据**（「未裁决冲突 → 删除本机」的 JSON 分区路径）。
+   *
+   * 与文件类分区删文件不同：JSON 分区的本机对象来自宿主门面（settings/patch/workspace/插件），
+   * 没有原始文件可删。实现方必须经各自门面把「本分区导出的那些数据」重置为空/默认值，
+   * 绝不直接改宿主状态文件。未实现 = 该分区不支持删除本机（调用方如实报错，不静默成功）。
+   */
+  clearLocal?(ctx: HostContext): Promise<ClearLocalResult>;
 
   /** 结构校验 */
   validate(data: TSection, msg?: MsgFunc): Promise<ValidationResult>;

@@ -6,6 +6,7 @@
  */
 
 import { endpoint, requireJsonObject, readJsonBody, writeJson } from './kit.ts'
+import { engineMsg } from './messages.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { isControlledPath, isGitHubAuthMissing, parseMeForm } from './route-support.ts'
@@ -55,12 +56,12 @@ export function meRoutes(env: RoutesEnv): WebRoute[] {
       const body = await requireJsonObject(req)
       const zipPath = typeof body['zipPath'] === 'string' ? body['zipPath'] : ''
       if (zipPath === '' || !isControlledPath(zipPath, roots)) {
-        writeJson(res, 400, { error: 'zipPath is required and must reference a staged upload' })
+        writeJson(res, 400, { error: engineMsg('route.error.stagedUploadPathRequired') })
         return
       }
       const form = parseMeForm(body['form'])
       if (form === null) {
-        writeJson(res, 400, { error: 'form is required and name must be a non-empty string' })
+        writeJson(res, 400, { error: engineMsg('route.error.formRequired') })
         return
       }
       try {
@@ -90,12 +91,12 @@ export function meRoutes(env: RoutesEnv): WebRoute[] {
       const body = await requireJsonObject(req)
       const zipPath = typeof body['zipPath'] === 'string' ? body['zipPath'] : ''
       if (zipPath === '' || !isControlledPath(zipPath, roots)) {
-        writeJson(res, 400, { error: 'zipPath is required and must reference a staged upload' })
+        writeJson(res, 400, { error: engineMsg('route.error.stagedUploadPathRequired') })
         return
       }
       const form = parseMeForm(body['form'])
       if (form === null) {
-        writeJson(res, 400, { error: 'form is required and name must be a non-empty string' })
+        writeJson(res, 400, { error: engineMsg('route.error.formRequired') })
         return
       }
       try {
@@ -113,7 +114,7 @@ export function meRoutes(env: RoutesEnv): WebRoute[] {
       const body = await readJsonBody(req)
       const itemId = typeof body?.['itemId'] === 'string' ? body['itemId'] : ''
       if (itemId === '') {
-        writeJson(res, 400, { error: 'itemId is required' })
+        writeJson(res, 400, { error: engineMsg('route.error.itemIdRequired') })
         return
       }
       try {
@@ -130,7 +131,7 @@ export function meRoutes(env: RoutesEnv): WebRoute[] {
       const body = await readJsonBody(req)
       const itemId = typeof body?.['itemId'] === 'string' ? body['itemId'] : ''
       if (itemId === '') {
-        writeJson(res, 400, { error: 'itemId is required' })
+        writeJson(res, 400, { error: engineMsg('route.error.itemIdRequired') })
         return
       }
       try {
@@ -150,7 +151,7 @@ export function meRoutes(env: RoutesEnv): WebRoute[] {
       const body = await readJsonBody(req)
       const itemId = typeof body?.['itemId'] === 'string' ? body['itemId'] : ''
       if (itemId === '') {
-        writeJson(res, 400, { error: 'itemId is required' })
+        writeJson(res, 400, { error: engineMsg('route.error.itemIdRequired') })
         return
       }
       try {

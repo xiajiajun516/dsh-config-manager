@@ -11,7 +11,7 @@ import { msgOf, zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import type { NamespaceRecord, SettingsSection } from '../schema/types.ts';
 import type {
-  ApplyResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
+  ApplyResult, ClearLocalResult, ConfigAdapter, ExportOptions, ExportSection, ExportUnit, HostContext,
   ImportContext, NamespaceInfo, PlanItem, ValidationResult,
 } from '../core/types.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
@@ -101,6 +101,24 @@ export async function collectNamespaceRecords(
     }
   }
   return namespaces;
+}
+
+/**
+ * 结构化清空：把若干 namespace 的当前值重置为 schema `base`（默认值）。
+ *
+ * `describe` 拿当前 revision 作乐观锁；已经等于 base 的跳过（不制造无谓写入与假清空计数）。
+ * 调用方（settings / ui / providers 的 `clearLocal`）负责先证明「导出的数据 = 本机当前这一版」。
+ */
+export async function resetNamespaceValues(ctx: HostContext, names: readonly string[]): Promise<number> {
+  let cleared = 0;
+  for (const name of new Set(names)) {
+    const current = await ctx.settings.describe(name, { redactSecrets: true });
+    const base = current.base ?? {};
+    if (isDeepStrictEqual(current.value, base)) continue;
+    await ctx.settings.replace(name, base, current.revision);
+    cleared += 1;
+  }
+  return cleared;
 }
 
 /** 值是否“空”（目标已注册但从未配置 → 视为待初始化，Create 而非 Conflict） */
@@ -228,6 +246,20 @@ export class SettingsAdapter implements ConfigAdapter<SettingsSection> {
 
   async applyItem(item: PlanItem, ctx: ImportContext): Promise<ApplyResult> {
     return applyNamespaceItem(item, 'settings', ctx);
+  }
+
+  /**
+   * 结构化清空本机 settings：把导出到的每个非 UI namespace 重置为默认值（base）。
+   * 导出有告警（有 namespace 读不到）时拒绝——读不到的 namespace 可能还有本机数据，
+   * 此时报成功等于谎称「已清空」。
+   */
+  async clearLocal(ctx: HostContext): Promise<ClearLocalResult> {
+    const exported = await this.export(ctx, { includeSecrets: false });
+    if (exported.warnings.length > 0) {
+      throw new Error(`settings: cannot clear local section safely: ${exported.warnings.join('; ')}`);
+    }
+    const cleared = await resetNamespaceValues(ctx, Object.keys(exported.data.namespaces ?? {}));
+    return { cleared };
   }
 
   async validate(data: SettingsSection, msg: MsgFunc = zhMsg): Promise<ValidationResult> {

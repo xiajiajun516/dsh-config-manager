@@ -67,6 +67,7 @@ export type SyncV2SourceErrorCode =
   | 'object-bytes-undetermined'
   | 'object-bytes-unusable'
   | 'version-record-invalid'
+  | 'version-undetermined'
   | 'version-precondition-failed'
   | 'version-restore-unavailable'
   | 'undo-ledger-invalid';

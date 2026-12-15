@@ -68,6 +68,18 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **技能分区不再误捞 `~/.agents/skills`**：导出或同步「技能」分区时，不再把 `~/.agents/skills` 下的共享技能以残缺副本（丢失脚本与附属文件）错误写进 `~/.dsh/skills`。
   **Stop shadowing `~/.agents/skills` in the Skills section**: Exporting or syncing the Skills section no longer copies shared skills from `~/.agents/skills` as incomplete shadow files (missing scripts and assets) into `~/.dsh/skills`.
 
+- **未裁决冲突的「采用远端」恢复可用**：本机同步目录里存在旧版备份快照时，不再把可用的远端版本误判为无法读取，冲突面板点「采用远端」现在能正常应用。
+  **Conflict resolution "Use remote" works again**: when legacy backup snapshots sit alongside sync snapshots on the machine, an available remote version is no longer misreported as unreadable and "Use remote" now applies successfully.
+
+- **JSON 分区的「删除本机」改为结构化清空**：设置、界面偏好、模型提供方、提示词、MCP、工作区与插件等以 JSON 保存的分区，在冲突裁决中选择「删除本机」时会按各自分区语义清空本机数据（插件分区会卸载本机已装插件），不再因不支持按原始文件删除而失败。
+  **"Delete local" now clears JSON sections structurally**: conflict resolution's "Delete local" on JSON-backed sections such as settings, UI preferences, providers, prompts, MCP, workspaces and plugins now clears the local data through each section's own semantics (plugins uninstall locally installed plugins) instead of failing because no raw file can be deleted.
+
+- **同步错误提示说清具体原因**：未裁决冲突裁决失败、同步页读不出数据或同步操作未能执行时，提示会显示具体是写入失败、版本内容读不出、冲突状态已变化还是权限/超时等原因，而不再只剩一个笼统的失败码；冲突列表读取失败也不再静默忽略。
+  **Clearer sync error messages**: when a conflict resolution fails, sync data cannot be read, or a sync operation does not run, the message now names the concrete cause (write failed, version content unreadable, conflict state changed, permission or timeout, and so on) instead of only a generic failure code, and a failed conflict list read is no longer silently ignored.
+
+- **导入、市场与恢复等非同步页面的错误提示按界面语言给出可读说明**：上传、下载、备份导入、市场刷新与下载、我的配置上传、外部来源导入、恢复与会话修复、档案与快照操作、覆盖面体检和迁移咨询失败时，宿主不再返回写死的英文技术句子或裸机器码；恢复前副本导出也返回可读原因并保留稳定错误码。
+  **Readable, localized errors on import, market, and recovery pages**: when uploads, downloads, backup imports, market refresh/download, My Configs uploads, foreign-source imports, recovery and session repair, profile or snapshot operations, coverage audits, or migration consultations fail, the host now returns a localized explanation instead of hardcoded English technical text or a bare machine code; pre-restore copy export also returns a readable reason while keeping its stable error code.
+
 ## [0.15.0] - 2026-12-14
 
 > **同步迈入 2.0，恢复可反悔，数据与进度都说清楚**：Sync v2 成为日常同步与后台自动同步的默认通道，带来多版本时间线、对象级冲突裁决、大对象分块与 v1 → v2 自动迁移；恢复可一键反悔，插件数据可按自身声明精确勾选且记忆默认进包，DSH 0.3 适配与全站界面、进度条也一并落地。

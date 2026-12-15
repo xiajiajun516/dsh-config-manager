@@ -386,6 +386,23 @@ function failure(
  * `code: tail` 与 `/snapshot-objects` 的 `code: detail`（本文件 `:790`）同一个形状
  * （`docs/contracts/sync-v2-api-v1.md` §1「`detail` 为 ASCII 机器码/说明」）。
  */
+function safeEngineDetailTail(raw: unknown): string | null {
+  // 优先按单码判（原行为）；引擎 detail 常是 `resolve: restore-write-failed: 人话` 这种链，
+  // 逐段保留开头连续的安全码（最多 3 段），碰到路径/整句立刻停 —— 只回传结构上不可能带路径的码。
+  const direct = describeUnreadableDetail({ code: raw })
+  if (direct !== null) return direct
+  if (typeof raw !== 'string') return null
+  const segments = raw.split(':').map((part) => part.trim())
+  if (segments.length < 2) return null
+  const safe: string[] = []
+  for (const segment of segments) {
+    if (safe.length >= 3) break
+    if (segment === '' || describeUnreadableDetail({ code: segment }) === null) break
+    safe.push(segment)
+  }
+  return safe.length === 0 ? null : safe.join(': ')
+}
+
 function composeEngineDetail(error: unknown): string | undefined {
   const code = describeUnreadableDetail(error)
   if (code === null) return undefined
@@ -396,7 +413,7 @@ function composeEngineDetail(error: unknown): string | undefined {
   } catch {
     raw = undefined
   }
-  const tail = describeUnreadableDetail({ code: raw })
+  const tail = safeEngineDetailTail(raw)
   return tail === null || tail === code ? code : `${code}: ${tail}`
 }
 

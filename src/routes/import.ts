@@ -6,6 +6,7 @@
  */
 
 import { endpoint, requireJsonObject, readJsonBody, writeJson, queryParam } from './kit.ts'
+import { engineMsg } from './messages.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import type { RunState } from '../core/run-registry.ts'
@@ -74,23 +75,23 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       const url = new URL(req.url ?? '/', 'http://localhost')
       const p = queryParam(url, 'path')
       if (p === undefined || p === '') {
-        writeJson(res, 400, { error: 'path query parameter is required' })
+        writeJson(res, 400, { error: engineMsg('route.error.queryParamRequired', { param: 'path' }) })
         return
       }
       const target = resolve(p)
       if (!isControlledPath(target, roots)) {
-        writeJson(res, 403, { error: 'path outside controlled staging area' })
+        writeJson(res, 403, { error: engineMsg('route.error.pathOutsideStaging') })
         return
       }
       let stat
       try {
         stat = await fs.stat(target)
       } catch {
-        writeJson(res, 404, { error: 'file not found' })
+        writeJson(res, 404, { error: engineMsg('route.error.fileNotFound') })
         return
       }
       if (!stat.isFile()) {
-        writeJson(res, 400, { error: 'not a file' })
+        writeJson(res, 400, { error: engineMsg('route.error.notAFile') })
         return
       }
       res.writeHead(200, {
@@ -113,7 +114,7 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       const name = queryParam(url, 'name') ?? 'backup.zip'
       const declared = Number(req.headers['content-length'])
       if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
-        writeJson(res, 413, { error: 'upload body too large' })
+        writeJson(res, 413, { error: engineMsg('route.error.uploadTooLarge') })
         return
       }
       const tmp = join(tmpDir, `upload-${randomBytes(6).toString('hex')}.zip`)
@@ -144,7 +145,7 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       const body = await requireJsonObject(req)
       const encryptedPath = typeof body?.['zipPath'] === 'string' ? body['zipPath'] : ''
       if (encryptedPath === '' || !isControlledPath(encryptedPath, roots)) {
-        writeJson(res, 400, { error: 'zipPath is required and must reference a staged backup' })
+        writeJson(res, 400, { error: engineMsg('route.error.stagedBackupPathRequired') })
         return
       }
       const password =
@@ -167,7 +168,7 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
           return
         }
         if (!verified.ok || verified.info === null || verified.kdf === null) {
-          writeJson(res, 400, { error: decryptErrorText(new SecurityError('BAD_PASSWORD', msg('route.decryptAuthFailed')), msg) })
+          writeJson(res, 400, { error: decryptErrorText(new SecurityError('BAD_PASSWORD', engineMsg('route.decryptAuthFailed')), msg) })
           return
         }
         // 解密得到明文 ZIP（Security-sensitive transient：随机独占名 + 0600 + 先权限后写，用后即删）
@@ -193,7 +194,7 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       const body = await readJsonBody(req)
       const zipPath = typeof body?.['zipPath'] === 'string' ? body['zipPath'] : ''
       if (zipPath === '' || !isControlledPath(zipPath, roots)) {
-        writeJson(res, 400, { error: 'zipPath is required and must reference a staged backup' })
+        writeJson(res, 400, { error: engineMsg('route.error.stagedBackupPathRequired') })
         return
       }
       // 防御纵深（issue #55）：整体加密容器必须先经 /decrypt-archive 解锁。
@@ -205,7 +206,7 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       }
       const plan = body?.['plan'] as ImportPlan | undefined
       if (plan === undefined || typeof plan !== 'object' || !Array.isArray(plan['items'])) {
-        writeJson(res, 400, { error: 'plan is required and must be an ImportPlan' })
+        writeJson(res, 400, { error: engineMsg('route.error.importPlanRequired') })
         return
       }
       const opts = (body?.['opts'] ?? {}) as Record<string, unknown>
@@ -346,8 +347,8 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
           snapshotId: result.snapshotId ?? undefined,
           runId,
           source: 'api',
-          summary: msg('route.importHistorySummary', { sections: importSections.join(', ') || msg('route.importNoSections'), count: result.executed.length }),
-          error: result.ok ? undefined : msg('route.importIncomplete'),
+          summary: engineMsg('route.importHistorySummary', { sections: importSections.join(', ') || engineMsg('route.importNoSections'), count: result.executed.length }),
+          error: result.ok ? undefined : engineMsg('route.importIncomplete'),
         })
         writeJson(res, 200, historyError === undefined ? { ...result, runId } : { ...result, runId, historyWriteError: historyError })
       } catch (error) {
@@ -369,7 +370,7 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       const url = new URL(req.url ?? '/', 'http://localhost')
       const runId = queryParam(url, 'runId')
       if (runId === undefined || runId === '') {
-        writeJson(res, 400, { error: 'runId query parameter is required' })
+        writeJson(res, 400, { error: engineMsg('route.error.queryParamRequired', { param: 'runId' }) })
         return
       }
       const state = runs.get(runId)
@@ -400,7 +401,7 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       const body = await readJsonBody(req)
       const runId = typeof body?.['runId'] === 'string' ? body['runId'] : ''
       if (runId === '') {
-        writeJson(res, 400, { error: 'runId is required' })
+        writeJson(res, 400, { error: engineMsg('route.error.runIdRequired') })
         return
       }
       const entry = runCancels.get(runId)
@@ -408,7 +409,7 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
         // 区分「没有这个 run」与「这个 run 不支持协作式取消」——后者是能力边界，不是 404
         writeJson(res, runs.get(runId) === undefined ? 404 : 409, {
           error: runs.get(runId) === undefined
-            ? 'no task found for this runId'
+            ? engineMsg('route.error.runNotFound')
             : msg('runs.cancelUnsupported'),
         })
         return
@@ -430,12 +431,12 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       const raw = body?.['decision']
       const decision = raw === 'rollback' || raw === 'keep' ? raw : null
       if (runId === '' || decision === null) {
-        writeJson(res, 400, { error: 'runId and decision (rollback|keep) are required' })
+        writeJson(res, 400, { error: engineMsg('route.error.cancelDecisionRequired') })
         return
       }
       const entry = runCancels.get(runId)
       if (entry === undefined) {
-        writeJson(res, 404, { error: 'this task is not waiting for a decision' })
+        writeJson(res, 404, { error: engineMsg('route.error.notAwaitingDecision') })
         return
       }
       // 诚实回报「这一票算不算数」：等待超时后引擎已按安全侧默认（回滚）继续，
@@ -451,12 +452,12 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
       const body = await readJsonBody(req)
       const runId = typeof body?.['runId'] === 'string' ? body['runId'] : ''
       if (runId === '') {
-        writeJson(res, 400, { error: 'runId is required' })
+        writeJson(res, 400, { error: engineMsg('route.error.runIdRequired') })
         return
       }
       const controller = runAbortControllers.get(runId)
       if (controller === undefined) {
-        writeJson(res, 404, { error: 'no running import found for this runId' })
+        writeJson(res, 404, { error: engineMsg('route.error.runningImportNotFound') })
         return
       }
       controller.abort()

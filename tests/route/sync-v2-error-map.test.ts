@@ -478,6 +478,26 @@ test('SYNC-LOCK-06-05 中文超时文案也要认（webdav 的「请求超时（
   assert.equal(view.retryable, true)
 })
 
+test('SYNC-LOCK-03：detail 接受冒号分隔的安全码链，路径/超长链仍被丢弃', () => {
+  const chain = describeHostError({
+    httpStatus: 503,
+    body: { available: false, reason: 'state-unreadable', detail: 'conflict-source-failed: resolve: restore-write-failed' },
+  })
+  assert.equal(chain.detail, 'conflict-source-failed: resolve: restore-write-failed', '安全码链必须原样上行')
+
+  const withPath = describeHostError({
+    httpStatus: 503,
+    body: { available: false, reason: 'state-unreadable', detail: 'resolve: restore-write-failed: C:\\secret\\x' },
+  })
+  assert.equal(withPath.detail, undefined, '链里出现路径片段时整条丢弃')
+
+  const tooLong = describeHostError({
+    httpStatus: 503,
+    body: { available: false, reason: 'state-unreadable', detail: 'a-b: c-d: e-f: g-h: i-j' },
+  })
+  assert.equal(tooLong.detail, undefined, '超过 4 段的链不再接受')
+})
+
 test('SYNC-LOCK-06-06 五种 reason 全部识别（与 SYNC_V2_UNAVAILABLE_REASONS 逐值一致）', () => {
   for (const reason of SYNC_V2_UNAVAILABLE_REASONS) {
     const view = describeHostError({ httpStatus: 503, body: { available: false, reason } })

@@ -18,10 +18,12 @@ import {
   STATE_LABEL_KEYS,
   STATE_UNREADABLE_TIER_KEYS,
   UNAVAILABLE_REASON_KEYS,
+  conflictFailureKey,
   phaseLabelKey,
   phaseTone,
   stateUnreadableTier,
   unavailableReasonKey,
+  unavailableReasonText,
 } from './v2-labels.ts'
 import { en as syncEn, zh as syncZh } from '../sync-locales.ts'
 
@@ -201,4 +203,43 @@ test('SYNC-DIAG-03：未识别档带 {code} 占位，其余三档不带（占位
     assert.ok(!syncZh[STATE_UNREADABLE_TIER_KEYS[tier]].includes('{code}'), tier + ' 档不该要 code')
     assert.ok(!syncEn[STATE_UNREADABLE_TIER_KEYS[tier]].includes('{code}'))
   }
+})
+
+test('unavailableReasonText：detail 必须参与分档并把 code 传入占位，不能统一落「原因未识别」', () => {
+  const fakeT = (key: string, params?: Record<string, string>): string =>
+    params?.['code'] === undefined ? key : key + '#' + params['code']
+  assert.equal(
+    unavailableReasonText('state-unreadable', 'EACCES', fakeT),
+    STATE_UNREADABLE_TIER_KEYS.permission + '#EACCES',
+    '权限失败要落权限档而不是通用兜底',
+  )
+  assert.equal(
+    unavailableReasonText('state-unreadable', 'conflict-source-failed', fakeT),
+    STATE_UNREADABLE_TIER_KEYS.unknown + '#conflict-source-failed',
+    '未识别档必须带上真实 detail 供排查',
+  )
+  assert.equal(unavailableReasonText('timeout', undefined, fakeT), UNAVAILABLE_REASON_KEYS.timeout)
+})
+
+test('conflictFailureKey：复合 detail 命中最具体的内层失败码', () => {
+  assert.equal(conflictFailureKey('conflict-source-failed: resolve: restore-write-failed'), 'v2Conflict.reason.writeFailed')
+  assert.equal(conflictFailureKey('conflict-source-failed: resolve: object-bytes-undetermined'), 'v2Conflict.reason.versionUnreadable')
+  assert.equal(conflictFailureKey('conflict-source-failed: resolve'), 'v2Conflict.reason.sourceFailed')
+  assert.equal(conflictFailureKey('plan-changed'), 'v2Conflict.planChanged')
+  assert.equal(conflictFailureKey('conflict-plan-changed'), 'v2Conflict.planChanged')
+  assert.equal(conflictFailureKey('conflict-choice-invalid'), 'v2Conflict.reason.choiceInvalid')
+  assert.equal(conflictFailureKey('capability-missing'), 'v2Conflict.reason.capabilityMissing')
+  assert.equal(conflictFailureKey('weird-code'), 'v2Conflict.reason.unknown')
+  assert.equal(conflictFailureKey(undefined), 'v2Conflict.failed')
+  assertKeysExist(
+    [
+      'v2Conflict.reason.writeFailed',
+      'v2Conflict.reason.versionUnreadable',
+      'v2Conflict.reason.sourceFailed',
+      'v2Conflict.reason.choiceInvalid',
+      'v2Conflict.reason.capabilityMissing',
+      'v2Conflict.reason.unknown',
+    ],
+    '冲突裁决失败原因键',
+  )
 })

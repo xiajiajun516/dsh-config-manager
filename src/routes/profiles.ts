@@ -96,7 +96,7 @@ export function profileRoutes(env: RoutesEnv): WebRoute[] {
       const body = await requireJsonObject(req)
       const name = typeof body['name'] === 'string' ? body['name'].trim() : ''
       if (name === '') {
-        writeJson(res, 400, { error: 'name is required' })
+        writeJson(res, 400, { error: engineMsg('route.profiles.nameRequired') })
         return
       }
       try {
@@ -120,7 +120,7 @@ export function profileRoutes(env: RoutesEnv): WebRoute[] {
     endpoint({ path: '/api/dsh-config-manager/profiles/detail', methods: ['GET'] }, async (req, res) => {
       const name = queryParam(new URL(req.url ?? '/', 'http://localhost'), 'name')
       if (name === undefined || name === '') {
-        writeJson(res, 400, { error: 'name is required' })
+        writeJson(res, 400, { error: engineMsg('route.profiles.nameRequired') })
         return
       }
       try {
@@ -160,7 +160,7 @@ export function profileRoutes(env: RoutesEnv): WebRoute[] {
       const name = typeof body['name'] === 'string' ? body['name'].trim() : ''
       const newName = typeof body['newName'] === 'string' ? body['newName'].trim() : ''
       if (name === '' || newName === '') {
-        writeJson(res, 400, { error: 'name and newName are required' })
+        writeJson(res, 400, { error: engineMsg('route.profiles.nameAndNewNameRequired') })
         return
       }
       try {
@@ -245,7 +245,7 @@ export function profileRoutes(env: RoutesEnv): WebRoute[] {
       const body = await requireJsonObject(req)
       const name = typeof body['name'] === 'string' ? body['name'].trim() : ''
       if (name === '') {
-        writeJson(res, 400, { error: 'name is required' })
+        writeJson(res, 400, { error: engineMsg('route.profiles.nameRequired') })
         return
       }
       try {

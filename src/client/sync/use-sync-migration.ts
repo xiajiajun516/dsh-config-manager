@@ -11,6 +11,7 @@ import type { SectionId } from '../../schema/types.ts'
 import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
 import type { SyncApi } from './sync-api.ts'
+import { unavailableReasonText } from './v2/v2-labels.ts'
 
 export interface SyncMigrationControl {
   /** 阻塞时的 blocker 码；null = 未阻塞（或尚未探测） */
@@ -44,7 +45,7 @@ export function useSyncMigration(
       const res = await api.runSyncV2Migration(probe.data.planId, getSections())
       if (!aliveRef.current) return
       if (!res.available) {
-        toast.error(t('toast.syncV2Unavailable', { reason: redact(res.detail ?? res.reason) }))
+        toast.error(t('toast.syncV2Unavailable', { reason: unavailableReasonText(res.reason, res.detail, t) }))
         return
       }
       if (res.data.status === 'done' && (res.data.localMigrated || res.data.remoteBootstrapped)) {
@@ -69,7 +70,7 @@ export function useSyncMigration(
       const res = await api.resetSyncV2Migration()
       if (!aliveRef.current) return
       if (!res.available) {
-        toast.error(t('migration.resetFailed') + t('common.labelSeparator') + redact(res.detail ?? res.reason))
+        toast.error(t('migration.resetFailed') + t('common.labelSeparator') + redact(unavailableReasonText(res.reason, res.detail, t)))
         return
       }
       setBlocked(null)

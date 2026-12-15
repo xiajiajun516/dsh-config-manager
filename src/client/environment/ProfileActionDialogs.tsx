@@ -139,7 +139,7 @@ export function ProfileActionDialogs({ api, ctrl, t }: ProfileActionDialogsProps
           <div className={css.cellMeta}>{t('profiles.duplicate.onlyManifest')}</div>
         )}
         {state.copying && <ProgressBar event={copyProgress} active t={api.t} />}
-        {state.error !== null && <span className={css.formError}>{state.error}</span>}
+        {state.error !== null && <span className={css.formError}>{redact(state.error)}</span>}
       </ConfirmDialog>
 
       {renameTarget !== null && (
@@ -161,7 +161,7 @@ export function ProfileActionDialogs({ api, ctrl, t }: ProfileActionDialogsProps
             onChange={(e: ChangeEvent<HTMLInputElement>) => { patch({ renameValue: e.target.value }) }}
           />
           {state.renaming && <ProgressBar event={null} active t={api.t} />}
-          {state.error !== null && <span className={css.formError}>{state.error}</span>}
+          {state.error !== null && <span className={css.formError}>{redact(state.error)}</span>}
         </ConfirmDialog>
       )}
 
@@ -202,7 +202,7 @@ export function ProfileActionDialogs({ api, ctrl, t }: ProfileActionDialogsProps
           />
         )}
         {state.deleting && <ProgressBar event={null} active t={api.t} />}
-        {state.error !== null && <span className={css.formError}>{state.error}</span>}
+        {state.error !== null && <span className={css.formError}>{redact(state.error)}</span>}
       </ConfirmDialog>
     </>
   )

@@ -6,6 +6,7 @@
  */
 
 import { endpoint, readJsonBody, writeJson } from './kit.ts'
+import { engineMsg } from './messages.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { BUILTIN_MARKET_URL } from '../market/builtin.ts'
@@ -65,7 +66,7 @@ export function marketRoutes(env: RoutesEnv): WebRoute[] {
         const { text, fetchedAt } = await reader.readIndex({ url, workDir: marketWorkDir(url) })
         const parsed = parseMarketIndex(text)
         if (!parsed.ok) {
-          writeJson(res, 400, { error: `market index invalid: ${parsed.errors.join('; ')}` })
+          writeJson(res, 400, { error: engineMsg('route.market.indexInvalid', { errors: parsed.errors.join('; ') }) })
           return
         }
         // 写缓存 index（供离线重复浏览）。内容始终视为不可信，读取时再结构校验。
@@ -94,7 +95,7 @@ export function marketRoutes(env: RoutesEnv): WebRoute[] {
           const { text } = await reader.readIndex({ url, workDir: marketWorkDir(url) })
           const parsed = parseMarketIndex(text)
           if (!parsed.ok) {
-            writeJson(res, 400, { error: `market index invalid: ${parsed.errors.join('; ')}` })
+            writeJson(res, 400, { error: engineMsg('route.market.indexInvalid', { errors: parsed.errors.join('; ') }) })
             return
           }
           index = parsed.index!
@@ -144,7 +145,7 @@ export function marketRoutes(env: RoutesEnv): WebRoute[] {
         : BUILTIN_MARKET_URL
       const itemId = typeof body?.['itemId'] === 'string' ? body['itemId'] : ''
       if (itemId === '') {
-        writeJson(res, 400, { error: 'itemId required' })
+        writeJson(res, 400, { error: engineMsg('route.error.itemIdRequired') })
         return
       }
       // repo 可选：条目来源仓库。非法（含 userinfo / 空白 / 非 http(s) 形态）→ 400，永不注入凭据。
@@ -152,7 +153,7 @@ export function marketRoutes(env: RoutesEnv): WebRoute[] {
       if (repo !== undefined) {
         const repoErr = validateMarketRepoUrl(repo)
         if (repoErr !== null) {
-          writeJson(res, 400, { error: `repo invalid: ${repoErr}` })
+          writeJson(res, 400, { error: engineMsg('route.market.repoInvalid', { reason: repoErr }) })
           return
         }
       }
@@ -170,7 +171,7 @@ export function marketRoutes(env: RoutesEnv): WebRoute[] {
         const downloadedAt = new Date().toISOString()
         const warnings = manifest !== null
           ? marketItemWarnings(manifest, sourceRepo, downloadedAt, msg)
-          : [msg('route.marketItemSupplyChainWarning', { id: itemId })]
+          : [engineMsg('route.marketItemSupplyChainWarning', { id: itemId })]
 
         const base: MarketItemDetail = {
           id: itemId,

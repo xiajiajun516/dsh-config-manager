@@ -19,7 +19,7 @@ import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import { redact } from '../../security/redaction.ts'
 import { formatSyncStatusTimestamp } from '../../ui/sync-settings-view.ts'
 import type { SyncHeadline, SyncOverview, SyncOverviewTileId, SyncPageAlert } from '../../ui/sync-overview.ts'
-import { unavailableReasonKey } from './v2/v2-labels.ts'
+import { unavailableReasonText } from './v2/v2-labels.ts'
 import type { SyncKey } from './sync-locales.ts'
 import css from '../config-manager.module.css'
 
@@ -161,8 +161,13 @@ export function SyncPageTop({
         <>
           <Banner kind="warn">{t('syncflow.overviewUnreadable')}</Banner>
           <div className={css.categoryDesc}>
-            {t(unavailableReasonKey(overview.reason))}
-            {overview.detail === undefined ? '' : ' (' + redact(overview.detail) + ')'}
+            {(() => {
+              const text = unavailableReasonText(overview.reason, overview.detail, t)
+              const extra = overview.detail === undefined || text.includes(overview.detail)
+                ? ''
+                : ' (' + redact(overview.detail) + ')'
+              return text + extra
+            })()}
           </div>
         </>
       )}

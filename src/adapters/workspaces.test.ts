@@ -812,5 +812,24 @@ test('跨路径映射：relocateDir 失败回滚时，不把未归位会话误�
   assert.deepEqual(attached, [], '归位失败并回滚后，不应把会话误当作已归位到目标 projectKey');
 });
 
+test('clearLocal：workspaces 删除全部本机记录；存在归档/置顶状态时拒绝且零写入', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice');
+  ctx.workspace.records.set('ws-1', { id: 'ws-1', path: 'C:\\projects\\p1', title: 'P1', sessionIds: [] });
+  const adapter = new WorkspacesAdapter();
+  const res = await adapter.clearLocal!(ctx);
+  assert.equal(res.cleared, 1);
+  assert.equal(ctx.workspace.records.size, 0);
+
+  ctx.workspace.records.set('ws-2', {
+    id: 'ws-2',
+    path: 'C:\\projects\\p2',
+    title: 'P2',
+    sessionIds: ['s1'],
+  });
+  ctx.workspace.listArchivedSessionIds = async () => ['s1'];
+  await assert.rejects(() => adapter.clearLocal!(ctx), /archived\/pinned/);
+  assert.equal(ctx.workspace.records.size, 1, '拒绝时不得先删掉记录');
+});
+
 
 

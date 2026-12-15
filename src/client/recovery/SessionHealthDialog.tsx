@@ -324,7 +324,7 @@ export function SessionHealthDialog(props: SessionHealthDialogProps) {
             />
           )}
 
-          {phase === 'error' && <Banner kind="error">{error ?? t('common.unknownError')}</Banner>}
+          {phase === 'error' && <Banner kind="error">{redact(error ?? t('common.unknownError'))}</Banner>}
 
           {/* 首次扫描（还没有任何结果）：给出进行中反馈 —— 旧实现在这里只留一片空白 */}
           {/* 首次扫描：按会话表的形状铺骨架（表格行），扫描结果到货时表格原地长出来 */}

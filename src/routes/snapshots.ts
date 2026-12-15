@@ -6,6 +6,7 @@
  */
 
 import { endpoint, readJsonBody, writeJson, writeMutationError } from './kit.ts'
+import { engineMsg } from './messages.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { deleteSnapshot, isValidSnapshotId, listSnapshots, planRestore } from '../core/restore.ts'
@@ -213,7 +214,7 @@ export function snapshotRoutes(env: RoutesEnv): WebRoute[] {
           ? (body as Record<string, unknown>)['snapshotId']
           : undefined
         if (!isValidSnapshotId(id)) {
-          writeJson(res, 400, { error: 'snapshotId is required and must be a valid snapshot id' })
+          writeJson(res, 400, { error: engineMsg('route.snapshot.idInvalid') })
           return
         }
         // Phase 4 F3 同源：被未收敛 journal 引用的快照是 SAFE MODE 恢复的唯一证据 ——

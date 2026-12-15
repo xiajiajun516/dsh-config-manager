@@ -138,16 +138,19 @@ async function readSnapshotSummaries(root: string): Promise<SnapshotSummary[]> {
       bytes = await readFile(join(dir, SNAPSHOT_MANIFEST_FILE), 'utf8')
     } catch (error) {
       if (isENOENT(error)) continue
-      throw new Error(`sync-v2-sources:device-record-invalid: snapshot ${name} manifest unreadable: ${String((error as NodeJS.ErrnoException).code ?? error)}`)
+      throw new SyncV2SourceError(
+        'device-record-invalid',
+        `snapshot ${name} manifest unreadable: ${String((error as NodeJS.ErrnoException).code ?? error)}`,
+      )
     }
     let parsed: unknown
     try {
       parsed = JSON.parse(bytes)
     } catch {
-      throw new Error(`sync-v2-sources:device-record-invalid: snapshot ${name} manifest is not valid JSON`)
+      throw new SyncV2SourceError('device-record-invalid', `snapshot ${name} manifest is not valid JSON`)
     }
     if (!isPlainObject(parsed)) {
-      throw new Error(`sync-v2-sources:device-record-invalid: snapshot ${name} manifest is not an object`)
+      throw new SyncV2SourceError('device-record-invalid', `snapshot ${name} manifest is not an object`)
     }
     const manifest = isPlainObject(parsed['manifest']) ? parsed['manifest'] : {}
     out.push({
@@ -292,7 +295,7 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
 
   const resolveVersion = async (path: ObjectPath, hash: ContentHash): Promise<boolean> => {
     if (!SHA256_PREFIXED.test(hash)) {
-      throw new Error(`sync-v2-sources:version-record-invalid: ${hash} is not a content hash`)
+      throw new SyncV2SourceError('version-record-invalid', `${hash} is not a content hash`)
     }
     const summaries = await readSnapshotSummaries(snapshotsRoot)
     // 新的先看：常见情形是「刚才那一版」，命中即停。
@@ -305,9 +308,11 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     for (const summary of summaries) {
       const facts = await readSnapshotFacts(summary.dir)
       if (facts.status !== 'ok') {
-        // `missing` = 刚扫到时目录已经没了（没信息）；其余（locked/corrupt/unreadable/foreign）
-        // 都是「内容未知」——最后若没找到匹配，必须报未知，绝不能报「这版不存在」（R-04）。
-        if (facts.status !== 'missing') {
+        // `missing` = 刚扫到时目录已经没了（没信息）；`foreign` = 同目录里混着的旧版备份快照
+        // （schemaVersion/snapshotId 形态，本就不是 v1 同步快照，内容未知也不属于版本判定证据）。
+        // 其余（locked/corrupt/unreadable）才是「内容未知」——最后若没找到匹配，必须报未知，
+        // 绝不能报「这版不存在」（R-04）。
+        if (facts.status !== 'missing' && facts.status !== 'foreign') {
           undetermined += 1
           firstUndetermined ??= `${summary.id}: ${facts.status}`
         }
@@ -341,8 +346,9 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     }
 
     if (undetermined > 0) {
-      throw new Error(
-        `sync-v2-sources:version-undetermined: ${undetermined} local snapshot(s) unreadable (${firstUndetermined ?? 'unknown'})`,
+      throw new SyncV2SourceError(
+        'version-undetermined',
+        `${undetermined} local snapshot(s) unreadable (${firstUndetermined ?? 'unknown'})`,
       )
     }
     return false
@@ -457,7 +463,7 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
       let firstProblem: string | null = null
       for (const summary of summaries) {
         const facts = await readSnapshotFacts(summary.dir)
-        if (facts.status === 'missing') continue
+        if (facts.status === 'missing' || facts.status === 'foreign') continue
         if (facts.status !== 'ok' || facts.encrypted) {
           firstProblem ??= `${summary.id}: ${facts.status === 'ok' ? 'encrypted' : facts.status}`
           continue
@@ -478,7 +484,7 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     let firstProblem: string | null = null
     for (const summary of summaries) {
       const facts = await readSnapshotFacts(summary.dir)
-      if (facts.status === 'missing') continue
+      if (facts.status === 'missing' || facts.status === 'foreign') continue
       if (facts.status !== 'ok' || facts.encrypted) {
         firstProblem ??= `${summary.id}: ${facts.status === 'ok' ? 'encrypted' : facts.status}`
         continue

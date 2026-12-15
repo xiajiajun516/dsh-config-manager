@@ -431,6 +431,23 @@ type PreRestoreExportResult =
  *   invalid-input 400 / attempt-not-found 404 / export-dir-missing 400 /
  *   export-inside-source 400 / export-target-exists 409 / export-too-large 413
  */
+const PRE_RESTORE_EXPORT_ERROR_KEYS: Readonly<Record<string, string>> = {
+  'invalid-input': 'route.recovery.preRestoreInvalidInput',
+  'attempt-not-found': 'route.recovery.preRestoreAttemptNotFound',
+  'export-dir-missing': 'route.recovery.preRestoreExportDirMissing',
+  'export-inside-source': 'route.recovery.preRestoreExportInsideSource',
+  'export-target-exists': 'route.recovery.preRestoreExportTargetExists',
+  'export-too-large': 'route.recovery.preRestoreExportTooLarge',
+  'read-failed': 'route.recovery.preRestoreReadFailed',
+  'zip-write-failed': 'route.recovery.preRestoreZipWriteFailed',
+}
+
+/** 恢复前副本导出：`error` 给本地化可读说明，`code` 仍保留稳定机器码供调用方判别。 */
+function preRestoreExportErrorText(code: string, detail: string | undefined): string {
+  const base = engineMsg(PRE_RESTORE_EXPORT_ERROR_KEYS[code] ?? 'route.recovery.preRestoreExportFailed')
+  return detail !== undefined && detail !== '' ? `${base} (${detail})` : base
+}
+
 async function exportPreRestoreZip(snapshotsDir: string, body: Record<string, unknown>): Promise<PreRestoreExportResult> {
   const fail = (status: number, code: string, detail?: string): PreRestoreExportResult =>
     ({ ok: false, status, code, ...(detail !== undefined ? { detail } : {}) })
@@ -525,9 +542,9 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
       const url = new URL(req.url ?? '/', 'http://localhost')
       const rel = url.pathname.slice('/api/dsh-config-manager/recovery'.length).replace(/^\/+/, '')
       const segments = rel.split('/').filter(Boolean)
-      if (segments.length === 0) { writeJson(res, 404, { error: 'not found' }); return }
+      if (segments.length === 0) { writeJson(res, 404, { error: engineMsg('route.error.notFound') }); return }
       if (segments[0] === 'status') {
-        if (req.method !== 'GET') { writeJson(res, 405, { error: 'method not allowed' }); return }
+        if (req.method !== 'GET') { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed') }); return }
         const r = await recoveryOrchestrator.status()
         // t54：把「中断的档案复制残留」（cross-F3）一并回传 —— 它们此前既不在档案列表里、
         // 删除又报 notFound，用户在本页既看不到、也没有出口。只读、只追加一个字段（旧客户端忽略之）。
@@ -554,10 +571,10 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
         // 预览与应用之间的指纹一致性（TOCTOU 拒绝），且回滚只认台账里的 repairId（客户端不能传路径）。
         // 写操作仍过 withMutationLock（与导入/恢复互斥）+ SAFE MODE 闸门 —— 与其它写路由同一口径。
         if (segments.length === 2 && (segments[1] === 'repair' || segments[1] === 'rollback')) {
-          if (req.method !== 'POST') { writeJson(res, 405, { error: 'method not allowed' }); return }
+          if (req.method !== 'POST') { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed') }); return }
           try {
             const body = await readJsonBody(req)
-            if (body === undefined) { writeJson(res, 400, { error: 'invalid JSON body' }); return }
+            if (body === undefined) { writeJson(res, 400, { error: engineMsg('route.error.invalidJsonBody') }); return }
             const homeDir = sessionHealth.homeDir
             await runTrackedMutation(
               runs,
@@ -566,7 +583,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
               async () => {
                 if (segments[1] === 'rollback') {
                   const repairId = typeof body['repairId'] === 'string' ? body['repairId'] : ''
-                  if (repairId === '') { writeJson(res, 400, { error: 'repairId required' }); return }
+                  if (repairId === '') { writeJson(res, 400, { error: engineMsg('route.error.requiredField', { field: 'repairId' }) }); return }
                   const result = await rollbackSessionRepair({ homeDir, dataDir, repairId })
                   if (result.ok) clearSessionHealthCache()
                   await tryAppendHistory({ kind: 'recovery', result: result.ok ? 'success' : 'skipped', sections: [], source: 'recovery', summary: engineMsg('route.recoverySessionRepairRollback') })
@@ -574,7 +591,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
                   return
                 }
                 const unitId = typeof body['unitId'] === 'string' ? body['unitId'] : ''
-                if (unitId === '') { writeJson(res, 400, { error: 'unitId required' }); return }
+                if (unitId === '') { writeJson(res, 400, { error: engineMsg('route.error.requiredField', { field: 'unitId' }) }); return }
                 if (body['apply'] !== true) {
                   writeJson(res, 200, await previewSessionRepair({ homeDir, unitId }))
                   return
@@ -622,10 +639,10 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
         // + 失败逐条回滚。依据：导入链 SessionsAdapter.finalizeApply 本来就在 DSH 运行时做同类
         // 「改写首帧 + 归位 + 刷新」。面板文案由前端负责，这里只保证判定与结果如实。
         if (segments.length === 2 && segments[1] === 'layout') {
-          if (req.method !== 'POST') { writeJson(res, 405, { error: 'method not allowed' }); return }
+          if (req.method !== 'POST') { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed') }); return }
           try {
             const body = await readJsonBody(req)
-            if (body === undefined) { writeJson(res, 400, { error: 'invalid JSON body' }); return }
+            if (body === undefined) { writeJson(res, 400, { error: engineMsg('route.error.invalidJsonBody') }); return }
             const homeDir = sessionHealth.homeDir
             const keep = readLayoutKeep(body['keep'])
             if (body['apply'] !== true) {
@@ -669,7 +686,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
           }
           return
         }
-        if (req.method !== 'GET') { writeJson(res, 405, { error: 'method not allowed' }); return }
+        if (req.method !== 'GET') { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed') }); return }
         // 支持 /recovery/sessions/<unitId> 单条查询（unitId 用 / 分隔，故取剩余全部段）。
         const unitFilter = segments.length > 1 ? segments.slice(1).join('/') : undefined
         const limitRaw = url.searchParams.get('limit')
@@ -721,17 +738,21 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
       if (segments[0] === 'pre-restore') {
         const sub = segments.slice(1)
         if (sub.length === 0) {
-          if (req.method !== 'GET') { writeJson(res, 405, { error: 'method not allowed', code: 'method-not-allowed' }); return }
+          if (req.method !== 'GET') { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed'), code: 'method-not-allowed' }); return }
           writeJson(res, 200, await listPreRestore(snapshotsDir))
           return
         }
         if (sub.length === 1 && sub[0] === 'export') {
-          if (req.method !== 'POST') { writeJson(res, 405, { error: 'method not allowed', code: 'method-not-allowed' }); return }
+          if (req.method !== 'POST') { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed'), code: 'method-not-allowed' }); return }
           const body = await readJsonBody(req)
-          if (body === undefined) { writeJson(res, 400, { error: 'invalid-input', code: 'invalid-input' }); return }
+          if (body === undefined) { writeJson(res, 400, { error: engineMsg('route.error.invalidInput'), code: 'invalid-input' }); return }
           const result = await exportPreRestoreZip(snapshotsDir, body)
           if (!result.ok) {
-            writeJson(res, result.status, { error: result.code, code: result.code, ...(result.detail !== undefined ? { detail: result.detail } : {}) })
+            writeJson(res, result.status, {
+              error: preRestoreExportErrorText(result.code, result.detail),
+              code: result.code,
+              ...(result.detail !== undefined ? { detail: result.detail } : {}),
+            })
             return
           }
           // 导出是「用户拿到了一份文件」这件事实，照既有 recovery 子路径的口径落一条历史
@@ -745,7 +766,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
           writeJson(res, 200, result)
           return
         }
-        writeJson(res, 404, { error: 'not found' })
+        writeJson(res, 404, { error: engineMsg('route.error.notFound') })
         return
       }
       // ---------------------------------------- S1–S8：工作区 + 会话回滚点
@@ -770,7 +791,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
         // 开关在这里读历史根、在 /sync 里读自己的作用域，两处对不上。
         const syncDir = env.syncDir
         const sub = segments.slice(1)
-        const methodNotAllowed = (): void => { writeJson(res, 405, { error: 'method not allowed', code: 'method-not-allowed' }) }
+        const methodNotAllowed = (): void => { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed'), code: 'method-not-allowed' }) }
         const reply = (value: { ok?: boolean; code?: string; outcome?: string }): void => {
           writeJson(res, rollbackHttpStatus(value), value)
         }
@@ -834,10 +855,10 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
           if (req.method !== 'POST') { methodNotAllowed(); return }
           try {
             const body = await readJsonBody(req)
-            if (body === undefined) { writeJson(res, 400, { ok: false, code: 'invalid-input', error: 'invalid JSON body' }); return }
+            if (body === undefined) { writeJson(res, 400, { ok: false, code: 'invalid-input', error: engineMsg('route.error.invalidJsonBody') }); return }
             const wanted = body['rollbackEnabled']
             if (typeof wanted !== 'boolean') {
-              writeJson(res, 400, { ok: false, code: 'invalid-input', error: 'rollbackEnabled must be a boolean' })
+              writeJson(res, 400, { ok: false, code: 'invalid-input', error: engineMsg('route.error.fieldMustBeBoolean', { field: 'rollbackEnabled' }) })
               return
             }
             await runWithMutationLock(
@@ -868,7 +889,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
           if (req.method !== 'POST') { methodNotAllowed(); return }
           try {
             const body = await readJsonBody(req)
-            if (body === undefined) { writeJson(res, 400, { ok: false, code: 'invalid-input', error: 'invalid JSON body' }); return }
+            if (body === undefined) { writeJson(res, 400, { ok: false, code: 'invalid-input', error: engineMsg('route.error.invalidJsonBody') }); return }
             // 与单条 delete 同一条 fail-closed 确认门：必须**恰好** true，缺省不放行
             if (body['userConfirmed'] !== true) {
               writeJson(res, 409, { ok: false, code: 'confirmation-required' })
@@ -947,7 +968,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
           const id = sub[0] ?? ''
           try {
             const body = await readJsonBody(req)
-            if (body === undefined) { writeJson(res, 400, { ok: false, code: 'invalid-input', error: 'invalid JSON body' }); return }
+            if (body === undefined) { writeJson(res, 400, { ok: false, code: 'invalid-input', error: engineMsg('route.error.invalidJsonBody') }); return }
             const rewindInput: RollbackRewindInput = { id, userConfirmed: body['userConfirmed'] === true }
             const mode = body['mode']
             if (mode === 'files+session' || mode === 'files' || mode === 'session') rewindInput.mode = mode
@@ -965,7 +986,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
             if (body['onlyPaths'] !== undefined) {
               const raw = body['onlyPaths']
               if (!Array.isArray(raw) || raw.length === 0 || raw.some((item) => typeof item !== 'string' || item === '')) {
-                writeJson(res, 400, { ok: false, code: 'invalid-input', error: 'onlyPaths must be a non-empty array of non-empty strings' })
+                writeJson(res, 400, { ok: false, code: 'invalid-input', error: engineMsg('route.error.onlyPathsInvalid') })
                 return
               }
               rewindInput.onlyPaths = raw as string[]
@@ -1037,7 +1058,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
           const id = sub[0] ?? ''
           try {
             const body = await readJsonBody(req)
-            if (body === undefined) { writeJson(res, 400, { ok: false, code: 'invalid-input', error: 'invalid JSON body' }); return }
+            if (body === undefined) { writeJson(res, 400, { ok: false, code: 'invalid-input', error: engineMsg('route.error.invalidJsonBody') }); return }
             const confirmed = body['userConfirmed'] === true
             const result = await runTrackedMutation(
               runs,
@@ -1064,7 +1085,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
           }
           return
         }
-        writeJson(res, 404, { error: 'not found' })
+        writeJson(res, 404, { error: engineMsg('route.error.notFound') })
         return
       }
       /**
@@ -1079,8 +1100,8 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
        * 路由数不变：仍挂在 recovery prefix 这一条 endpoint 下（不新增注册条目）。
        */
       if (segments[0] === 'fork-reconcile') {
-        if (segments.length !== 1) { writeJson(res, 404, { error: 'not found' }); return }
-        if (req.method !== 'POST') { writeJson(res, 405, { error: 'method not allowed' }); return }
+        if (segments.length !== 1) { writeJson(res, 404, { error: engineMsg('route.error.notFound') }); return }
+        if (req.method !== 'POST') { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed') }); return }
         try {
           const result = await runTrackedMutation(
             runs,
@@ -1113,8 +1134,8 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
       // 必须放在 :operationId 解析**之前**——'lock' 不是 UUID，落到下面会被
       // 400 invalid operationId 挡掉（那正是「文案指向空面板」的同一类错位）。
       if (segments[0] === 'lock') {
-        if (segments.length !== 2 || segments[1] !== 'recover') { writeJson(res, 404, { error: 'not found' }); return }
-        if (req.method !== 'POST') { writeJson(res, 405, { error: 'method not allowed' }); return }
+        if (segments.length !== 2 || segments[1] !== 'recover') { writeJson(res, 404, { error: engineMsg('route.error.notFound') }); return }
+        if (req.method !== 'POST') { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed') }); return }
         try {
           // ⚠️ 故意**不**经 runWithMutationLock/withMutationGate：要回收的正是那把挡住
           // acquire 的残留锁——先取锁必然拿到 STALE_LOCK_DETECTED 并抛 423，回收将永远
@@ -1142,8 +1163,8 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
       // withMutationLock + loopback 围栏。编排器内部用与 verify/dismiss 同一份判据：
       // 还有未解决 incident → 拒绝，故这不是绕过恢复的后门。
       if (segments[0] === 'safe-mode') {
-        if (segments.length !== 2 || segments[1] !== 'clear') { writeJson(res, 404, { error: 'not found' }); return }
-        if (req.method !== 'POST') { writeJson(res, 405, { error: 'method not allowed' }); return }
+        if (segments.length !== 2 || segments[1] !== 'clear') { writeJson(res, 404, { error: engineMsg('route.error.notFound') }); return }
+        if (req.method !== 'POST') { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed') }); return }
         try {
           const body = await readJsonBody(req)
           const r = await recoveryOrchestrator.clearSafeModeBlock(body?.['userConfirmed'] === true)
@@ -1160,14 +1181,14 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
         }
         return
       }
-      if (segments.length !== 2) { writeJson(res, 404, { error: 'not found' }); return }
+      if (segments.length !== 2) { writeJson(res, 404, { error: engineMsg('route.error.notFound') }); return }
       const operationId = segments[0]!
       const action = segments[1]!
-      if (!isValidOperationId(operationId)) { writeJson(res, 400, { error: 'invalid operationId' }); return }
+      if (!isValidOperationId(operationId)) { writeJson(res, 400, { error: engineMsg('route.error.invalidOperationId') }); return }
       const methodFor: Record<string, 'GET' | 'POST'> = { preview: 'GET', confirm: 'POST', execute: 'POST', verify: 'POST', retry: 'POST', dismiss: 'POST' }
       const expected = methodFor[action]
-      if (expected === undefined) { writeJson(res, 404, { error: 'not found' }); return }
-      if (req.method !== expected) { writeJson(res, 405, { error: 'method not allowed' }); return }
+      if (expected === undefined) { writeJson(res, 404, { error: engineMsg('route.error.notFound') }); return }
+      if (req.method !== expected) { writeJson(res, 405, { error: engineMsg('route.error.methodNotAllowed') }); return }
       try {
         if (action === 'preview') {
           const r = await recoveryOrchestrator.preview(operationId)
@@ -1187,7 +1208,7 @@ export function recoveryRoutes(env: RoutesEnv): WebRoute[] {
           else if (action === 'verify') r = await recoveryOrchestrator.verify(operationId)
           else if (action === 'retry') r = await recoveryOrchestrator.retry(operationId, userConfirmed, makeRecoveryExecutors)
           else if (action === 'dismiss') r = await recoveryOrchestrator.dismiss(operationId, userConfirmed)
-          else r = { status: 404, body: { error: 'not found' } } as const
+          else r = { status: 404, body: { error: engineMsg('route.error.notFound') } } as const
           // Phase 6：recovery 迁移历史（best-effort）。在 mutation 结果（execute/retry/verify/dismiss）后记。
           if (action === 'execute' || action === 'retry' || action === 'verify' || action === 'dismiss') {
             await tryAppendHistory({

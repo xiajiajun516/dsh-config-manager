@@ -448,3 +448,40 @@ test('#137 mcp: env / headers 的键名会被 DSH 读端改判 → 计划项降�
   assert.equal(byId.get('mcp:clean')?.kind, 'Create', '正常键名照旧 Create');
 });
 
+test('clearLocal：mcp 移除 MCP patch 行并清空 connector connections，保留其它表', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice', 'web');
+  ctx.patchFile.lines.set('mcp-fs', {
+    lineId: 'mcp-fs',
+    raw: { id: 'mcp-fs', name: 'dsh-mcp-client', config: { serverName: 'fs', command: 'npx', transport: 'stdio' } },
+  });
+  ctx.patchFile.lines.set('other', {
+    lineId: 'other',
+    raw: { id: 'other', name: 'x', config: { searchProvider: 'deepseek-official' } },
+  });
+  const store = {
+    unit: { name: 'mcp_connector', version: 1 },
+    global: null,
+    tables: {
+      connections: { k1: { key: 'k1', connectorId: 'c', serverName: 'fs2' } },
+      grants: { keep: true },
+    },
+  };
+  await ctx.fs.writeFile('storages/mcp_connector.json', new TextEncoder().encode(JSON.stringify(store)));
+
+  const adapter = new McpAdapter();
+  const res = await adapter.clearLocal!(ctx);
+  assert.equal(res.needsRestart, true);
+  assert.equal(ctx.patchFile.lines.has('mcp-fs'), false);
+  assert.equal(ctx.patchFile.lines.has('other'), true, '非 MCP 行不得被删');
+
+  const after = JSON.parse(new TextDecoder().decode(await ctx.fs.readFile('storages/mcp_connector.json'))) as {
+    tables: { connections: Record<string, unknown>; grants: Record<string, unknown> };
+  };
+  assert.deepEqual(after.tables.connections, {});
+  assert.deepEqual(after.tables.grants, { keep: true }, '连接器存储的其它表必须原样保留');
+
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.equal(out.data.servers.length, 0);
+  assert.equal(out.data.connectors?.connections.length ?? 0, 0);
+});
+

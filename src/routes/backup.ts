@@ -6,6 +6,7 @@
  */
 
 import { endpoint, queryParam, readJsonBody, writeJson } from './kit.ts'
+import { engineMsg } from './messages.ts'
 import { updateCurrentOperation } from '../core/run-registry.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
@@ -381,7 +382,7 @@ export function backupRoutes(env: RoutesEnv): WebRoute[] {
           ? (body as Record<string, unknown>)['name']
           : undefined
         if (!isValidBackupFileName(name)) {
-          writeJson(res, 400, { error: 'name must be a .zip file name (no path separators)' })
+          writeJson(res, 400, { error: engineMsg('route.backup.fileNameInvalid') })
           return
         }
         const removed = await deleteBackupFile(exportsDir, name)
