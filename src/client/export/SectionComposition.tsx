@@ -60,17 +60,21 @@ export function SectionComposition({ sections, t, sectionLabel }: SectionComposi
         const pluginNote = s.section === PLUGIN_SECTION && state === 'ready'
           ? pluginCountView({ backupCount: s.count })
           : null
+        const pluginNoteText = pluginNote !== null && pluginNote.noteKey !== null
+          ? t(pluginNote.noteKey, pluginNote.noteParams)
+          : undefined
         return (
-          <div key={s.section} className={isEmptyRow ? `${css.sectionRow} ${css.sectionRowEmpty}` : css.sectionRow}>
+          <div
+            key={s.section}
+            className={isEmptyRow ? `${css.sectionRow} ${css.sectionRowEmpty}` : css.sectionRow}
+            title={pluginNoteText}
+          >
             <span className={css.sectionName}>{sectionLabel?.(s.section) ?? s.section}</span>
             {state === 'ready'
               ? (
                 <>
                   <span className={css.sectionCount}>{t('overview.sections.entries', { count: String(s.count) })}</span>
                   <span className={`${css.sectionSize} ${css.mono}`}>{formatBytes(s.sizeBytes)}</span>
-                  {pluginNote !== null && pluginNote.noteKey !== null
-                    ? <span className={css.hint}>{t(pluginNote.noteKey, pluginNote.noteParams)}</span>
-                    : null}
                 </>
               )
               : (

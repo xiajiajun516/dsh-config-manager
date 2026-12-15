@@ -57,6 +57,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Page backgrounds**: Removed the #2c2c2e gray background from every page; pages and cards now share the host base background and rely on borders for separation.
 - **DS Bot 设置页兼容**：在 DS Bot 的设置页中，插件页面按面板高度自适应，最近活动等列表可独立滚动，底部状态栏固定可见。
   **DS Bot settings compatibility**: In DS Bot's settings page, the plugin now fits the panel height, list scrolling stays inside the activity table, and the status bar stays visible at the bottom.
+- **导出页插件计数说明改为悬浮提示**：导出页「本次将导出」里插件分区的口径说明不再占一行正文，改为把鼠标悬浮在插件行上查看 title。
+  **Export plugin-count note moved to a hover title**: the note explaining why the backups plugin count excludes the backup plugin itself no longer takes up a visible line on the export page; hover the plugins row to see it as a title tooltip.
 
 ### 🐛 修复 · Fixed
 
