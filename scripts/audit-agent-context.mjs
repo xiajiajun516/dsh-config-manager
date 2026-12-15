@@ -78,8 +78,15 @@ export function buildInventory(root = ROOT) {
     (abs) => !abs.includes(`${join('docs', 'plans')}`) && !abs.endsWith('agent-context-inventory.generated.md'),
   );
   files.push(...INJECTED.filter((i) => existsSync(join(root, i.path))).map((i) => join(root, i.path)));
-  const skillPath = join(root, '.dsh', 'skills', 'changelog-writing', 'SKILL.md');
-  if (existsSync(skillPath)) files.push(skillPath);
+  // 项目级 skill 全部纳入盘点（不再逐个硬编码）；新增 .dsh/skills/<name>/SKILL.md 自动出现。
+  const skillsDir = join(root, '.dsh', 'skills');
+  if (existsSync(skillsDir)) {
+    for (const name of readdirSync(skillsDir).sort()) {
+      const skillDir = join(skillsDir, name);
+      const skillPath = join(skillDir, 'SKILL.md');
+      if (statSync(skillDir).isDirectory() && existsSync(skillPath)) files.push(skillPath);
+    }
+  }
 
   const rows = [];
   for (const abs of [...new Set(files)].sort()) {

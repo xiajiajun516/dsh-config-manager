@@ -81,7 +81,7 @@ jobs:
           cache: npm
 
       # 校验阶梯本体（install → typecheck → typecheck:tests → test → build → bundle 护栏 →
-      # AGENTS 预算守卫 → 文档路径守卫 → 文档版本守卫 → pack）在共享 composite action 里，
+      # AGENTS 预算守卫 → 文档路径守卫 → 计划三件套守卫 → 文档版本守卫 → pack）在共享 composite action 里，
       # 与 publish.yml 是同一份（tech-debt #17）：新增检查只改 .github/actions/verify/action.yml。
       # Checkout / Setup Node.js 留在本文件：三平台 matrix 与 cache: npm 是调用方语义。
       - name: Install / verify（共享 composite action）

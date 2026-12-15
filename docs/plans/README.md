@@ -2,6 +2,8 @@
 
 有明确起止的改动在 `docs/plans/` 下先写计划再动手。本文件是计划规则的唯一出处；`docs/plans/` 不在两跳文档索引分区内，规则由 `scripts/check-plans.mjs` 机检。
 
+操作步骤见项目 skill `.dsh/skills/plan-writing/SKILL.md`；与本文件冲突时以本文件为准。
+
 ## 1. 何时写计划
 
 - **触发**：非平凡改动（跨文件、行为变化、有方案取舍或不确定项）开工前写计划；单文件小修可免。
@@ -14,9 +16,9 @@
 
 三件套文件名固定：
 
-- `implementation_plan.md` — 目标、非目标、已核实事实 / 根因、决策与理由、改动面、验收标准（AC）。
+- `implementation_plan.md` — 目标、非目标、已核实事实 / 根因、决策与理由、改动面（含文档面）、验收标准（AC）。
 - `task.md` — 可勾选任务清单，用 `[ ]` / `[/]` / `[x]`，每条带精确路径与验证条件。
-- `walkthrough.md` — 改了什么、验证证据（真实命令与输出）、未验证 / 遗留；第一行状态写 `> 状态：进行中`，完结时改为 `done` / `stalled` / `abandoned`。
+- `walkthrough.md` — 改了什么、验证证据（真实命令与输出）、未验证 / 遗留；必须有状态行 `> 状态：进行中|done|stalled|abandoned`，task 全部勾完后不能仍是「进行中」。
 
 补充产物（审计、截图、草稿）放同目录，不改三件套命名。模板在 `docs/plans/_template/`：复制该目录为 `<YYYY-MM-DD>-<slug>/` 后填写；`_template/` 本身不是计划。
 
@@ -43,8 +45,9 @@
 
 ## 5. 校验
 
-`node scripts/check-plans.mjs`（挂在 `check:docs` → `check:all`）：
+`node scripts/check-plans.mjs`（挂在 `check:docs` → `check:all`，也进 CI 共享校验阶梯）：
 
 - 根目录只允许 `README.md`、`_template/` 与 `<YYYY-MM-DD>-<slug>/` 计划目录，旧的平铺 `.md` 视为违规。
 - 2026-12-15 起的新计划必须有 `implementation_plan.md` 与 `task.md`；`task.md` 没有未完成项（`[ ]` / `[/]`）时必须已有 `walkthrough.md`。
+- 新计划一旦写了 `walkthrough.md`，必须有合法状态行；`task.md` 全勾后状态必须是 `done` / `stalled` / `abandoned`。
 - `_template/` 必须三件套齐全。
