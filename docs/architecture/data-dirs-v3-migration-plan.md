@@ -2,6 +2,8 @@
 
 > **状态**：第 0–11 章全部落盘（2026-12-05，任务书第二阶段），无未完成章节。
 >
+> **落地状态更新（2026-12-15）**：§1–§6 的「当前实现 / 缺口」判断保留 2026-12-05 审计时的快照语义；计划中的 P0 / P1 / P2 已基本落地，逐条现状、缺省开关与代码证据见 §0.4「落地状态对照」。读现状以 §0.4 为准，§3 的 Findings 是历史审计记录。
+>
 > **基线**：任务书给的基线是 `45bc12e3`；落盘时实际 HEAD 为 `898081e9`（随后又有 `e39f12cb`）。漂移已由用户裁定「按新基线继续」，漂移内容与三处矛盾记录见 §10 的 X-1 / X-2 / X-3。写作期间工作区含他人未提交改动（`file-collection.ts` 等），本文件一律不碰。
 >
 > **本轮改动面**：只改本文件。未改任何生产代码、测试、配置、Schema、契约；未 `git add` / `commit` / `push`（任务书 §2.2 明令禁止提交）。
@@ -41,6 +43,54 @@
 | `V3-H-01` 契约 §4 的失败文案在界面 0 覆盖 | 无对应 | **新增** | 开发者体验面此前无人审 |
 | `V3-B-01` 越界判定与写入坐标系可能不同源 | `B11`（`writeThroughFacade` 手上没有分区的根）、`B10`（围栏在单测里恒放行） | **同源** | 直接引用 `B10`/`B11`，不重复论证；本文件只补「对 `pluginData`/`pluginAssets` 的后果」 |
 | `V3-F-01` 同步面是否含 `pluginData` 无法证明 | 无对应 | **新增 + `UNVERIFIED`** | 见 §3 的 `F-SYNC-1` |
+
+### 0.4 落地状态对照（2026-12-15 对照最新代码）
+
+本节按当前 HEAD（`574a4e18`，v0.16.0）逐条核对 §7 Roadmap 的 P0 / P1 / P2。判定口径：**已落地** = 代码与测试均在主干且默认生效；**已实现、缺省关闭** = 能力已在代码里但缺省开关为关；**未落地** = 当前代码无对应实现。§3 Findings 中的「代码里没有」等表述是 2026-12-05 的审计快照，不再代表现状。
+
+**P0 · 发布阻断集（5/5 已落地）**
+
+| ID | 现状 | 代码 / 测试证据 |
+|---|---|---|
+| P0-1 `verifyBackupZip` 限额 | 已落地 | `backup-verify.ts` 调 `createHardenedZipParser(BUNDLE_ZIP_LIMITS)` |
+| P0-2 父子扣除 | 已落地（固定生效，`ownerDeduction` 开关已删） | `plugin-data-registry.ts` 的 `parentDeductions` / `ownerOfRef` / `deductedRel`；`plugin-data.ts` 扫描期剪枝 |
+| P0-3 恢复前完整性校验缺省开启 | 已落地 | `restore-integrity-gate.test.ts` 的 `IG-01`（不传 `snapshotsRoot` 仍拒 `CORRUPT`） |
+| P0-4 敏感判据统一出口 | 已落地 | `exporter.ts` 统一过 `isSensitiveFileName` / `isSensitiveHomeRel`；`file-collection.ts` 链接目标复核 |
+| P0-5 `disposition` 参与收集决策 | 已落地 | `applyPosition` 对 `not-allowed` / `forbidden` 收集 0 个文件，不回退 `path` |
+
+**P1 · 契约承诺补齐（11 条已落地、1 条部分落地；其中 2 条已实现但缺省关闭）**
+
+| ID | 现状 | 代码 / 测试证据 |
+|---|---|---|
+| P1-1 身份稳定（`V3-A-01`） | 已实现、缺省关闭 | `PluginDataAdapter` 的 `stableIdentity` 缺省 `false`（`src/adapters/index.ts` 未开启）；`identityOf` / `identityAliasesOf`、勾选迁移预览已接线 |
+| P1-2 全来源 owner 收敛 | 已落地 | `resolveDeclaredOverlaps` + `COVERAGE_PRECEDENCE`（builtin < declared < absolute） |
+| P1-3 包内 `areas[]` | 已落地 | `ManifestArea`、`areaManifestOf`、`judgeBundleAreas` |
+| P1-4 区域级 staging + Verify | 已实现、缺省关闭 | `RestoreOptions.stagedWrite` 缺省 `false`；`restore-staging.test.ts` |
+| P1-5 revert plan | 已落地 | `restore.ts` 的 `revertRestore`；`restore-revert.test.ts` |
+| P1-6 执行期复查目标 | 已落地 | `restore.ts` 在写盘前按目标根 `lstat` 复查 |
+| P1-7 导出 / 恢复互斥 | 已落地 | `export-import-lock.ts` 的 `ExportImportKind` 含 `'restore'`；`export-restore-mutex.test.ts` |
+| P1-8 恢复元数据 | 已落地 | `mode` / `mtimeMs` 采集与还原（不进 `metadataHash`）；`restore-metadata.test.ts` |
+| P1-9 漂移四分类 + 卸载可见 | 已落地 | `plugin-data-drift.ts` 四分类与卸载后数据可见告警 |
+| P1-10 声明读法统一 | 已落地 | 未知键差集告警与静态/运行时分层的统一读法 |
+| P1-11 `resolve` 七因告警 | 已落地 | `plugin-data.ts` 的 `resolve` 原因联合与默认路径回退 |
+| P1-12 UI 三条可动作提示 | 部分落地 | 生产端已发 `droppedRule` / `notAuthorized` / `envOverride`（`plugin-data.ts`），`DataDirHints.tsx` 与 `ReportView` 插槽已有；但 `ExportView` 与导入结果步骤均未把 `hints` 传给 `ReportView` 的 `dataDirHints`，界面暂不显示 |
+
+**P2 · 开发者体验与长期兼容（11/11 已落地，P2-7 按需启用）**
+
+| ID | 现状 | 代码 / 测试证据 |
+|---|---|---|
+| P2-1 机器码进报告 | 已落地 | 导出报告结构化 `diagnostics` |
+| P2-2 `shadowedBy` 与告警溢出可见 | 已落地 | `shadowedBy` 带 root，告警带溢出计数 |
+| P2-3 JSON Schema 与离线校验 | 已落地 | `docs/contracts/plugin-data-declaration.schema.json`、`scripts/check-plugin-data-declaration.mjs` |
+| P2-4 `dcm doctor` | 已落地 | `src/cli/doctor.ts` |
+| P2-5 文案射程修正 | 已落地 | `adapters/messages.ts` 限定作用域 |
+| P2-6 / P2-10 Unicode 归一并统一 UNC / 大小写口径 | 已落地 | `paths.ts` / `file-collection.ts` 的 NFC 身份归一与 UNC、大小写分支统一 |
+| P2-7 超时与中断 | 已落地（可选，缺省关） | `ioTimeoutMs` / `signal` 贯穿 `backup-plan.ts`、`exporter.ts`、`restore.ts` |
+| P2-8 内存闸门前移 | 已落地 | 收集期 `onBytes` 钩子 |
+| P2-9 台账读写纠正 | 已落地 | `plugin-data-drift.ts` 读不截断、按 `at` 淘汰 |
+| P2-11 面积上限与规模探针 | 已落地 | 探针 `scripts/bench-area-scale.mjs` + 实测支撑的面积上限常量 |
+
+**剩余缺口**：① P1-1 的 `stableIdentity` 与 P1-4 的 `stagedWrite` 在 `src/adapters/index.ts` / 恢复调用链里均未打开——属于「已实现、缺省关闭」，不是缺失；若要作为默认行为发布，需要单独验收（勾选迁移预览、staging 磁盘占用翻倍）后再改缺省值。② P1-12 的界面接线未完成：`ExportView` 与导入结果步骤未把 `hints` 汇总传入 `ReportView`。
 
 ---
 
