@@ -417,7 +417,8 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   /**
    * 建立并返回固定远端读 pin（`{kind:'git-commit', oid}`）：在 workdir 锁内显式 fetch
    * （已是远端最新也解析），只认远端分支提交；只有 `ls-remote` 确证远端为空时才初始化空仓。
-   * 成功同时更新 `defaultReadPin`；失败不改变既有 defaultPin。
+   * 成功同时更新 `defaultReadPin` 并清理旧的 `lastPostWritePin`（避免旧验证 pin 比新默认 pin 更旧
+   * 而被写后复核误用）；失败不改变既有 defaultPin / lastPostWritePin。
    */
   async openRemotePin(): Promise<ProviderReadPin> {
     this.throwIfAborted();
@@ -439,6 +440,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         }
       }
       this.defaultPin = pin;
+      this.lastPostWritePin = undefined;
       return pin;
     }, { op: 'open-remote-pin' });
   }
@@ -1154,8 +1156,9 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   /**
    * 写前复核视图（write-guard 可选钩子）：仅当默认 pin 上的预检与期望不符时被调用，
    * 用于区分「默认 pin 陈旧」与「远端真的冲突」。
-   * 显式 fetch 远端目标分支并以该提交为新鲜只读 pin（**不移动 defaultPin、不改工作树/HEAD**），
-   * 读取仍走 committed-tree plumbing。
+   * 显式 fetch 远端目标分支并以该提交为**本次预检专用的新鲜只读 pin**：
+   * **不移动 defaultPin、不写 lastPostWritePin、不改变 batchPin 或其它会话读 pin，也不改工作树/HEAD**；
+   * 失败路径同样保持旧 defaultPin。读取仍走 committed-tree plumbing。
    */
   async openWritePreVerify(): Promise<
     | { readonly kind: 'pinned'; readonly read: (ref: RemoteObjectRef) => Promise<Uint8Array> }
@@ -1181,10 +1184,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
             });
           }
           pin = { kind: 'git-commit', oid };
-          // 预检发现「默认 pin 陈旧」时顺手把会话默认 pin 刷新到本次显式 fetch 的远端提交，
-          // 使同一会话后续读面（如写后 checkIntegrity）基于同一新鲜远端事实；
-          // 写入/flush/remove 本身仍不移动 defaultPin，也不读工作树/HEAD。
-          this.defaultPin = pin;
+          // 只把新鲜提交放进本次预检返回的 pinned 视图；绝不刷新 defaultPin / lastPostWritePin。
         }
       }
       if (pin === undefined) {

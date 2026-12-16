@@ -435,6 +435,29 @@ async function seedGitRemote(
   }
 }
 
+async function pushThirdPartyCommit(
+  bare: string,
+  branch: string,
+  files: Record<string, string>,
+): Promise<void> {
+  const third = await mkdtemp(join(tmpdir(), 'dsh-wg-third-'));
+  try {
+    gitText(['clone', '-q', '--branch', branch, bare, third], tmpdir());
+    gitText(['config', 'user.email', 't@t'], third);
+    gitText(['config', 'user.name', 't'], third);
+    for (const [rel, body] of Object.entries(files)) {
+      const abs = join(third, ...rel.split('/'));
+      await mkdir(dirname(abs), { recursive: true });
+      await writeFile(abs, body);
+    }
+    gitText(['add', '-A'], third);
+    gitText(['commit', '-q', '-m', 'third party edit'], third);
+    gitText(['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], third);
+  } finally {
+    await rm(third, { recursive: true, force: true });
+  }
+}
+
 function remoteTree(bare: string, branch: string): string[] {
   return gitText(['--git-dir', bare, 'ls-tree', '-r', '--name-only', branch], tmpdir())
     .split('\n').filter(Boolean).sort();
@@ -954,37 +977,38 @@ test('B-09 边角：默认 pin 陈旧时写前预检显式 fetch 新鲜固定 pi
     assert.equal(first.postWriteVerification, 'immediate');
     assert.deepEqual(raw.defaultReadPin, oldPin, 'writeGuarded 本身不移动 defaultPin');
 
+    const remoteAfterFirst = gitText(
+      ['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH],
+      tmpdir(),
+    );
+    assert.notEqual(remoteAfterFirst, oldPin.oid, '远端已推进，默认 pin 仍是旧提交');
     // 默认 pin（旧提交）里没有 a.json；远端最新提交已有。预检冲突时显式 fetch 新鲜 pin 再判，
     // 幂等重放应成功而不是误报冲突。
+    const pinBeforeReplay = raw.defaultReadPin;
     const replay = await writeGuarded(raw, 'a.json', bodyA, {
       kind: 'hash',
       hash: hashBytes(bodyA),
     });
     assert.equal(replay.guard, 'recheck');
-    const refreshed = raw.defaultReadPin;
-    assert.ok(refreshed !== undefined && refreshed.kind === 'git-commit');
-    assert.notDeepEqual(refreshed, oldPin, '预检冲突后会话默认 pin 应刷新到新鲜远端提交');
-    assert.equal(
-      refreshed.oid,
-      gitText(['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], tmpdir()),
+    assert.deepEqual(
+      raw.defaultReadPin,
+      pinBeforeReplay,
+      'fresh-pin 预检与写后均不得移动 defaultPin（仍绑定旧提交）',
     );
+    assert.deepEqual(raw.defaultReadPin, oldPin);
     assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/a.json'), '{"a":1}');
 
-    // 第三方推进远端（同一对象改成 B），本地/默认 pin 仍是 A；陈旧期望的写必须报 provider conflict，
-    // 且远端保持第三方的 B 不被覆盖。
-    const third = await mkdtemp(join(tmpdir(), 'dsh-wg-stale-third-'));
-    try {
-      gitText(['clone', '-q', '--branch', GIT_V2_DEFAULT_BRANCH, bare, third], tmpdir());
-      gitText(['config', 'user.email', 't@t'], third);
-      gitText(['config', 'user.name', 't'], third);
-      await mkdir(dirname(join(third, 'objects', 'a.json')), { recursive: true });
-      await writeFile(join(third, 'objects', 'a.json'), '{"a":"third-party"}');
-      gitText(['add', '-A'], third);
-      gitText(['commit', '-q', '-m', 'third party edit'], third);
-      gitText(['push', '-q', 'origin', `HEAD:refs/heads/${GIT_V2_DEFAULT_BRANCH}`], third);
-    } finally {
-      await rm(third, { recursive: true, force: true });
-    }
+    // 显式推进到当前远端提交后，第三方再推进同一对象；此时默认 pin 上的期望匹配，
+    // 写会走到 push 非快进 → 必须以 provider conflict 呈现，且远端保持第三方的 B 不被覆盖。
+    const pinBeforeThirdParty = await raw.openRemotePin();
+    assert.equal(
+      (pinBeforeThirdParty as { readonly oid?: string }).oid,
+      gitText(['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], tmpdir()),
+    );
+    assert.deepEqual(raw.defaultReadPin, pinBeforeThirdParty);
+    await pushThirdPartyCommit(bare, GIT_V2_DEFAULT_BRANCH, {
+      'objects/a.json': '{"a":"third-party"}',
+    });
     await assert.rejects(
       () => writeGuarded(raw, 'a.json', bodyA, { kind: 'hash', hash: hashBytes(bodyA) }),
       (err: unknown) => {
@@ -993,6 +1017,50 @@ test('B-09 边角：默认 pin 陈旧时写前预检显式 fetch 新鲜固定 pi
       },
     );
     assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/a.json'), '{"a":"third-party"}');
+    assert.deepEqual(raw.defaultReadPin, pinBeforeThirdParty, 'push 冲突失败后 defaultPin 仍不变');
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-09 边角：openRemotePin 成功后清理旧 lastPostWritePin，写后复核使用新默认 pin 而非更旧提交', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-openpin-clear-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    const raw = gitProviderFor(workdir, bare);
+    await raw.connect();
+    const oldPin = raw.defaultReadPin;
+    assert.ok(oldPin !== undefined);
+
+    const bodyA = textEnc('{"a":1}');
+    const written = await writeGuarded(raw, 'a.json', bodyA, { kind: 'absent' });
+    assert.equal(written.postWriteVerification, 'immediate');
+    assert.deepEqual(raw.defaultReadPin, oldPin, '写后 defaultPin 未动，验证 pin 是本次提交');
+
+    // 第三方推进同一对象；openRemotePin 显式推进默认 pin 后，旧 lastPostWritePin 必须被清理，
+    // 否则写后复核会误读更旧的本地提交（A）而非新默认 pin 的远端事实（B）。
+    await pushThirdPartyCommit(bare, GIT_V2_DEFAULT_BRANCH, {
+      'objects/a.json': '{"a":"third-party"}',
+    });
+    const newPin = await raw.openRemotePin();
+    assert.notDeepEqual(newPin, oldPin);
+    assert.deepEqual(raw.defaultReadPin, newPin);
+    assert.equal(
+      (newPin as { readonly oid?: string }).oid,
+      gitText(['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], tmpdir()),
+    );
+
+    const view = await raw.openWritePostVerify();
+    assert.equal(view.kind, 'pinned');
+    if (view.kind === 'pinned') {
+      assert.deepEqual(
+        await view.read({ key: 'a.json' }),
+        textEnc('{"a":"third-party"}'),
+        'openRemotePin 后写后复核必须跟随新默认 pin，不能读过期的 lastPostWritePin',
+      );
+    }
+    assert.deepEqual(raw.defaultReadPin, newPin);
   } finally {
     resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
