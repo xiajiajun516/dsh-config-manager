@@ -1319,3 +1319,33 @@ test('T4B reload：长驻实例 reload 后重新评估并回收新出现的残�
     await fs.rm(dir, { recursive: true, force: true });
   }
 })
+
+test('B-17 口径：读侧加载期尾行修复仅需 queue lock，GLOBAL 忙时仍自愈且绝不回收 running', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const crashed = open();
+    const running = await crashed.enqueue(taskInput('b17-running'));
+    assert.equal((await crashed.claim())?.id, running.id);
+    const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+    // 崩溃残留的末尾半行（读取时可在 queue lock 内修复；不是 running 回收）。
+    await fs.appendFile(journalPath, '{"seq":999,"op":"claim","task":', 'utf8');
+
+    let recoveryAttempts = 0;
+    const booted = open({
+      withWriteLock: async (run) => await run(),
+      withRecoveryLock: async () => {
+        recoveryAttempts += 1;
+        throw new EnvironmentLockUnavailableError('sync-v2-queue-recover', 'locked');
+      },
+    });
+    const rows = await booted.list();
+    assert.ok(recoveryAttempts >= 1, '确实尝试过 GLOBAL 回收');
+    assert.equal(rows.find((row) => row.id === running.id)?.state, 'running', 'GLOBAL 忙时不得回收 running');
+    assert.equal(booted.lastRecoveryDeferral, 'locked');
+    const repaired = await fs.readFile(journalPath, 'utf8');
+    assert.equal(repaired.endsWith('"task":'), false, '尾行半截必须在 queue lock 内修掉，避免下次追加粘行');
+    assert.equal(repaired.includes('"op":"recover"'), false, 'GLOBAL 忙时不得写 recover');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
