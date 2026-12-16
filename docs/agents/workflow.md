@@ -9,7 +9,7 @@
 3. **先写计划**：非平凡改动先建计划三件套，按项目 skill `plan-writing` 执行；计划经确认后再实施。团队协作的计划必须有 `team.md`（规则见 `docs/plans/README.md` §2）。
 4. **隔离实施**：大改在独立分支或 worktree 进行，按 `plan-writing` 的隔离步骤开工；按 TDD 先补失败测试再实现；只改与任务直接相关的代码，完成一项勾一项。
 5. **质量门**：按 `AGENTS.md`「验证顺序」跑检查；改动后 `npm run check:all` 须 0 违规；文档按 `docs/contributing/doc-maintenance.md` 同轮更新；完成前证据规则见 §7。
-6. **收尾与交接**：把真实命令与结果写进 `walkthrough.md`，AC 逐条判 PASS / FAIL / NOT VERIFIED；需要时归档到 `docs/plans/archive/`（见 `docs/plans/README.md`）；提交信息用 `type: 摘要`，不推送远端除非用户明确指定。
+6. **收尾与交接**：把真实命令与结果写进 `walkthrough.md`，AC 逐条判 PASS / FAIL / NOT VERIFIED；需要时归档到 `docs/plans/archive/`（见 `docs/plans/README.md`）；提交信息用 `type: 摘要`，不推送远端除非用户明确指定；用户明确要求提 PR 时按 `docs/contributing/pr-workflow.md` 与 skill `pr-submit` 执行。
 
 > **修 bug**：先加载 `systematic-debugging` 确认根因；hard bug / 性能回归用 `diagnosing-bugs`。本仓附加规则：根因未确认不提交修复；调试插桩统一带 `[DEBUG-xxxx]` 前缀并在结束前清除；输出命令 / 证据前脱敏凭据（`<REDACTED>`）。
 
@@ -54,6 +54,7 @@ DSH 自动发现 `.dsh/skills/<name>/SKILL.md`；skill 是「按需加载的操�
 |---|---|
 | `plan-writing`（`.dsh/skills/plan-writing/SKILL.md`） | 写计划、拆任务、收尾验收 |
 | `team-review`（`.dsh/skills/team-review/SKILL.md`） | 团队任务的两轴评审、反馈处理与整分支复审 |
+| `pr-submit`（`.dsh/skills/pr-submit/SKILL.md`） | 提交 / 更新 PR（push、`gh pr create` / `edit`、回读与 checks） |
 | `changelog-writing`（`.dsh/skills/changelog-writing/SKILL.md`） | 写 CHANGELOG / 发版亮点段 |
 | `repo-self-update`（`.dsh/skills/repo-self-update/SKILL.md`） | 增删改规则、工作流文档或项目 skill |
 | `technical-documentation`（`.dsh/skills/technical-documentation/SKILL.md`） | 文档审计 / 重构 / 创建 / 维护 / 一致性 |

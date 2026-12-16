@@ -1,10 +1,11 @@
-# docs/contributing/ — 怎么维护这个仓库的文档与版本号
+# docs/contributing/ — 怎么维护这个仓库的文档、版本号与 PR
 
 | 文档 | 内容 |
 |---|---|
 | `doc-maintenance.md` | **文档维护规则**：改动要不要写文档、写哪份、AI 流程、季度人工清单 |
 | `doc-quality.md` | **文档质量四道门**：markdownlint 体例、外链可达、本地引用与索引覆盖、版本声明一致；各门范围与豁免理由 |
 | `versioning.md` | **版本管理规范**：三数字语义与 0.x 本地约定、预发布命名、历史版本保留、「已发布」的四项定义、发布前检查清单、版本变更判断模板 |
+| `pr-workflow.md` | **PR 流程与正文写法**：授权与边界、提 PR 前门禁、标题与四段正文（Summary 最小视图 / Evidence 真实 Before-After / Merge Danger 的 Door 与 Blast Radius）、issue 与 CHANGELOG、推送 / 创建 / 更新与 CI 检查 |
 
 ## 加一条
 

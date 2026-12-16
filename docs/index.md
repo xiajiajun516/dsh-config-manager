@@ -33,6 +33,7 @@
 | 决定这次改动要不要写文档、写哪份 | `docs/contributing/doc-maintenance.md` |
 | 文档质量四道门怎么跑、豁免为什么这么定 | `docs/contributing/doc-quality.md` |
 | 决定下一个版本号 | `docs/contributing/versioning.md` |
+| 提 PR、写 PR 正文 | `docs/contributing/pr-workflow.md` |
 | 开工写计划 / 看实施与验收记录 | `docs/plans/README.md` |
 | 处理 issue、agent 工作流与自更新、领域词表 | `docs/agents/` |
 | 查当时的审计与设计稿（**只读历史**） | `docs/archive/` |
@@ -47,7 +48,7 @@
 | `docs/contracts/` | 外部要照着实现什么 | `docs/contracts/README.md` | 活文档（对外契约） |
 | `docs/known-issues/` | 能不能做 / 还欠什么 | `docs/known-issues/README.md` | 活台账 |
 | `docs/evidence/` | 这条规则凭什么 | `docs/evidence/README.md` | 活证据库 |
-| `docs/contributing/` | 怎么写文档 / 怎么定版本 | `docs/contributing/README.md` | 规则 |
+| `docs/contributing/` | 怎么写文档 / 怎么定版本 / 怎么提 PR | `docs/contributing/README.md` | 规则 |
 | `docs/archive/` | 当时看到了什么 | `docs/archive/README.md` | **只读冻结** |
 | `docs/agents/` | 技能与协作配置 | `docs/agents/README.md` | 配置 |
 
@@ -60,7 +61,7 @@
 1. 对外文档（`README*` / `CHANGELOG` / `SECURITY` / `LICENSE`）与协作规范（`AGENTS` / `DEVELOPERS` / `DESIGN`）留在仓库根。
 2. 「代码现在是什么样」→ `docs/architecture/`。「外部要照着实现」→ `docs/contracts/`。
 3. 「为什么这么做」→ 写进 `docs/architecture/*.md` 对应小节的取舍段（改分层、加抽象、改契约的裁决口径 → `core.md` §7）；「凭什么」→ `docs/evidence/`。**不设独立决策目录**：原 docs/adr/ 目录已于 2026-12-02 退役，结论进 `AGENTS.md` 判据行，背景进 architecture/evidence，原文见 git 历史。
-4. 「做不到 / 还欠」→ `docs/known-issues/`。「怎么维护文档与版本号」→ `docs/contributing/`。
+4. 「做不到 / 还欠」→ `docs/known-issues/`。「怎么维护文档、版本号与 PR」→ `docs/contributing/`。
 5. 「一次性审计、竞品研究、过期设计稿」→ `docs/archive/`，文件名 `YYYY-MM-DD-主题.md` 或 `YYYY-MM-主题.md`，日期在前以便排序。
 6. 新增任何文件后回所在分区 `README.md` 加一行；新增分区还要回本页加行（漏了守卫会红）。
 

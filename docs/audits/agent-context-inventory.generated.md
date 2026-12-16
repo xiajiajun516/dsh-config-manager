@@ -6,25 +6,25 @@
 
 | 类别 | 文件数 | 字节 | 估算 token |
 |---|---:|---:|---:|
-| 无条件注入（每会话必付） | 1 | 7690 | 2188 |
-| 路由表「必读」列点名（一开工就要求读） | 11 | 84814 | 24710 |
-| 技能（按需加载） | 6 | 29771 | 8779 |
+| 无条件注入（每会话必付） | 1 | 7818 | 2224 |
+| 路由表「必读」列点名（一开工就要求读） | 11 | 85042 | 24772 |
+| 技能（按需加载） | 7 | 33428 | 9824 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
-| 根指令里提到过（按需打开） | 18 | 689923 | 199710 |
-| 无人点名（只有主动搜索才会打开） | 73 | 2414490 | 685524 |
-| **合计** | 111 | — | 956296 |
+| 根指令里提到过（按需打开） | 19 | 696857 | 201747 |
+| 无人点名（只有主动搜索才会打开） | 73 | 2414769 | 685602 |
+| **合计** | 113 | — | 959554 |
 
-根指令 `AGENTS.md`：7690 B ≈ 2188 token（占无条件上下文 100%）。
+根指令 `AGENTS.md`：7818 B ≈ 2224 token（占无条件上下文 100%）。
 
 ## 逐文件
 
 | 文件 | 类别 | 字节 | 估算 token | 行 | ## 节 | 列表项 |
 |---|---|---:|---:|---:|---:|---:|
-| `AGENTS.md` | 无条件注入（每会话必付） | 7690 | 2188 | 59 | 4 | 26 |
+| `AGENTS.md` | 无条件注入（每会话必付） | 7818 | 2224 | 60 | 4 | 27 |
 | `docs/contributing/doc-maintenance.md` | 路由表「必读」列点名（一开工就要求读） | 17615 | 5218 | 213 | 8 | 26 |
 | `docs/architecture/core.md` | 路由表「必读」列点名（一开工就要求读） | 17346 | 4976 | 168 | 8 | 14 |
 | `docs/architecture/agent-tools.md` | 路由表「必读」列点名（一开工就要求读） | 10228 | 2983 | 71 | 6 | 7 |
-| `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 7851 | 2332 | 84 | 8 | 22 |
+| `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 8079 | 2394 | 85 | 8 | 22 |
 | `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 6071 | 1712 | 95 | 16 | 25 |
 | `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 5931 | 1754 | 30 | 1 | 22 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 路由表「必读」列点名（一开工就要求读） | 4621 | 1319 | 34 | 3 | 20 |
@@ -35,6 +35,7 @@
 | `.dsh/skills/issue-intake-response/SKILL.md` | 技能（按需加载） | 10488 | 3105 | 170 | 8 | 4 |
 | `.dsh/skills/changelog-writing/SKILL.md` | 技能（按需加载） | 7352 | 2157 | 122 | 6 | 19 |
 | `.dsh/skills/plan-writing/SKILL.md` | 技能（按需加载） | 3923 | 1169 | 33 | 3 | 5 |
+| `.dsh/skills/pr-submit/SKILL.md` | 技能（按需加载） | 3657 | 1045 | 34 | 3 | 7 |
 | `.dsh/skills/technical-documentation/SKILL.md` | 技能（按需加载） | 2894 | 853 | 43 | 7 | 0 |
 | `.dsh/skills/repo-self-update/SKILL.md` | 技能（按需加载） | 2649 | 784 | 36 | 4 | 8 |
 | `.dsh/skills/team-review/SKILL.md` | 技能（按需加载） | 2465 | 711 | 33 | 3 | 6 |
@@ -54,8 +55,9 @@
 | `docs/architecture/client-ui.md` | 根指令里提到过（按需打开） | 13937 | 3888 | 162 | 9 | 60 |
 | `docs/evidence/README.md` | 根指令里提到过（按需打开） | 13746 | 4032 | 49 | 1 | 0 |
 | `docs/evidence/git-and-release.md` | 根指令里提到过（按需打开） | 11575 | 3286 | 64 | 9 | 22 |
-| `docs/index.md` | 根指令里提到过（按需打开） | 9103 | 2562 | 108 | 6 | 0 |
+| `docs/index.md` | 根指令里提到过（按需打开） | 9188 | 2584 | 109 | 6 | 0 |
 | `docs/architecture/foreign-import.md` | 根指令里提到过（按需打开） | 8682 | 2493 | 116 | 10 | 7 |
+| `docs/contributing/pr-workflow.md` | 根指令里提到过（按需打开） | 6849 | 2015 | 90 | 7 | 42 |
 | `docs/architecture/architecture-guardrails.md` | 根指令里提到过（按需打开） | 6106 | 1765 | 91 | 8 | 2 |
 | `docs/agents/domain.md` | 根指令里提到过（按需打开） | 3067 | 856 | 51 | 4 | 3 |
 | `docs/archive/2026-11-01-technical-audit.md` | 无人点名（只有主动搜索才会打开） | 207755 | 59601 | 1724 | 20 | 45 |
@@ -128,6 +130,6 @@
 | `docs/contracts/README.md` | 无人点名（只有主动搜索才会打开） | 2250 | 651 | 29 | 2 | 5 |
 | `docs/out-of-scope/README.md` | 无人点名（只有主动搜索才会打开） | 1636 | 491 | 49 | 7 | 2 |
 | `docs/ui/README.md` | 无人点名（只有主动搜索才会打开） | 1546 | 453 | 13 | 0 | 0 |
+| `docs/contributing/README.md` | 无人点名（只有主动搜索才会打开） | 1446 | 417 | 19 | 2 | 2 |
 | `docs/agents/README.md` | 无人点名（只有主动搜索才会打开） | 1429 | 412 | 20 | 2 | 2 |
-| `docs/contributing/README.md` | 无人点名（只有主动搜索才会打开） | 1167 | 339 | 18 | 2 | 2 |
 | `docs/known-issues/README.md` | 无人点名（只有主动搜索才会打开） | 1112 | 334 | 21 | 2 | 5 |
