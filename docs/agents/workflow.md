@@ -11,7 +11,12 @@
 5. **质量门**：按 `AGENTS.md`「验证顺序」跑检查；改动后 `npm run check:all` 须 0 违规；文档按 `docs/contributing/doc-maintenance.md` 同轮更新；宣称完成必须引用本轮真实命令输出、退出码与失败数，只跑子集只能报部分验证（详见 §7）。
 6. **收尾与交接**：把真实命令与结果写进 `walkthrough.md`，AC 逐条判 PASS / FAIL / NOT VERIFIED；需要时归档到 `docs/plans/archive/`（见 `docs/plans/README.md`）；提交信息用 `type: 摘要`，不推送远端除非用户明确指定。
 
-> **修 bug 专用**：bug / 测试失败 / 异常行为先加载 `systematic-debugging`：复现、读完整错误、查最近改动与调用链，根因确认后再改；根因未确认不提交修复。
+> **修 bug 专用**（先加载 `systematic-debugging`；hard bug / 性能回归再加载 `diagnosing-bugs`）：
+>
+> 1. **先建反馈回路**：找一个能对本 bug 变红（red-capable）的命令——失败测试 / HTTP / CLI / Playwright / 回放捕获 / 临时 harness；没有红色反馈命令不进入猜根因。回路要针对用户描述的症状、可复现、秒级、可无人值守运行。
+> 2. **复现并最小化**：确认失败与用户症状一致，逐项删除输入直到每个剩余元素都是必需的。
+> 3. **列 3–5 个可证伪假设**（按预测排序），一次只改一个变量插桩；调试日志统一带 `[DEBUG-xxxx]` 前缀，结束 grep 清理。
+> 4. **在正确 seam 先写失败测试再修**，修完重跑原始反馈回路；输出命令 / 证据前脱敏凭据（`<REDACTED>`）；根因未确认不提交修复。
 
 ## 2 自更新协议（文档、规则与 skill）
 
@@ -80,6 +85,9 @@ DSH 自动发现 `.dsh/skills/<name>/SKILL.md`；skill 是「按需加载的操�
 
 - **分工与 worktree**：团队协作计划用 `team.md` 声明每名员工的 worktree 路径或分支与工作范围（见 `docs/plans/README.md` §2）；执行前先检测是否已在隔离 worktree，不重复创建；开工前跑基线检查（或记录已知基线失败）。
 - **评审上下文**：评审者只拿任务目标、需求 / 计划路径与 `BASE_SHA` / `HEAD_SHA`，不传整段会话历史；用 DSH 的 `delegate_work` 派给评审 Bot / 成员。
+- **两轴评审（不合并排名）**：固定基准点（`git diff --merge-base <base>`、commit 列表、untracked 文件），分别评审 **Standards**（本仓规范：`AGENTS.md`、`docs/architecture/*-rules.md`、`docs/contributing/doc-quality.md` 等）与 **Spec**（对照计划 / 需求 / issue：缺漏、部分实现、scope creep、实现错）；两轴各自报告，不合并或重排。
+- **Standards 的异味基线（judgement call）**：Mysterious Name、Duplicated Code、Feature Envy、Data Clumps、Primitive Obsession、Repeated Switches、Shotgun Surgery、Divergent Change、Speculative Generality、Message Chains、Middle Man、Refused Bequest；仓库已写规范优先于基线，工具已强制的不重复，只标「可能」。
+- **并行执行**：两轴用两个独立评审 Bot / `delegate_work` 并行，或同一评审者按两轴分节输出；Spec 轴缺来源时明确写「无 spec」，不编造。
 - **反馈分级**：发现按 Critical / Important / Minor 分级并附证据位置；Critical 立即修，Important 进入下一步前修，Minor 记入遗留。
 - **收到反馈**：先核实是否适用于本代码库再实现；不表演式认同（「你说得对」）；不清楚先问；按阻塞 → 简单 → 复杂顺序逐条处理并验证；不成立的反馈给出技术理由反驳。
 - **整分支复审**：团队任务完成后做一次独立的全分支复审；Critical / Important 修复后复验，Minor 记录遗留。

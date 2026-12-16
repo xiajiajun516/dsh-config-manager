@@ -38,8 +38,10 @@ const TEAM_OK =
 const TEAM_TASKS_OK =
   '- [ ] T1 @甲：实现 X｜进度：未开始\n' +
   '  - 接口：Consumes 无；Produces `buildTeamReport()`\n' +
+  '  - 阻塞：无\n' +
   '- [/] T2 @乙：补测试｜进度：已写 2 条，待跑\n' +
-  '  - 接口：Consumes `buildTeamReport()`；Produces 无\n'
+  '  - 接口：Consumes `buildTeamReport()`；Produces 无\n' +
+  '  - 阻塞：T1\n'
 
 function withFixture<T>(files: Record<string, string>, fn: (root: string) => T): T {
   const root = mkdtempSync(join(tmpdir(), 'dcm-check-plans-'))
@@ -181,9 +183,23 @@ test('团队计划 task.md：缺接口或接口缺 Consumes / Produces 都报错
     ),
   )
   assert.deepEqual(
-    run('- [ ] T1 @甲：做 A｜进度：未开始\n  - 接口：Consumes 无；Produces 无\n'),
+    run('- [ ] T1 @甲：做 A｜进度：未开始\n  - 接口：Consumes 无；Produces 无\n  - 阻塞：无\n'),
     [],
   )
+})
+
+test('团队计划 task.md：缺阻塞声明报错，有阻塞：无或任务编号通过', () => {
+  const files = ['implementation_plan.md', 'task.md', 'team.md']
+  const run = (taskText: string) =>
+    mod.evaluatePlanDir('2026-12-15-team-work', files, {
+      taskText,
+      planText: SURFACE,
+      teamText: TEAM_OK,
+    })
+  const withIface =
+    '- [ ] T1 @甲：做 A｜进度：未开始\n  - 接口：Consumes 无；Produces 无\n'
+  assert.ok(run(withIface).some((e) => e.includes('缺阻塞声明')))
+  assert.deepEqual(run(withIface + '  - 阻塞：无\n'), [])
 })
 
 test('新计划 task 全部勾完但缺 walkthrough.md：报错', () => {

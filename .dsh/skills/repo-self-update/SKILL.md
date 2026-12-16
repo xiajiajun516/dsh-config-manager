@@ -1,6 +1,6 @@
 ---
 name: repo-self-update
-description: 要在 dsh-config-manager 里增删改规则、工作流文档、AGENTS.md 入口或项目 skill（自更新 agent 面）时使用。覆盖先判该不该加、落点选择、skill 写法与 check-skills / 文档守卫自检。
+description: 在 dsh-config-manager 里增删改规则、工作流文档、AGENTS.md 入口或项目 skill 时使用。
 ---
 
 # 仓库自更新（repo-self-update）
@@ -32,6 +32,14 @@ description: 要在 dsh-config-manager 里增删改规则、工作流文档、AG
    - 动了 skill 或 `AGENTS.md`：`node scripts/audit-agent-context.mjs` 后跑 `node scripts/audit-agent-context.mjs --check`
    - 最终 `npm run check:all`
 6. **回复里说明**：改了哪些规则 / 文档 / skill、为什么放这个落点；未验证的写 NOT VERIFIED。
+
+## 写作自检（writing-for-agents）
+
+- **指针**：`AGENTS.md` 的行与 skill 的 `description` 是 context pointer；写清触发的分支 / 条件，删掉不改变行为的 no-op、同义重复和身份复述。
+- **两种负载**：常驻上下文（`AGENTS.md`、description）越短越好；只对部分分支需要的参考下沉到独立文件，用指针带过去（渐进披露）。
+- **信息层级**：步骤在最上；概念的定义、规则、caveat 放在一起；原文过长时按分支或阶段拆分，别在一个文件里堆成 sprawl。
+- **完成判据**：每个步骤要有可检查的结束条件，并尽量穷尽（「每条规则都应用到每个改动文件」而不是「检查一遍」）。
+- **精简**：同一含义只写一处；不复述环境（`package.json` scripts、目录、`--help`），只写不看就找不到的约定、理由与坑；优先正面表述，用已有词承载概念，不用长解释。
 
 ## 输出格式
 

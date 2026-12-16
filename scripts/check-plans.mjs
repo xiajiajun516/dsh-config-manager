@@ -159,6 +159,10 @@ export function evaluateTeamPlan(files, { teamText = '', taskText = '' } = {}) {
     } else if (!/Consumes/i.test(ifaceLine) || !/Produces/i.test(ifaceLine)) {
       errors.push(`task.md 团队任务接口须同时写 Consumes 与 Produces：${ifaceLine.trim().slice(0, 80)}`)
     }
+    const blockerLine = block.find((line) => /^\s*[-*]?\s*(?:阻塞|Blocked by)[：:]\s*\S/i.test(line))
+    if (!blockerLine) {
+      errors.push(`task.md 团队任务缺阻塞声明（缩进写 阻塞：无 或 阻塞：T1, T2）：${content.slice(0, 60)}`)
+    }
   }
   return errors
 }
