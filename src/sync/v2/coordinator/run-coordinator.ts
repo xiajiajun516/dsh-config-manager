@@ -83,6 +83,8 @@ type RuntimeFactory = (options: SyncV2RuntimeOptions) => Promise<SyncV2Coordinat
 interface ActiveRound {
   readonly controller: AbortController
   readonly pollMs: number
+  /** 本轮内存取消事实：active requestCancel 同步置位，watcher/非 active 取消也会补记。 */
+  readonly cancelledTaskIds: Set<string>
   committing: boolean
   activeTaskId: string | null
   activeTaskController: AbortController | null
@@ -163,6 +165,7 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
     const round: ActiveRound = {
       controller,
       pollMs,
+      cancelledTaskIds: new Set<string>(),
       committing: false,
       activeTaskId: null,
       activeTaskController: null,
@@ -190,7 +193,10 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
           inFlight = true
           void queue.isCancelRequested(task.id)
             .then((requested) => {
-              if (requested && round.activeTaskId === task.id) taskController.abort()
+              if (requested) {
+                round.cancelledTaskIds.add(task.id)
+                if (round.activeTaskId === task.id) taskController.abort()
+              }
             })
             .catch(() => undefined)
             .finally(() => {
@@ -210,6 +216,9 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
       },
       onEnterCommit(): void {
         round.committing = true
+      },
+      isTaskCancellationRequested(taskId: string): boolean {
+        return round.cancelledTaskIds.has(taskId)
       },
     }
 
@@ -264,6 +273,21 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
       })
     },
     async requestCancel(taskId: string): Promise<CancelDecision> {
+      const active = activeRound
+      // 快路径：当前 active 任务无需先异步 peek，立即置位内存/AbortSignal 并持久化取消标记，
+      // 保证「返回 abort-signalled」与「提交前检查一定看到」一致（窗口 A）。
+      if (
+        active !== null
+        && !active.committing
+        && active.activeTaskId === taskId
+        && active.activeTaskController !== null
+      ) {
+        active.cancelledTaskIds.add(taskId)
+        active.activeTaskController.abort()
+        const persisted = await queue.requestCancel(taskId)
+        if (persisted.kind === 'terminal') return persisted
+        return { kind: 'abort-signalled', taskId }
+      }
       const task = await queue.peek(taskId)
       if (task === null) return { kind: 'not-found', taskId }
       if (isTerminal(task.state)) return { kind: 'terminal', taskId, state: task.state }
@@ -273,12 +297,17 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
           // commit boundary 同步置位后，任何对 running 的取消都是 too-late（不 abort、不改队列）。
           if (round.committing) return { kind: 'too-late', taskId, phase: 'committing' }
           if (round.activeTaskId === taskId && round.activeTaskController !== null) {
+            round.cancelledTaskIds.add(taskId)
             round.activeTaskController.abort()
+            const persisted = await queue.requestCancel(taskId)
+            if (persisted.kind === 'terminal') return persisted
             return { kind: 'abort-signalled', taskId }
           }
         }
         // 非当前 active（另一进程 / 本进程但未到任务绑定）：只写持久取消标记。
-        return await queue.requestCancel(taskId)
+        const persisted = await queue.requestCancel(taskId)
+        if (persisted.kind === 'cancel-requested') round?.cancelledTaskIds.add(taskId)
+        return persisted
       }
       // queued / paused：只取消指定任务。
       return await queue.requestCancel(taskId)

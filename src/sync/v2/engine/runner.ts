@@ -425,6 +425,13 @@ export async function runPending(
       const failure = verdictFailure(result);
       if (failure === null) {
         await options.onTaskSuccess?.(task, result);
+        // 窗口 A：onTaskSuccess 内含 reportProgress(verifying)/baseline 计算等异步收尾，
+        // 期间 active 取消必须在这里收口，不能把已收到取消的任务继续 deferred 记成功。
+        const cancelledAfterSuccess = taskAborted() || (await options.isTaskCancelled?.(task.id)) === true;
+        if (cancelledAfterSuccess) {
+          await cancelTask();
+          return { claimed, succeeded, failed, retried, stopped: 'aborted' };
+        }
         // 被取消的任务不记成功：队列已是 `cancelled`，这里只是不把异常抛出去。
         if (options.deferCompletion !== undefined) {
           options.deferCompletion(task.id);
