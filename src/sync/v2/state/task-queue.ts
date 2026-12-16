@@ -188,6 +188,18 @@ export class TaskQueueError extends Error {
 }
 
 /**
+ * 队列层取消请求结论。形状与 §3.4 `CancelDecision` 逐项一致；不在 state/ 反向 import
+ * repair-contracts（它 type-only import 了本文件，反向会形成架构循环）。
+ */
+export type TaskQueueCancelDecision =
+  | { readonly kind: 'not-found'; readonly taskId: string }
+  | { readonly kind: 'cancel-recorded'; readonly taskId: string; readonly state: 'queued' | 'cancelled' }
+  | { readonly kind: 'abort-signalled'; readonly taskId: string }
+  | { readonly kind: 'cancel-requested'; readonly taskId: string }
+  | { readonly kind: 'too-late'; readonly taskId: string; readonly phase: 'committing' }
+  | { readonly kind: 'terminal'; readonly taskId: string; readonly state: SyncTask['state'] };
+
+/**
  * 持久化任务记录：`SyncTask` 的冻结字段 + 运行锚点。
  *
  * 为什么锚点不写进 `contracts.ts`：`contracts.ts` 已冻结（提交 fd0e5768），`SyncTask` 的字段集
@@ -205,6 +217,12 @@ export interface PersistedSyncTask extends SyncTask {
   resumePhase?: SyncPhase;
   /** 最近一次 claim 的时刻（诊断用，不参与调度） */
   claimedAt?: string;
+  /**
+   * 跨进程/非当前 active 任务的取消请求标记（T4B）。
+   * 只对 `running` 有意义：owner 在对象边界/提交边界前消费并落 `cancelled`；
+   * 终态记录保留该字段仅作历史证据，不再影响状态。
+   */
+  cancelRequestedAt?: string;
 }
 
 /** 退避策略（可注入，便于测边界；缺省即 §6.4 的取值）。 */
@@ -247,6 +265,7 @@ type JournalOp =
   | 'complete'
   | 'fail'
   | 'cancel'
+  | 'cancel-request'
   | 'recover'
   | 'pause'
   // 进度/日志：running 任务的观测增量（不是状态变更，回放时按 task 内容直接覆盖）。
@@ -382,6 +401,42 @@ export class PersistentTaskQueue implements TaskQueue {
   }
 
   /**
+   * 队列层取消请求（T4B `requestCancel` 的持久化语义，不含进程内 AbortSignal）：
+   * - 不存在 → `not-found`，不写盘；
+   * - 终态 → `terminal`，幂等无写入；
+   * - queued（含 paused）→ 直接落 `cancelled`；
+   * - running → 只写 `cancelRequestedAt`（幂等；已有不刷新），由持 GLOBAL 的 owner 在
+   *   下一对象边界/提交边界前消费，绝不在这里把别的进程的 running 改终态。
+   */
+  async requestCancel(taskId: string): Promise<TaskQueueCancelDecision> {
+    return await this.serialWrite(() => this.requestCancelLocked(taskId));
+  }
+
+  /** 跨进程取消检查点：从盘面刷新后返回该 running 任务是否已有取消请求。 */
+  async isCancelRequested(taskId: string): Promise<boolean> {
+    return await this.serial(async () => {
+      await this.ensureLoadedWithRecovery({ recover: false });
+      await this.reloadIfDiskChanged();
+      const task = this.tasks.get(taskId);
+      return task?.state === 'running' && task.cancelRequestedAt !== undefined;
+    });
+  }
+
+  /**
+   * 显式重载队列（S-09）：丢弃内存态并从盘面重读，再按 recovery 口径尝试回收残留 running。
+   * 生产注入 GLOBAL 守卫时回收在 GLOBAL 内；拿不到锁只记 deferred、只读数据照常可用。
+   */
+  async reload(): Promise<void> {
+    await this.serial(async () => {
+      await this.withQueueLock(async () => {
+        this.invalidateLoaded();
+        await this.ensureLoaded();
+      });
+      await this.ensureLoadedWithRecovery({ recover: true, force: true });
+    });
+  }
+
+  /**
    * 报告运行中任务的进度与日志**增量**。
    *
    * 语义要点：
@@ -432,6 +487,16 @@ export class PersistentTaskQueue implements TaskQueue {
   async get(id: string): Promise<PersistedSyncTask | null> {
     return this.serial(async () => {
       await this.ensureLoadedWithRecovery({ recover: true });
+      const task = this.tasks.get(id);
+      return task === undefined ? null : cloneTask(task);
+    });
+  }
+
+  /** 只读查看（不触发 recovery 写路径；控制动作判定「不存在/终态」用）。 */
+  async peek(id: string): Promise<PersistedSyncTask | null> {
+    return await this.serial(async () => {
+      await this.ensureLoadedWithRecovery({ recover: false });
+      await this.reloadIfDiskChanged();
       const task = this.tasks.get(id);
       return task === undefined ? null : cloneTask(task);
     });
@@ -679,6 +744,35 @@ export class PersistentTaskQueue implements TaskQueue {
     this.activeTaskIds.delete(id);
   }
 
+  private async requestCancelLocked(id: string): Promise<TaskQueueCancelDecision> {
+    await this.ensureLoaded();
+    const task = this.tasks.get(id);
+    if (task === undefined) return { kind: 'not-found', taskId: id };
+    if (task.state === 'succeeded' || task.state === 'cancelled' || task.state === 'failed' || task.state === 'dead') {
+      return { kind: 'terminal', taskId: id, state: task.state };
+    }
+    if (task.state === 'queued') {
+      const cancelled: PersistedSyncTask = { ...task, state: 'cancelled', updatedAt: toIso(this.now()) };
+      delete cancelled.nextAttemptAt;
+      delete cancelled.claimedAt;
+      this.tasks.set(id, cancelled);
+      await this.commit('cancel', cancelled);
+      this.activeTaskIds.delete(id);
+      return { kind: 'cancel-recorded', taskId: id, state: 'cancelled' };
+    }
+    // running：只记请求，不越权替 owner 落终态（幂等：同一次请求不重复写账本）。
+    if (task.cancelRequestedAt === undefined) {
+      const requested: PersistedSyncTask = {
+        ...task,
+        cancelRequestedAt: toIso(this.now()),
+        updatedAt: toIso(this.now()),
+      };
+      this.tasks.set(id, requested);
+      await this.commit('cancel-request', requested);
+    }
+    return { kind: 'cancel-requested', taskId: id };
+  }
+
   private async setPausedLocked(id: string, paused: boolean): Promise<void> {
     await this.ensureLoaded();
     const task = this.mustGet(id);
@@ -710,7 +804,12 @@ export class PersistentTaskQueue implements TaskQueue {
     const nowIso = toIso(this.now());
     const revived: PersistedSyncTask[] = [];
     for (const task of running) {
-      const next: PersistedSyncTask = { ...task, state: 'queued', updatedAt: nowIso };
+      // 崩溃前已收到取消请求的 running 直接按 cancelled 收口，不再恢复执行。
+      const next: PersistedSyncTask = {
+        ...task,
+        state: task.cancelRequestedAt === undefined ? 'queued' : 'cancelled',
+        updatedAt: nowIso,
+      };
       delete next.claimedAt;
       // 立即重新排队：崩溃的不是「失败」，不该继承失败退避；attempts 保留，重复崩溃仍会触顶。
       delete next.nextAttemptAt;

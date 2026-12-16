@@ -1215,3 +1215,107 @@ test('M1：磁盘新出现残留 running 时，旧空快照 recoverySettled=true
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+/* ------------------------------------------------- T4B cancelRequestedAt / reload */
+
+test('T4B requestCancel：running 只写 cancelRequestedAt（不越权落终态），跨实例可见且幂等', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const owner = open();
+    const created = await owner.enqueue(taskInput('cancel-running'));
+    assert.equal((await owner.claim())?.id, created.id);
+    const before = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8')
+
+    assert.deepEqual(await owner.requestCancel(created.id), {
+      kind: 'cancel-requested',
+      taskId: created.id,
+    })
+    assert.equal((await owner.peek(created.id))?.state, 'running', '别进程取消不得直接把 running 改终态')
+    assert.equal(typeof (await owner.peek(created.id))?.cancelRequestedAt, 'string')
+    const journalAfter = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8')
+    assert.ok(journalAfter.includes('"op":"cancel-request"'))
+    assert.equal(
+      journalAfter.split('\n').filter((line) => line.includes('"op":"cancel-request"')).length,
+      1,
+    )
+    assert.ok(journalAfter.length > before.length)
+
+    // 第二次请求不刷新/不追加第二条账本。
+    assert.deepEqual(await owner.requestCancel(created.id), {
+      kind: 'cancel-requested',
+      taskId: created.id,
+    })
+    assert.equal(
+      (await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8'))
+        .split('\n')
+        .filter((line) => line.includes('"op":"cancel-request"')).length,
+      1,
+      '重复取消请求必须幂等（不重复写账本）',
+    )
+
+    // 另一实例（模拟 owner 进程）从盘面刷新后能看到取消请求。
+    const ownerReloaded = open();
+    assert.equal(await ownerReloaded.isCancelRequested(created.id), true)
+    const persisted = await ownerReloaded.peek(created.id)
+    assert.equal(typeof persisted?.cancelRequestedAt, 'string', 'cancelRequestedAt 必须跨重启保留')
+    assert.equal(persisted?.state, 'running')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('T4B requestCancel：queued 直接 cancelled；not-found 零写盘；终态幂等', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const queue = open();
+    const queued = await queue.enqueue(taskInput('cancel-queued'))
+    const before = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8')
+    assert.deepEqual(await queue.requestCancel('missing-id'), { kind: 'not-found', taskId: 'missing-id' })
+    assert.equal(await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8'), before, 'not-found 绝不写队列')
+
+    assert.deepEqual(await queue.requestCancel(queued.id), {
+      kind: 'cancel-recorded',
+      taskId: queued.id,
+      state: 'cancelled',
+    })
+    assert.equal((await queue.peek(queued.id))?.state, 'cancelled')
+    assert.equal(await queue.claim(), null, '已取消的 queued 任务不再被 claim')
+
+    const terminalBefore = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8')
+    assert.deepEqual(await queue.requestCancel(queued.id), {
+      kind: 'terminal',
+      taskId: queued.id,
+      state: 'cancelled',
+    })
+    assert.equal(await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8'), terminalBefore, '终态取消幂等零写')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('T4B reload：长驻实例 reload 后重新评估并回收新出现的残留 running（含取消请求直接 cancelled）', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const { guard, ops } = recoveryGuard();
+    const longLived = open({ withWriteLock: async (run) => await run(), withRecoveryLock: guard });
+    assert.deepEqual(await longLived.list(), [])
+
+    const crashed = open();
+    const zombie = await crashed.enqueue(taskInput('reload-zombie'))
+    assert.equal((await crashed.claim())?.id, zombie.id)
+    const cancelPending = await crashed.enqueue(taskInput('reload-cancelled'))
+    const claimedCancelled = await crashed.claim()
+    assert.equal(claimedCancelled?.id, cancelPending.id)
+    await crashed.requestCancel(cancelPending.id)
+
+    await longLived.reload()
+    const revived = await longLived.peek(zombie.id)
+    assert.equal(revived?.state, 'queued')
+    assert.equal(revived?.attempts, 1)
+    const cancelled = await longLived.peek(cancelPending.id)
+    assert.equal(cancelled?.state, 'cancelled', '崩溃前已有取消请求的 running 不得恢复执行')
+    assert.ok(ops.includes(SYNC_V2_QUEUE_RECOVER_OP))
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+})
