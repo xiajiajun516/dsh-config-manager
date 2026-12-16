@@ -31,7 +31,7 @@
 
 | 任务 | 名称 | 负责人 Agent | 前置依赖 | 工作树（`.agents/worktrees/`） | 分支 | 状态 | PR | 验收证据 / 阻塞 |
 |---|---|---|---|---|---|---|---|
-| T0 | 接口冻结与契约基线 | Sync-T0契约 | — | `sync-v2-t0-contracts` | `sync-v2/t0-contracts` | `IN_PROGRESS` | — | 交付目标：`src/sync/v2/repair-contracts.ts` 与 `repair-contracts.test.ts`；待交付 |
+| T0 | 接口冻结与契约基线 | Sync-T0契约 | — | `sync-v2-t0-contracts` | `sync-v2/t0-contracts` | `BLOCKED` | — | 已交付 `655007e9`（仅 2 新文件；5/5 测试、typecheck、typecheck:tests、arch:check 通过）；Agent 状态 `NEEDS_ARCHITECTURE_REVIEW`；阻塞项见 B-06，等待 `Sync架构评审`（#W71）与 `Sync验收`（#W72）独立审核 |
 | T1 | Git committed-tree 真值 | Sync-T1Git（待 W1 创建） | T0 | `sync-v2-t1-git-pin`（待创建） | `sync-v2/t1-git-pin` | `PENDING` | — | S-03/S-08/S-10；受管测试待转正 |
 | T2 | LocalObjectIndex / VersionCatalog / 路径围栏 | Sync-T2索引（待 W1 创建） | T0 | `sync-v2-t2-local-index`（待创建） | `sync-v2/t2-local-index` | `PENDING` | — | S-02/S-28/H1 |
 | T3 | 冲突裁决 durable intent 状态机 | Sync-T3冲突（待 W2 创建） | T2、T0 | `sync-v2-t3-conflict`（待创建） | `sync-v2/t3-conflict` | `PENDING` | — | S-01/S-17/S-24/H4 |
@@ -113,6 +113,7 @@
 | B-03 | 当前 Windows 环境 `npm test` 有 7 条 `EPERM symlink` 失败（基线既有，与 Sync V2 无关） | 全量回归结论 | `PENDING` | 基线记录为环境限制；不伪造通过；需要符号链接的用例在具备权限环境复核，报告如实标注 |
 | B-04 | 32 项独立审计报告缺失，复现测试只在被忽略的 `.tmp` | 全部 S-ID/H-ID 验收 | `PENDING` | 各任务转正为受管测试；QA 独立验收；W7 前补齐 32 项问题台账（提交/测试/延期结论） |
 | B-05 | 主工作区当前分支 `fix/conflict-clear-error-precision` 与 `main` 同 commit，但属用户当前分支 | 全部任务 | `PENDING` | 所有工程工作在独立工作树执行；不切/不改主工作区分支 |
+| B-06 | T0 契约冻结与计划约束冲突：§3 引用 7 个不在允许 import 三文件（`contracts.ts`/`view-types.ts`/`utils/env-lock.ts`）中的既有类型，T0 采用定义处纯 `import type`；`RemoteObservation` 仓库有两处同名定义；`§2.3` 的路径解析类型、`§2.6` 的 `PersistedSyncTask` 扩展字段未在 §3 冻结；`deriveRemoteMutationSet` 为 `declare function` | T0、T2、T4B、T5、T7 | `IN_PROGRESS` | 已提交 `Sync架构评审` 独立裁决 A–F（#W71），`Sync验收` 独立复核（#W72）；未裁决前不合入、不启动 W1；如需改冻结契约且属重大架构选择则交用户裁决 |
 
 ## 6. 检查点记录
 
@@ -121,3 +122,4 @@
 | 2026-12-16 | 第一阶段：仓库基线调查 | 确认 HEAD/main/origin/main/审计基线同为 `6006b6b3`；清点 4 个既有工作树与 2 个外部在途 PR；确认 6 条验证命令存在并跑基线；定位设计文档与未受管复现测试 | `typecheck` 0；`typecheck:tests` 0；`arch:check` 0；`smoke` 12/12；`check:all` 1（既有生成物过期）；`npm test` 1（7 条 EPERM symlink） | 基线文档已产出；待 T0 |
 | 2026-12-16 | 第二阶段：项目管理结构 | 新建 `integration/sync-v2-repair` 与工作树 `sync-v2-integration`；复制两轮计划进 `docs/sync-v2/`；建立基线/追踪/注册表三份文档 | 文档待提交前跑文档校验；基线结论见基线文档 | 下一步：创建 T0 工作树与专项 Agent |
 | 2026-12-16 | 第三阶段：团队与 T0 启动 | 创建持久成员 Sync架构评审、Sync验收、Sync-T0契约；创建 T0 工作树 `sync-v2-t0-contracts`；向 Sync-T0契约 委派 T0 | T0 交付后登记实际测试结果与提交 | T0 交付后交 Architecture Reviewer + QA 审核；**T0 审核通过前不启动 W1** |
+| 2026-12-16 | T0 交付与审核启动 | `Sync-T0契约` 交付提交 `655007e9`（仅 `repair-contracts.ts` + `repair-contracts.test.ts`；自报 5/5 test、typecheck、typecheck:tests、arch:check 通过）；交付状态 `NEEDS_ARCHITECTURE_REVIEW`；已登记 B-06 并委派独立审核 | 总控初查 Git 事实：`ae6e255c..655007e9` 仅 2 个新增文件，工作区干净；测试结论待 QA 复跑 | `Sync架构评审`（#W71）裁决 A–F 与 `Sync验收`（#W72）独立验收进行中；结果回来后更新 T0/合入/启动 W1 决定 |
