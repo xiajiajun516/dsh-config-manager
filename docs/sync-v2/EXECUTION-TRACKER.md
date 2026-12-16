@@ -135,4 +135,3 @@
 | ADR-004（D：PersistedSyncTask 扩展） | #W71 | 扩展字段所有权在 `state/task-queue.ts` 的 `PersistedSyncTask`，T0 不新增；`SyncTask.state` 六值不变。 | T4B 新增 `cancelRequestedAt?`；T5 仅在其幂等结算确需持久顺序时才加 `settleSeq?`；`supersededBy?` 无转移规则/消费者，任何任务不得顺手实现（建议计划删除或标注保留待评审）。 |
 | ADR-005（E：未使用 import） | #W71 | §3 示例中的 `MutationLockToken` 未被任何 §3 声明使用，T0 省略该 import 正确，无需改动。 | 后续任务从 `utils/env-lock.ts` 自取所需 token 类型，不从 `repair-contracts.ts` 导入；不得为“对齐示例”制造未使用导入。 |
 | ADR-006（F：deriveRemoteMutationSet） | #W71 | `export declare function` 会在类型层伪造运行时值导出（实际运行时不导出），不可接受。T0 必须改为 `export type DeriveRemoteMutationSet = (input: { groupId; sectionId; landed; observed; baseline }) => RemoteMutationSet;`（字段与 §3 原签名一致），并增加运行时导出守卫测试断言仅三个常量导出；属签名承载形态勘误，不改语义，无需用户裁决。 | T5 在 `src/sync/v2/engine/remote-mutation.ts` 导出运行时 `deriveRemoteMutationSet` 且签名满足 `DeriveRemoteMutationSet`；任何任务禁止从 `repair-contracts.ts` 以值导入该函数。 |
-
