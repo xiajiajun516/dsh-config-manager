@@ -108,7 +108,7 @@
 
 | 编号 | 描述 | 关联 | 状态 | 处置 / 负责人 |
 |---|---|---|---|---|
-| B-01 | 外部在途 PR #209（`index.ts`、`host-diff.ts`、`sync-scope*`）与 #208（`executor.ts`、`host-restore.ts`、`routes/sync-v2.ts`、`providers/errors.ts` 等）未合入 `main`，与本工程文件重叠 | T2/T3/T4A/T6/T7 及最终合并 | `PENDING` | 集成分支不包含它们，不触碰其分支；合并/去留涉及主分支协调，届时请用户决定；详见基线 §2.3、§6 |
+| B-01 | 外部在途 PR #209（`index.ts`、`host-diff.ts`、`sync-scope*`）与 #208（`executor.ts`、`host-restore.ts`、`routes/sync-v2.ts`、`providers/errors.ts` 等）未合入 `main`，与本工程文件重叠 | 计划主体完成后的收尾阶段（W7 后）、最终合并/发布 | `PENDING` | 集成分支不包含它们，当前不触碰其分支；用户 2026-12-16 裁决：计划完成后统一审查两个远端 PR、解决与集成的冲突并分批提交相关 PR；后续 PR 若依赖远端 PR 先提交，须在 tracker/PR 描述显式标注依赖与批次顺序。详见基线 §2.3、§6 |
 | B-02 | `check:all` 基线失败于 `audit-agent-context --check`（生成物过期） | 集成分支文档门禁 | `PENDING` | 集成分支每次改 docs 后重新生成并提交 `docs/audits/agent-context-inventory.generated.md`；不夹带无关文档修改；合并执行者最终重跑 |
 | B-03 | 当前 Windows 环境 `npm test` 有 7 条 `EPERM symlink` 失败（基线既有，与 Sync V2 无关） | 全量回归结论 | `PENDING` | 基线记录为环境限制；不伪造通过；需要符号链接的用例在具备权限环境复核，报告如实标注 |
 | B-04 | 32 项独立审计报告缺失，复现测试只在被忽略的 `.tmp` | 全部 S-ID/H-ID 验收 | `PENDING` | 各任务转正为受管测试；QA 独立验收；W7 前补齐 32 项问题台账（提交/测试/延期结论） |
