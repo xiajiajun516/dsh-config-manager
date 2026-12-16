@@ -122,6 +122,26 @@ test('token-05 反自检：定义行之外的裸用必须被抓到', () => {
   assert.ok(hit, '注入的裸用必须被 token-01 的判据命中')
 })
 
+test('token-07 根节点不另铺背景、页面表面跟随宿主 layer-2（与 DSH 设置面板同底色）', () => {
+  const rootMatch = /(?:^|\n)\.section\s*\{([^}]*)\}/.exec(STRIPPED)
+  assert.ok(rootMatch, '.section 根规则必须存在')
+  const rootBody = rootMatch[1] ?? ''
+  assert.doesNotMatch(
+    rootBody,
+    /(?:^|;|\n)\s*background(?:-color)?\s*:/,
+    '.section 不得显式声明背景：根节点应透出宿主 DSH 设置面板的底色',
+  )
+  const surfaceDefs = [...STRIPPED.matchAll(/--cm-surface-2\s*:\s*([^;]+);/g)].map((m) => (m[1] ?? '').trim())
+  assert.ok(surfaceDefs.length >= 2, '--cm-surface-2 应在面板与聊天入口两处定义')
+  for (const value of surfaceDefs) {
+    assert.match(
+      value,
+      /^var\(--dsw-alias-bg-layer-2\b/,
+      '--cm-surface-2 必须跟随宿主 layer-2（当前：' + value + '）',
+    )
+  }
+})
+
 /* ================================================================
  * TSX 内联样式扫描（tech-debt #11）
  *
@@ -397,5 +417,3 @@ test('token-06d 反自检：字符串字面量提取器必须认三种引号、�
   const defs = collectCmDefs(STRIPPED)
   assert.deepEqual(extracted.filter((n) => defs.has(n) || FAKE_TOKENS.has(n)), [], '这些假名居然被判成已定义，守卫会漏报')
 })
-
-

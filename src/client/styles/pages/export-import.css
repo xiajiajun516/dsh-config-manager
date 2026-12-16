@@ -374,7 +374,7 @@
   padding: 0;
   border: none;
   border-radius: 0;
-  /* 与页面同底：不再另铺背景色（页面底色已统一，见 tokens.css 的 --cm-surface-2）。 */
+  /* 与页面同底：不再另铺背景色（页面根透明、卡片走宿主 layer-2，见 tokens.css 的 --cm-surface-2）。 */
   background: none;
   margin: 6px 0 10px;
 }

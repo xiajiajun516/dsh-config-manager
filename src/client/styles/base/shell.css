@@ -1,7 +1,7 @@
 /* ==== @section kind=base id=shell num=2 title=Shell ==== */
 
 /* —— 顶部导航条：42px 底线导航栏（左/中页签 + 0.38s 主色短条弹簧滑块，右 ⌘K 与快捷菜单）——
-   刻意**不铺背景色**：页面根 `.section` 已统一铺页面底色（`--cm-bg-base`），
+   刻意**不铺背景色**：页面根 `.section` 也是透明的（透出宿主 DSH 设置面板底色），
    导航条透明即可与内容区连成一片；底部分界由 1px 发丝线（--cm-line-1）承担。 */
 .shellNav {
   position: relative;
@@ -425,8 +425,8 @@
   overflow-y: auto;
 }
 
-/* 底色 = 页面底色（`--cm-bg-base`；`--cm-surface-2` 也已统一到它，2026-12-14 用户要求
-   彻底移除 #2c2c2e 灰底）。卡片/面板同底、靠 `border-l1` 分界，不再铺宿主 layer-2 灰。
+/* 底色 = 宿主设置面板色（`--cm-surface-2` = `--dsw-alias-bg-layer-2`，2026-12-16 用户要求
+   插件背景跟随 DSH 背景）。卡片/面板同底、靠 `border-l1` 分界，与宿主设置面板一致。
    必须是**不透明**色：底下的页面不卸载（见 TaskShell 头注释），透明会露出下层页面。 */
 .taskPanel {
   position: absolute;

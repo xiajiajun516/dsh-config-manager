@@ -40,6 +40,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **插件数据目录支持 DSH 主目录根**：插件作者可以把数据目录声明在 DSH 自己的主目录（`$DSH_HOME`）下（需要把声明协议版本升到 2）；换机恢复时会按新机器的主目录自动落位，不再需要按系统主目录写死路径。
   **DSH-home-rooted plugin data directories**: Plugin authors can now declare data directories under DSH's own home (`$DSH_HOME`) (with declaration protocol version 2); restoring on another machine places them under that machine's DSH home automatically instead of hard-coding paths relative to the OS home.
 
+### 🐛 修复 · Fixed
+
+- **插件背景跟随 DSH 设置面板**：插件页面背景恢复跟随宿主设置面板，深色主题下不再比面板暗一层，页面与卡片仍靠描边区分层次。
+  **Plugin background follows the host DSH settings panel**: the plugin page background again follows the host settings panel, so in dark mode it is no longer one shade darker than the panel while pages and cards stay separated by borders.
+
 ### 🔐 安全 · Security
 
 - **禁止把插件数据目录声明到 DSH 控制面**：插件声明不能再认领 DSH 主目录下的配置、会话、凭据、插件档案、本插件控制面或噪声目录；这类声明会在离线校验、导出与导入时被拒绝并给出原因。

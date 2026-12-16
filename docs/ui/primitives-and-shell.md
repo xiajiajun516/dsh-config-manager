@@ -313,17 +313,18 @@
     当前页被藏进「更多」时按钮高亮（`.navMore[data-active]`），否则用户看不出「我在哪」。
   - **动作区是三个纯图标按钮**（⌘K / 活动 / 关于）：v1 那两个文字按钮在英文界面下
     各吃掉约 90px，等于每加一个动作就压缩一格页签容量。
-  - **`.shellNav` 不铺背景色**（与 `.statusBar` 一致）：页面根 `.section` 已统一铺页面底色
-    （`--cm-bg-base`），导航条透明即可与内容区连成一片。
+  - **`.shellNav` 不铺背景色**（与 `.statusBar` 一致）：页面根 `.section` 透明（透出宿主 DSH
+    设置面板底色），导航条透明即可与内容区连成一片。
   - **DS Bot 设置页宿主兼容**：DS Bot 的 `settings.section` 把插件放进
     `.bt-settings-scroll > .bt-dsh-section`（外层整页滚动、高度 auto），插件根 `.section` 的
     `height:100%` 会退化成 auto。`shell.css` 用只匹配 `#dsh-config-manager-root` 的 `:has`
     规则把外层滚动交给插件的 `.shellMain`，使列表内滚与底部状态栏在 DS Bot 中同样成立；
     DSH 原生设置壳没有这些 class，规则不命中。
-  - **页面与卡片统一铺页面底色（2026-12-14 用户要求彻底移除 #2c2c2e 灰底）**：
-    此前 `.taskPanel`/`.section` 与卡片都借宿主 `--dsw-alias-bg-layer-2` 的灰底；现
-    `--cm-surface-2` 统一派生自 `--dsw-alias-bg-base`，`.section` 自己铺不透明页面底色
-    （覆盖宿主设置面板的灰底），卡片/表格/面板只靠 `border-l1` 分界。
+  - **插件背景跟随 DSH 设置面板（2026-12-16）**：`871b5116` 曾让 `.section` 显式铺
+    `--cm-bg-base`（`#151517`）并把 `--cm-surface-2` 改成 `bg-base`，导致插件比宿主设置面板
+    （暗色 `#2c2c2e` = layer-2）暗一档。现 `.section` 不铺背景，直接透出宿主面板底色；
+    `--cm-surface-2` 恢复为 `--dsw-alias-bg-layer-2`（兜底 `--dsw-alias-bg-base`），
+    卡片/表格/面板与宿主设置面板同底、只靠 `border-l1` 分界。
     `.taskPanel` 仍**必须不透明**（底下的页面不卸载，透明会露出下层页面）。
     **深色「井」不清除**：`.logScroll/.diffScroll/.reportScroll` 等 `bg-base` 滚动区是**卡内局部**，
     宿主自己也这么做（`TaskManagerPage` / `ToolRow` / `FilesBody`），与页面级表面是两件事。
