@@ -767,9 +767,17 @@ export class PersistentTaskQueue implements TaskQueue {
    *   实例没有 active task；拿不到 GLOBAL 只记 deferred、不写盘，只读列表照常返回；
    * - 未注入回收守卫（纯单测/调用方已持锁路径）仍按原口径直接回收 —— 机制自足；
    *   生产由 `queue-registry` 注入 `SyncV2LockScope`（见 `index.ts` 装配）。
+   *
+   * M1 新鲜度：等待 GLOBAL 期间其它进程可能已完成/取消原 running 任务，也可能产生新的
+   * running 残留。因此 (a) 判断是否可短路前先按盘面指纹重载陈旧快照；(b) 真正持有
+   * GLOBAL + queue lock 后、改写任何 running 前再次校验盘面，变化则重载后再判定。
    */
   private async ensureLoadedWithRecovery(options: { readonly recover: boolean; readonly force?: boolean }): Promise<void> {
-    if (!this.loaded) await this.withQueueLock(async () => await this.ensureLoaded());
+    if (!this.loaded) {
+      await this.withQueueLock(async () => await this.ensureLoaded());
+    } else if (options.recover) {
+      await this.reloadIfDiskChanged();
+    }
     if (!options.recover) return;
     if (this.activeTaskIds.size > 0) {
       this.recoveryDeferred = 'active-task';
@@ -782,6 +790,13 @@ export class PersistentTaskQueue implements TaskQueue {
       return;
     }
     const runRecovery = async (): Promise<void> => {
+      // 已实际持有 GLOBAL + queue lock：判定/改写 running 前必须确认内存快照仍与盘面一致。
+      // 保留 deferred 原因供成功后写 notice（invalidateLoaded 会复位与 S-09 相关状态）。
+      const deferredBeforeReload = this.recoveryDeferred;
+      if (this.loaded && await this.diskChangedSinceLoad()) {
+        this.invalidateLoaded();
+        this.recoveryDeferred = deferredBeforeReload;
+      }
       await this.ensureLoaded();
       if (this.activeTaskIds.size > 0) {
         this.recoveryDeferred = 'active-task';
@@ -797,6 +812,7 @@ export class PersistentTaskQueue implements TaskQueue {
       const deferred = this.recoveryDeferred;
       await this.recoverLocked();
       if (deferred !== null && carrier !== undefined) await this.appendRecoveryNotice(carrier, deferred);
+      await this.refreshStamp();
       this.recoverySettled = true;
       this.recoveryDeferred = null;
     };
@@ -815,6 +831,22 @@ export class PersistentTaskQueue implements TaskQueue {
       }
       throw error;
     }
+  }
+
+  /**
+   * 盘面指纹变化时在 queue lock 内重载内存快照（M1）。
+   * 保留 `recoveryDeferred` 原因供之后的持锁回收写 notice；`recoverySettled` 由
+   * `invalidateLoaded` 复位，避免陈旧快照在盘面新出现残留 running 后被永久跳过。
+   */
+  private async reloadIfDiskChanged(): Promise<void> {
+    if (!this.loaded || !(await this.diskChangedSinceLoad())) return;
+    await this.withQueueLock(async () => {
+      if (!this.loaded || !(await this.diskChangedSinceLoad())) return;
+      const deferred = this.recoveryDeferred;
+      this.invalidateLoaded();
+      this.recoveryDeferred = deferred;
+      await this.ensureLoaded();
+    });
   }
 
   /** 把「回收被推迟」记成一条账本告警（只在持锁调用路径里用；同一条按任务 id + 内容去重）。 */

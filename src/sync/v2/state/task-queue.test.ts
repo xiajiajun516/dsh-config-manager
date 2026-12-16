@@ -894,11 +894,10 @@ function fakeLockPort(options: { readonly holding?: boolean } = {}) {
   let held = false;
   const token = { tokenId: 'tok-registry', managerId: 'test-manager', instanceId: 'test-instance', acquiredAt: 1 };
   const port: MutationLockPort & { readonly isHolding?: boolean } = {
-    // `isHolding = true` 模拟「本进程已经在 sync-v2-run 的写入门内」：
-    // registry 必须直通执行，不许再 acquire（再 acquire 会被自己挡成 LOCKED）。
+    // `isHolding = true` 只模拟进程级属性；实现不得据此跳过 acquire（必须按 ALS 同链复用）。
     ...(options.holding === true ? { isHolding: true } : {}),
     async acquire(opts) {
-      assert.equal(held, false, '不得重复 acquire（自愈不许在锁内再抢一次锁）');
+      assert.equal(held, false, '不得重复 acquire（同链应经 ALS 复用，而不是二次抢锁）');
       held = true;
       ops.push(opts.op);
       return { state: 'ACQUIRED', token };
@@ -1077,4 +1076,142 @@ test('S-09 invalidateLoaded 复位 recoverySettled：跨实例 reload 后再次�
   assert.equal(revived?.state, 'queued', 'reload 后 recoverySettled 已复位，残留 running 必须再次被回收');
   assert.ok(ops.includes(SYNC_V2_QUEUE_RECOVER_OP), '复位后的回收必须重新走 GLOBAL 锁守卫');
   await fs.rm(dir, { recursive: true, force: true });
+});
+
+const M1_TERMINALS: ReadonlyArray<{
+  readonly name: string;
+  readonly expected: 'succeeded' | 'cancelled';
+  readonly finish: (queue: PersistentTaskQueue, id: string) => Promise<void>;
+}> = [
+  {
+    name: 'succeeded',
+    expected: 'succeeded',
+    finish: async (queue, id) => {
+      await queue.complete(id);
+    },
+  },
+  {
+    name: 'cancelled',
+    expected: 'cancelled',
+    finish: async (queue, id) => {
+      await queue.cancel(id);
+    },
+  },
+];
+
+for (const scenario of M1_TERMINALS) {
+  for (const retry of ['list', 'claim', 'recover'] as const) {
+    test(`M1：GLOBAL 忙 deferred 期间任务已 ${scenario.name}，${retry}() 重试不得回退 queued/追加 recover`, async () => {
+      const { open, dir } = await makeQueue();
+      try {
+        const seed = open();
+        const task = await seed.enqueue(taskInput(`m1-${scenario.name}-${retry}`));
+        assert.equal((await seed.claim())?.id, task.id);
+
+        const { guard, ops } = recoveryGuard();
+        let locked = true;
+        const gated: RecoveryLockGuard = async (run) => {
+          if (locked) throw new EnvironmentLockUnavailableError('sync-v2-queue-recover', 'locked');
+          return await guard(run);
+        };
+        const a = open({
+          withWriteLock: async (run) => await run(),
+          withRecoveryLock: gated,
+        });
+        assert.equal((await a.list()).find((row) => row.id === task.id)?.state, 'running');
+        assert.equal(a.lastRecoveryDeferral, 'locked');
+
+        const other = open();
+        await scenario.finish(other, task.id);
+        const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+        const before = await fs.readFile(journalPath, 'utf8');
+        assert.ok(!before.includes('"op":"recover"'), '终态写入本身不得产生 recover 账本行');
+
+        locked = false;
+        if (retry === 'list') await a.list();
+        else if (retry === 'claim') await a.claim();
+        else await a.recover();
+
+        const after = await fs.readFile(journalPath, 'utf8');
+        assert.equal(after, before, '重试不得改写账本（不追加 recover/warn）');
+        assert.ok(!after.includes('"op":"recover"'));
+        const rows = await a.list();
+        assert.equal(rows.find((row) => row.id === task.id)?.state, scenario.expected);
+        assert.equal(a.lastRecoveryDeferral, null);
+        assert.equal(ops.length, 0, '盘面已无 running：重读后直接 settled，无需取得 GLOBAL 回收锁');
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  test(`M1：等待 GLOBAL 期间盘面任务已 ${scenario.name}，持锁后重读不得复活`, async () => {
+    const { open, dir } = await makeQueue();
+    try {
+      const seed = open();
+      const task = await seed.enqueue(taskInput(`m1-race-${scenario.name}`));
+      assert.equal((await seed.claim())?.id, task.id);
+      const other = open();
+      const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+      const { guard, ops } = recoveryGuard();
+      let phase: 'deferred' | 'armed' | 'done' = 'deferred';
+      let journalAfterFinish = '';
+      const gated: RecoveryLockGuard = async (run) => {
+        if (phase === 'deferred') throw new EnvironmentLockUnavailableError('sync-v2-queue-recover', 'locked');
+        if (phase === 'armed') {
+          phase = 'done';
+          // 模拟 A 已判定「内存有 running」但实际取得 GLOBAL 前，另一进程把任务落成终态。
+          await scenario.finish(other, task.id);
+          journalAfterFinish = await fs.readFile(journalPath, 'utf8');
+        }
+        return await guard(run);
+      };
+      const a = open({
+        withWriteLock: async (run) => await run(),
+        withRecoveryLock: gated,
+      });
+      assert.equal((await a.list()).find((row) => row.id === task.id)?.state, 'running');
+      assert.equal(a.lastRecoveryDeferral, 'locked');
+
+      phase = 'armed';
+      const rows = await a.list();
+      assert.ok(ops.includes(SYNC_V2_QUEUE_RECOVER_OP), '确实取得 GLOBAL 后才做终态盘面复核');
+      assert.ok(journalAfterFinish.length > 0);
+      assert.equal(await fs.readFile(journalPath, 'utf8'), journalAfterFinish, '持锁后重读发现终态，不得追加 recover/warn');
+      assert.equal(rows.find((row) => row.id === task.id)?.state, scenario.expected);
+      assert.equal(a.lastRecoveryDeferral, null);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('M1：磁盘新出现残留 running 时，旧空快照 recoverySettled=true 也不得永久跳过', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const { guard, ops } = recoveryGuard();
+    const a = open({
+      withWriteLock: async (run) => await run(),
+      withRecoveryLock: guard,
+    });
+    assert.deepEqual(await a.list(), []);
+    assert.equal(ops.length, 0, '空队列首次加载不取 GLOBAL');
+
+    const other = open();
+    const zombie = await other.enqueue(taskInput('m1-new-running'));
+    assert.equal((await other.claim())?.id, zombie.id);
+
+    const rows = await a.list();
+    const revived = rows.find((row) => row.id === zombie.id);
+    assert.equal(revived?.state, 'queued', '同一次 list 内必须重读盘面并回收新 running');
+    assert.equal(revived?.attempts, 1);
+    assert.ok(ops.includes(SYNC_V2_QUEUE_RECOVER_OP), '新 running 必须经 GLOBAL 回收');
+    assert.equal(a.lastRecoveryDeferral, null);
+
+    const acquired = ops.length;
+    await a.list();
+    assert.equal(ops.length, acquired, '回收完成并刷新指纹后，第二次 list 不再 acquire GLOBAL');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });
