@@ -31,7 +31,7 @@
 
 | 任务 | 名称 | 负责人 Agent | 前置依赖 | 工作树（`.agents/worktrees/`） | 分支 | 状态 | PR | 验收证据 / 阻塞 |
 |---|---|---|---|---|---|---|---|
-| T0 | 接口冻结与契约基线 | Sync-T0契约 | — | `sync-v2-t0-contracts` | `sync-v2/t0-contracts` | `BLOCKED` | — | 已交付 `655007e9`（仅 2 新文件；5/5 测试、typecheck、typecheck:tests、arch:check 通过）；Agent 状态 `NEEDS_ARCHITECTURE_REVIEW`；阻塞项见 B-06，等待 `Sync架构评审`（#W71）与 `Sync验收`（#W72）独立审核 |
+| T0 | 接口冻结与契约基线 | Sync-T0契约 | — | `sync-v2-t0-contracts` | `sync-v2/t0-contracts` | `IN_PROGRESS` | — | 交付 `655007e9`；架构评审 #W71 有条件通过（A–E 按裁决记录，见 §7；F 必须改为 `DeriveRemoteMutationSet` 类型别名），QA #W72 `QA_PASS_WITH_NOTES`；追加提交 #W73 正在按 W71/W72 修正 F 并补强测试 |
 | T1 | Git committed-tree 真值 | Sync-T1Git（待 W1 创建） | T0 | `sync-v2-t1-git-pin`（待创建） | `sync-v2/t1-git-pin` | `PENDING` | — | S-03/S-08/S-10；受管测试待转正 |
 | T2 | LocalObjectIndex / VersionCatalog / 路径围栏 | Sync-T2索引（待 W1 创建） | T0 | `sync-v2-t2-local-index`（待创建） | `sync-v2/t2-local-index` | `PENDING` | — | S-02/S-28/H1 |
 | T3 | 冲突裁决 durable intent 状态机 | Sync-T3冲突（待 W2 创建） | T2、T0 | `sync-v2-t3-conflict`（待创建） | `sync-v2/t3-conflict` | `PENDING` | — | S-01/S-17/S-24/H4 |
@@ -113,7 +113,7 @@
 | B-03 | 当前 Windows 环境 `npm test` 有 7 条 `EPERM symlink` 失败（基线既有，与 Sync V2 无关） | 全量回归结论 | `PENDING` | 基线记录为环境限制；不伪造通过；需要符号链接的用例在具备权限环境复核，报告如实标注 |
 | B-04 | 32 项独立审计报告缺失，复现测试只在被忽略的 `.tmp` | 全部 S-ID/H-ID 验收 | `PENDING` | 各任务转正为受管测试；QA 独立验收；W7 前补齐 32 项问题台账（提交/测试/延期结论） |
 | B-05 | 主工作区当前分支 `fix/conflict-clear-error-precision` 与 `main` 同 commit，但属用户当前分支 | 全部任务 | `PENDING` | 所有工程工作在独立工作树执行；不切/不改主工作区分支 |
-| B-06 | T0 契约冻结与计划约束冲突：§3 引用 7 个不在允许 import 三文件（`contracts.ts`/`view-types.ts`/`utils/env-lock.ts`）中的既有类型，T0 采用定义处纯 `import type`；`RemoteObservation` 仓库有两处同名定义；`§2.3` 的路径解析类型、`§2.6` 的 `PersistedSyncTask` 扩展字段未在 §3 冻结；`deriveRemoteMutationSet` 为 `declare function` | T0、T2、T4B、T5、T7 | `IN_PROGRESS` | 已提交 `Sync架构评审` 独立裁决 A–F（#W71），`Sync验收` 独立复核（#W72）；未裁决前不合入、不启动 W1；如需改冻结契约且属重大架构选择则交用户裁决 |
+| B-06 | T0 契约冻结与计划约束冲突：§3 引用 7 个不在允许 import 三文件（`contracts.ts`/`view-types.ts`/`utils/env-lock.ts`）中的既有类型；`RemoteObservation` 仓库有两处同名定义；`§2.3` 的路径解析类型、`§2.6` 的 `PersistedSyncTask` 扩展字段未在 §3 冻结；`deriveRemoteMutationSet` 为 `declare function` | T0、T2、T4B、T5、T7 | `IN_PROGRESS` | 架构评审 #W71 已裁决 A–E（按 ADR-001..005 记录）且 F 为有条件通过的唯一必改项（ADR-006）；QA #W72 `QA_PASS_WITH_NOTES`；`Sync-T0契约` 正在 #W73 执行 F + 补测，待 QA 复验后合入 |
 
 ## 6. 检查点记录
 
@@ -123,3 +123,16 @@
 | 2026-12-16 | 第二阶段：项目管理结构 | 新建 `integration/sync-v2-repair` 与工作树 `sync-v2-integration`；复制两轮计划进 `docs/sync-v2/`；建立基线/追踪/注册表三份文档 | 文档待提交前跑文档校验；基线结论见基线文档 | 下一步：创建 T0 工作树与专项 Agent |
 | 2026-12-16 | 第三阶段：团队与 T0 启动 | 创建持久成员 Sync架构评审、Sync验收、Sync-T0契约；创建 T0 工作树 `sync-v2-t0-contracts`；向 Sync-T0契约 委派 T0 | T0 交付后登记实际测试结果与提交 | T0 交付后交 Architecture Reviewer + QA 审核；**T0 审核通过前不启动 W1** |
 | 2026-12-16 | T0 交付与审核启动 | `Sync-T0契约` 交付提交 `655007e9`（仅 `repair-contracts.ts` + `repair-contracts.test.ts`；自报 5/5 test、typecheck、typecheck:tests、arch:check 通过）；交付状态 `NEEDS_ARCHITECTURE_REVIEW`；已登记 B-06 并委派独立审核 | 总控初查 Git 事实：`ae6e255c..655007e9` 仅 2 个新增文件，工作区干净；测试结论待 QA 复跑 | `Sync架构评审`（#W71）裁决 A–F 与 `Sync验收`（#W72）独立验收进行中；结果回来后更新 T0/合入/启动 W1 决定 |
+| 2026-12-16 | T0 独立审核结果与修订 | `Sync验收` #W72：`QA_PASS_WITH_NOTES`（四条命令实跑通过；仅 2 文件、本地单提交；36 导出齐全；测试对 26 个导出与部分联合“恰好性”有盲点，建议补测）。`Sync架构评审` #W71：有条件通过（A–E 裁决记录为 ADR-001..005；F 必须将 `declare function` 改为 `DeriveRemoteMutationSet` 类型别名并加运行时导出守卫）；无需用户裁决。已向 `Sync-T0契约` 派发 #W73 执行 F + QA 补测 | 已记录 ADR 与判定；T0 暂不合入 | 等 #W73 交付 → `Sync验收` 复验 → 满足条件后合并 T0 至集成并启动 W1 |
+
+## 7. 架构裁决记录（ADR）
+
+| 编号 | 来源 | 裁决内容 | 对 T1～T11 的约束 |
+|---|---|---|---|
+| ADR-001（A：导入白名单） | #W71 | 允许 T0 对 §3 直接引用、且允许三文件未导出的既有类型，从定义所在模块做 `import type`；不得做任何运行时（值）导入或 re-export；`repair-contracts.ts` 运行时只允许三个常量数组。属计划内部勘误，无需用户裁决。 | §3 引用的既有类型（`SectionId`、`SyncTask`、`ManifestV2`、`MergeConflictReason`、`DeviceId`、`ContentHash`、`ObjectPath`、`SyncV2ConflictSummary`、`SyncV2ConflictResolveResult`、`MutationLockPort`/`MutationLockContext`、`RemoteObservation`、`LandedObjectRecord`、`RemoteTombstoneFacts`、`RunPendingReport`、`SyncV2RuntimeIntent`、`PersistentTaskQueue`）构成**传递冻结面**；修改其形状/改名/移动须回设计评审。 |
+| ADR-002（B：RemoteObservation） | #W71 | `ObservationHandle.remote` 冻结为 `coordinator/safety-gate.ts` 的定义（`status` + `manifest` + 回调时 `manifestHash`）；`providers/observe.ts` 的富观测仅作 diff 内部投影输入。两类型都需要，不合并。 | T6/T11 不得改变 safety-gate 的 `RemoteObservation` 形状；T7 的 `handle.remote` 用冻结形状，diff 所需 `objects` 放有界句柄表内部状态，不扩冻结字段。T5 从 `handle.remote.manifestHash`（`status==='ok'`）取 CAS 期望值，缺失 fail-closed；计划写作 `ObservationHandle.manifestHash` 处按此澄清。 |
+| ADR-003（C：§2.3 类型） | #W71 | `ObjectPathResolution`、`ObjectSectionId`、`resolveObjectPath`、`LocalObjectIndex.inspectSection` 属 T2 实现内部/扩展，T0 不必进 `repair-contracts`。 | T2 用冻结的 `LocalObjectObservation`、`LocalObjectIndex.query`、`VersionResolution`、`VersionCatalog` 与既有 `SectionId` 实现；T3/T5 若确需 `inspectSection` 等跨任务接口，按冻结契约变更回设计评审。 |
+| ADR-004（D：PersistedSyncTask 扩展） | #W71 | 扩展字段所有权在 `state/task-queue.ts` 的 `PersistedSyncTask`，T0 不新增；`SyncTask.state` 六值不变。 | T4B 新增 `cancelRequestedAt?`；T5 仅在其幂等结算确需持久顺序时才加 `settleSeq?`；`supersededBy?` 无转移规则/消费者，任何任务不得顺手实现（建议计划删除或标注保留待评审）。 |
+| ADR-005（E：未使用 import） | #W71 | §3 示例中的 `MutationLockToken` 未被任何 §3 声明使用，T0 省略该 import 正确，无需改动。 | 后续任务从 `utils/env-lock.ts` 自取所需 token 类型，不从 `repair-contracts.ts` 导入；不得为“对齐示例”制造未使用导入。 |
+| ADR-006（F：deriveRemoteMutationSet） | #W71 | `export declare function` 会在类型层伪造运行时值导出（实际运行时不导出），不可接受。T0 必须改为 `export type DeriveRemoteMutationSet = (input: { groupId; sectionId; landed; observed; baseline }) => RemoteMutationSet;`（字段与 §3 原签名一致），并增加运行时导出守卫测试断言仅三个常量导出；属签名承载形态勘误，不改语义，无需用户裁决。 | T5 在 `src/sync/v2/engine/remote-mutation.ts` 导出运行时 `deriveRemoteMutationSet` 且签名满足 `DeriveRemoteMutationSet`；任何任务禁止从 `repair-contracts.ts` 以值导入该函数。 |
+
