@@ -12,9 +12,8 @@
  *   仍然可重建；压缩阈值见 `TASK_JOURNAL_COMPACT_LINES`。
  *
  * 三道纪律：
- * 1. **单一写入者（本进程内）**：所有变更排进一条 promise 链，两笔写不交叠。
- *    **不做跨进程文件锁**（与 `src/sync/state-writes.ts` 同口径：跨进程互斥不属于本文件，
- *    不能在这里冒充；v2 的跨进程单写者由协调层/StateStore 承担）。
+ * 1. **单一写入者（本进程内）**：所有变更排进一条 promise 链，两笔写不交叠；跨进程互斥由
+ *    注入的独立 queue lock（`state/queue-lock.ts`，T4A）承担，生产由 `queue-registry` 创建即接线。
  * 2. **损坏 ≠ 空**（R-03 同族）：`tasks.json` 结构不对、账本中间行解析不了 → 抛
  *    `TaskQueueError('queue-corrupt')`，绝不静默当空队列继续跑（那会把待办任务全部当成不存在）。
  *    账本**末尾**的半截行是崩溃残留，允许跳过（追加写只会截断最后一行）。
@@ -33,10 +32,10 @@
  * 5. **打开即自愈（BUG-09）**：`recover()` 原来只在单测里被调用，生产里崩溃残留的 `running`
  *    任务永远不会被重排队 —— `enqueue()` 见同 `idempotencyKey` 处于 `running` 就合并（保持
  *    `running`），`claim()` 只认 `queued` 恒回 `null`，该分区静默空转（`claimed: 0, idle`）。
- *    现在首次读盘结束时自动回收一次。注入 `withRecoveryLock` 时回收在跨进程锁内执行
- *    （`engine/queue-registry.ts` 组装）；未注入时按「调用方已持锁」的口径直接回收 ——
- *    机制必须自足，不能靠「谁记得注入端口」。锁被别处持有时记 deferred、本次操作照常放行、
- *    下一次 `claim()` 再试。
+ *    首次读盘（GLOBAL 空闲且无 active task）时自动回收一次。注入 `withRecoveryLock`
+ *    （生产为 GLOBAL `SyncV2LockScope`）时回收在 GLOBAL → queue lock 内执行；未注入时
+ *    按「调用方已持锁」口径直接回收（测试自足）。锁被别处持有时记 deferred、只读列表照常
+ *    返回且零写盘，下一次 `claim()`/列表再试。
  *
  * 退避（§6.4）：`base 1s × 2^(attempts-1)`，封顶 1h，抖动 ±20%，`attempts >= 8 → dead`。
  * `attempts` 在 `claim()` 时自增（一次 claim 就是一次尝试），故首次失败等 1s，第二次 2s……
@@ -220,8 +219,8 @@ export interface TaskBackoffPolicy {
  * 首开崩溃回收的守卫（BUG-09）：包住一次 `recoverLocked()`。
  *
  * 生产注入的是 `runWithMutationLock` 端口（`engine/queue-registry.ts` 组装）；测试可直接给直通。
- * **未注入 = 无锁环境**：仍会回收（机制自足），锁由调用方持有 —— `sync-v2-run` 的门本来就是
- * 全程持锁的；注入端口的意义是让队列**自己核验**，覆盖 `GET /tasks` 这类不在门内的首开。
+ * **未注入 = 无锁环境（测试）**：仍会回收（机制自足），锁由调用方持有；生产注入 GLOBAL
+ * `SyncV2LockScope`，覆盖 `GET /tasks` 这类不在门内的首开。
  */
 export type RecoveryLockGuard = <T>(run: () => Promise<T>) => Promise<T>;
 
@@ -235,9 +234,9 @@ export interface TaskQueueOptions {
   readonly random?: () => number;
   /** 退避策略覆盖 */
   readonly backoff?: Partial<TaskBackoffPolicy>;
-  /** 首开回收守卫（见 `RecoveryLockGuard`）；缺省按「调用方已持锁」直接回收 */
+  /** 首开回收守卫（GLOBAL，见 `RecoveryLockGuard`）；缺省按「调用方已持锁」直接回收 */
   readonly withRecoveryLock?: RecoveryLockGuard;
-  /** BUG-20：写操作跨进程环境锁守卫；缺省按「调用方已持锁」直接写盘 */
+  /** 独立跨进程 queue lock 守卫（T4A）；缺省按「调用方已持锁」直接写盘 */
   readonly withWriteLock?: RecoveryLockGuard;
 }
 
@@ -318,6 +317,8 @@ export class PersistentTaskQueue implements TaskQueue {
   private withRecoveryLock: RecoveryLockGuard | undefined;
   /** BUG-20：队列写操作跨进程锁守卫（可后置注入，见 `attachWriteLock`）。 */
   private withWriteLock: RecoveryLockGuard | undefined;
+  /** 本实例已 claim、尚未落终态的活动任务（recovery 仅在无 active task 时执行）。 */
+  private readonly activeTaskIds = new Set<string>();
   /** 首开回收是否已了结（成功或确认无残留）；false 时每次 `claim()` 都会重试。 */
   private recoverySettled = false;
   /** 最近一次回收被推迟的原因（`null` = 没推迟）；诊断面，测试也按它断言。 */
@@ -363,7 +364,7 @@ export class PersistentTaskQueue implements TaskQueue {
   }
 
   async claim(): Promise<SyncTask | null> {
-    return this.serialWrite(() => this.claimLocked());
+    return this.serialWrite(() => this.claimLocked(), { recover: true });
   }
 
   async complete(id: string, result?: unknown): Promise<void> {
@@ -414,7 +415,7 @@ export class PersistentTaskQueue implements TaskQueue {
 
   async list(filter?: { state?: SyncTask['state'] }): Promise<SyncTask[]> {
     return this.serial(async () => {
-      await this.ensureLoaded();
+      await this.ensureLoadedWithRecovery({ recover: true });
       const state = filter?.state;
       const rows = [...this.tasks.values()].filter((task) => state === undefined || task.state === state);
       return rows.sort(compareTasks).map(cloneTask);
@@ -422,13 +423,15 @@ export class PersistentTaskQueue implements TaskQueue {
   }
 
   async recover(): Promise<void> {
-    await this.serialWrite(() => this.recoverLocked());
+    await this.serial(async () => {
+      await this.ensureLoadedWithRecovery({ recover: true, force: true });
+    });
   }
 
   /** `list()` 的带锚点版本（`SyncTask` 冻结字段里没有 `failedAt`，编排层需要它做续跑判定）。 */
   async get(id: string): Promise<PersistedSyncTask | null> {
     return this.serial(async () => {
-      await this.ensureLoaded();
+      await this.ensureLoadedWithRecovery({ recover: true });
       const task = this.tasks.get(id);
       return task === undefined ? null : cloneTask(task);
     });
@@ -445,25 +448,26 @@ export class PersistentTaskQueue implements TaskQueue {
     return run;
   }
 
-  private serialWrite<T>(op: () => Promise<T>): Promise<T> {
-    if (this.withWriteLock === undefined) {
-      return this.serial(async () => {
+  private async withQueueLock<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.withWriteLock === undefined) return await fn();
+    return await this.withWriteLock(fn);
+  }
+
+  private serialWrite<T>(op: () => Promise<T>, options: { readonly recover?: boolean } = {}): Promise<T> {
+    return this.serial(async () => {
+      await this.ensureLoadedWithRecovery({ recover: options.recover === true });
+      return await this.withQueueLock(async () => {
+        // BUG-27：跨进程持锁写前必须从盘面刷新快照与账本，防止多进程各自缓存旧内存态互相覆盖（lost update）。
+        // PERF：只有盘面真的变了才重读；旧实现每次写（含每 400ms 的进度）都重放整份账本，
+        // 47 MB 账本一次回放 ~0.7 s，2074 对象的 skills 分区因此从秒级涨到分钟级。
+        if (this.withWriteLock !== undefined && this.loaded && await this.diskChangedSinceLoad()) {
+          this.invalidateLoaded();
+        }
         const result = await op();
         await this.refreshStamp();
         return result;
       });
-    }
-    return this.serial(() =>
-      this.withWriteLock!(async () => {
-        // BUG-27：跨进程持锁写前必须从盘面刷新快照与账本，防止多进程各自缓存旧内存态互相覆盖（lost update）。
-        // PERF：只有盘面真的变了才重读；旧实现每次写（含每 400ms 的进度）都重放整份账本，
-        // 47 MB 账本一次回放 ~0.7 s，2074 对象的 skills 分区因此从秒级涨到分钟级。
-        if (this.loaded && await this.diskChangedSinceLoad()) this.invalidateLoaded();
-        const result = await op();
-        await this.refreshStamp();
-        return result;
-      }),
-    );
+    });
   }
 
   /** 丢弃内存态，下一次 `ensureLoaded()` 从盘面重建。 */
@@ -474,6 +478,9 @@ export class PersistentTaskQueue implements TaskQueue {
     this.journalLines = 0;
     this.warnedNotes.clear();
     this.loadedStamp = undefined;
+    // S-09：重载后必须重新评估崩溃残留，否则新出现的 running 永不回收。
+    this.recoverySettled = false;
+    this.recoveryDeferred = null;
   }
 
   /** 两份文件的轻量指纹（size + mtime + ctime）：跨进程写入必然改变至少一项。 */
@@ -559,10 +566,6 @@ export class PersistentTaskQueue implements TaskQueue {
 
   private async claimLocked(): Promise<PersistedSyncTask | null> {
     await this.ensureLoaded();
-    // 首开那次可能因为锁不在手上被推迟（见 `autoRecover`）：claim 是「僵尸能不能复活」的
-    // 唯一关口，每次到这里都再试一次 —— 生产里的形状是「首开在门内被推迟、下一轮拿到锁后自愈」，
-    // 只试一次等于把 P0 原样留下。
-    await this.autoRecover();
     const nowMs = this.now();
     const candidates = [...this.tasks.values()].filter(
       (task) => task.state === 'queued' && task.pausedAt === undefined && isDue(task, nowMs),
@@ -581,6 +584,7 @@ export class PersistentTaskQueue implements TaskQueue {
     delete claimed.nextAttemptAt;
     this.tasks.set(claimed.id, claimed);
     await this.commit('claim', claimed);
+    this.activeTaskIds.add(claimed.id);
     return cloneTask(claimed);
   }
 
@@ -594,6 +598,7 @@ export class PersistentTaskQueue implements TaskQueue {
     delete done.nextAttemptAt;
     this.tasks.set(id, done);
     await this.commit('complete', done);
+    this.activeTaskIds.delete(id);
   }
 
   private async failLocked(id: string, error: SyncTask['error']): Promise<void> {
@@ -627,6 +632,7 @@ export class PersistentTaskQueue implements TaskQueue {
     }
     this.tasks.set(id, failed);
     await this.commit('fail', failed);
+    this.activeTaskIds.delete(id);
   }
 
   private async reportProgressLocked(
@@ -670,6 +676,7 @@ export class PersistentTaskQueue implements TaskQueue {
     delete cancelled.claimedAt;
     this.tasks.set(id, cancelled);
     await this.commit('cancel', cancelled);
+    this.activeTaskIds.delete(id);
   }
 
   private async setPausedLocked(id: string, paused: boolean): Promise<void> {
@@ -749,50 +756,57 @@ export class PersistentTaskQueue implements TaskQueue {
     // `queue-corrupt` 把整队 fail-closed。崩溃两次就永久坏，故在这里当场修掉。
     await applyJournalRepair(this.journalPath, repair);
     await this.warnPayloadAnomalies(warned);
-    // 首开崩溃回收（BUG-09）：必须放在 `loaded = true` 之后，否则 `recoverLocked()`
-    // 会再进一次 `ensureLoaded()`（这里已是 loaded，直接返回，不会递归）。
-    await this.autoRecover();
     // 载入期间可能追加过 warn / 自愈行，最后再取指纹，下一次写才能准确判断「盘面没变」。
     await this.refreshStamp();
   }
 
   /**
-   * 首次加载后的崩溃残留回收（BUG-09 的真正接线点）。
-   *
-   * 为什么必须在这里、而不是「启动时调一次 `recover()`」：队列实例是**惰性**打开的
-   * （`assemble` 只构造、首次 `claim()/enqueue()/list()` 才读盘），生产里没有任何一个
-   * 「启动时」能保证跑在 claim 之前。把它挂在首开上，等价于「打开 = 自愈」。
-   *
-   * 语义：
-   * - 无 `running` 残留 → 直接了结，不取锁（不给正常路径加一次跨进程 IO）。
-   * - 有残留 → 走守卫（生产是跨进程环境锁）：**锁在手上才重排队**。理由：v2 跑一轮会全程
-   *   持同一把锁（`withMutationGate('sync-v2-run')`），所以「我拿到了锁」就等于「没有
-   *   别的进程真的在跑这条任务」，此时残留只可能是崩溃留下的僵尸。
-   * - **未注入守卫 ≠ 不回收**：机制必须自足（否则「谁忘了注入端口」就等于缺陷复发）。
-   *   未注入时按既有口径直接回收 —— 此时锁由调用方持有（`sync-v2-run` 的门、
-   *   `utils/env-lock` 的约定），队列不替它再抢一次。
-   * - 守卫抛 `EnvironmentLockUnavailableError`（锁被别处持有 / 残留锁 / 端口还没就绪）→
-   *   记 deferred 并**放行本次操作**：一次并发的正常写不该把队列读挂掉；下一次 `claim()`
-   *   还会再试（见 `claimLocked`）。这与 `queue-corrupt` 的上抛口径不同：坏文件必须炸，
-   *   锁竞争只是「这次没轮到」。
+   * 装载 + 崩溃残留回收（BUG-09 / T4A）：
+   * - 队列文件操作在独立 queue lock 内执行（读侧修复/告警/回收写都受它保护）；
+   * - 回收还必须在 GLOBAL mutation lock 内执行（锁序 GLOBAL → queue lock），且当前队列
+   *   实例没有 active task；拿不到 GLOBAL 只记 deferred、不写盘，只读列表照常返回；
+   * - 未注入回收守卫（纯单测/调用方已持锁路径）仍按原口径直接回收 —— 机制自足；
+   *   生产由 `queue-registry` 注入 `SyncV2LockScope`（见 `index.ts` 装配）。
    */
-  private async autoRecover(): Promise<void> {
-    if (this.recoverySettled) return;
-    const running = [...this.tasks.values()].filter((task) => task.state === 'running');
-    if (running.length === 0) {
+  private async ensureLoadedWithRecovery(options: { readonly recover: boolean; readonly force?: boolean }): Promise<void> {
+    if (!this.loaded) await this.withQueueLock(async () => await this.ensureLoaded());
+    if (!options.recover) return;
+    if (this.activeTaskIds.size > 0) {
+      this.recoveryDeferred = 'active-task';
+      return;
+    }
+    if (options.force !== true && this.recoverySettled) return;
+    if (![...this.tasks.values()].some((task) => task.state === 'running')) {
       this.recoverySettled = true;
       this.recoveryDeferred = null;
       return;
     }
-    const guard: RecoveryLockGuard = this.withRecoveryLock ?? (async <T>(run: () => Promise<T>) => await run());
-    const carrier = running[0];
-    const deferred = this.recoveryDeferred;
+    const runRecovery = async (): Promise<void> => {
+      await this.ensureLoaded();
+      if (this.activeTaskIds.size > 0) {
+        this.recoveryDeferred = 'active-task';
+        return;
+      }
+      const running = [...this.tasks.values()].filter((task) => task.state === 'running');
+      if (running.length === 0) {
+        this.recoverySettled = true;
+        this.recoveryDeferred = null;
+        return;
+      }
+      const carrier = running[0];
+      const deferred = this.recoveryDeferred;
+      await this.recoverLocked();
+      if (deferred !== null && carrier !== undefined) await this.appendRecoveryNotice(carrier, deferred);
+      this.recoverySettled = true;
+      this.recoveryDeferred = null;
+    };
+    if (this.withRecoveryLock === undefined) {
+      await this.withQueueLock(async () => await runRecovery());
+      return;
+    }
     try {
-      await guard(async () => {
-        await this.recoverLocked();
-        // 「上次因为没锁所以没自愈」这条痕迹要在**持锁时**写进账本（告警行也是写），
-        // 否则生产的不可诊断性问题只是从一个静默点挪到另一个静默点。
-        if (deferred !== null && carrier !== undefined) await this.appendRecoveryNotice(carrier, deferred);
+      await this.withRecoveryLock(async () => {
+        await this.withQueueLock(async () => await runRecovery());
       });
     } catch (error) {
       if (error instanceof EnvironmentLockUnavailableError) {
@@ -801,8 +815,6 @@ export class PersistentTaskQueue implements TaskQueue {
       }
       throw error;
     }
-    this.recoverySettled = true;
-    this.recoveryDeferred = null;
   }
 
   /** 把「回收被推迟」记成一条账本告警（只在持锁调用路径里用；同一条按任务 id + 内容去重）。 */

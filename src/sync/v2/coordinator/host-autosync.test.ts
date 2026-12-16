@@ -9,6 +9,7 @@ import test from 'node:test';
 import { RunRegistry } from '../../../core/run-registry.ts';
 import { AutoSyncScheduler } from '../../autosync-scheduler.ts';
 import type { AutosyncConfig } from '../../autosync-config.ts';
+import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts';
 import { makeHostV2AutosyncRunner, selectAutoSyncV2Sections } from './host-autosync.ts';
 
 test('sync-rules #1：selectAutoSyncV2Sections 严格剥离手动专属与禁用分区', () => {
@@ -131,4 +132,26 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }
+});
+
+test('T4A：GLOBAL 忙（EnvironmentLockUnavailableError）映射 skipped/mutation-locked，不记失败', async () => {
+  const runner = makeHostV2AutosyncRunner({
+    syncDir: '/tmp/unused',
+    readConfig: async () => ({
+      schemaVersion: 2,
+      transport: 'git',
+      git: { repoUrl: 'https://github.com/acme/sync.git' },
+    }),
+    selectedSections: () => ['settings'],
+    runHost: {
+      async enqueue() {
+        return [];
+      },
+      async runOnce() {
+        throw new EnvironmentLockUnavailableError('sync-v2-run', 'locked');
+      },
+    },
+  });
+  const outcome = await runner('git', { reason: 'timer' });
+  assert.deepEqual(outcome, { status: 'skipped', skipReason: 'mutation-locked', idle: true });
 });

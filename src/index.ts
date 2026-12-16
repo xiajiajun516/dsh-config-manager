@@ -61,6 +61,7 @@ import type { RouteEnvInferred, SelectionView } from './routes/context.ts'
 export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'
 import { makeSyncV2Engine, makeSectionScanLocal, makeScanScope, makeHostRestoreVersion, makeLazySyncV2Groups, createSyncV2RunHost, makeHostV2AutosyncRunner, makeHostPluginPolicy, makeLocalObjectIndex } from './sync/v2/engine/assemble.ts'
+import { configureSyncV2QueueLocks, bindSyncV2LockContext } from './sync/v2/engine/queue-registry.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
 import { Exporter, FileSnapshotStore, Importer, verifySnapshot } from './core/index.ts'
 import { DshProfileLauncher, DshProfileManager, DshProfileRuntimeRegistry } from './profiles/index.ts'
@@ -915,6 +916,7 @@ function makeRoutes(deps: RoutesDeps): {
   agentToolDeps: ReturnType<typeof createAgentToolDeps>
 } {
   const { host, adapters, exportsDir, tmpDir, snapshotsDir, runs, syncDir, syncRootDir, syncScope, marketDir, dataDir, credentials, githubClientId, githubClientSecret, backupScheduler, history } = deps
+  const syncV2LockScope = configureSyncV2QueueLocks(syncDir, host.mutationLock)
   const roots = [exportsDir, tmpDir]
   /**
    * m-retention：快照保留策略提供者（缺省 = 从 sync/backup-schedule.json 实时读取）。
@@ -1133,7 +1135,7 @@ function makeRoutes(deps: RoutesDeps): {
           opts?.tracked === false ? undefined : runs,
           host.mutationLock,
           { op, isBlocked: () => host.safeModeIsBlocked?.() ?? false },
-          async (lockCtx) => {
+          async (lockCtx) => await bindSyncV2LockContext(syncV2LockScope, lockCtx, async () => {
             if (host.phase3Recovery !== undefined && (opts?.journaled ?? true) && lockCtx !== null) {
               await host.phase3Recovery.runJournaled({
                 operationType: op,
@@ -1144,7 +1146,7 @@ function makeRoutes(deps: RoutesDeps): {
             } else {
               await handler(req, res, lockCtx ?? undefined, undefined)
             }
-          },
+          }),
           () => (res.statusCode >= 400 ? `HTTP ${res.statusCode}` : null),
         )
       } catch (error) {
@@ -1351,6 +1353,7 @@ function makeRoutes(deps: RoutesDeps): {
     syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'),
     scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }),
     pluginPolicy: v2PluginPolicy,
+    lockScope: syncV2LockScope,
     onProgress: (event) => {
       updateCurrentOperation(runs, { section: event.sectionId, item: event.done, itemTotal: event.total, detail: event.line ?? event.sectionId })
       if (event.line !== undefined) appendCurrentOperationLog(runs, event.line)
@@ -1628,7 +1631,7 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
-      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, localObjectIndex, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }), pluginPolicy: v2PluginPolicy }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), localObjectIndex }) }),
+      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, localObjectIndex, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }), pluginPolicy: v2PluginPolicy }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), localObjectIndex, lockScope: syncV2LockScope }) }),
       syncV2Run,
       // issue #79 / Sync v2 Phase 4：工作副本自检与显式重建默认面向 `<syncDir>/v2/work`（消除 v1 `work` 锁占用）。
       syncWorkDir: {

@@ -22,6 +22,7 @@ import {
 import type { TaskBackoffPolicy, TaskQueueOptions, RecoveryLockGuard } from './task-queue.ts';
 import type { SyncTask } from '../contracts.ts';
 import { SYNC_V2_QUEUE_RECOVER_OP, getSyncV2Queue } from '../engine/queue-registry.ts';
+import { createSyncV2LockScope } from '../coordinator/lock-scope.ts';
 import { EnvironmentLockUnavailableError, runWithMutationLock } from '../../../utils/env-lock.ts';
 import type { MutationLockPort } from '../../../utils/env-lock.ts';
 
@@ -1012,7 +1013,7 @@ test('SYNC-PERF-02 写锁路径只跳过无变化的读盘：另一实例写入�
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-test('BUG-09 queue-registry：本进程已持锁（isHolding）时直通执行、不再 acquire —— 否则 sync-v2-run 门内自锁', async () => {
+test('BUG-09/T4A queue-registry：isHolding=true 不绕过 GLOBAL；未绑 ALS 必须真取锁', async () => {
   const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-queue-registry-held-'));
   const queueDir = path.join(syncDir, 'v2');
 
@@ -1026,7 +1027,54 @@ test('BUG-09 queue-registry：本进程已持锁（isHolding）时直通执行�
 
   assert.equal(tasks[0]?.id, enqueued.id);
   assert.equal(tasks[0]?.state, 'queued', '已经在写入门内时也必须回收（门内的写仍在锁内）');
-  assert.deepEqual(ops, [], '已在锁内不许再 acquire：再抢会把自己挡成 LOCKED，僵尸永久回收不了');
+  assert.deepEqual(ops, [SYNC_V2_QUEUE_RECOVER_OP], '进程级 isHolding 不是同链持有证据，必须真取锁');
 
   await fs.rm(syncDir, { recursive: true, force: true });
+});
+
+test('BUG-09/T4A queue-registry：同链已持 GLOBAL（ALS 绑定）时回收复用、不二次 acquire', async () => {
+  const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-queue-registry-als-'));
+  const queueDir = path.join(syncDir, 'v2');
+
+  const crashed = new PersistentTaskQueue({ dir: queueDir, now: () => BASE_MS });
+  const enqueued = await crashed.enqueue(taskInput('registry-als'));
+  await crashed.claim();
+
+  const { port, ops } = fakeLockPort();
+  const scope = createSyncV2LockScope(port);
+  const queue = getSyncV2Queue(syncDir, { lockScope: scope });
+  const tasks = await scope.runExclusive('sync-v2-run', async () => await queue.list());
+
+  assert.equal(tasks[0]?.id, enqueued.id);
+  assert.equal(tasks[0]?.state, 'queued', '同链已持 GLOBAL 时回收在锁内执行');
+  assert.deepEqual(ops, ['sync-v2-run'], '同链复用 GLOBAL：不得再 acquire 一次');
+
+  await fs.rm(syncDir, { recursive: true, force: true });
+});
+
+test('S-09 invalidateLoaded 复位 recoverySettled：跨实例 reload 后再次回收残留 running', async () => {
+  const { open, dir } = await makeQueue();
+  const { guard, ops } = recoveryGuard();
+  const reloadable = open({
+    withWriteLock: async (run) => await run(),
+    withRecoveryLock: guard,
+  });
+
+  assert.deepEqual(await reloadable.list(), []);
+  assert.equal(ops.length, 0, '空队列加载不取 GLOBAL 回收锁');
+
+  // 另一个实例写出一条崩溃残留 running（模拟另一进程崩溃），reloadable 的内存快照过期。
+  const other = open();
+  const zombie = await other.enqueue(taskInput('k-reload-zombie'));
+  assert.equal((await other.claim())?.id, zombie.id);
+
+  // 触发 diskChangedSinceLoad → invalidateLoaded（必须同时复位 recoverySettled）。
+  await reloadable.enqueue(taskInput('k-trigger-reload'));
+  assert.equal(ops.length, 0, 'enqueue 仅做队列锁写，不取 GLOBAL');
+
+  const rows = await reloadable.list();
+  const revived = rows.find((task) => task.id === zombie.id);
+  assert.equal(revived?.state, 'queued', 'reload 后 recoverySettled 已复位，残留 running 必须再次被回收');
+  assert.ok(ops.includes(SYNC_V2_QUEUE_RECOVER_OP), '复位后的回收必须重新走 GLOBAL 锁守卫');
+  await fs.rm(dir, { recursive: true, force: true });
 });

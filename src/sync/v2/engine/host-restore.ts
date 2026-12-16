@@ -1,15 +1,11 @@
 /**
  * A9 的 host 侧恢复执行器（WS-H）：把本机某个对象回退到指定 hash 的字节。
  *
- * ## 锁：本层**不** acquire，直通执行
+ * ## 锁：由注入的 `SyncV2LockScope` 执行（T4A）
  *
- * 锁由 `src/routes/sync-v2.ts:467` 的 `withMutationGate('sync-v2-restore', …)` 持有——整个
- * restore handler（含 `port.restoreVersion` 调用）都跑在 `runWithMutationLock` 的 fn 里。
- * `MutationLockContext` 无法跨层塞进冻结的端口签名 `restoreVersion(path, hash)`；若本层再
- * acquire 会 double-acquire，而死锁；`env-lock.ts:254-255` 的 parentContext 复用需要 token
- * 在手，本层拿不到。所以这里注入的是**直通**：
- * `withMutationGate: async (_operation, run) => run()` —— 它是「上层已锁，本层只执行」，
- * 不是假装上锁。路由之外若有人直接调 `restoreVersion`，必须自己在调用点持锁。
+ * 路由写门持有的 GLOBAL 上下文经 ALS 绑定后，`withMutationGate` 走 `lockScope.runExclusive`
+ * 复用同一 token；若从路由外直接调用则由它真取 GLOBAL，拿不到即按锁忙失败；缺省无 scope
+ * 时显式 fail-closed（不再有直通空壳）。
  *
  * ## 写路径
  *
@@ -42,6 +38,8 @@ import type { LocalObjectIndex } from './local-object-index.ts'
 import { createSyncV2VersionCatalog, createUnavailableRemoteCommitTreeSource } from './version-catalog.ts'
 import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
 import { resolveObjectPath } from './object-path-resolver.ts'
+import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts'
+import type { SyncV2LockScope } from '../repair-contracts.ts'
 
 /** 只依赖 `host.fs` 的这四个方法（home-relative）；其余字段不碰。 */
 export interface HostRestoreFs {
@@ -91,16 +89,15 @@ export interface HostRestoreOptions {
   readonly remoteCommitTree?: PinnedRemoteCommitTreeSource
   /** 测试/自定义注入：远端对象字节读取器（优先级高于基于 credentials 的默认远端读源）。 */
   readonly readRemoteObjectBytes?: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>
+  /** T4A：GLOBAL 锁作用域；`withMutationGate` 由它执行（同链已持则复用，缺省 fail-closed）。 */
+  readonly lockScope?: SyncV2LockScope
 }
 
 export interface HostRestore {
   restoreVersion(path: ObjectPath, hash: ContentHash): Promise<SyncV2RestoreResult>
   /** 精确撤销删除：校验本机当前字节精确匹配 `expectedHash`，留存安全副本后删除。 */
   removeLocalObject(path: ObjectPath, expectedHash: ContentHash): Promise<void>
-  /**
-   * 直通门：锁已由路由层持有（见文件头）。保留这个成员是为了满足
-   * `SyncV2SourcesInput.withMutationGate` 的注入要求，**不会**再 acquire。
-   */
+  /** T4A：由注入的 `SyncV2LockScope` 执行（同链复用/否则真取 GLOBAL；无 scope fail-closed）。 */
   withMutationGate: <T>(operation: string, run: () => Promise<T>) => Promise<T>
 }
 
@@ -498,8 +495,13 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
   return {
     restoreVersion,
     removeLocalObject,
-    // 见文件头：锁由路由层持有，本层只执行，不 acquire。
-    withMutationGate: async <T>(_operation: string, run: () => Promise<T>): Promise<T> => await run(),
+    // T4A：不再是直通空壳；同一调用链已持 GLOBAL 则复用，否则真取锁；无 scope 显式 fail-closed。
+    withMutationGate: async <T>(operation: string, run: () => Promise<T>): Promise<T> => {
+      if (options.lockScope === undefined) {
+        throw new EnvironmentLockUnavailableError(operation, 'unavailable', 'sync v2 lock scope not configured')
+      }
+      return await options.lockScope.runExclusive(operation, async () => await run())
+    },
   }
 }
 

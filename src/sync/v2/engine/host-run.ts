@@ -16,6 +16,8 @@
 import type { SyncTask } from '../contracts.ts'
 import { readSyncConfig } from '../../sync-config.ts'
 import { SyncTransportError } from '../../transport.ts'
+import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts'
+import type { SyncV2LockScope } from '../repair-contracts.ts'
 import { isHostChannelEncrypted } from './host-diff.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeIntent, SyncV2RuntimeOptions } from './runtime.ts'
@@ -36,6 +38,8 @@ export interface SyncV2RunRuntime {
 export type SyncV2RuntimeFactory = (options: SyncV2RuntimeOptions) => Promise<SyncV2RunRuntime>
 
 export interface SyncV2RunHostOptions extends SyncV2RuntimeOptions {
+  /** T4A：GLOBAL mutation lock 作用域；整轮 runOnce 在它之内执行（同链已持则复用）。 */
+  readonly lockScope?: SyncV2LockScope
   /** 测试注入：替代 `makeSyncV2Runtime`（用于断言惰性次数与并发行为）。 */
   readonly runtimeFactory?: SyncV2RuntimeFactory
   /** BUG-13：v2 首轮激活时通知宿主停用 v1 `AutoSyncScheduler`，避免双调度器抢同一仓库/分支。 */
@@ -77,8 +81,8 @@ function assertSections(intent: SyncV2RuntimeIntent): void {
 }
 
 export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHost {
-  // 拆开注入项：`runtimeFactory` 与 `onV2Active` 只属于本层，不该被当运行时配置往下传。
-  const { runtimeFactory, onV2Active, ...runtimeOptions } = options
+  // 拆开注入项：`runtimeFactory` / `onV2Active` / `lockScope` 只属于本层，不该往下传。
+  const { runtimeFactory, onV2Active, lockScope, ...runtimeOptions } = options
   const factory: SyncV2RuntimeFactory = runtimeFactory ?? ((runtimeOptions) => makeSyncV2Runtime(runtimeOptions))
 
   let initialised: Promise<SyncV2RunRuntime> | undefined
@@ -127,8 +131,13 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
   return {
     async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
       assertSections(intent)
-      const resolved = await runtime()
-      return await resolved.enqueue(intent)
+      if (lockScope === undefined) {
+        throw new EnvironmentLockUnavailableError('sync-v2-enqueue', 'unavailable', 'sync v2 lock scope not configured')
+      }
+      return await lockScope.runExclusive('sync-v2-enqueue', async () => {
+        const resolved = await runtime()
+        return await resolved.enqueue(intent)
+      })
     },
 
     async runOnce(runOptions = {}): Promise<SyncV2RunOutcome> {
@@ -146,11 +155,16 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
         else externalSignal.addEventListener('abort', onExternalAbort, { once: true })
       }
       try {
-        onV2Active?.()
-        const resolved = await runtime()
-        const report = await resolved.runOnce({
-          ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
-          signal: controller.signal,
+        if (lockScope === undefined) {
+          throw new EnvironmentLockUnavailableError('sync-v2-run', 'unavailable', 'sync v2 lock scope not configured')
+        }
+        const report = await lockScope.runExclusive('sync-v2-run', async () => {
+          onV2Active?.()
+          const resolved = await runtime()
+          return await resolved.runOnce({
+            ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
+            signal: controller.signal,
+          })
         })
         return { kind: 'ran', report }
       } finally {
