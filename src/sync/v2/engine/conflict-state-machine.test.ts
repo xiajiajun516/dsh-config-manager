@@ -1,0 +1,765 @@
+/**
+ * T3 冲突裁决 durable intent 状态机：S-01 三种 choice 的最终事实、S-24/H4 检测后本机变化、
+ * 远端变化不覆盖、resolve 零用户写入，以及 `/conflict` 路由 404/409/兼容字段。
+ */
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, relative } from 'node:path'
+import test from 'node:test'
+
+import type {
+  ContentHash,
+  ManifestV2,
+  ObjectEntry,
+  ProviderCapability,
+  ProviderProbeResult,
+  RemoteObjectRef,
+  SyncProvider,
+} from '../contracts.ts'
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
+import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
+import type { SectionId } from '../../../schema/types.ts'
+import { SyncTransportError } from '../../transport.ts'
+import type { CapabilityAwareObserver } from '../providers/observe.ts'
+import type { ObjectListOutcome } from '../providers/listing.ts'
+import { hashBytes } from '../core/handlers/conflict.ts'
+import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
+import { makeSyncV2Runtime } from './runtime.ts'
+import type { SyncV2Runtime } from './runtime.ts'
+import type { DetailedLister, LocalSectionSource } from './executor.ts'
+import { createBaselineStore } from './baseline-store.ts'
+import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
+import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
+import type { LocalObjectObservation } from '../repair-contracts.ts'
+import { syncV2Routes } from '../../../routes/sync-v2.ts'
+import { routeSpecOf } from '../../../routes/kit.ts'
+import type { WebRoute } from '../../../routes/kit.ts'
+import { createSyncV2Engine } from './port.ts'
+
+const enc = (text: string): Uint8Array => new TextEncoder().encode(text)
+const PATH = 'skills/a.md'
+
+interface SharedRemote {
+  readonly store: Map<string, Uint8Array>
+  readonly versions: Map<string, number>
+}
+
+function makeSharedRemote(): SharedRemote {
+  return { store: new Map(), versions: new Map() }
+}
+
+interface ProviderHooks {
+  readonly capabilities?: readonly ProviderCapability[]
+  readonly beforeWrite?: (key: string, body: Uint8Array, call: number, opts?: { ifMatch?: string; ifNoneMatch?: string }) => void
+  readonly afterWrite?: (key: string, body: Uint8Array, call: number) => void
+  readonly beforeRemove?: (key: string, call: number) => void
+  readonly afterRemove?: (key: string, call: number) => void
+  readonly afterList?: () => void
+}
+
+type FakeProvider = SyncProvider & DetailedLister & {
+  readonly writeCalls: Map<string, number>
+  readonly removeCalls: Map<string, number>
+  readonly listCalls: () => number
+}
+
+function makeProvider(remote: SharedRemote, hooks: ProviderHooks = {}): FakeProvider {
+  const caps = new Set<ProviderCapability>(hooks.capabilities ?? ['list', 'read', 'write', 'delete'])
+  if (caps.has('conditional-write')) caps.add('object-version')
+  const writeCalls = new Map<string, number>()
+  const removeCalls = new Map<string, number>()
+  let lists = 0
+  const conflict = (message: string): SyncTransportError =>
+    new SyncTransportError(message, { kind: 'conflict', retryable: false, code: 'provider-conflict' })
+  return {
+    id: 'provider-a',
+    kind: 'git',
+    capabilities: caps,
+    writeCalls,
+    removeCalls,
+    listCalls: () => lists,
+    async connect(): Promise<void> {},
+    async test(): Promise<ProviderProbeResult> {
+      return { ok: true, message: 'ok', capabilities: caps }
+    },
+    async list(prefix: string): Promise<RemoteObjectRef[]> {
+      return [...remote.store.keys()]
+        .filter((key) => key.startsWith(prefix))
+        .map((key) => ({ key }))
+    },
+    async listDetailed(prefix: string): Promise<ObjectListOutcome> {
+      lists += 1
+      hooks.afterList?.()
+      return {
+        kind: 'ok',
+        objects: [...remote.store.keys()]
+          .filter((key) => key.startsWith(prefix))
+          .map((key) => ({
+            key,
+            size: remote.store.get(key)?.byteLength ?? 0,
+            ...(caps.has('object-version') ? { version: `v${remote.versions.get(key) ?? 0}` } : {}),
+          })),
+      }
+    },
+    async read(ref: RemoteObjectRef): Promise<Uint8Array> {
+      const bytes = remote.store.get(ref.key)
+      if (bytes === undefined) {
+        throw new SyncTransportError(`not found: ${ref.key}`, { kind: 'notfound', retryable: false })
+      }
+      return bytes
+    },
+    async write(key: string, body: Uint8Array, opts?: { ifMatch?: string; ifNoneMatch?: string }): Promise<RemoteObjectRef> {
+      const call = (writeCalls.get(key) ?? 0) + 1
+      writeCalls.set(key, call)
+      hooks.beforeWrite?.(key, body, call, opts)
+      if (caps.has('conditional-write')) {
+        const currentVersion = `v${remote.versions.get(key) ?? 0}`
+        if (opts?.ifNoneMatch === '*' && remote.store.has(key)) throw conflict(`create conflict: ${key}`)
+        if (opts?.ifMatch !== undefined && opts.ifMatch !== currentVersion) {
+          throw conflict(`ifMatch failed for ${key}: expected ${opts.ifMatch} actual ${currentVersion}`)
+        }
+      }
+      remote.store.set(key, body)
+      remote.versions.set(key, (remote.versions.get(key) ?? 0) + 1)
+      hooks.afterWrite?.(key, body, call)
+      return { key }
+    },
+    async remove(key: string, opts?: { ifMatch?: string }): Promise<void> {
+      const call = (removeCalls.get(key) ?? 0) + 1
+      removeCalls.set(key, call)
+      hooks.beforeRemove?.(key, call)
+      if (caps.has('conditional-write')) {
+        const currentVersion = `v${remote.versions.get(key) ?? 0}`
+        if (opts?.ifMatch !== undefined && opts.ifMatch !== currentVersion) {
+          throw conflict(`remove ifMatch failed for ${key}: expected ${opts.ifMatch} actual ${currentVersion}`)
+        }
+      }
+      remote.store.delete(key)
+      remote.versions.set(key, (remote.versions.get(key) ?? 0) + 1)
+      hooks.afterRemove?.(key, call)
+    },
+    async getVersion(key: string): Promise<string | undefined> {
+      if (!caps.has('object-version')) return undefined
+      if (!remote.store.has(key)) return undefined
+      return `v${remote.versions.get(key) ?? 0}`
+    },
+    async checkIntegrity(): Promise<'ok'> {
+      return 'ok'
+    },
+  }
+}
+
+interface LocalDevice {
+  readonly syncDir: string
+  readonly source: LocalSectionSource
+  readonly store: Map<string, Uint8Array>
+  readonly writeCalls: Map<string, number>
+  readonly removeCalls: Map<string, number>
+}
+
+function makeLocalDevice(
+  syncDir: string,
+  initial: Record<string, Uint8Array>,
+  hooks: { readonly beforeRemove?: (path: string) => void } = {},
+): LocalDevice {
+  const store = new Map<string, Uint8Array>()
+  for (const [path, bytes] of Object.entries(initial)) store.set(path, bytes)
+  const writeCalls = new Map<string, number>()
+  const removeCalls = new Map<string, number>()
+  const source: LocalSectionSource = {
+    async scan() {
+      const objects: Record<string, ObjectEntry> = {}
+      for (const [path, bytes] of store) {
+        objects[path] = { path, hash: hashBytes(bytes), size: bytes.byteLength, kind: 'file' }
+      }
+      const manifest: ManifestV2 = {
+        schema: MANIFEST_V2_SCHEMA,
+        schemaVersion: MANIFEST_V2_VERSION,
+        groupId: 'local',
+        providerId: 'local',
+        deviceId: 'device-local',
+        createdAt: '2026-12-04T00:00:00.000Z',
+        generation: 1,
+        parentGeneration: null,
+        objects,
+        tombstones: {},
+        sections: {} as ManifestV2['sections'],
+        capabilitiesUsed: ['list', 'read'],
+      }
+      return {
+        manifest,
+        async read(path) {
+          const bytes = store.get(path)
+          if (bytes === undefined) throw new Error(`missing local object: ${path}`)
+          return bytes
+        },
+      }
+    },
+    async writeObject(_section, path, body, expectedHash) {
+      writeCalls.set(path, (writeCalls.get(path) ?? 0) + 1)
+      const current = store.get(path)
+      const actual = current === undefined ? null : hashBytes(current)
+      if (actual !== expectedHash) {
+        throw new SyncTransportError(`local object changed before write: ${path}`, {
+          kind: 'conflict',
+          retryable: false,
+          code: 'provider-conflict',
+        })
+      }
+      store.set(path, body)
+    },
+    async removeObject(_section, path, expectedHash) {
+      removeCalls.set(path, (removeCalls.get(path) ?? 0) + 1)
+      hooks.beforeRemove?.(path)
+      const current = store.get(path)
+      if (current === undefined) return
+      if (hashBytes(current) !== expectedHash) {
+        throw new SyncTransportError(`local object changed before delete: ${path}`, {
+          kind: 'conflict',
+          retryable: false,
+          code: 'provider-conflict',
+        })
+      }
+      store.delete(path)
+    },
+  }
+  return { syncDir, source, store, writeCalls, removeCalls }
+}
+
+function objectEntry(path: string, bytes: Uint8Array): ObjectEntry {
+  return { path, hash: hashBytes(bytes), size: bytes.byteLength, kind: 'file' }
+}
+
+function manifestOf(
+  files: Readonly<Record<string, Uint8Array>>,
+  overrides: Partial<ManifestV2> = {},
+): ManifestV2 {
+  const objects: Record<string, ObjectEntry> = {}
+  for (const [path, bytes] of Object.entries(files)) objects[path] = objectEntry(path, bytes)
+  return {
+    schema: MANIFEST_V2_SCHEMA,
+    schemaVersion: MANIFEST_V2_VERSION,
+    groupId: 'default',
+    providerId: 'provider-a',
+    deviceId: 'remote-device',
+    createdAt: '2026-12-04T00:00:00.000Z',
+    generation: 1,
+    parentGeneration: null,
+    objects,
+    tombstones: {},
+    sections: {} as ManifestV2['sections'],
+    capabilitiesUsed: ['list', 'read', 'write', 'delete'],
+    ...overrides,
+  }
+}
+
+function indexOfDevice(device: LocalDevice): { query(path: string): Promise<LocalObjectObservation> } {
+  return {
+    async query(path: string): Promise<LocalObjectObservation> {
+      const bytes = device.store.get(path)
+      if (bytes === undefined) {
+        return { kind: 'not-found', path: path as never, sectionId: 'skills' as SectionId }
+      }
+      return {
+        kind: 'found',
+        path: path as never,
+        sectionId: 'skills' as SectionId,
+        storage: 'file',
+        hash: hashBytes(bytes),
+        size: bytes.byteLength,
+      }
+    },
+  }
+}
+
+function observeRemoteFrom(remote: SharedRemote) {
+  return async (path: string): Promise<
+    { kind: 'found'; hash: string } | { kind: 'absent' } | { kind: 'undetermined'; reason?: string }
+  > => {
+    const parsed = readManifestV2(remote.store.get('manifest.json') ?? null)
+    if (parsed.kind === 'missing') return { kind: 'absent' }
+    if (parsed.kind !== 'ok') return { kind: 'undetermined', reason: parsed.reason }
+    const entry = parsed.manifest.objects[path]
+    return entry === undefined ? { kind: 'absent' } : { kind: 'found', hash: entry.hash }
+  }
+}
+
+function remoteObserver(remote: SharedRemote): CapabilityAwareObserver {
+  return {
+    capabilities: () => ['list', 'read', 'write', 'delete'],
+    async observe() {
+      const parsed = readManifestV2(remote.store.get('manifest.json') ?? null)
+      if (parsed.kind === 'missing') return { status: 'missing' as const }
+      if (parsed.kind !== 'ok') return { status: 'corrupt' as const, reason: 'unparsable' as const }
+      return { status: 'ok' as const, manifest: parsed.manifest }
+    },
+  }
+}
+
+async function makeRuntime(
+  device: LocalDevice,
+  remote: SharedRemote,
+  hooks: ProviderHooks = {},
+): Promise<SyncV2Runtime> {
+  return await makeSyncV2Runtime({
+    syncDir: device.syncDir,
+    adapters: [] as readonly ConfigAdapter<unknown>[],
+    host: {} as HostContext,
+    credentials: { resolve: async () => undefined },
+    readConfig: async () => ({ transport: 'git' }) as never,
+    gitWorkdir: device.syncDir,
+    providerFactory: () => makeProvider(remote, hooks),
+    observerFactory: () => remoteObserver(remote),
+    local: device.source,
+  })
+}
+
+async function seedConflictScenario(options: {
+  readonly path?: string
+  readonly ancestor: string
+  readonly local: string
+  readonly remoteHash: string
+}): Promise<{
+  readonly dir: string
+  readonly remote: SharedRemote
+  readonly device: LocalDevice
+  readonly runtime: SyncV2Runtime
+  readonly conflictStore: ReturnType<typeof createSyncV2ConflictStore>
+  readonly resolver: ReturnType<typeof createSyncV2ConflictResolver>
+}> {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-sm-'))
+  const path = options.path ?? PATH
+  const ancestorBytes = enc(options.ancestor)
+  const localBytes = enc(options.local)
+  const remoteBytes = enc(options.remoteHash)
+  const remote = makeSharedRemote()
+  remote.store.set('skills/a.md', remoteBytes)
+  remote.store.set('manifest.json', writeManifestV2(manifestOf({ [path]: remoteBytes })))
+  const device = makeLocalDevice(dir, { [path]: localBytes })
+  await createBaselineStore({ syncDir: dir }).write(
+    'default',
+    manifestOf({ [path]: ancestorBytes }, { deviceId: 'device-local' }),
+  )
+  const runtime = await makeRuntime(device, remote)
+  // Round 1：检测到双方修改冲突
+  await runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+  const report = await runtime.runOnce()
+  assert.equal(report.claimed, 1, '第一轮应消费冲突检测任务')
+  const conflictStore = createSyncV2ConflictStore({ syncDir: dir })
+  const stored = await conflictStore.get(path)
+  assert.equal(stored?.state, 'open', '第一轮后应落一条 open 冲突记录')
+  assert.notEqual(stored?.local?.hash, stored?.remote?.hash)
+  const resolver = createSyncV2ConflictResolver({
+    conflictStore,
+    localObjectIndex: indexOfDevice(device),
+    observeRemote: observeRemoteFrom(remote),
+  })
+  return { dir, remote, device, runtime, conflictStore, resolver }
+}
+
+async function treeHash(root: string, excludeRel: string): Promise<string> {
+  const parts: string[] = []
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      const rel = relative(root, full).replaceAll('\\', '/')
+      if (rel === excludeRel) continue
+      if (entry.isDirectory()) {
+        await walk(full)
+      } else {
+        parts.push(`${rel}:${hashBytes(new Uint8Array(await readFile(full)))}`)
+      }
+    }
+  }
+  await walk(root)
+  return parts.sort().join('\n')
+}
+
+async function factsOf(device: LocalDevice, remote: SharedRemote): Promise<{
+  readonly local: string
+  readonly remote: string
+  readonly manifest: string
+  readonly baseline: string
+}> {
+  const local = [...device.store.entries()]
+    .map(([path, bytes]) => `${path}:${hashBytes(bytes)}`)
+    .sort()
+    .join('\n')
+  const remoteFacts = [...remote.store.entries()]
+    .map(([key, bytes]) => `${key}:${hashBytes(bytes)}`)
+    .sort()
+    .join('\n')
+  const manifestBytes = remote.store.get('manifest.json')
+  const baselineBytes = await readFile(join(device.syncDir, 'v2', 'baseline', 'default.json')).catch(() => null)
+  return {
+    local,
+    remote: remoteFacts,
+    manifest: manifestBytes === undefined ? '' : hashBytes(manifestBytes),
+    baseline: baselineBytes === null ? '' : hashBytes(new Uint8Array(baselineBytes)),
+  }
+}
+
+function remoteManifestOf(remote: SharedRemote): ManifestV2 {
+  const parsed = readManifestV2(remote.store.get('manifest.json') ?? null)
+  assert.equal(parsed.kind, 'ok', '远端 manifest 必须可读')
+  return parsed.manifest
+}
+
+test('S-01 keep-local：resolve 只写 pending；下一轮本机/远端/manifest/baseline 一致并清冲突', async () => {
+  const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+  try {
+    const [item] = await s.resolver.list()
+    assert.ok(item !== undefined)
+    const before = await factsOf(s.device, s.remote)
+    const conflictBefore = await readFile(join(s.dir, 'v2', 'conflicts.json'), 'utf8')
+    const resolveResult = await s.resolver.resolve({ path: PATH, choice: 'keep-local', planId: item.planId })
+    assert.equal(resolveResult.state, 'pending')
+    assert.equal(resolveResult.conflictId, item.conflictId)
+    const afterResolve = await factsOf(s.device, s.remote)
+    assert.deepEqual(afterResolve, before, 'resolve 不得写用户文件/远端对象/manifest/baseline')
+    assert.notEqual(await readFile(join(s.dir, 'v2', 'conflicts.json'), 'utf8'), conflictBefore)
+    assert.equal((await s.conflictStore.get(PATH))?.state, 'resolved-pending')
+
+    await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report = await s.runtime.runOnce()
+    assert.equal(report.succeeded, 1, '下一轮应消费 pending 并成功收敛')
+    const L = hashBytes(enc('local-L'))
+    assert.equal(hashBytes(s.device.store.get(PATH)!), L, '本机字节保持 L')
+    assert.equal(hashBytes(s.remote.store.get('skills/a.md')!), L, '远端对象字节=L')
+    const manifest = remoteManifestOf(s.remote)
+    assert.equal(manifest.objects[PATH]?.hash, L, '远端 manifest objects[path]=L')
+    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    assert.equal(baseline?.objects[PATH]?.hash, L, 'baseline 推进到共同值 L')
+    assert.equal(await s.conflictStore.get(PATH), null, '冲突记录已清除')
+  } finally {
+    await rm(s.dir, { recursive: true, force: true })
+  }
+})
+
+test('S-01 use-remote：下一轮本机=R，远端/manifest/baseline 一致，冲突清除', async () => {
+  const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+  try {
+    const [item] = await s.resolver.list()
+    const before = await factsOf(s.device, s.remote)
+    await s.resolver.resolve({ path: PATH, choice: 'use-remote', planId: item!.planId })
+    assert.deepEqual(await factsOf(s.device, s.remote), before, 'resolve 不写本机/远端')
+
+    await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report = await s.runtime.runOnce()
+    assert.equal(report.succeeded, 1)
+    const R = hashBytes(enc('remote-R'))
+    assert.equal(hashBytes(s.device.store.get(PATH)!), R, '本机被恢复为 R')
+    assert.equal(hashBytes(s.remote.store.get('skills/a.md')!), R, '远端保持 R')
+    const manifest = remoteManifestOf(s.remote)
+    assert.equal(manifest.objects[PATH]?.hash, R)
+    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    assert.equal(baseline?.objects[PATH]?.hash, R)
+    assert.equal(await s.conflictStore.get(PATH), null)
+  } finally {
+    await rm(s.dir, { recursive: true, force: true })
+  }
+})
+
+test('S-01 delete：下一轮两侧都不存在，manifest 落墓碑、baseline 移除、冲突清除', async () => {
+  const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+  try {
+    const [item] = await s.resolver.list()
+    const before = await factsOf(s.device, s.remote)
+    await s.resolver.resolve({ path: PATH, choice: 'delete', planId: item!.planId })
+    assert.deepEqual(await factsOf(s.device, s.remote), before)
+
+    await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report = await s.runtime.runOnce()
+    assert.equal(report.succeeded, 1)
+    assert.equal(s.device.store.has(PATH), false, '本机对象被删除')
+    assert.equal(s.remote.store.has('skills/a.md'), false, '远端对象被删除')
+    const manifest = remoteManifestOf(s.remote)
+    assert.equal(manifest.objects[PATH], undefined)
+    assert.ok(manifest.tombstones[PATH] !== undefined, '远端 manifest 落墓碑')
+    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    assert.equal(baseline?.objects[PATH], undefined)
+    assert.equal(await s.conflictStore.get(PATH), null)
+  } finally {
+    await rm(s.dir, { recursive: true, force: true })
+  }
+})
+
+test('S-24/H4：检测后本机被改/删除，resolve 旧 planId 拒绝（409 语义），记录不被静默清除', async () => {
+  for (const mutation of ['modified', 'deleted'] as const) {
+    const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+    try {
+      const [item] = await s.resolver.list()
+      const localBeforeContent = mutation === 'modified' ? 'local-L2' : undefined
+      if (mutation === 'modified') s.device.store.set(PATH, enc('local-L2'))
+      else s.device.store.delete(PATH)
+      const before = await factsOf(s.device, s.remote)
+      const conflictBeforeBytes = await readFile(join(s.dir, 'v2', 'conflicts.json'), 'utf8')
+      await assert.rejects(
+        () => s.resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId }),
+        (err: unknown) => {
+          const code = (err as { code?: unknown }).code
+          return code === 'conflict-plan-changed'
+        },
+      )
+      assert.deepEqual(await factsOf(s.device, s.remote), before, '拒绝路径无额外写入')
+      assert.equal(await readFile(join(s.dir, 'v2', 'conflicts.json'), 'utf8'), conflictBeforeBytes)
+      const still = await s.conflictStore.get(PATH)
+      assert.equal(still?.state, 'open', '冲突记录不得被静默清除')
+      assert.equal(still?.intent, undefined)
+      assert.equal(s.device.store.get(PATH) === undefined ? undefined : new TextDecoder().decode(s.device.store.get(PATH)), localBeforeContent)
+    } finally {
+      await rm(s.dir, { recursive: true, force: true })
+    }
+  }
+})
+
+test('S-24/场景 C：pending 后本机再次变化 → superseded 重开 open，不覆盖用户新文件/远端（keep-local/use-remote）', async () => {
+  for (const choice of ['keep-local', 'use-remote'] as const) {
+    const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+    try {
+      const [item] = await s.resolver.list()
+      await s.resolver.resolve({ path: PATH, choice, planId: item!.planId })
+      // 裁决后本机再次被外部编辑器（无锁）修改：use-remote 也不得把旧 R 覆盖上去
+      s.device.store.set(PATH, enc('local-L2'))
+      const before = await factsOf(s.device, s.remote)
+      const objectWritesBefore = s.remote.store.get('skills/a.md')
+      const baselineBefore = await createBaselineStore({ syncDir: s.dir }).read('default')
+      const localWritesBefore = s.device.writeCalls.get(PATH) ?? 0
+
+      await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+      const report = await s.runtime.runOnce()
+      assert.notEqual(report.succeeded, 1, `${choice}: 受保护侧变化不得判成功`)
+      assert.deepEqual(await factsOf(s.device, s.remote), before, `${choice}: 不得覆盖本机新文件或远端`)
+      assert.deepEqual(s.remote.store.get('skills/a.md'), objectWritesBefore)
+      assert.equal(s.device.writeCalls.get(PATH) ?? 0, localWritesBefore, `${choice}: 不得写本机对象`)
+      const baselineAfter = await createBaselineStore({ syncDir: s.dir }).read('default')
+      assert.deepEqual(baselineAfter, baselineBefore, `${choice}: 失败轮不推进基线`)
+
+      const reopened = await s.conflictStore.get(PATH)
+      assert.equal(reopened?.state, 'open', `${choice}: 冲突必须以 open 重开`)
+      assert.equal(reopened?.intent, undefined, `${choice}: 旧 intent 不被继承`)
+      assert.equal(reopened?.superseded?.choice, choice)
+      assert.equal(reopened?.superseded?.cause, 'state-changed')
+      assert.equal(reopened?.local?.hash, hashBytes(enc('local-L2')))
+      assert.equal(reopened?.remote?.hash, hashBytes(enc('remote-R')))
+    } finally {
+      await rm(s.dir, { recursive: true, force: true })
+    }
+  }
+})
+
+test('远端在检测后变化：resolve 拒绝；pending 后远端变化 → 重开不覆盖新远端（use-remote/keep-local）', async () => {
+  for (const choice of ['use-remote', 'keep-local'] as const) {
+    const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+    try {
+      // 1) 检测后、resolve 前远端变化：resolve 复核远端事实 → conflict-plan-changed
+      const remoteR2 = enc('remote-R2')
+      s.remote.store.set('skills/a.md', remoteR2)
+      s.remote.store.set('manifest.json', writeManifestV2(manifestOf({ [PATH]: remoteR2 })))
+      await assert.rejects(
+        async () => {
+          const [item] = await s.resolver.list()
+          await s.resolver.resolve({ path: PATH, choice, planId: item!.planId })
+        },
+        (err: unknown) => (err as { code?: unknown }).code === 'conflict-plan-changed',
+      )
+      const stillOpen = await s.conflictStore.get(PATH)
+      assert.equal(stillOpen?.state, 'open')
+      assert.equal(stillOpen?.intent, undefined)
+
+      // 恢复冲突三元组，重新检测以拿到一致记录，再 resolve 成 pending
+      const remoteR = enc('remote-R')
+      s.remote.store.set('skills/a.md', remoteR)
+      s.remote.store.set('manifest.json', writeManifestV2(manifestOf({ [PATH]: remoteR })))
+      await s.conflictStore.resolve(PATH)
+      await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+      await s.runtime.runOnce()
+      const [item2] = await s.resolver.list()
+      assert.ok(item2 !== undefined, '应重新检测到 open 冲突')
+      await s.resolver.resolve({ path: PATH, choice, planId: item2.planId })
+
+      // 2) pending 后远端被其他设备改成 R2 → 本轮不得覆盖
+      s.remote.store.set('skills/a.md', enc('remote-R2'))
+      const localBefore = s.device.store.get(PATH)!
+      const beforeRemote = s.remote.store.get('skills/a.md')!
+      await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+      const report = await s.runtime.runOnce()
+      assert.notEqual(report.succeeded, 1)
+      assert.deepEqual(s.device.store.get(PATH), localBefore, `${choice}: 本机不被覆盖`)
+      assert.deepEqual(s.remote.store.get('skills/a.md'), beforeRemote, `${choice}: 新远端不被覆盖`)
+      const reopened = await s.conflictStore.get(PATH)
+      assert.equal(reopened?.state, 'open')
+      assert.equal(reopened?.superseded?.cause, 'state-changed')
+      assert.equal(reopened?.remote?.hash, hashBytes(enc('remote-R2')))
+    } finally {
+      await rm(s.dir, { recursive: true, force: true })
+    }
+  }
+})
+
+test('resolve 失败路径零用户写入（目录树/远端/基线快照一致）', async () => {
+  const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+  try {
+    const [item] = await s.resolver.list()
+    const beforeTree = await treeHash(s.dir, 'v2/conflicts.json')
+    const beforeFacts = await factsOf(s.device, s.remote)
+    await assert.rejects(
+      () => s.resolver.resolve({ path: PATH, choice: 'use-remote', planId: 'conflict-0000000000000000' }),
+      (err: unknown) => (err as { code?: unknown }).code === 'conflict-plan-changed',
+    )
+    assert.equal(await treeHash(s.dir, 'v2/conflicts.json'), beforeTree)
+    assert.deepEqual(await factsOf(s.device, s.remote), beforeFacts)
+    assert.equal((await s.conflictStore.get(PATH))?.state, 'open')
+    assert.ok(item !== undefined)
+  } finally {
+    await rm(s.dir, { recursive: true, force: true })
+  }
+})
+
+/* ------------------------------------------------ /conflict 路由兼容与 404/409 */
+function routeByPath(routes: WebRoute[], path: string): WebRoute {
+  const found = routes.find((route) => routeSpecOf(route)?.path === path)
+  assert.ok(found !== undefined, 'route missing: ' + path)
+  return found
+}
+
+function fakeRequest(body: string): import('node:http').IncomingMessage {
+  const req = {
+    method: 'POST',
+    url: '/',
+    socket: { remoteAddress: '127.0.0.1' },
+    headers: { host: '127.0.0.1:3080' },
+    async *[Symbol.asyncIterator](): AsyncGenerator<Buffer> {
+      yield Buffer.from(body, 'utf8')
+    },
+  }
+  return req as unknown as import('node:http').IncomingMessage
+}
+
+function fakeResponse(): {
+  res: import('node:http').ServerResponse
+  status: () => number
+  json: () => Record<string, unknown>
+  raw: () => string
+} {
+  const state = { status: 0, body: '' }
+  const res = {
+    headersSent: false,
+    writeHead(status: number) {
+      state.status = status
+      this.headersSent = true
+      return this
+    },
+    end(payload?: string) {
+      state.body = payload ?? ''
+      return this
+    },
+  }
+  return {
+    res: res as unknown as import('node:http').ServerResponse,
+    status: () => state.status,
+    json: () => JSON.parse(state.body) as Record<string, unknown>,
+    raw: () => state.body,
+  }
+}
+
+test('POST /conflict：resolve 响应保留兼容字段并新增 state/conflictId；404/409 映射不变', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-route-'))
+  try {
+    const store = createSyncV2ConflictStore({ syncDir: dir })
+    const hash = (text: string): ContentHash => hashBytes(enc(text))
+    await store.record({
+      path: PATH,
+      reason: 'both-modified-same-region',
+      detectedAt: '2026-12-13T00:00:00.000Z',
+      ancestor: { hash: hash('base'), modifiedAt: null },
+      local: { hash: hash('local-L'), modifiedAt: null },
+      remote: { hash: hash('remote-R'), modifiedAt: null },
+    })
+    const resolver = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: {
+        query: async () => ({
+          kind: 'found',
+          path: PATH,
+          sectionId: 'skills' as SectionId,
+          storage: 'file',
+          hash: hash('local-L'),
+          size: 7,
+        }),
+      },
+      observeRemote: async () => ({ kind: 'found', hash: hash('remote-R') }),
+    })
+    const engine = createSyncV2Engine({
+      queue: { list: async () => [], cancel: async () => undefined },
+      listConflicts: () => resolver.list(),
+      resolveConflict: (input) => resolver.resolve(input),
+    })
+    const gates: string[] = []
+    const env = {
+      syncDir: dir,
+      msg: (key: string) => key,
+      withMutationGate: (op: string, handler: unknown) => {
+        gates.push(op)
+        return handler
+      },
+      syncV2Engine: engine,
+    } as never
+    const route = routeByPath(syncV2Routes(env), '/api/dsh-config-manager/sync/v2/conflict')
+    const call = async (body: unknown) => {
+      const captured = fakeResponse()
+      await route.handler(fakeRequest(JSON.stringify(body)), captured.res)
+      return { status: captured.status(), body: captured.json() }
+    }
+
+    const [item] = await resolver.list()
+    const ok = await call({ action: 'resolve', path: PATH, choice: 'keep-local', planId: item!.planId })
+    assert.equal(ok.status, 200, JSON.stringify(ok.body))
+    const data = ok.body['data'] as Record<string, unknown>
+    assert.equal(data['path'], PATH)
+    assert.equal(data['choice'], 'keep-local')
+    assert.equal(data['planId'], item!.planId)
+    assert.equal(typeof data['resolvedAt'], 'string')
+    assert.equal(data['state'], 'pending')
+    assert.equal(data['conflictId'], item!.conflictId)
+    assert.deepEqual(gates, ['sync-v2-conflict-resolve'])
+
+    // 不存在路径 → 404
+    const missing = await call({
+      action: 'resolve',
+      path: 'skills/missing.md',
+      choice: 'delete',
+      planId: 'conflict-0000000000000000',
+    })
+    assert.equal(missing.status, 404)
+
+    // 记录三元组变化（planId 失配）→ 409 plan-changed
+    await store.record({
+      path: PATH,
+      reason: 'both-modified-same-region',
+      detectedAt: '2026-12-13T00:05:00.000Z',
+      ancestor: { hash: hash('base'), modifiedAt: null },
+      local: { hash: hash('local-L'), modifiedAt: null },
+      remote: { hash: hash('remote-R2'), modifiedAt: null },
+    })
+    const stale = await call({ action: 'resolve', path: PATH, choice: 'keep-local', planId: item!.planId })
+    assert.equal(stale.status, 409)
+    assert.equal(stale.body['detail'], 'plan-changed')
+
+    // 本机事实变化（同一记录、旧 planId 但盘面不符）→ 409
+    await store.record({
+      path: PATH,
+      reason: 'both-modified-same-region',
+      detectedAt: '2026-12-13T00:06:00.000Z',
+      ancestor: { hash: hash('base'), modifiedAt: null },
+      local: { hash: hash('local-changed'), modifiedAt: null },
+      remote: { hash: hash('remote-R2'), modifiedAt: null },
+    })
+    const [item2] = await resolver.list()
+    const changed = await call({ action: 'resolve', path: PATH, choice: 'keep-local', planId: item2!.planId })
+    assert.equal(changed.status, 409, 'local index mismatch must map to 409')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

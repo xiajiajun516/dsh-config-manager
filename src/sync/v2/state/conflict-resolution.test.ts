@@ -1,44 +1,78 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import type { SectionId } from '../../../schema/types.ts';
 import type { ContentHash } from '../contracts.ts';
+import type { LocalObjectObservation } from '../repair-contracts.ts';
 import { SyncV2NotFoundError } from '../view-types.ts';
 import { createSyncV2ConflictStore } from './conflict-store.ts';
 import {
   createSyncV2ConflictResolver,
   SyncV2ConflictResolveError,
 } from './conflict-resolution.ts';
+import type { ConflictRemoteObservation } from './conflict-resolution.ts';
 
 const H_BASE = `sha256:${'1'.repeat(64)}` as ContentHash;
 const H_LOCAL = `sha256:${'2'.repeat(64)}` as ContentHash;
 const H_REMOTE = `sha256:${'3'.repeat(64)}` as ContentHash;
 const H_REMOTE_NEW = `sha256:${'4'.repeat(64)}` as ContentHash;
+const PATH = 'skills/a.md';
 
-test('list 产出稳定 planId；planId 变化时 resolve 拒写并抛 conflict-plan-changed', async () => {
+function localIndex(
+  observation: LocalObjectObservation,
+): { query(path: string): Promise<LocalObjectObservation> } {
+  return { query: async () => observation };
+}
+
+const foundLocal = (hash: ContentHash): LocalObjectObservation => ({
+  kind: 'found',
+  path: PATH,
+  sectionId: 'skills' as SectionId,
+  storage: 'file',
+  hash,
+  size: 1,
+});
+
+const notFoundLocal = (): LocalObjectObservation => ({
+  kind: 'not-found',
+  path: PATH,
+  sectionId: 'skills' as SectionId,
+});
+
+async function seedConflict(dir: string): Promise<ReturnType<typeof createSyncV2ConflictStore>> {
+  const store = createSyncV2ConflictStore({ syncDir: dir });
+  await store.record({
+    path: PATH,
+    reason: 'both-modified-same-region',
+    detectedAt: '2026-12-13T00:00:00.000Z',
+    ancestor: { hash: H_BASE, modifiedAt: null },
+    local: { hash: H_LOCAL, modifiedAt: null },
+    remote: { hash: H_REMOTE, modifiedAt: null },
+  });
+  return store;
+}
+
+test('list 产出稳定 planId/conflictId；记录变化时 resolve 拒写并抛 conflict-plan-changed', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-res-'));
   try {
-    const store = createSyncV2ConflictStore({ syncDir: dir });
-    await store.record({
-      path: 'settings/a.md',
-      reason: 'both-modified-same-region',
-      detectedAt: '2026-12-13T00:00:00.000Z',
-      ancestor: { hash: H_BASE, modifiedAt: null },
-      local: { hash: H_LOCAL, modifiedAt: null },
-      remote: { hash: H_REMOTE, modifiedAt: null },
+    const store = await seedConflict(dir);
+    const resolver = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(foundLocal(H_LOCAL)),
     });
-
-    const resolver = createSyncV2ConflictResolver({ conflictStore: store });
     const items = await resolver.list();
     assert.equal(items.length, 1);
-    const oldPlanId = items[0]!.planId;
-    assert.match(oldPlanId, /^conflict-[0-9a-f]{16}$/);
+    const planId = items[0]!.planId;
+    assert.match(planId, /^conflict-[0-9a-f]{16}$/);
+    assert.equal(items[0]!.conflictId, planId);
+    assert.equal(items[0]!.state, 'open');
 
-    // 远端在预览与裁决之间发生变化 → planId 必然改变
+    // 远端在预览与裁决之间发生变化 → 计划指纹必然改变
     await store.record({
-      path: 'settings/a.md',
+      path: PATH,
       reason: 'both-modified-same-region',
       detectedAt: '2026-12-13T00:01:00.000Z',
       ancestor: { hash: H_BASE, modifiedAt: null },
@@ -47,93 +81,257 @@ test('list 产出稳定 planId；planId 变化时 resolve 拒写并抛 conflict-
     });
 
     await assert.rejects(
-      () => resolver.resolve({ path: 'settings/a.md', choice: 'keep-local', planId: oldPlanId }),
+      () => resolver.resolve({ path: PATH, choice: 'keep-local', planId }),
       (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-plan-changed',
     );
-    // 冲突未被误清
-    assert.ok((await store.get('settings/a.md')) !== null);
+    const after = await store.get(PATH);
+    assert.equal(after?.state, 'open', '拒绝后不得写入 pending intent');
+    assert.equal(after?.intent, undefined, '冲突未被误清/误写');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-test('use-remote 透传 expected.current=localHash 给 restoreVersion 并清除冲突', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-remote-'));
+test('resolve 只写 durable intent 并返回 state:pending；不产生任何用户文件写入', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dcm-conflict-pending-'));
   try {
-    const store = createSyncV2ConflictStore({ syncDir: dir });
-    await store.record({
-      path: 'settings/a.md',
-      reason: 'both-modified-same-region',
-      detectedAt: '2026-12-13T00:00:00.000Z',
-      ancestor: { hash: H_BASE, modifiedAt: null },
-      local: { hash: H_LOCAL, modifiedAt: null },
-      remote: { hash: H_REMOTE, modifiedAt: null },
-    });
+    const syncDir = join(root, 'sync');
+    const userDir = join(root, 'home');
+    await mkdir(join(userDir, 'skills'), { recursive: true });
+    const userFile = join(userDir, 'skills', 'a.md');
+    await writeFile(userFile, '# local\n', 'utf8');
+    const userBefore = await readFile(userFile, 'utf8');
 
-    let seenCall: { path: string; hash: string; expected?: { readonly current: string | null } } | undefined;
+    const store = await seedConflict(syncDir);
     const resolver = createSyncV2ConflictResolver({
       conflictStore: store,
-      restoreVersion: async (path, hash, expected) => {
-        seenCall = { path, hash, ...(expected === undefined ? {} : { expected }) };
-        return { path, hash, action: 'restored', safetyCopy: null };
-      },
+      localObjectIndex: localIndex(foundLocal(H_LOCAL)),
+      observeRemote: async () => ({ kind: 'found', hash: H_REMOTE }),
+      now: () => Date.parse('2026-12-13T00:02:00.000Z'),
     });
     const [item] = await resolver.list();
-    const res = await resolver.resolve({ path: 'settings/a.md', choice: 'use-remote', planId: item!.planId });
-    assert.equal(res.choice, 'use-remote');
-    assert.deepEqual(seenCall, { path: 'settings/a.md', hash: H_REMOTE, expected: { current: H_LOCAL } });
-    assert.equal(await store.get('settings/a.md'), null, '裁决成功后冲突必须清除');
+    const result = await resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId });
+
+    assert.equal(result.choice, 'keep-local');
+    assert.equal(result.state, 'pending');
+    assert.equal(result.conflictId, item!.conflictId);
+    assert.equal(result.planId, item!.planId);
+    assert.equal(result.resolvedAt, '2026-12-13T00:02:00.000Z');
+    assert.equal(result.restore, undefined, 'resolve 不做恢复写盘，不返回 restore');
+    assert.equal(await readFile(userFile, 'utf8'), userBefore, '用户文件字节不得变化');
+
+    const stored = await store.get(PATH);
+    assert.equal(stored?.state, 'resolved-pending');
+    assert.equal(stored?.intent?.choice, 'keep-local');
+    assert.equal(stored?.intent?.planId, item!.planId);
+    assert.equal(stored?.intent?.conflictId, item!.conflictId);
+    assert.equal(stored?.intent?.recordedTriple.reason, 'both-modified-same-region');
+    assert.equal(stored?.intent?.recordedTriple.local?.hash, H_LOCAL);
+    assert.equal(stored?.intent?.recordedTriple.remote?.hash, H_REMOTE);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('resolve 写门内复核 LocalObjectIndex 当前事实：本机被改/删除 → 409 conflict-plan-changed', async () => {
+  for (const current of [foundLocal(H_REMOTE_NEW), notFoundLocal()] as const) {
+    const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-s24-'));
+    try {
+      const store = await seedConflict(dir);
+      const resolver = createSyncV2ConflictResolver({
+        conflictStore: store,
+        localObjectIndex: localIndex(current),
+      });
+      const [item] = await resolver.list();
+      await assert.rejects(
+        () => resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId }),
+        (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-plan-changed',
+      );
+      const after = await store.get(PATH);
+      assert.equal(after?.state, 'open', '旧记录不得被静默清除');
+      assert.equal(after?.intent, undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('当前本机/远端事实不可判定 → conflict-resolve-unavailable（读不出 ≠ 不存在）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-undet-'));
+  try {
+    const store = await seedConflict(dir);
+    const [item] = await createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(foundLocal(H_LOCAL)),
+      observeRemote: async () => ({ kind: 'found', hash: H_REMOTE }),
+    }).list().then((items) => items);
+
+    const undeterminedLocal = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex({
+        kind: 'inaccessible',
+        path: PATH,
+        sectionId: 'skills' as SectionId,
+        reason: 'permission',
+        code: 'EACCES',
+      }),
+    });
+    await assert.rejects(
+      () => undeterminedLocal.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId }),
+      (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-resolve-unavailable',
+    );
+
+    const undeterminedRemote = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(foundLocal(H_LOCAL)),
+      observeRemote: async (): Promise<ConflictRemoteObservation> => ({ kind: 'undetermined', reason: 'timeout' }),
+    });
+    await assert.rejects(
+      () => undeterminedRemote.resolve({ path: PATH, choice: 'use-remote', planId: item!.planId }),
+      (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-resolve-unavailable',
+    );
+
+    const noIndex = createSyncV2ConflictResolver({ conflictStore: store });
+    await assert.rejects(
+      () => noIndex.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId }),
+      (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-resolve-unavailable',
+    );
+    assert.equal((await store.get(PATH))?.state, 'open', '失败路径不写 intent');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-test('keep-local 与 delete 校验侧存在性，缺失路径抛 SyncV2NotFoundError', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-del-'));
+test('远端在检测后变化：use-remote/delete 拒绝；delete 允许单侧缺席', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-remote-changed-'));
+  try {
+    const store = await seedConflict(dir);
+    const resolver = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(foundLocal(H_LOCAL)),
+      observeRemote: async () => ({ kind: 'found', hash: H_REMOTE_NEW }),
+    });
+    const [item] = await resolver.list();
+    await assert.rejects(
+      () => resolver.resolve({ path: PATH, choice: 'use-remote', planId: item!.planId }),
+      (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-plan-changed',
+    );
+    assert.equal((await store.get(PATH))?.state, 'open');
+
+    // delete 允许 local 缺席 / remote 缺席，但当前事实仍必须等于记录三元组
+    await store.record({
+      path: PATH,
+      reason: 'delete-vs-modify',
+      detectedAt: '2026-12-13T00:03:00.000Z',
+      ancestor: { hash: H_BASE, modifiedAt: null },
+      remote: { hash: H_REMOTE, modifiedAt: null },
+    });
+    const deleteResolver = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(notFoundLocal()),
+      observeRemote: async () => ({ kind: 'found', hash: H_REMOTE }),
+    });
+    const [delItem] = await deleteResolver.list();
+    const delResult = await deleteResolver.resolve({
+      path: PATH,
+      choice: 'delete',
+      planId: delItem!.planId,
+    });
+    assert.equal(delResult.state, 'pending');
+    assert.equal((await store.get(PATH))?.intent?.choice, 'delete');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('choice 合法性：local 缺席 keep-local、remote 缺席 use-remote 均被拒', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-choice-'));
   try {
     const store = createSyncV2ConflictStore({ syncDir: dir });
     await store.record({
-      path: 'settings/gone-local.md',
+      path: 'skills/gone-local.md',
       reason: 'delete-vs-modify',
       detectedAt: '2026-12-13T00:00:00.000Z',
       ancestor: { hash: H_BASE, modifiedAt: null },
       remote: { hash: H_REMOTE, modifiedAt: null },
     });
     await store.record({
-      path: 'settings/local-present.md',
+      path: 'skills/gone-remote.md',
       reason: 'delete-vs-modify',
       detectedAt: '2026-12-13T00:00:00.000Z',
       ancestor: { hash: H_BASE, modifiedAt: null },
       local: { hash: H_LOCAL, modifiedAt: null },
     });
-
-    const removed: Array<{ path: string; expectedHash: string }> = [];
     const resolver = createSyncV2ConflictResolver({
       conflictStore: store,
-      removeLocalObject: async (path, expectedHash) => {
-        removed.push({ path, expectedHash });
+      localObjectIndex: {
+        query: async (path) =>
+          path === 'skills/gone-local.md'
+            ? {
+                kind: 'not-found',
+                path: path as never,
+                sectionId: 'skills' as SectionId,
+              }
+            : {
+                kind: 'found',
+                path: path as never,
+                sectionId: 'skills' as SectionId,
+                storage: 'file',
+                hash: H_LOCAL,
+                size: 1,
+              },
       },
     });
     const list = await resolver.list();
-    const goneLocal = list.find((c) => c.path === 'settings/gone-local.md')!;
-    const localPresent = list.find((c) => c.path === 'settings/local-present.md')!;
+    const goneLocal = list.find((c) => c.path === 'skills/gone-local.md')!;
+    const goneRemote = list.find((c) => c.path === 'skills/gone-remote.md')!;
 
-    // local 缺席时 keep-local 非法
     await assert.rejects(
       () => resolver.resolve({ path: goneLocal.path, choice: 'keep-local', planId: goneLocal.planId }),
       (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-choice-invalid',
     );
-
-    // local 存在时 delete 调 removeLocalObject(path, localHash) 并清冲突
-    await resolver.resolve({ path: localPresent.path, choice: 'delete', planId: localPresent.planId });
-    assert.deepEqual(removed, [{ path: 'settings/local-present.md', expectedHash: H_LOCAL }]);
-    assert.equal(await store.get(localPresent.path), null);
-
+    await assert.rejects(
+      () => resolver.resolve({ path: goneRemote.path, choice: 'use-remote', planId: goneRemote.planId }),
+      (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-choice-invalid',
+    );
     // 不存在的冲突路径 → SyncV2NotFoundError
     await assert.rejects(
-      () => resolver.resolve({ path: 'settings/nope.md', choice: 'keep-local', planId: 'conflict-0000000000000000' }),
+      () => resolver.resolve({ path: 'skills/nope.md', choice: 'delete', planId: 'conflict-0000000000000000' }),
       SyncV2NotFoundError,
     );
+    // 失败路径不写 intent
+    assert.equal((await store.get('skills/gone-local.md'))?.state, 'open');
+    assert.equal((await store.get('skills/gone-remote.md'))?.state, 'open');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('resolve 幂等重试；pending 期间换 choice 先 supersede 旧 intent 再记录新 pending', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-idem-'));
+  try {
+    const store = await seedConflict(dir);
+    const resolver = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(foundLocal(H_LOCAL)),
+      observeRemote: async () => ({ kind: 'found', hash: H_REMOTE }),
+    });
+    const [item] = await resolver.list();
+    const first = await resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId });
+    const again = await resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId });
+    assert.equal(first.state, 'pending');
+    assert.equal(again.state, 'pending');
+    assert.equal((await store.get(PATH))?.state, 'resolved-pending');
+    assert.equal((await store.get(PATH))?.superseded, undefined, '同意图重试不产生 superseded');
+
+    const changed = await resolver.resolve({ path: PATH, choice: 'delete', planId: item!.planId });
+    assert.equal(changed.state, 'pending');
+    const stored = await store.get(PATH);
+    assert.equal(stored?.state, 'resolved-pending');
+    assert.equal(stored?.intent?.choice, 'delete');
+    assert.equal(stored?.superseded?.choice, 'keep-local');
+    assert.equal(stored?.superseded?.planId, item!.planId);
+    assert.ok(stored?.superseded?.cause === 'state-changed' || stored?.superseded?.cause === 'new-conflict');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
