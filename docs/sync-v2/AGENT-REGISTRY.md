@@ -25,7 +25,8 @@
 | `Sync-T8GitHub` | T8 GitHub REST | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t8-github-rest` | `sync-v2-t8-github-rest` | `sync-v2/t8-github-rest` | T8 `6c1572d2` 已合入集成 `b4fc05ac`（架构 #W79 PASS、QA #W80 QA_PASS_WITH_NOTES）；备注见 B-07 | — | `PENDING` | 无进行中任务；未接入 runtime |
 | `Sync-T9加固` | T9 Provider 加固 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t9-provider-hardening` | `sync-v2-t9-provider-hardening` | `sync-v2/t9-provider-hardening` | T9 已交付 `192fed76` 并合入集成 `7f8a6245`（W1 完成；架构 #W81 PASS、QA #W82 QA_PASS_WITH_NOTES） | T0 | `PENDING` | 无进行中任务；备注见 B-10 |
 | `Sync-T3冲突` | T3 冲突状态机 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t3-conflict` | `sync-v2-t3-conflict` | `sync-v2/t3-conflict` | W2 T3（#W106，基于集成 `ad869de1`）：S-01/S-17/S-24/H4 durable intent/reconcile；白名单见计划 T3 节；与 T4A 文件集互斥 | T2 已合入 | `IN_PROGRESS` | 交付后由总控安排架构复审与 QA |
-| `Sync-T4A锁` | T4A 锁协议 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t4a-lock` | `sync-v2-t4a-lock` | `sync-v2/t4a-lock` | W2 T4A（#W107，基于集成 `ad869de1`）：S-04(最小锁)/S-05/S-09(重置)；不改 `assemble.ts`；与 T3 文件集互斥 | T2 已合入 | `IN_PROGRESS` | 交付后由总控安排架构复审与 QA |
+| `Sync-T4A锁` | T4A 锁协议 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t4a-lock` | `sync-v2-t4a-lock` | `sync-v2/t4a-lock` | T4A 交付 `b82b8f6e` + M1 修订 `b9009606` 已合入集成 `cbe89979`（架构 #W114 PASS、QA #W115 QA_PASS_WITH_NOTES）；残余见 B-17 | — | `PENDING` | 无进行中任务 |
+| `Sync-T4B协调` | T4B 协调器 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t4b-coordinator` | `sync-v2-t4b-coordinator` | `sync-v2/t4b-coordinator` | W3 T4B（#W124，基线集成 `e1a7eb77`）：完整 RunCoordinator/取消范围/commit boundary/跨进程恢复；收口 B-16 withLock 注入与 B-17 本任务范围交接 | T3、T4A 已合入 | `IN_PROGRESS` | 交付后由总控安排架构复审与 QA |
 
 ### 2.1 已创建成员的文件边界与权限
 
