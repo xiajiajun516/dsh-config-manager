@@ -4,8 +4,8 @@
 
 | 文档 | 内容 |
 |---|---|
-| `issue-tracker.md` | issue tracker 选型（GitHub Issues）、六个位置（kind）与各自标签/正文形状、地图五节与 `## 进度`、评论免责声明与关闭三类、`gh` 子 issue/依赖/frontier 操作、本仓附加约定（回复队列与 CHANGELOG） |
-| `triage-labels.md` | 分类（`bug`/`enhancement`）与状态（`needs-triage`/`needs-info`/`ready-for-*`/`wontfix`）两层角色、`confirmed`/`fixed` 只作进度标记、`needs-repro` 退役、`wayfinder:*` 不与 triage 同现 |
+| `issue-tracker.md` | issue tracker 选型（GitHub Issues）、四个位置（kind）与各自标签/正文形状、`## 进度`、评论免责声明与关闭三类、`gh` 子 issue/依赖操作、本仓附加约定（回复队列与 CHANGELOG） |
+| `triage-labels.md` | 原生 Issue Type 分类（`Task`/`Bug`/`Feature`）与状态（`needs-triage`/`needs-info`/`ready-for-*`/`wontfix`/`fixed`）、分区与优先级标签、Dependabot 标签、已停用词汇（`wayfinder:*`、`confirmed`、GitHub 默认标签） |
 | `domain.md` | 领域文档布局（single-context：根 `GLOSSARY.md` + `docs/architecture/`）、什么时候写词条、决策往哪落 |
 | `workflow.md` | 开发流程与自更新协议：复述确认 → 查事实 → 写计划 → 隔离 TDD 实施 → 质量门 → 收尾归档；文档 / 规则 / skill 的可维护范围、触发条件、自检与当前项目 skill 表 |
 

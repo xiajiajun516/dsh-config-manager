@@ -1,11 +1,11 @@
 # Issue tracker: GitHub
 
-本仓库的 issue、spec 与 wayfinder 地图都放在 GitHub Issues：`xiajiajun516/dsh-config-manager`。所有操作走 `gh` CLI（仓库内执行，`gh` 自动推断 repo；本机 2.96，原生子 issue 与原生依赖都可用，不再写老版本回落）。
+本仓库的 issue 与 spec 都放在 GitHub Issues：`xiajiajun516/dsh-config-manager`。所有操作走 `gh` CLI（仓库内执行，`gh` 自动推断 repo；本机 2.96，原生子 issue 与原生依赖都可用，不再写老版本回落）。
 
 ## Conventions
 
-- **建 issue**：优先用 deck 的 `deck_issue_create`（按 kind 自动补标签、正文标记与 `## 进度`）。手写时 `gh issue create --title "..." --body-file <文件>` —— 多行正文走文件，不要用 `gh api -f body=@file`（它不读文件）。
-- **读 issue**：`gh issue view <n> --json number,title,body,labels,assignees,comments`，或 `deck_issue_get`。
+- **建 issue**：优先用 deck 的 `deck_issue_create`（按 kind 自动补正文标记与 `## 进度`）。手写时 `gh issue create --title "..." --body-file <文件>` —— 多行正文走文件，不要用 `gh api -f body=@file`（它不读文件）。
+- **读 issue**：`gh issue view <n> --json number,title,body,issueType,labels,assignees,comments`，或 `deck_issue_get`。
 - **列 issue**：`gh issue list --state open --json number,title,labels --jq '[.[] | {number, title, labels: [.labels[].name]}]'`，配 `--label` / `--state` 过滤。
 - **子 issue**：`gh issue create --parent <parent> ...`，或 `gh issue edit <parent> --add-sub-issue <child>`。
 - **阻塞**：`gh issue create --blocked-by <n>,<n> ...` / `gh issue edit <child> --add-blocked-by <blocker>`。所有阻塞者关闭才算解除。
@@ -16,40 +16,22 @@
 
 只往本仓库自己的 issue 里写：第一次 `gh issue create` 前用 `gh repo view --json nameWithOwner` 确认目标是 `xiajiajun516/dsh-config-manager`（fork 场景 `gh` 可能默认指向上游）。
 
-## 六个位置（kind）
+## 四个位置（kind）
 
-工具按**位置**说话，位置决定标签与正文形状。建票必须说清 kind；旧名 `task` / `ticket` 一律拒绝（改成 `map-ticket` + 四选一的 label，或 `spec-ticket`）。
+工具按**位置**说话，位置决定标签与正文形状。建票必须说清 kind；旧名 `task` / `ticket` 一律拒绝（改成 `spec-ticket`）。分类用原生 Issue Type（`Bug` / `Feature` / `Task`，见 `docs/agents/triage-labels.md`），不是标签。
 
-| kind | 类型标签 | triage 标签 | 正文标记 | 父票 |
+| kind | Issue Type | 状态标签 | 正文标记 | 父票 |
 |---|---|---|---|---|
-| `map` | `wayfinder:map` | — | — | 顶层 |
-| `map-ticket` | `wayfinder:research` / `prototype` / `grilling` / `task`（必选其一） | — | — | 地图 |
 | `spec` | — | `ready-for-agent` | `<!-- DSH-ISSUE-KIND: spec -->`（首行） | 顶层 |
 | `spec-ticket` | — | `ready-for-agent` | `<!-- DSH-ISSUE-KIND: ticket -->`（首行） | 规格 |
-| `bug` | `bug` | `needs-triage` | — | 可选 |
+| `bug` | `Bug`（标题前缀 `[Bug]` 或人工设置） | `needs-triage` | — | 可选 |
 | `issue` | — | — | — | 可选 |
 
-- `kind=issue` 是普通票（一次性任务、元 issue）：不在地图/规格里、也不需要分类时用它。
-- `labels` 参数只放 triage 标签；类型标签由 kind/label 决定，重复放会被拒。
-- `map` 与 `spec` 是顶层容器，不收 parentKey；`map-ticket` 必须挂地图、`spec-ticket` 必须挂规格。
+- `kind=issue` 是普通票（一次性任务、元 issue）：不在规格里、也不需要分类时用它。
+- `labels` 参数只放状态 / 分区 / 优先级标签；分类走原生 Issue Type。
+- `spec` 是顶层容器，不收 parentKey；`spec-ticket` 必须挂规格。
 
 ## 正文形状
-
-### 地图：五节 + `## 进度`
-
-五个小标题**逐字英文**、顺序固定（读回只认这五个），`## 进度` 排在最后：
-
-```text
-## Destination
-## Notes
-## Decisions so far
-## Not yet specified
-## Out of scope
-
-## 进度
-```
-
-`deck_issue_create` 会自动补缺失的小节与 `## 进度`；手写 `gh issue create` 时要自己补齐，否则地图读不出来。
 
 ### 规格：标记行 + 七节
 
@@ -67,7 +49,6 @@
 
 ### 工单与实施票
 
-- **地图工单**：正文一段能回答的问题，结题时补 `## Answer`；顶部可留 `Type:` / `Status:` 字段行。
 - **实施票**（`to-tickets` 生成）：`## What to build` / `## Acceptance criteria`（`- [ ]`）/ `## Blocked by`，另带 `## 进度`。
 
 ### `## 进度`
@@ -90,7 +71,7 @@
 
 **PRs as a request surface: no.** _(设为 `yes` 表示本仓库把外部 PR 当 feature request 排队；`/triage` 读这一行。)_
 
-设为 `yes` 时，PR 与 issue 走同一套标签与状态，命令换成 `gh pr` 对应项：
+设为 `yes` 时，PR 与 issue 走同一套状态 / 分区标签（PR 没有 Issue Type），命令换成 `gh pr` 对应项：
 
 - **读 PR**：`gh pr view <number>`，再看 `gh pr view <number> --comments`（非 TTY 下只打印评论，不含正文），diff 用 `gh pr diff <number>`。
 - **列待分类的外部 PR**：`gh api --paginate 'repos/{owner}/{repo}/pulls?state=open' --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR") | not) | {number, title, author: .user.login, author_association, labels: [.labels[].name]}'`。
@@ -105,17 +86,6 @@ GitHub 的 issue 与 PR 共用一套编号，裸 `#42` 可能是任意一种：�
 ## When a skill says "fetch the relevant ticket"
 
 按上面 **读 issue** 执行。
-
-## Wayfinding operations
-
-`/wayfinder` 用。**地图**是一条 `wayfinder:map` issue，**工单**是它的原生子 issue。
-
-- **地图**：`deck_issue_create` 的 `kind=map`；手写时 `gh issue create --label wayfinder:map` 并按五节补齐正文。
-- **工单**：挂成地图的子 issue，只带 `wayfinder:<type>` 一个类型标签，**绝不带 triage 标签**。认领 = assignee。
-- **阻塞**：见 **Conventions** 的 **阻塞**。
-- **Frontier 查询**：地图的 open 子票，剔掉有未关闭阻塞者（见 **数未关闭阻塞**）或已有 assignee 的；地图顺序最靠前的先做。
-- **认领**：`gh issue edit <n> --add-assignee @me`，这是本 session 第一次写操作。
-- **结题**：`gh issue comment <n> --body-file <结论>` → `gh issue close <n>` → 往地图 `## Decisions so far` 追加一行（gist + `#<n>` 链接）。
 
 ## 本仓库附加约定
 

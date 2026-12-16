@@ -56,6 +56,7 @@ DSH 自动发现 `.dsh/skills/<name>/SKILL.md`；skill 是「按需加载的操�
 | `changelog-writing`（`.dsh/skills/changelog-writing/SKILL.md`） | 写 CHANGELOG / 发版亮点段 |
 | `repo-self-update`（`.dsh/skills/repo-self-update/SKILL.md`） | 增删改规则、工作流文档或项目 skill |
 | `technical-documentation`（`.dsh/skills/technical-documentation/SKILL.md`） | 文档审计 / 重构 / 创建 / 维护 / 一致性 |
+| `issue-intake-response`（`.dsh/skills/issue-intake-response/SKILL.md`） | issue 收到确认 → 标签推进 → 发版回版本号 |
 
 规则冲突时以 `AGENTS.md` 与 `docs/` 的规则文件为准，skill 只作步骤指引。
 
