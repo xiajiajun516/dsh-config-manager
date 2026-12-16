@@ -780,7 +780,7 @@ Found a bug, a misaligned panel, a button that does nothing — or just have an 
 
 **Report straight from the plugin**: Settings → Backup & Migration → the **About icon at the top right** → "Issues"; or hit **Copy environment info** there — plugin version / DSH version / platform are included, so you can paste it into the issue instead of typing version numbers.
 
-**Every report gets followed up**: a new issue receives an immediate reply and the `needs-triage` label, its type (Bug / Feature) is set automatically from the title prefix, and progress is visible in the status labels (`needs-triage` → `needs-info` → `ready-for-agent` / `ready-for-human` → `fixed`). Fixed problems end up in [CHANGELOG.md](CHANGELOG.md) under the release that fixed them, tagged with the issue number (e.g. #38 / #43 / #45) — that is where a report finally lands.
+**Every report gets followed up**: a new issue receives an immediate reply and the `needs-triage` label, its type (Bug / Feature) is set automatically from the title prefix, and progress is visible in the status labels (`needs-triage` → `needs-info` → `ready-for-agent` / `ready-for-human` → `awaiting-release` → `fixed`). Fixed problems end up in [CHANGELOG.md](CHANGELOG.md) under the release that fixed them, tagged with the issue number (e.g. #38 / #43 / #45) — that is where a report finally lands.
 
 > ⚠️ Please search for an existing issue first, and **strip every API key / token / password** — including the ones visible in screenshots and logs.
 

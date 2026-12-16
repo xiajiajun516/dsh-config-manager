@@ -13,7 +13,7 @@ description: 'issue 的完整闭环：收到时回一条确认，分类交给原
 
 | 事实源 | 记什么 | 不记什么 |
 |---|---|---|
-| issue 类型与标签 | 一个原生 Issue Type（`Task` / `Bug` / `Feature`）+ 一个状态标签（`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix` / `fixed`），可选分区（`sync` / `backup` / `ui` / `security` 等）与优先级（`p0` / `p1` / `p2`）标签 | 谁欠回复 |
+| issue 类型与标签 | 一个原生 Issue Type（`Task` / `Bug` / `Feature`）+ 一个状态标签（`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix` / `awaiting-release` / `fixed`），可选分区（`sync` / `backup` / `ui` / `security` 等）与优先级（`p0` / `p1` / `p2`）标签 | 谁欠回复 |
 | `.dsh/issue-ledger.md` | 只记还欠回复的行 | 历史、已回的行、状态机本身 |
 
 台账一行一条**未回完**的 issue：
@@ -76,7 +76,7 @@ AI 写的评论**首行固定**（逐字英文，正文中文）：
 
 1. 按项目规范改代码（本仓库：复现/读码定位 → 最小改动 → 回归测试 → typecheck / test / build）。
 2. 台账填 `修复提交`（`git log -1 --format=%h`），状态 `awaiting-release`；本版 CHANGELOG 对应条目末尾加 `（issue #N）` —— 发版对账多一条证据。
-3. 没有 `confirmed` 进度标签了：状态标签保持现状，进展体现在台账与评论。
+3. 标签加 `awaiting-release`（修复已合并进 main，等待发版）。
 4. **不要在回复里写死版本号**：版本号只有发版时才知道，跳票即成假消息。
 5. 只有此前明确承诺过「修好后回一句」时，才补一条「已修复，等发版」的评论；否则留到发版时一次回。
 
@@ -94,8 +94,8 @@ AI 写的评论**首行固定**（逐字英文，正文中文）：
    - `npm view <pkg>@<ver> version` 能查到 ⇒ 用户真的装得上（registry 有延迟）。
    - CHANGELOG 本版段有无该 issue 的条目：**有＝加分证据，没有≠没修** —— 历史版本段存在漏标 issue 号的条目，不能拿它反推。
 4. **幂等闸门**（两个对话同时发版时必须有）：先查该 issue 有没有你自己发的、含本版版本号的评论；有 → 跳过评论，只做收尾。
-5. **回复 + 标签**：每条一条版本号评论（模板见下），再加 `fixed`。
-6. **回读校验**：`gh issue view <n> --repo <owner/name> --json comments,labels,issueType` —— 最后一条是你、含版本号、标签里有 `fixed`。
+5. **回复 + 标签**：每条一条版本号评论（模板见下），摘掉 `awaiting-release`、加 `fixed`。
+6. **回读校验**：`gh issue view <n> --repo <owner/name> --json comments,labels,issueType` —— 最后一条是你、含版本号、标签里有 `fixed`、没有 `awaiting-release`。
 7. **删行**：台账删掉该行；历史靠 issue 评论与 git 保住。
 8. **给用户一句汇总**：回了哪几条、哪几条仍是 `awaiting-release` 及原因（sha 没进本版 / 版本没装上）。
 
@@ -113,7 +113,7 @@ AI 写的评论**首行固定**（逐字英文，正文中文）：
 <两三条自证动作：点什么、看什么、预期看到什么；仍可能失败时写明要贴回来的信息>
 ```
 
-报告者回「还是不行」→ 台账重新加行 `awaiting-release`、摘 `fixed`、状态标签回 `needs-info`，重新修。**不要替报告者关 issue**：他确认后才关，或明确判定不修时关并写理由。
+报告者回「还是不行」→ 台账重新加行（状态 `awaiting-release`）、摘 `fixed` 与 `awaiting-release` 标签、状态标签回 `needs-info`，重新修。**不要替报告者关 issue**：他确认后才关，或明确判定不修时关并写理由。
 
 ## 4. 跨对话纪律
 

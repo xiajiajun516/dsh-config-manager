@@ -25,10 +25,11 @@
 | `ready-for-agent` | `ready-for-agent` | `0e8a16` | 描述完整，可直接交给 AFK agent |
 | `ready-for-human` | `ready-for-human` | `b60205` | 需要人来做 |
 | `wontfix` | `wontfix` | `ffffff` | 不会处理 |
+| `awaiting-release` | `awaiting-release` | `0052cc` | 修复已合并进 main，等待发版；发版后换成 `fixed` |
 | `fixed` | `fixed` | `116329` | 已随某版本发布；报告者确认后关 issue 时摘掉 |
 
-- 没有 `confirmed` 进度标签（已删除）；「已核实、在修」靠台账、评论与状态标签表达。
-- 正常流转：`needs-triage` → `ready-for-agent` / `ready-for-human` / `needs-info` / `wontfix`；发版后加 `fixed`。
+- 没有 `confirmed` 标签（已删除）：修好等发版用 `awaiting-release`，发版后换成 `fixed`。
+- 正常流转：`needs-triage` → `ready-for-agent` / `ready-for-human` / `needs-info` / `wontfix`；修复合并后加 `awaiting-release`，发版后换成 `fixed`。
 - `needs-repro` **已退役**（并入 `needs-info`）；历史 issue 上若还带它，按 `needs-info` 理解。
 
 ## 分区（第三层，可选）

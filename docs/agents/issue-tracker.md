@@ -89,6 +89,6 @@ GitHub 的 issue 与 PR 共用一套编号，裸 `#42` 可能是任意一种：�
 
 ## 本仓库附加约定
 
-- **回复队列 `.dsh/issue-ledger.md`** 只记「谁还欠一条回复」；状态机交给标签（`needs-info` = 等报告者，`fixed` = 已发版等确认）。流程见 `issue-intake-response` 技能。
+- **回复队列 `.dsh/issue-ledger.md`** 只记「谁还欠一条回复」；状态机交给标签（`needs-info` = 等报告者，`awaiting-release` = 修好等发版，`fixed` = 已发版等确认）。流程见 `issue-intake-response` 技能。
 - **用户可见的修复同轮进 `CHANGELOG.md` 的 `## [Unreleased]`**，否则发版门禁失败。
 - **中文优先**：issue 回复用中文，代码 / 命令 / 错误串保留原文。

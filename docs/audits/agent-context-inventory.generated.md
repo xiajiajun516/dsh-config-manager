@@ -7,12 +7,12 @@
 | 类别 | 文件数 | 字节 | 估算 token |
 |---|---:|---:|---:|
 | 无条件注入（每会话必付） | 1 | 7818 | 2224 |
-| 路由表「必读」列点名（一开工就要求读） | 11 | 85042 | 24772 |
-| 技能（按需加载） | 7 | 33428 | 9824 |
+| 路由表「必读」列点名（一开工就要求读） | 11 | 85240 | 24830 |
+| 技能（按需加载） | 7 | 33353 | 9804 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
 | 根指令里提到过（按需打开） | 19 | 696857 | 201747 |
-| 无人点名（只有主动搜索才会打开） | 73 | 2414769 | 685602 |
-| **合计** | 113 | — | 959554 |
+| 无人点名（只有主动搜索才会打开） | 73 | 2414727 | 685592 |
+| **合计** | 113 | — | 959582 |
 
 根指令 `AGENTS.md`：7818 B ≈ 2224 token（占无条件上下文 100%）。
 
@@ -25,14 +25,14 @@
 | `docs/architecture/core.md` | 路由表「必读」列点名（一开工就要求读） | 17346 | 4976 | 168 | 8 | 14 |
 | `docs/architecture/agent-tools.md` | 路由表「必读」列点名（一开工就要求读） | 10228 | 2983 | 71 | 6 | 7 |
 | `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 8079 | 2394 | 85 | 8 | 22 |
-| `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 6071 | 1712 | 95 | 16 | 25 |
+| `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 6110 | 1724 | 95 | 16 | 25 |
 | `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 5931 | 1754 | 30 | 1 | 22 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 路由表「必读」列点名（一开工就要求读） | 4621 | 1319 | 34 | 3 | 20 |
-| `docs/agents/triage-labels.md` | 路由表「必读」列点名（一开工就要求读） | 4270 | 1235 | 77 | 8 | 11 |
+| `docs/agents/triage-labels.md` | 路由表「必读」列点名（一开工就要求读） | 4429 | 1281 | 78 | 8 | 11 |
 | `docs/architecture/client-ui-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3720 | 1073 | 32 | 3 | 18 |
 | `docs/architecture/recovery-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3628 | 1076 | 22 | 1 | 13 |
 | `docs/architecture/sync-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3533 | 1032 | 21 | 1 | 13 |
-| `.dsh/skills/issue-intake-response/SKILL.md` | 技能（按需加载） | 10488 | 3105 | 170 | 8 | 4 |
+| `.dsh/skills/issue-intake-response/SKILL.md` | 技能（按需加载） | 10413 | 3085 | 170 | 8 | 4 |
 | `.dsh/skills/changelog-writing/SKILL.md` | 技能（按需加载） | 7352 | 2157 | 122 | 6 | 19 |
 | `.dsh/skills/plan-writing/SKILL.md` | 技能（按需加载） | 3923 | 1169 | 33 | 3 | 5 |
 | `.dsh/skills/pr-submit/SKILL.md` | 技能（按需加载） | 3657 | 1045 | 34 | 3 | 7 |
@@ -126,10 +126,10 @@
 | `docs/archive/README.md` | 无人点名（只有主动搜索才会打开） | 5012 | 1443 | 79 | 4 | 0 |
 | `docs/archive/2026-10-28-native-directory-picker.md` | 无人点名（只有主动搜索才会打开） | 4810 | 1390 | 47 | 5 | 15 |
 | `docs/audits/ablation-preregistration.md` | 无人点名（只有主动搜索才会打开） | 4128 | 1234 | 56 | 7 | 6 |
-| `docs/architecture/README.md` | 无人点名（只有主动搜索才会打开） | 3345 | 976 | 34 | 2 | 6 |
-| `docs/contracts/README.md` | 无人点名（只有主动搜索才会打开） | 2250 | 651 | 29 | 2 | 5 |
+| `docs/architecture/README.md` | 无人点名（只有主动搜索才会打开） | 3312 | 968 | 34 | 2 | 6 |
+| `docs/contracts/README.md` | 无人点名（只有主动搜索才会打开） | 2222 | 644 | 29 | 2 | 5 |
 | `docs/out-of-scope/README.md` | 无人点名（只有主动搜索才会打开） | 1636 | 491 | 49 | 7 | 2 |
 | `docs/ui/README.md` | 无人点名（只有主动搜索才会打开） | 1546 | 453 | 13 | 0 | 0 |
+| `docs/agents/README.md` | 无人点名（只有主动搜索才会打开） | 1448 | 417 | 20 | 2 | 2 |
 | `docs/contributing/README.md` | 无人点名（只有主动搜索才会打开） | 1446 | 417 | 19 | 2 | 2 |
-| `docs/agents/README.md` | 无人点名（只有主动搜索才会打开） | 1429 | 412 | 20 | 2 | 2 |
 | `docs/known-issues/README.md` | 无人点名（只有主动搜索才会打开） | 1112 | 334 | 21 | 2 | 5 |
