@@ -221,3 +221,36 @@ test('applyUndo 三段式端到端：planId 匹配时执行恢复，过期 planI
   assert.equal(applied.failed.length, 0)
   assert.deepEqual(restoredCalls, [{ path: SKILL_PATH, hash: prevHash }])
 })
+
+test('S-02 装配面：裸 ledger blob（无 .done 记录）不再让版本判定为存在', async (t) => {
+  const syncDir = await makeSyncDir(t)
+  const ledger = createSyncV2Ledger({ syncDir })
+  const bareBytes = new TextEncoder().encode('# bare blob\n')
+  const bareHash = await ledger.putBlob(bareBytes)
+  const engine = makeSyncV2Engine(syncDir)
+  await assert.rejects(
+    () => engine.restoreVersion(SKILL_PATH, bareHash),
+    (error: unknown) => error instanceof Error && error.name === 'SyncV2NotFoundError',
+    '只有 blob 存在、没有带 .done 的 path↔hash 记录 ⇒ 不是可恢复版本',
+  )
+
+  await ledger.appendRecord('tx-owned-1', {
+    seq: 1,
+    txId: 'tx-owned-1',
+    at: '2026-12-16T00:00:00.000Z',
+    path: SKILL_PATH,
+    afterHash: bareHash,
+    source: 'remote',
+  })
+  await ledger.commitTx('tx-owned-1')
+  await assert.rejects(
+    () => engine.restoreVersion(SKILL_PATH, bareHash),
+    (error: unknown) => {
+      const typed = error as { code?: string; message?: string }
+      assert.equal(typed.code, 'restore-aborted')
+      assert.match(typed.message ?? '', /version-restore-unavailable/)
+      return true
+    },
+    '归属证据成立后才进入写路径（测试装配未注入 restoreVersion 时如实报缺）',
+  )
+})

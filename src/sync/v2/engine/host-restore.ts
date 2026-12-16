@@ -19,7 +19,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
@@ -37,6 +37,11 @@ import { createSyncV2LocalReaders } from './local-readers.ts'
 import { SyncV2SourceError } from './sources.ts'
 import { executeRestorePlan, makeRestoreExecutor } from '../../../core/restore/exec.ts'
 import { canonicalJsonBytes } from './section-scan.ts'
+import { createLocalObjectIndex } from './local-object-index.ts'
+import type { LocalObjectIndex } from './local-object-index.ts'
+import { createSyncV2VersionCatalog } from './version-catalog.ts'
+import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
+import { resolveObjectPath } from './object-path-resolver.ts'
 
 /** 只依赖 `host.fs` 的这四个方法（home-relative）；其余字段不碰。 */
 export interface HostRestoreFs {
@@ -72,6 +77,12 @@ export interface HostRestoreOptions {
   /** 可选：注入后支持远端 `provider.read` 作为本机快照与 ledger 之后的第二字节来源。 */
   readonly credentials?: HostCredentialPort
   readonly gitWorkdir?: string
+  /** T2：canonical 本机事实源（生产由宿主注入；缺省按 host/adapter 构造）。 */
+  readonly localObjectIndex?: LocalObjectIndex
+  /** 系统 home 覆盖（测试用；缺省取 `host.osHomeDir ?? homedir()`）。 */
+  readonly osHomeDir?: string
+  /** T2 VersionCatalog 远端固定 pin 树证据源（T1 接线时注入）。 */
+  readonly remoteCommitTree?: PinnedRemoteCommitTreeSource
   /** 测试/自定义注入：远端对象字节读取器（优先级高于基于 credentials 的默认远端读源）。 */
   readonly readRemoteObjectBytes?: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>
 }
@@ -101,14 +112,9 @@ function jsonSectionOf(path: ObjectPath): SectionId | null {
 }
 
 function assertSafePath(path: ObjectPath): void {
-  if (
-    path === ''
-    || path.startsWith('/')
-    || path.includes('\\')
-    || /^[A-Za-z]:/.test(path)
-    || path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
-  ) {
-    throw new SyncV2SourceError('version-record-invalid', `unsafe object path: ${path}`)
+  const resolved = resolveObjectPath(path)
+  if (!resolved.ok) {
+    throw new SyncV2SourceError('version-record-invalid', `unsafe object path (${resolved.reason})`)
   }
 }
 
@@ -121,6 +127,21 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
   const now = options.now ?? Date.now
   const readers = createSyncV2LocalReaders({ syncDir: options.syncDir, ...(options.now === undefined ? {} : { now: options.now }) })
   const ledger = createSyncV2Ledger({ syncDir: options.syncDir })
+  const indexHost: HostContext = options.host ?? ({
+    homeDir: options.homeDir,
+    osHomeDir: options.osHomeDir ?? homedir(),
+    profile: options.profile,
+  } as HostContext)
+  const localIndex = options.localObjectIndex ?? createLocalObjectIndex({
+    host: indexHost,
+    adapters: options.adapters ?? [],
+  })
+  const versionCatalog = createSyncV2VersionCatalog({
+    syncDir: options.syncDir,
+    readers,
+    ledger,
+    ...(options.remoteCommitTree === undefined ? {} : { remoteCommitTree: options.remoteCommitTree }),
+  })
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
   for (const adapter of options.adapters ?? []) adapterById.set(adapter.id, adapter)
 
@@ -227,6 +248,27 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
         `${path}: ${error instanceof Error ? error.message : String(error)}`,
       )
     }
+    let afterBytes: Uint8Array | null = null
+    try {
+      const afterExported = await adapter.export(options.host, { includeSecrets: false })
+      afterBytes = afterExported.data === undefined ? null : canonicalJsonBytes(afterExported.data)
+    } catch {
+      afterBytes = null
+    }
+    const afterHash = afterBytes === null ? null : hashBytes(afterBytes)
+    if (afterHash !== hash && (targetCanonicalHash === null || afterHash !== targetCanonicalHash)) {
+      if (currentBytes !== null) {
+        try {
+          await applyJsonSectionPayload(adapter, options.host, section, currentBytes, afterHash)
+        } catch (rollbackError) {
+          throw new SyncV2SourceError(
+            'restore-write-failed',
+            `${path}: rollback after verify failure failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+          )
+        }
+      }
+      throw new SyncV2SourceError('restore-verify-failed', `${path}: hash mismatch after write`)
+    }
     return { path, hash, action: 'restored', safetyCopy }
   }
 
@@ -234,6 +276,27 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     assertSafePath(path)
     if (!HASH_SHAPE.test(hash)) {
       throw new SyncV2SourceError('version-record-invalid', `${hash} is not a content hash`)
+    }
+    versionCatalog.clearCache()
+    const ownership = await versionCatalog.resolve(path, hash)
+    if (ownership.kind === 'absent') {
+      throw new SyncV2SourceError('version-record-invalid', `${path}@${hash}: no version ownership evidence`)
+    }
+    if (ownership.kind === 'undetermined') {
+      throw new SyncV2SourceError('version-undetermined', ownership.reason)
+    }
+    const preflight = await localIndex.query(path)
+    if (preflight.kind === 'invalid-path') {
+      throw new SyncV2SourceError('version-record-invalid', `unsafe object path (${preflight.reason})`)
+    }
+    if (preflight.kind === 'inaccessible') {
+      throw new SyncV2SourceError(
+        'version-record-invalid',
+        `${path}: local path inaccessible (${preflight.reason})`,
+      )
+    }
+    if (preflight.kind === 'scan-failed') {
+      throw new SyncV2SourceError('object-bytes-undetermined', `${path}: ${preflight.reason}`)
     }
     const jsonSection = jsonSectionOf(path)
     if (jsonSection !== null && (adapterById.get(jsonSection) === undefined || options.host === undefined)) {
@@ -364,6 +427,28 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     }
     // BUG-17：删除前的存在/内容复核同样必须读该分区自己的根。
     const targetFs = fsOf(path)
+    const observation = await localIndex.query(path)
+    if (observation.kind === 'invalid-path') {
+      throw new SyncV2SourceError('version-record-invalid', `unsafe object path (${observation.reason})`)
+    }
+    if (observation.kind === 'not-found') {
+      throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found absent`)
+    }
+    if (observation.kind === 'inaccessible') {
+      throw new SyncV2SourceError(
+        'version-precondition-failed',
+        `${path} expected ${expectedHash}, local state unreadable (${observation.reason})`,
+      )
+    }
+    if (observation.kind === 'scan-failed') {
+      throw new SyncV2SourceError(
+        'version-precondition-failed',
+        `${path} expected ${expectedHash}, local scan failed (${observation.reason})`,
+      )
+    }
+    if (observation.hash !== expectedHash) {
+      throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found ${observation.hash}`)
+    }
     const exists = await targetFs.exists(path)
     if (!exists) {
       throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found absent`)

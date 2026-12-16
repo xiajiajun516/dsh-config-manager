@@ -16,6 +16,7 @@ import {
   makeTempDirForTest,
 } from './host-restore.ts';
 import type { HostRestoreFs } from './host-restore.ts';
+import { createSyncV2Ledger } from '../state/ledger.ts';
 
 const REL = 'skills/a.txt';
 const DESIRED = Buffer.from('desired version\n', 'utf8');
@@ -214,6 +215,16 @@ test('A9 远端 provider.read 第二字节源：本机无快照时从远端拉�
   const home = await makeTempDirForTest('dcm-restore-remote-home-');
   const syncDir = await makeTempDirForTest('dcm-restore-remote-sync-');
   await seedHome(home, OLD);
+  const ledger = createSyncV2Ledger({ syncDir });
+  await ledger.appendRecord('tx-remote-1', {
+    seq: 1,
+    txId: 'tx-remote-1',
+    at: '2026-12-16T00:00:00.000Z',
+    path: REL,
+    afterHash: DESIRED_HASH,
+    source: 'remote',
+  });
+  await ledger.commitTx('tx-remote-1');
 
   const restore = makeHostRestoreVersion({
     fs: homeFs(home),
@@ -289,6 +300,7 @@ test('BUG-17：osHome 分区的对象按 fsForPath 走系统 home 门面，不�
   const withRouting = makeHostRestoreVersion({
     ...base,
     fs: homeFs(home),
+    osHomeDir: osHome,
     fsForPath: (path) =>
       path.startsWith('pluginData/')
         ? homeFs(osHome, {
@@ -387,4 +399,56 @@ test('JSON 分区删除本机：前置校验 + 安全副本 + 适配器结构化
       return true;
     },
   );
+});
+
+test('恢复写后复核：JSON 写回结果 hash 不符时回滚到旧值并报 restore-verify-failed', async () => {
+  const { home, syncDir } = await makeDirs();
+  const desiredObj = { theme: 'dark' };
+  const desiredBytes = canonicalJsonBytes(desiredObj);
+  const desiredHash = `sha256:${createHash('sha256').update(desiredBytes).digest('hex')}` as const;
+  const snap = join(syncDir, 'snapshots', 'sync-1');
+  await mkdir(join(snap, 'config'), { recursive: true });
+  await writeFile(join(snap, 'config', 'settings.json'), desiredBytes);
+
+  let currentObj: Record<string, unknown> = { theme: 'light' };
+  let applyCalls = 0;
+  const wrongOnceAdapter = {
+    id: 'settings',
+    export: async () => ({ sectionId: 'settings', data: currentObj, counts: {}, warnings: [] }),
+    validate: async () => ({ valid: true, issues: [] }),
+    analyzeImport: async (data: Record<string, unknown>) => [
+      { id: 'settings:root', sectionId: 'settings', kind: 'Update', description: 'update', payload: data },
+    ],
+    applyItem: async (item: { payload?: Record<string, unknown> }) => {
+      applyCalls += 1;
+      if (applyCalls === 1) {
+        currentObj = { theme: 'wrong-write' };
+      } else if (item.payload !== undefined) {
+        currentObj = { ...item.payload };
+      }
+      return { ok: true };
+    },
+  } as unknown as ConfigAdapter<unknown>;
+  const fakeHost = {
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    platform: 'win32',
+    log: { warn: () => undefined, info: () => undefined, error: () => undefined, debug: () => undefined },
+  } as unknown as HostContext;
+
+  const restore = makeHostRestoreVersion({
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    syncDir,
+    adapters: [wrongOnceAdapter],
+    host: fakeHost,
+  });
+  await assert.rejects(
+    () => restore.restoreVersion('config/settings.json', desiredHash),
+    (error: unknown) => (error as { code?: string }).code === 'restore-verify-failed',
+  );
+  assert.deepEqual(currentObj, { theme: 'light' }, '校验失败必须回滚到写入前的旧值');
+  assert.ok(applyCalls >= 2, '至少一次回滚 apply');
 });

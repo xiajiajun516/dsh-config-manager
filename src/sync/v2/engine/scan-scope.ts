@@ -11,24 +11,19 @@
  *     默认模式 = 只带 portable 推荐分区（与 v1 `selectionOptInSections` 同口径）。
  *  ② pluginData 的粒度是**区域**：白名单本体是 `SyncSelection.pluginDataInclude`；
  *     白名单为空 = 一个区域都不带（绝不退化成「全量导出插件数据」）。
- *  ③ **首启播种**：`pluginDataInclude === undefined` 且本次确实要带 pluginData 时，从定时备份的
- *     `includeItems.pluginData` 复制一次并落盘；之后两边各自演进（`undefined` 才会被播种）。
- *     播种只在 pluginData 真被用到时发生 —— 否则一个从不勾插件数据的用户会被提前「播种成 []」，
- *     等到他哪天勾上时反而拿不到备份里已有的那份。
+ *  ③ **首启播种不在只读扫描里发生**（S-28）：`readScanScope` 只读，绝不写
+ *     `sync-selection.json`。播种放在显式 selection 写（`POST /sync/selection`）与显式同步
+ *     装配（`POST /sync/push`）的路径里；`/diff`、`/dashboard` 与只读扫描前后磁盘零变化。
  */
 import type { SectionId } from '../../../schema/types.ts'
 import { SECTION_IDS, SECTION_REGISTRY } from '../../../schema/section-registry.ts'
 import {
   defaultSyncSelection,
   effectiveSections,
-  seedPluginAssetsIncludeFromBackup,
-  seedPluginDataIncludeFromBackup,
-  writeSyncSelection,
 } from '../../sync-selection.ts'
 import type { SyncSelection } from '../../sync-selection.ts'
 import { channelOf, readSyncConfig } from '../../sync-config.ts'
 import type { SyncTransportType } from '../../sync-config.ts'
-import { readBackupSchedule } from '../../backup-schedule-config.ts'
 import { currentScanTrigger } from './run-trigger.ts'
 
 /** 与 `section-scan.ts` 的 `ScanScope` 同形（那边只声明接口，不 import 本模块，避免成环）。 */
@@ -57,8 +52,10 @@ export interface ScanScopeOptions {
   readonly selection: (channel: SyncTransportType) => SyncSelection | undefined
   /** 本次同步的触发档：`'auto'` 时可选分区必须同时在 `AUTO_SYNC_OPT_IN_SECTIONS` 里。 */
   readonly trigger?: 'manual' | 'auto'
-  /** 测试注入：备份配置读取（缺省读 `syncRootDir` 下的真实文件） */
-  readonly readBackup?: (dir: string) => Promise<{ includeItems?: { pluginData?: readonly string[]; pluginAssets?: readonly string[] } }>
+  /** 兼容旧调用方的占位选项：只读扫描不再读取或落盘播种。 */
+  readonly readBackup?: (dir: string) => Promise<{
+    includeItems?: { pluginData?: readonly string[]; pluginAssets?: readonly string[] }
+  }>
 }
 
 /**
@@ -92,20 +89,7 @@ export async function readScanScope(options: ScanScopeOptions): Promise<SyncScan
     return true
   }
   const sections = SECTION_IDS.filter(participates)
-  const pluginDataInScope = sections.includes('pluginData')
   const pluginAssetsInScope = sections.includes('pluginAssets')
-
-  // ③ 首启播种：只在「本轮真的要带 pluginData / pluginAssets」且从没播种过时发生。
-  const needSeedData = pluginDataInScope && sel.pluginDataInclude === undefined
-  const needSeedAssets = pluginAssetsInScope && sel.pluginAssetsInclude === undefined
-  if (needSeedData || needSeedAssets) {
-    const readBackup = options.readBackup ?? (async (dir: string) => await readBackupSchedule(dir))
-    const backup = await readBackup(options.syncRootDir).catch(() => undefined)
-    if (needSeedData) sel = seedPluginDataIncludeFromBackup(sel, backup?.includeItems?.pluginData)
-    if (needSeedAssets) sel = seedPluginAssetsIncludeFromBackup(sel, backup?.includeItems?.pluginAssets)
-    // 落盘失败不阻断本轮：内存里已经是播种后的值，下次进来还会再试（幂等）。
-    await writeSyncSelection(options.syncDir, channel, sel).catch(() => undefined)
-  }
 
   return {
     sections,
