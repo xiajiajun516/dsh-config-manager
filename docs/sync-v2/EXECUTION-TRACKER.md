@@ -40,7 +40,7 @@
 | T5 | Runtime / 任务生命周期 / RemoteMutationSet | Sync-T5生命周期（待 W4 创建） | T3、T4B | `sync-v2-t5-lifecycle`（待创建） | `sync-v2/t5-lifecycle` | `PENDING` | — | S-07/S-14/S-15/S-16/S-18 |
 | T6 | 加密能力判定、凭据指纹、观测错误分类 | Sync-T6加密（待 W5 创建） | T5、T4B | `sync-v2-t6-encryption`（待创建） | `sync-v2/t6-encryption` | `PENDING` | — | S-06/S-11/H3 |
 | T7 | Diff 观测句柄、缓存上界、路由卫生 | Sync-T7Diff（待 W6 创建） | T5、T6 | `sync-v2-t7-diff`（待创建） | `sync-v2/t7-diff` | `PENDING` | — | S-29/S-30/S-31/H2 |
-| T8 | GitHub REST provider correctness（保持未接入） | Sync-T8GitHub | T0（已合入 `1d2def86`） | `sync-v2-t8-github-rest` | `sync-v2/t8-github-rest` | `IN_PROGRESS` | — | S-12/S-19；工作树自集成 `707f3ab6` 创建；#W77 进行中 |
+| T8 | GitHub REST provider correctness（保持未接入） | Sync-T8GitHub | T0（已合入 `1d2def86`） | `sync-v2-t8-github-rest` | `sync-v2/t8-github-rest` | `READY_FOR_REVIEW` | — | S-12/S-19；交付 `6c1572d2`（仅 4 个白名单文件；自报 20/20 tests、typecheck、typecheck:tests 通过；未接入 runtime）；待架构评审 #W79 与 QA #W80 独立审核；已知限制：单目录>1000条依赖 403 message 识别 |
 | T9 | Provider 边界加固 | Sync-T9加固 | T0（已合入 `1d2def86`） | `sync-v2-t9-provider-hardening` | `sync-v2/t9-provider-hardening` | `IN_PROGRESS` | — | S-20/S-21/S-22/S-26/S-27；工作树自集成 `707f3ab6` 创建；#W78 进行中 |
 | T10 | State-store 损坏语义与队列顺序 | Sync-T10状态（待 W5 创建） | T5 | `sync-v2-t10-state-store`（待创建） | `sync-v2/t10-state-store` | `PENDING` | — | S-23/S-25 |
 | T11 | 完整性门与自动同步安全 API 接线（或删除） | Sync-T11完整性（待 W6 创建） | T5、T6、T7 | `sync-v2-t11-integrity`（待创建） | `sync-v2/t11-integrity` | `PENDING` | — | S-32 |
