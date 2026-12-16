@@ -22,6 +22,15 @@
 
 补充产物（审计、截图、草稿）放同目录，不改三件套命名。模板在 `docs/plans/_template/`：复制该目录为 `<YYYY-MM-DD>-<slug>/` 后填写；`_template/` 本身不是计划。
 
+### 团队协作（`team.md`）
+
+仅团队协作（多人 / 多 worktree）的计划需要本文件（模板 `docs/plans/_template/team.md`），与三件套同目录：
+
+- `team.md`：用 Markdown 表格为每名员工声明 `员工`、`worktree`、`工作范围` 三列（至少一行成员，每格非空，员工不重名）；worktree 写清路径 / 分支，工作范围写清负责的目录、文件或阶段与边界。
+- `task.md`：每条任务行（`- [ ]` / `[/]` / `[x]`）还必须写明负责员工 `@<员工名>`（须出现在 `team.md`）与可追踪进度 `进度：…`（当前状态、commit 或证据路径），例如：
+  `- [ ] T1 @<员工>：<任务描述与验证条件>｜进度：<可追踪证据>`
+- 非团队计划不需要 `team.md`，`task.md` 保持普通清单格式。
+
 ## 3. 生命周期
 
 1. **开工**：写 `implementation_plan.md`（含 `- 文档面：…`）与 `task.md`。
@@ -55,4 +64,5 @@
 - `task.md` 没有未完成项（`[ ]` / `[/]`）时必须已有 `walkthrough.md`。
 - 新计划一旦写了 `walkthrough.md`，必须有合法状态行；`task.md` 全勾后状态必须是 `done` / `stalled` / `abandoned`。
 - `archive/` 只允许 `README.md` 与归档计划目录；历史归档只校验命名；2026-12-15 起的归档计划必须三件套齐全且状态为 `done` / `stalled` / `abandoned`。
-- `_template/` 必须三件套齐全。
+- 带 `team.md` 的计划：`team.md` 必须有「员工 / worktree / 工作范围」表且至少一名成员；`task.md` 每条任务必须有 `team.md` 内的 `@员工` 与非空的 `进度：…`。
+- `_template/` 必须三件套齐全且含 `team.md` 模板。

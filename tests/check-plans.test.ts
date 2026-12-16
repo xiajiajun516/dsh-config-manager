@@ -16,6 +16,7 @@ const mod = (await import(new URL('../scripts/check-plans.mjs', import.meta.url)
       taskText?: string
       walkthroughText?: string
       planText?: string
+      teamText?: string
       docExists?: (rel: string) => boolean
     },
   ) => string[]
@@ -32,6 +33,10 @@ const mod = (await import(new URL('../scripts/check-plans.mjs', import.meta.url)
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url))
 const SURFACE = '# p\n\n- 文档面：无\n'
 const DONE_WALKTHROUGH = '> 状态：done\n'
+const TEAM_OK =
+  '# 团队分工\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n| 甲 | `.worktrees/a`（分支 `feat/a`） | `src/client/` |\n| 乙 | `.worktrees/b` | `tests/` |\n'
+const TEAM_TASKS_OK =
+  '- [ ] T1 @甲：实现 X｜进度：未开始\n- [/] T2 @乙：补测试｜进度：已写 2 条，待跑\n'
 
 function withFixture<T>(files: Record<string, string>, fn: (root: string) => T): T {
   const root = mkdtempSync(join(tmpdir(), 'dcm-check-plans-'))
@@ -98,6 +103,50 @@ test('文档面点名的 .md 必须存在；写「无」通过', () => {
   assert.equal(bad.length, 1)
   assert.match(bad[0] ?? '', /docs\/missing\.md/)
   assert.ok(mod.evaluateDocSurface('# 无文档面\n', () => true).some((e) => e.includes('缺文档面')))
+})
+
+test('团队计划：team.md 合法且 task 每条有 @员工与 进度：… 时通过', () => {
+  const files = ['implementation_plan.md', 'task.md', 'team.md']
+  assert.deepEqual(
+    mod.evaluatePlanDir('2026-12-15-team-work', files, {
+      taskText: TEAM_TASKS_OK,
+      planText: SURFACE,
+      teamText: TEAM_OK,
+    }),
+    [],
+  )
+})
+
+test('team.md：缺表头、缺成员行、空 worktree 或重复员工都报错', () => {
+  const files = ['implementation_plan.md', 'task.md', 'team.md']
+  const badTeams = [
+    '# 团队\n\n没有表格\n',
+    '# 团队\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n',
+    '# 团队\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n| 甲 | `wt` |  |\n',
+    '# 团队\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n| 甲 | `a` | x |\n| 甲 | `b` | y |\n',
+  ]
+  for (const teamText of badTeams) {
+    const errors = mod.evaluatePlanDir('2026-12-15-team-work', files, {
+      taskText: TEAM_TASKS_OK,
+      planText: SURFACE,
+      teamText,
+    })
+    assert.ok(errors.some((e) => e.includes('team.md')), teamText)
+  }
+})
+
+test('团队计划 task.md：缺负责人、缺进度、@ 未在 team.md 登记都报错', () => {
+  const files = ['implementation_plan.md', 'task.md', 'team.md']
+  const run = (taskText: string) =>
+    mod.evaluatePlanDir('2026-12-15-team-work', files, {
+      taskText,
+      planText: SURFACE,
+      teamText: TEAM_OK,
+    })
+  assert.ok(run('- [ ] T1 做 A｜进度：未开始\n').some((e) => e.includes('缺负责员工')))
+  assert.ok(run('- [ ] T1 @甲：做 A\n').some((e) => e.includes('缺可追踪进度')))
+  assert.ok(run('- [ ] T1 @甲：做 A｜进度：\n').some((e) => e.includes('缺可追踪进度')))
+  assert.ok(run('- [ ] T1 @丙：做 A｜进度：未开始\n').some((e) => e.includes('不在 team.md')))
 })
 
 test('新计划 task 全部勾完但缺 walkthrough.md：报错', () => {
@@ -212,6 +261,7 @@ test('checkPlans：平铺文件、坏目录名、模板缺件、文档面与归�
     assert.ok(r.errors.some((e) => e.includes('2026-12-15-flat.md')))
     assert.ok(r.errors.some((e) => e.includes('_template/ 缺 task.md')))
     assert.ok(r.errors.some((e) => e.includes('_template/ 缺 walkthrough.md')))
+    assert.ok(r.errors.some((e) => e.includes('_template/ 缺 team.md')))
     assert.ok(r.errors.some((e) => e.includes('文档面引用的文档不存在：docs/nope.md')))
     assert.ok(r.errors.some((e) => e.includes('2026-12-15-arch-open')))
     assert.ok(r.errors.some((e) => e.includes('archive/stray.txt')))
@@ -220,6 +270,24 @@ test('checkPlans：平铺文件、坏目录名、模板缺件、文档面与归�
     assert.ok(!r.errors.some((e) => e.includes('2026-12-15-gooddoc')))
     assert.ok(!r.errors.some((e) => e.includes('archive/2026-12-15-arch-done')))
     assert.ok(r.errors.some((e) => e.includes('2026-12-15-unfinished')))
+  })
+})
+
+test('checkPlans：团队计划读取 team.md 并校验 task 负责人/进度', () => {
+  const files = {
+    'docs/plans/README.md': '# plans\n',
+    'docs/plans/2026-12-15-team-good/implementation_plan.md': SURFACE,
+    'docs/plans/2026-12-15-team-good/task.md': TEAM_TASKS_OK,
+    'docs/plans/2026-12-15-team-good/team.md': TEAM_OK,
+    'docs/plans/2026-12-15-team-bad/implementation_plan.md': SURFACE,
+    'docs/plans/2026-12-15-team-bad/task.md': '- [ ] T1 无负责人无进度\n',
+    'docs/plans/2026-12-15-team-bad/team.md': TEAM_OK,
+  }
+  withFixture(files, (root) => {
+    const r = mod.checkPlans(root)
+    assert.ok(!r.errors.some((e) => e.includes('team-good')))
+    assert.ok(r.errors.some((e) => e.includes('team-bad') && e.includes('缺负责员工')))
+    assert.ok(r.errors.some((e) => e.includes('team-bad') && e.includes('缺可追踪进度')))
   })
 })
 

@@ -1,6 +1,6 @@
 ---
 name: plan-writing
-description: 在 dsh-config-manager 里开工写计划、拆任务、实施收尾或写验收结论时使用。覆盖先复述确认、docs/plans/<日期>-<slug>/ 三件套 implementation_plan.md / task.md / walkthrough.md、状态行与 check-plans 自检。
+description: 在 dsh-config-manager 里开工写计划、拆任务、实施收尾或写验收结论时使用。覆盖先复述确认、docs/plans/<日期>-<slug>/ 三件套 implementation_plan.md / task.md / walkthrough.md、团队协作 team.md（worktree / 工作范围）与 task 的 @员工及进度、状态行与 check-plans 自检。
 ---
 
 # 写计划（plan-writing）
@@ -17,9 +17,9 @@ description: 在 dsh-config-manager 里开工写计划、拆任务、实施收�
 
 1. **复述并确认**：用 3–5 句复述范围、口径、改动点与不做什么，等用户确认后再动代码。
 2. **先查事实**：只读相关代码与文档，把「已核实事实」写进计划，带文件、符号或命令证据；不确定的标「待确认」。
-3. **建计划目录**：`docs/plans/<YYYY-MM-DD>-<slug>/`（日期取开工日，slug 小写短横线），从 `docs/plans/_template/` 复制三件套。
+3. **建计划目录**：`docs/plans/<YYYY-MM-DD>-<slug>/`（日期取开工日，slug 小写短横线），从 `docs/plans/_template/` 复制三件套；团队协作的计划另复制 `team.md`，为每名员工声明 worktree 与工作范围。
 4. **填 implementation_plan.md**：目标、非目标、已核实事实、决策与理由、改动面、文档面（点名的活文档用反引号写 `.md` 路径，没有就写「无」）、AC 验收表。
-5. **填 task.md**：拆成可验证的任务，每条带精确路径与验证条件，用 `[ ]` / `[/]` / `[x]`。
+5. **填 task.md**：拆成可验证的任务，每条带精确路径与验证条件，用 `[ ]` / `[/]` / `[x]`；团队计划每条任务行还必须写 `@员工`（须在 `team.md` 中）与 `进度：…`。
 6. **实施**：计划确认后按 task 推进，完成一项勾一项；发现事实或范围变化回写计划，不闷头改。
 7. **收尾**：按 `AGENTS.md`「验证顺序」跑验证，改动后 `npm run check:all` 须 0 违规；写 `walkthrough.md`：改动、真实命令输出、AC 逐条判 PASS / FAIL / NOT VERIFIED、未验证原因与遗留；状态行写 `> 状态：done`（或 `stalled` / `abandoned`）。
 8. **自检**：跑 `node scripts/check-plans.mjs` 与 `node scripts/check-doc-paths.mjs`；需要同步的活文档按 `docs/contributing/doc-maintenance.md` 同轮更新。

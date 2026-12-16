@@ -7,12 +7,12 @@
 | 类别 | 文件数 | 字节 | 估算 token |
 |---|---:|---:|---:|
 | 无条件注入（每会话必付） | 1 | 7572 | 2154 |
-| 路由表「必读」列点名（一开工就要求读） | 11 | 82478 | 24011 |
-| 技能（按需加载） | 4 | 15470 | 4528 |
+| 路由表「必读」列点名（一开工就要求读） | 11 | 82657 | 24065 |
+| 技能（按需加载） | 4 | 15739 | 4611 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
 | 根指令里提到过（按需打开） | 18 | 689923 | 199710 |
 | 无人点名（只有主动搜索才会打开） | 73 | 2414484 | 685523 |
-| **合计** | 109 | — | 951311 |
+| **合计** | 109 | — | 951448 |
 
 根指令 `AGENTS.md`：7572 B ≈ 2154 token（占无条件上下文 100%）。
 
@@ -25,8 +25,8 @@
 | `docs/architecture/core.md` | 路由表「必读」列点名（一开工就要求读） | 17346 | 4976 | 168 | 8 | 14 |
 | `docs/architecture/agent-tools.md` | 路由表「必读」列点名（一开工就要求读） | 10228 | 2983 | 71 | 6 | 7 |
 | `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 7553 | 2131 | 125 | 23 | 32 |
+| `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 6047 | 1787 | 63 | 5 | 14 |
 | `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 5931 | 1754 | 30 | 1 | 22 |
-| `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 5868 | 1733 | 63 | 5 | 14 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 路由表「必读」列点名（一开工就要求读） | 4621 | 1319 | 34 | 3 | 20 |
 | `docs/architecture/client-ui-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3720 | 1073 | 32 | 3 | 18 |
 | `docs/architecture/recovery-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3628 | 1076 | 22 | 1 | 13 |
@@ -34,8 +34,8 @@
 | `docs/agents/triage-labels.md` | 路由表「必读」列点名（一开工就要求读） | 2435 | 716 | 47 | 7 | 2 |
 | `.dsh/skills/changelog-writing/SKILL.md` | 技能（按需加载） | 7352 | 2157 | 122 | 6 | 19 |
 | `.dsh/skills/technical-documentation/SKILL.md` | 技能（按需加载） | 2894 | 853 | 43 | 7 | 0 |
+| `.dsh/skills/plan-writing/SKILL.md` | 技能（按需加载） | 2870 | 842 | 32 | 3 | 5 |
 | `.dsh/skills/repo-self-update/SKILL.md` | 技能（按需加载） | 2623 | 759 | 39 | 3 | 3 |
-| `.dsh/skills/plan-writing/SKILL.md` | 技能（按需加载） | 2601 | 759 | 32 | 3 | 5 |
 | `DESIGN.md` | 根目录长文（按需打开） | 68037 | 19824 | 688 | 10 | 75 |
 | `DEVELOPERS.md` | 根目录长文（按需打开） | 54738 | 15561 | 438 | 12 | 77 |
 | `docs/evidence/recovery-console.md` | 根指令里提到过（按需打开） | 160381 | 46689 | 1041 | 41 | 187 |

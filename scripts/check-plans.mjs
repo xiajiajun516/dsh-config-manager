@@ -11,6 +11,7 @@ export const STRICT_SINCE = '2026-12-15'
 export const ALLOWED_NON_PLAN = ['README.md', '_template', 'archive']
 export const WALKTHROUGH_STATUS = /^>\s*状态：(进行中|done|stalled|abandoned)\s*$/m
 export const DOC_SURFACE_LINE = /^[-*]\s*文档面[：:](.*)$/m
+export const TEAM_FILE = 'team.md'
 
 /** 解析 walkthrough 的状态行；缺失或非法返回 null。 */
 export function parseWalkthroughStatus(text) {
@@ -48,9 +49,107 @@ export function evaluateDocSurface(planText, fileExists = () => true) {
   return errors
 }
 
+function tableCells(line) {
+  const trimmed = String(line).trim()
+  if (!trimmed.startsWith('|') || !trimmed.endsWith('|')) return null
+  return trimmed
+    .slice(1, -1)
+    .split('|')
+    .map((c) => c.trim())
+}
+
+function cleanMemberCell(cell) {
+  return String(cell).replace(/`/g, '').replace(/^\s*@\s*/, '').trim()
+}
+
+/** 解析 team.md 的成员表：表头须含 员工 / worktree / 工作范围，成员行每格非空且不重名。 */
+export function parseTeamMembers(teamText) {
+  const lines = String(teamText).replace(/\r\n/g, '\n').split('\n')
+  const errors = []
+  let headerIdx = -1
+  let colEmployee = -1
+  let colWorktree = -1
+  let colScope = -1
+  for (let i = 0; i < lines.length; i += 1) {
+    const cells = tableCells(lines[i])
+    if (!cells) continue
+    const emp = cells.findIndex((c) => /员工/.test(c))
+    const wt = cells.findIndex((c) => /worktree/i.test(c))
+    const scope = cells.findIndex((c) => /工作范围/.test(c))
+    if (emp !== -1 && wt !== -1 && scope !== -1) {
+      headerIdx = i
+      colEmployee = emp
+      colWorktree = wt
+      colScope = scope
+      break
+    }
+  }
+  if (headerIdx === -1) {
+    return { members: [], errors: ['team.md 缺「员工 / worktree / 工作范围」表头的 Markdown 表格'] }
+  }
+  const members = []
+  const names = new Set()
+  for (let i = headerIdx + 1; i < lines.length; i += 1) {
+    const cells = tableCells(lines[i])
+    if (!cells) {
+      if (lines[i].trim() === '') continue
+      break
+    }
+    if (cells.every((c) => /^:?-{3,}:?$/.test(c))) continue
+    const name = cleanMemberCell(cells[colEmployee] ?? '')
+    const worktree = (cells[colWorktree] ?? '').trim()
+    const scope = (cells[colScope] ?? '').trim()
+    if (!name || !worktree || !scope) {
+      errors.push(`team.md 成员行缺员工 / worktree / 工作范围：${lines[i].trim()}`)
+      continue
+    }
+    if (names.has(name)) {
+      errors.push(`team.md 员工重复：${name}`)
+      continue
+    }
+    names.add(name)
+    members.push({ name, worktree, scope })
+  }
+  if (members.length === 0 && errors.length === 0) {
+    errors.push('team.md 缺成员行（至少一名员工）')
+  }
+  return { members, errors }
+}
+
+/** 团队计划（存在 team.md）校验：team 表合法，且 task.md 每条任务写 @员工 与 进度：…。 */
+export function evaluateTeamPlan(files, { teamText = '', taskText = '' } = {}) {
+  const errors = []
+  if (!Array.isArray(files) || !files.includes(TEAM_FILE)) return errors
+  const parsed = parseTeamMembers(teamText)
+  errors.push(...parsed.errors)
+  const names = new Set(parsed.members.map((m) => m.name))
+  const taskLines = String(taskText)
+    .split('\n')
+    .filter((line) => /^\s*[-*]\s+\[[^\]]\]/.test(line))
+  for (const line of taskLines) {
+    const content = line.replace(/^\s*[-*]\s+\[[^\]]\]\s*/, '').trim()
+    const mentioned = [
+      ...content.matchAll(/@([^\s，,：:；;（()）【】\[\]`]+)/g),
+    ].map((m) => m[1])
+    if (mentioned.length === 0) {
+      errors.push(`task.md 团队任务缺负责员工（写 @员工名）：${content.slice(0, 60)}`)
+    } else if (names.size > 0) {
+      const unknown = [...new Set(mentioned)].filter((n) => !names.has(n))
+      if (unknown.length > 0) {
+        errors.push(`task.md 任务负责员工不在 team.md：@${unknown.join('、@')}`)
+      }
+    }
+    if (!/进度[：:]\s*\S/.test(content)) {
+      errors.push(`task.md 团队任务缺可追踪进度（写 进度：…）：${content.slice(0, 60)}`)
+    }
+  }
+  return errors
+}
+
 /**
  * 纯函数：判定一个计划目录。
  * - 目录名必须 <YYYY-MM-DD>-<slug>；
+ * - 带 team.md 的团队计划：team 表合法，task.md 每条任务写 @员工（须在 team.md）与 进度：…；
  * - 2026-12-15 起的新计划必须有 implementation_plan.md 与 task.md；
  * - 新计划的 implementation_plan.md 必须有文档面声明且点名的 .md 存在；
  * - task.md 没有未完成项（[ ] / [/]）时必须已有 walkthrough.md；
@@ -60,7 +159,13 @@ export function evaluateDocSurface(planText, fileExists = () => true) {
 export function evaluatePlanDir(
   name,
   files,
-  { taskText = '', walkthroughText = '', planText = '', docExists = () => true } = {},
+  {
+    taskText = '',
+    walkthroughText = '',
+    planText = '',
+    teamText = '',
+    docExists = () => true,
+  } = {},
 ) {
   const errors = []
   const m = PLAN_DIR.exec(name)
@@ -68,6 +173,7 @@ export function evaluatePlanDir(
     errors.push(`目录名必须为 <YYYY-MM-DD>-<slug>（小写短横线）：${name}`)
     return errors
   }
+  errors.push(...evaluateTeamPlan(files, { teamText, taskText }))
   if (m[1] < STRICT_SINCE) return errors
   const fileSet = new Set(files)
   for (const required of ['implementation_plan.md', 'task.md']) {
@@ -161,7 +267,7 @@ export function checkPlans(root = resolve(dirname(fileURLToPath(import.meta.url)
           continue
         }
         const files = readdirSync(join(plansDir, '_template'))
-        for (const required of PLAN_KIT) {
+        for (const required of [...PLAN_KIT, TEAM_FILE]) {
           if (!files.includes(required)) errors.push(`docs/plans/_template/ 缺 ${required}`)
         }
       }
@@ -181,10 +287,12 @@ export function checkPlans(root = resolve(dirname(fileURLToPath(import.meta.url)
     const planText = files.includes('implementation_plan.md')
       ? readFileSync(join(dir, 'implementation_plan.md'), 'utf8')
       : ''
+    const teamText = files.includes(TEAM_FILE) ? readFileSync(join(dir, TEAM_FILE), 'utf8') : ''
     for (const e of evaluatePlanDir(entry.name, files, {
       taskText,
       walkthroughText,
       planText,
+      teamText,
       docExists: (rel) => existsSync(join(root, rel)),
     })) {
       errors.push(`docs/plans/${entry.name}: ${e}`)

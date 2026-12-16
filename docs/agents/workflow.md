@@ -6,7 +6,7 @@
 
 1. **复述并确认**：接到需求先复述范围 / 口径 / 改动点与不做什么，等用户确认后再动代码（`AGENTS.md`「全局红线与验证」）。
 2. **查事实与影响面**：只读相关代码与文档，确认调用链、改动涉及面与验收标准；把证据写进计划，不确定的标「待确认」。
-3. **先写计划**：非平凡改动在 `docs/plans/<YYYY-MM-DD>-<slug>/` 建三件套（`implementation_plan.md` / `task.md` / `walkthrough.md`），操作步骤见项目 skill `plan-writing`；计划经确认后再实施。
+3. **先写计划**：非平凡改动在 `docs/plans/<YYYY-MM-DD>-<slug>/` 建三件套（`implementation_plan.md` / `task.md` / `walkthrough.md`），操作步骤见项目 skill `plan-writing`；计划经确认后再实施。团队协作的计划另建 `team.md` 声明每名员工的 worktree 与工作范围，并在 `task.md` 标注负责员工与可追踪进度（见 `docs/plans/README.md` §2）。
 4. **隔离实施**：大改在独立分支或 worktree 进行；按 TDD 先补失败测试再实现；只改与任务直接相关的代码，完成一项勾一项。
 5. **质量门**：按 `AGENTS.md`「验证顺序」跑检查；改动后 `npm run check:all` 须 0 违规；文档按 `docs/contributing/doc-maintenance.md` 同轮更新；没跑过的验证写 NOT VERIFIED 并说明原因。
 6. **收尾与交接**：把真实命令与结果写进 `walkthrough.md`，AC 逐条判 PASS / FAIL / NOT VERIFIED；需要时归档到 `docs/plans/archive/`（见 `docs/plans/README.md`）；提交信息用 `type: 摘要`，不推送远端除非用户明确指定。
