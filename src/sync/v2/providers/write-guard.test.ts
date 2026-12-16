@@ -24,10 +24,13 @@ import type {
 } from '../contracts.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { isSyncTransportError, SyncTransportError } from '../../transport.ts';
+import { isProviderConflict } from './errors.ts';
 import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitExecFn } from '../../git/git-transport.ts';
 import { GIT_V2_DEFAULT_BRANCH, GitProvider } from './git-provider.ts';
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
+import { composeProviderStack } from '../security/provider-stack.ts';
+import { CHANNEL_PASSWORD_KEY_ID, createPasswordSnapshotCipher } from '../security/encrypted-provider.ts';
 import {
   BATCH_POST_WRITE_DEFERRED_NOTICE,
   DEGRADED_WRITE_MODE,
@@ -678,6 +681,318 @@ test('B-09 真实 Git：removeGuarded 单删成功以本次删除后提交复核
       assert.equal(err.kind, 'notfound');
       return true;
     });
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* ADR-010：真实生产装配 composeProviderStack 路径（#W91 B-09）        */
+/* ------------------------------------------------------------------ */
+
+test('B-09 真实 provider stack（chunking:true）：单写成功/失败、批写+flush、批删均经本栈固定 pin 复核，defaultPin 不动', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-stack-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, {
+      'objects/manifest.json': '{"v":1}',
+      'objects/obsolete.json': 'old',
+    });
+    let skipCommit = false;
+    const exec: GitExecFn = async (cmd, args, opts) => {
+      if (skipCommit && args.includes('commit')) return { stdout: '', stderr: '', code: 0 };
+      return await defaultGitExec(cmd, args, opts);
+    };
+    const raw = gitProviderFor(workdir, bare, { exec });
+    await raw.connect();
+    const oldPin = raw.defaultReadPin;
+    assert.ok(oldPin !== undefined && oldPin.kind === 'git-commit');
+
+    const stack = composeProviderStack(raw, { chunking: true });
+    const hook = stack.provider as unknown as { openWritePostVerify?: unknown };
+    assert.equal(typeof hook.openWritePostVerify, 'function', 'stack 必须转发写后验证钩子');
+
+    // 单写成功：写后复核用本次推送提交，不移动 defaultPin
+    const single = await writeGuarded(stack.provider, 'a.json', textEnc('{"a":1}'), { kind: 'absent' });
+    assert.equal(single.guard, 'recheck');
+    assert.equal(single.postWriteVerification, 'immediate');
+    assert.deepEqual(raw.defaultReadPin, oldPin, '单写后 defaultPin 不得移动');
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), [
+      'objects/a.json',
+      'objects/manifest.json',
+      'objects/obsolete.json',
+    ]);
+    assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/a.json'), '{"a":1}');
+
+    // 批写 + 批删：批内返回 deferred，flush 时对本次推送提交逐项核验
+    await raw.beginBatch();
+    const w1 = await writeGuarded(stack.provider, 'b.json', textEnc('{"b":2}'), { kind: 'absent' });
+    assert.equal(w1.postWriteVerification, 'deferred-to-batch-flush');
+    const w2 = await writeGuarded(stack.provider, 'b2.json', textEnc('{"b":22}'), { kind: 'absent' });
+    assert.equal(w2.postWriteVerification, 'deferred-to-batch-flush');
+    const del = await removeGuarded(stack.provider, 'obsolete.json', {
+      kind: 'hash',
+      hash: hashBytes(textEnc('old')),
+    });
+    assert.equal(del.postWriteVerification, 'deferred-to-batch-flush');
+    assert.match(del.notice ?? '', /deferred/);
+
+    // flush 前远端不动
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), [
+      'objects/a.json',
+      'objects/manifest.json',
+      'objects/obsolete.json',
+    ]);
+    assert.deepEqual(raw.defaultReadPin, oldPin);
+
+    await raw.flushBatch('stack guarded batch');
+    assert.deepEqual(raw.defaultReadPin, oldPin, 'flush 后 defaultPin 也不移动');
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), [
+      'objects/a.json',
+      'objects/b.json',
+      'objects/b2.json',
+      'objects/manifest.json',
+    ]);
+    assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/b.json'), '{"b":2}');
+    assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/b2.json'), '{"b":22}');
+
+    const newPin = await raw.openRemotePin();
+    assert.notDeepEqual(newPin, oldPin);
+    const listed = await stack.provider.listDetailed('');
+    assert.equal(listed.kind, 'ok');
+    if (listed.kind === 'ok') {
+      assert.deepEqual(listed.objects.map((o) => o.key), ['a.json', 'b.json', 'b2.json', 'manifest.json']);
+    }
+
+    // 单写失败（放在最后，避免人为跳过 commit 后残留的未提交文件影响后续批 flush 夹具）：
+    // commit 被跳过 ⇒ 本次验证 pin 树里没有该对象 ⇒ conflict，零远端变化。
+    const pinBeforeFailedWrite = raw.defaultReadPin;
+    skipCommit = true;
+    await assert.rejects(
+      () => writeGuarded(stack.provider, 'fail.json', textEnc('{"fail":1}'), { kind: 'absent' }),
+      (err: unknown) => {
+        assert.ok(isSyncTransportError(err));
+        assert.equal(err.kind, 'conflict');
+        assert.match(err.message, /post-write verification/);
+        return true;
+      },
+    );
+    skipCommit = false;
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), [
+      'objects/a.json',
+      'objects/b.json',
+      'objects/b2.json',
+      'objects/manifest.json',
+    ]);
+    assert.deepEqual(raw.defaultReadPin, pinBeforeFailedWrite);
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-09 真实 provider stack（加密+分块）：pinned 视图返回逻辑明文域字节，单写与批写+flush 均复核通过', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-stack-enc-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    const cipher = createPasswordSnapshotCipher('stack-wg-pass', 'git:write-guard-real');
+    const raw = gitProviderFor(workdir, bare);
+    await raw.connect();
+    const oldPin = raw.defaultReadPin;
+    assert.ok(oldPin !== undefined && oldPin.kind === 'git-commit');
+    const stack = composeProviderStack(raw, {
+      encryption: { cipher, keyId: CHANNEL_PASSWORD_KEY_ID },
+      chunking: { chunkSizeBytes: 64 },
+    });
+
+    const payload = (seed: number): Uint8Array => {
+      const out = new Uint8Array(220);
+      for (let i = 0; i < out.length; i += 1) out[i] = (i * seed + 17) & 0xff;
+      return out;
+    };
+    // 明文里放一段可检索文案，便于断言远端物理对象不是明文
+    const singleBody = new TextEncoder().encode(
+      JSON.stringify({ note: 'plaintext-logical-domain', bytes: [...payload(3)] }),
+    );
+    const batchBody = new TextEncoder().encode(
+      JSON.stringify({ note: 'batch-plaintext-domain', bytes: [...payload(5)] }),
+    );
+    assert.ok(singleBody.byteLength > 64 && batchBody.byteLength > 64, '夹具必须大于 chunkSize 以真正分块');
+
+    const single = await writeGuarded(stack.provider, 'big.json', singleBody, { kind: 'absent' });
+    assert.equal(single.guard, 'recheck');
+    assert.equal(single.postWriteVerification, 'immediate');
+    assert.deepEqual(raw.defaultReadPin, oldPin, '单写后 defaultPin 不得移动');
+    const pointerText = remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/big.json');
+    assert.notEqual(pointerText, new TextDecoder().decode(singleBody), '远端不得是明文');
+    assert.equal(pointerText.includes('plaintext-logical-domain'), false, '远端物理对象不得泄露明文');
+    const chunksAfterSingle = remoteTree(bare, GIT_V2_DEFAULT_BRANCH).filter((p) => p.startsWith('objects/chunks/'));
+    assert.ok(chunksAfterSingle.length > 0, '大对象必须真的写入 chunks/*');
+
+    await raw.beginBatch();
+    const staged = await writeGuarded(stack.provider, 'batch.json', batchBody, { kind: 'absent' });
+    assert.equal(staged.postWriteVerification, 'deferred-to-batch-flush');
+    await raw.flushBatch('encrypted stack batch');
+    assert.deepEqual(raw.defaultReadPin, oldPin, '批写 flush 后 defaultPin 不得移动');
+    assert.equal(
+      remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/batch.json').includes('batch-plaintext-domain'),
+      false,
+      '批量大对象远端也不得是明文',
+    );
+
+    const pin = await raw.openRemotePin();
+    assert.notDeepEqual(pin, oldPin);
+    assert.deepEqual(await stack.provider.read({ key: 'big.json' }), singleBody);
+    assert.deepEqual(await stack.provider.read({ key: 'batch.json' }), batchBody);
+    const listed = await stack.provider.listDetailed('');
+    assert.equal(listed.kind, 'ok');
+    if (listed.kind === 'ok') {
+      assert.deepEqual(listed.objects.map((o) => o.key), ['batch.json', 'big.json', 'manifest.json']);
+    }
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-09 真实 provider stack：push 成功但复核读取缺失/内容不符都报 conflict，不谎报成功', async () => {
+  for (const mode of ['missing', 'mismatch'] as const) {
+    const { root, bare, workdir } = await makeGitEnv(`dsh-wg-stack-postpush-${mode}-`);
+    try {
+      const seedHead = await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+      let armed = false;
+      const exec: GitExecFn = async (cmd, args, opts) => {
+        const res = await defaultGitExec(cmd, args, opts);
+        if (armed && res.code === 0 && args.includes('push')) {
+          // push 已经成功落到远端；在复核读取前篡改本地 HEAD，模拟「推送成功但复核读不到/读不对」。
+          if (mode === 'missing') {
+            await defaultGitExec(cmd, ['reset', '--hard', seedHead], { ...opts, cwd: workdir });
+          } else {
+            await writeFile(join(workdir, 'objects', 'd.json'), 'tampered-after-push');
+            await defaultGitExec(
+              cmd,
+              ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'tamper', '--', 'objects/d.json'],
+              { ...opts, cwd: workdir },
+            );
+          }
+        }
+        return res;
+      };
+      const raw = gitProviderFor(workdir, bare, { exec });
+      await raw.connect();
+      const oldPin = raw.defaultReadPin;
+      assert.ok(oldPin !== undefined);
+      const stack = composeProviderStack(raw, { chunking: true });
+
+      await raw.beginBatch();
+      const staged = await writeGuarded(stack.provider, 'd.json', textEnc('{"d":4}'), { kind: 'absent' });
+      assert.equal(staged.postWriteVerification, 'deferred-to-batch-flush');
+      armed = true;
+      await assert.rejects(
+        () => raw.flushBatch(`push success then verify ${mode}`),
+        (err: unknown) => {
+          assert.ok(isSyncTransportError(err));
+          assert.equal(err.kind, 'conflict');
+          assert.match(err.message, /post-batch verification/);
+          if (mode === 'missing') assert.match(err.message, /found no object/);
+          else assert.match(err.message, /hash mismatch/);
+          return true;
+        },
+      );
+      // 远端确实已推进（push 成功），且本地/栈的 defaultPin 未被移动；失败以 conflict 呈现而非假成功。
+      assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), ['objects/d.json', 'objects/manifest.json']);
+      assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/d.json'), '{"d":4}');
+      assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '2');
+      assert.deepEqual(raw.defaultReadPin, oldPin);
+    } finally {
+      resetWorkdirLockChainsForTest();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test('B-09 边角：remove 的 worktree ENOENT 幂等分支不得用旧 defaultPin 覆盖更新的验证 pin', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-remove-enoent-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    const raw = gitProviderFor(workdir, bare);
+    await raw.connect();
+    const oldPin = raw.defaultReadPin;
+    assert.ok(oldPin !== undefined);
+
+    const written = await writeGuarded(raw, 'a.json', textEnc('{"a":1}'), { kind: 'absent' });
+    assert.equal(written.postWriteVerification, 'immediate');
+    // 对不存在于工作副本的 key 做幂等删除：不应把验证 pin 回退到旧 defaultPin。
+    await raw.remove('missing.json');
+    const view = await raw.openWritePostVerify();
+    assert.equal(view.kind, 'pinned');
+    if (view.kind === 'pinned') {
+      assert.deepEqual(await view.read({ key: 'a.json' }), textEnc('{"a":1}'));
+      await assert.rejects(
+        () => view.read({ key: 'missing.json' }),
+        (err: unknown) => isSyncTransportError(err) && err.kind === 'notfound',
+      );
+    }
+    assert.deepEqual(raw.defaultReadPin, oldPin, 'defaultPin 始终不动');
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-09 边角：默认 pin 陈旧时写前预检显式 fetch 新鲜固定 pin（幂等重放成功 / 分叉推失败报 provider conflict）', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-stale-pin-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    const raw = gitProviderFor(workdir, bare);
+    await raw.connect();
+    const oldPin = raw.defaultReadPin;
+    assert.ok(oldPin !== undefined && oldPin.kind === 'git-commit');
+
+    const bodyA = textEnc('{"a":1}');
+    const first = await writeGuarded(raw, 'a.json', bodyA, { kind: 'absent' });
+    assert.equal(first.postWriteVerification, 'immediate');
+    assert.deepEqual(raw.defaultReadPin, oldPin, 'writeGuarded 本身不移动 defaultPin');
+
+    // 默认 pin（旧提交）里没有 a.json；远端最新提交已有。预检冲突时显式 fetch 新鲜 pin 再判，
+    // 幂等重放应成功而不是误报冲突。
+    const replay = await writeGuarded(raw, 'a.json', bodyA, {
+      kind: 'hash',
+      hash: hashBytes(bodyA),
+    });
+    assert.equal(replay.guard, 'recheck');
+    const refreshed = raw.defaultReadPin;
+    assert.ok(refreshed !== undefined && refreshed.kind === 'git-commit');
+    assert.notDeepEqual(refreshed, oldPin, '预检冲突后会话默认 pin 应刷新到新鲜远端提交');
+    assert.equal(
+      refreshed.oid,
+      gitText(['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], tmpdir()),
+    );
+    assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/a.json'), '{"a":1}');
+
+    // 第三方推进远端（同一对象改成 B），本地/默认 pin 仍是 A；陈旧期望的写必须报 provider conflict，
+    // 且远端保持第三方的 B 不被覆盖。
+    const third = await mkdtemp(join(tmpdir(), 'dsh-wg-stale-third-'));
+    try {
+      gitText(['clone', '-q', '--branch', GIT_V2_DEFAULT_BRANCH, bare, third], tmpdir());
+      gitText(['config', 'user.email', 't@t'], third);
+      gitText(['config', 'user.name', 't'], third);
+      await mkdir(dirname(join(third, 'objects', 'a.json')), { recursive: true });
+      await writeFile(join(third, 'objects', 'a.json'), '{"a":"third-party"}');
+      gitText(['add', '-A'], third);
+      gitText(['commit', '-q', '-m', 'third party edit'], third);
+      gitText(['push', '-q', 'origin', `HEAD:refs/heads/${GIT_V2_DEFAULT_BRANCH}`], third);
+    } finally {
+      await rm(third, { recursive: true, force: true });
+    }
+    await assert.rejects(
+      () => writeGuarded(raw, 'a.json', bodyA, { kind: 'hash', hash: hashBytes(bodyA) }),
+      (err: unknown) => {
+        assert.equal(isProviderConflict(err), true, 'push 非快进必须以 provider conflict 呈现');
+        return true;
+      },
+    );
+    assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/a.json'), '{"a":"third-party"}');
   } finally {
     resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });

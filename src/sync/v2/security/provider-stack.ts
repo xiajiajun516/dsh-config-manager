@@ -37,6 +37,7 @@ import type {
 } from '../contracts.ts';
 import type { DetailedListing, ObjectListOutcome } from '../providers/listing.ts';
 import type { BatchWritableProvider } from '../providers/git-provider.ts';
+import type { PostWriteVerifyView } from '../providers/write-guard.ts';
 import { objectListCorrupt, objectListMissing } from '../providers/errors.ts';
 import {
   SYNC_V2_CHUNKS_PREFIX,
@@ -98,6 +99,60 @@ function asBatchWritable(candidate: unknown): BatchWritableProvider | undefined 
     return undefined;
   }
   return candidate as BatchWritableProvider;
+}
+
+/** 写后验证钩子（duck-typed 可选；不改冻结 SyncProvider 签名）。 */
+interface PostWriteVerifier {
+  openWritePostVerify(): Promise<PostWriteVerifyView>;
+}
+
+function asPostWriteVerifier(candidate: unknown): PostWriteVerifier | undefined {
+  if (typeof candidate !== 'object' || candidate === null) return undefined;
+  const rec = candidate as Record<string, unknown>;
+  if (typeof rec['openWritePostVerify'] !== 'function') return undefined;
+  return candidate as PostWriteVerifier;
+}
+
+interface PreWriteVerifier {
+  openWritePreVerify(): Promise<PostWriteVerifyView>;
+}
+
+function asPreWriteVerifier(candidate: unknown): PreWriteVerifier | undefined {
+  if (typeof candidate !== 'object' || candidate === null) return undefined;
+  const rec = candidate as Record<string, unknown>;
+  if (typeof rec['openWritePreVerify'] !== 'function') return undefined;
+  return candidate as PreWriteVerifier;
+}
+
+/** 用固定 pin 的物理读取视图重建「同参数、同一逻辑域」的读取栈（加密/分块与正常写入一致）。 */
+function logicalOverlay(
+  inner: SyncProvider,
+  pinnedRead: (ref: RemoteObjectRef) => Promise<Uint8Array>,
+  options: ProviderStackOptions,
+  chunked: boolean,
+  chunking: ProviderStackChunking,
+  keyDomainId: string,
+): SyncProvider {
+  const pinnedRaw = new Proxy(inner, {
+    get(target, prop) {
+      if (prop === 'read') {
+        return async (ref: RemoteObjectRef): Promise<Uint8Array> => await pinnedRead(ref);
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  }) as unknown as SyncProvider;
+  let logical: SyncProvider = pinnedRaw;
+  if (options.encryption !== undefined) {
+    logical = wrapEncryptedProvider(logical, options.encryption.cipher, options.encryption.keyId);
+  }
+  if (chunked) {
+    logical = wrapChunkedProvider(logical, {
+      keyDomain: { id: keyDomainId },
+      ...(chunking.chunkSizeBytes === undefined ? {} : { chunkSizeBytes: chunking.chunkSizeBytes }),
+    });
+  }
+  return logical;
 }
 
 /** 密钥域派生域前缀（固定版本，改它等于让所有旧块不可达）。 */
@@ -226,6 +281,46 @@ export function composeProviderStack(
       return await base.checkIntegrity(ref, expected);
     },
   };
+
+  const wrapPinnedView = (innerView: PostWriteVerifyView): PostWriteVerifyView => {
+    if (innerView.kind === 'deferred') return innerView;
+    const reader = logicalOverlay(
+      inner,
+      (ref: RemoteObjectRef) => innerView.read(ref),
+      options,
+      chunked,
+      chunking,
+      keyDomainId,
+    );
+    return {
+      kind: 'pinned',
+      read: async (ref: RemoteObjectRef): Promise<Uint8Array> => await reader.read(ref),
+    };
+  };
+
+  // 写后/删后复核钩子：仅当内层 provider 支持时暴露，无钩子的通道行为不变。
+  // 单写/单删：把内层固定 pin 的物理读取视图按本栈同样的加密/分块参数包回逻辑明文域；
+  // 批写/批删：内层返回 deferred，由 GitProvider.flushBatch push 成功后逐项核验，批内绝不读旧 pin。
+  const postWriteVerifier = asPostWriteVerifier(inner);
+  if (postWriteVerifier !== undefined) {
+    (
+      stackProvider as SyncProvider & DetailedListing & Partial<PostWriteVerifier>
+    ).openWritePostVerify = async (): Promise<PostWriteVerifyView> => {
+      const innerView = await postWriteVerifier.openWritePostVerify();
+      return wrapPinnedView(innerView);
+    };
+  }
+
+  // 写前复核钩子：默认 pin 陈旧时由内层显式 fetch 新鲜远端 pin；同样回到本栈逻辑明文域。
+  const preWriteVerifier = asPreWriteVerifier(inner);
+  if (preWriteVerifier !== undefined) {
+    (
+      stackProvider as SyncProvider & DetailedListing & Partial<PreWriteVerifier>
+    ).openWritePreVerify = async (): Promise<PostWriteVerifyView> => {
+      const innerView = await preWriteVerifier.openWritePreVerify();
+      return wrapPinnedView(innerView);
+    };
+  }
 
   const batch = asBatchWritable(inner);
   return {

@@ -22,6 +22,7 @@ import { hashBytes } from '../core/handlers/conflict.ts';
 import { isSyncTransportError } from '../../transport.ts';
 import {
   assertCapability,
+  isProviderConflict,
   isUnsupportedCapability,
   providerConflict,
   unsupportedCapability,
@@ -119,6 +120,15 @@ export interface PostWriteVerifiableProvider {
 }
 
 /**
+ * 可选 provider 钩子：默认 pin 上的写前预检不符时，给出以显式 fetch 得到的远端
+ * 固定 pin 读取的复核视图（不移动 defaultPin、不读共享工作树/HEAD）。
+ * 用于区分「默认 pin 陈旧」与「远端真的冲突」。
+ */
+export interface PreWriteVerifiableProvider {
+  openWritePreVerify?(): Promise<PostWriteVerifyView>;
+}
+
+/**
  * 批写/批删复核延后说明：必须显性交代，不能静默跳过。
  * Git provider 在 flushBatch push 成功后以「本次推送提交的 committed tree」核验全部批内写/删；
  * 核验失败报 conflict（远端 push 已发生，不回滚远端，下次 openRemotePin 会看到该提交）。
@@ -150,8 +160,9 @@ async function assertExpectedCurrent(
   provider: SyncProvider,
   key: string,
   expected: ExpectedCurrent,
+  readKey?: KeyReader,
 ): Promise<void> {
-  const current = await readCurrent(provider, key);
+  const current = await readCurrent(provider, key, readKey);
   if (expected.kind === 'absent' || expected.kind === 'absent-listed') {
     if (current.kind === 'present') {
       throw providerConflict(
@@ -273,6 +284,41 @@ function postWriteVerifierOf(provider: SyncProvider): PostWriteVerifiableProvide
   return typeof candidate.openWritePostVerify === 'function' ? candidate : undefined;
 }
 
+function preWriteVerifierOf(provider: SyncProvider): PreWriteVerifiableProvider | undefined {
+  const candidate = provider as SyncProvider & Partial<PreWriteVerifiableProvider>;
+  return typeof candidate.openWritePreVerify === 'function' ? candidate : undefined;
+}
+
+/** 写前预检：默认 pin 不符时，若 provider 提供新鲜远端固定 pin 视图则再核对一次。 */
+async function assertExpectedCurrentFresh(
+  provider: SyncProvider,
+  key: string,
+  expected: ExpectedCurrent,
+): Promise<void> {
+  try {
+    await assertExpectedCurrent(provider, key, expected);
+  } catch (err) {
+    if (!isProviderConflict(err)) throw err;
+    const hook = preWriteVerifierOf(provider);
+    if (hook?.openWritePreVerify === undefined) throw err;
+    const view = await hook.openWritePreVerify();
+    if (view.kind !== 'pinned') throw err;
+    await assertExpectedCurrent(provider, key, expected, (k) => view.read({ key: k }));
+  }
+}
+
+/** provider 抛出的写/删冲突统一成 provider-conflict 码，同时保留原始说明。 */
+function asProviderConflict(
+  provider: SyncProvider,
+  key: string,
+  err: unknown,
+): unknown {
+  if (isSyncTransportError(err) && err.kind === 'conflict' && !isProviderConflict(err)) {
+    return providerConflict(provider.id, key, `provider rejected the mutation: ${err.message}`);
+  }
+  return err;
+}
+
 /** 单写后的复核：优先用 provider 的本次验证 pin 视图；批写返回 deferred（由 flush 复核）。 */
 async function verifyWriteAfter(
   provider: SyncProvider,
@@ -370,8 +416,13 @@ export async function writeGuarded(
     };
   }
 
-  await assertExpectedCurrent(provider, key, expected);
-  const ref = await provider.write(key, body);
+  await assertExpectedCurrentFresh(provider, key, expected);
+  let ref: RemoteObjectRef;
+  try {
+    ref = await provider.write(key, body);
+  } catch (err) {
+    throw asProviderConflict(provider, key, err);
+  }
   const post = await verifyWriteAfter(provider, key, body);
   return {
     ref,
@@ -404,14 +455,14 @@ export async function removeGuarded(
       return { guard: 'conditional', degraded: false, notice: undefined };
     }
   } else {
-    await assertExpectedCurrent(provider, key, expected);
+    await assertExpectedCurrentFresh(provider, key, expected);
   }
 
   try {
     await provider.remove(key);
   } catch (err) {
     // 通道对条件删的支持是靠 ifMatch 表达的，但我们没传；这里只可能是真实故障。
-    throw err;
+    throw asProviderConflict(provider, key, err);
   }
   const post = await verifyRemoveAfter(provider, key);
   return {

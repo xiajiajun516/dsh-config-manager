@@ -251,3 +251,71 @@ test('BUG-14：非法 chunkSizeBytes 直接拒绝（不静默退化成分块关�
     (err: unknown) => err instanceof SyncTransportError && err.code === 'chunk-size-invalid',
   );
 });
+
+test('ADR-010：无钩子 provider 经 stack 不暴露写后验证；有钩子时 deferred 透传、pinned 视图回到逻辑明文域', async () => {
+  const noHook = composeProviderStack(memoryProvider(), { chunking: true });
+  assert.equal(
+    (noHook.provider as unknown as { openWritePostVerify?: unknown }).openWritePostVerify,
+    undefined,
+    '内层不支持钩子时 stack 不得伪造该能力',
+  );
+
+  type HookView =
+    | { readonly kind: 'pinned'; readonly read: (ref: RemoteObjectRef) => Promise<Uint8Array> }
+    | { readonly kind: 'deferred'; readonly detail: string };
+  let mode: 'deferred' | 'pinned' = 'deferred';
+  let hookCalls = 0;
+  const inner = Object.assign(memoryProvider('mem:hook'), {
+    async openWritePostVerify(): Promise<HookView> {
+      hookCalls += 1;
+      if (mode === 'deferred') return { kind: 'deferred', detail: 'staged-in-batch' };
+      return {
+        kind: 'pinned',
+        read: async (ref: RemoteObjectRef): Promise<Uint8Array> => await inner.read(ref),
+      };
+    },
+    async openWritePreVerify(): Promise<HookView> {
+      return {
+        kind: 'pinned',
+        read: async (ref: RemoteObjectRef): Promise<Uint8Array> => await inner.read(ref),
+      };
+    },
+  });
+  const cipher = createPasswordSnapshotCipher('stack-hook', 'webdav:default');
+  const stack = composeProviderStack(inner, {
+    encryption: { cipher, keyId: CHANNEL_PASSWORD_KEY_ID },
+    chunking: { chunkSizeBytes: 64 },
+  });
+  const verifier = stack.provider as unknown as { openWritePostVerify?: () => Promise<HookView> };
+  assert.equal(typeof verifier.openWritePostVerify, 'function');
+
+  const deferred = await verifier.openWritePostVerify!();
+  assert.deepEqual(deferred, { kind: 'deferred', detail: 'staged-in-batch' }, '批写 deferred 必须原样透传');
+  assert.equal(hookCalls, 1);
+
+  const body = PAYLOAD(300, 9);
+  await stack.provider.write('config/big.bin', body);
+  mode = 'pinned';
+  const view = await verifier.openWritePostVerify!();
+  assert.equal(view.kind, 'pinned');
+  if (view.kind === 'pinned') {
+    assert.deepEqual(
+      await view.read({ key: 'config/big.bin' }),
+      body,
+      'pinned 视图必须以同一加密/分块参数回到逻辑明文域，而非原始密文/指针字节',
+    );
+  }
+  assert.equal(hookCalls, 2);
+
+  const pre = await (
+    stack.provider as unknown as { openWritePreVerify?: () => Promise<HookView> }
+  ).openWritePreVerify?.();
+  assert.equal(pre?.kind, 'pinned', 'stack 必须转发写前复核钩子');
+  if (pre?.kind === 'pinned') {
+    assert.deepEqual(
+      await pre.read({ key: 'config/big.bin' }),
+      body,
+      '写前 pinned 视图同样回到逻辑明文域',
+    );
+  }
+});

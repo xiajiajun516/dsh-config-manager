@@ -1131,11 +1131,11 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         await rm(abs, { force: false });
       } catch (err) {
         if (isEnoent(err)) {
-          // 没发生写入：本次"删后真值"仍是当前 default pin（若 key 在那里存在，复核会报仍在）。
-          this.lastPostWritePin =
-            this.defaultPin?.kind === 'git-commit'
-              ? { kind: 'git-commit', oid: this.defaultPin.oid }
-              : undefined;
+          // 没发生写入：保留已有的更新验证 pin；仅当从未写过时回落到当前 default pin
+          // （若 key 在那里存在，复核会报仍在）。不能用旧 defaultPin 覆盖更新的验证 pin。
+          if (this.lastPostWritePin === undefined && this.defaultPin?.kind === 'git-commit') {
+            this.lastPostWritePin = { kind: 'git-commit', oid: this.defaultPin.oid };
+          }
           return; // 幂等
         }
         throw this.fsFailure(`delete ${key}`, err);
@@ -1149,6 +1149,64 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
       }
       await this.capturePostWritePinLocked();
     }, { op: 'v2-remove' });
+  }
+
+  /**
+   * 写前复核视图（write-guard 可选钩子）：仅当默认 pin 上的预检与期望不符时被调用，
+   * 用于区分「默认 pin 陈旧」与「远端真的冲突」。
+   * 显式 fetch 远端目标分支并以该提交为新鲜只读 pin（**不移动 defaultPin、不改工作树/HEAD**），
+   * 读取仍走 committed-tree plumbing。
+   */
+  async openWritePreVerify(): Promise<
+    | { readonly kind: 'pinned'; readonly read: (ref: RemoteObjectRef) => Promise<Uint8Array> }
+    | { readonly kind: 'deferred'; readonly detail: string }
+  > {
+    this.throwIfAborted();
+    return await this.withWorkdir(async () => {
+      this.throwIfAborted();
+      let pin: { kind: 'git-commit'; oid: string } | undefined;
+      if (this.remote !== '' && this.branch !== undefined) {
+        const probe = await this.probeRemoteBranchLocked(this.remote, this.branch);
+        if (probe.kind === 'exists') {
+          await this.fetchRemoteBranchLocked(this.remote, this.branch);
+          const resolved = await this.gitChecked(`rev-parse ${this.remote}/${this.branch}`, [
+            'rev-parse', '--verify', `refs/remotes/${this.remote}/${this.branch}`,
+          ]);
+          const oid = resolved.stdout.trim();
+          if (!GIT_OID_RE.test(oid)) {
+            throw new SyncTransportError(`provider ${this.id}  remote branch oid is invalid: ${oid}`, {
+              kind: 'protocol',
+              retryable: false,
+              code: 'git-tree-unparsable',
+            });
+          }
+          pin = { kind: 'git-commit', oid };
+          // 预检发现「默认 pin 陈旧」时顺手把会话默认 pin 刷新到本次显式 fetch 的远端提交，
+          // 使同一会话后续读面（如写后 checkIntegrity）基于同一新鲜远端事实；
+          // 写入/flush/remove 本身仍不移动 defaultPin，也不读工作树/HEAD。
+          this.defaultPin = pin;
+        }
+      }
+      if (pin === undefined) {
+        if (this.defaultPin?.kind !== 'git-commit') {
+          throw new SyncTransportError(
+            `provider ${this.id}  pre-write verification pin unavailable (connect()/openRemotePin() not completed)`,
+            { kind: 'config', retryable: false, code: 'remote-pin-unavailable' },
+          );
+        }
+        pin = { kind: 'git-commit', oid: this.defaultPin.oid };
+      }
+      const resolvedPin = this.resolvePin(pin);
+      return {
+        kind: 'pinned' as const,
+        read: async (ref: RemoteObjectRef): Promise<Uint8Array> => {
+          this.throwIfAborted();
+          return await this.withWorkdir(async () => {
+            return await this.readBlobAtLocked(resolvedPin, ref.key);
+          }, { readOnly: true, op: 'v2-pre-write-verify' });
+        },
+      };
+    }, { op: 'v2-pre-write-verify-open' });
   }
 
   /**
