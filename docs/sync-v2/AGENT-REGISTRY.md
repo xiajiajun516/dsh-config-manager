@@ -23,7 +23,7 @@
 | `Sync-T1Git` | T1 Git 真值 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t1-git-pin` | `sync-v2-t1-git-pin` | `sync-v2/t1-git-pin` | T1（#W75）已交付 `e19dfaf6`（7 个白名单文件；S-03/S-08/S-10），状态 READY_FOR_REVIEW；现由架构评审 #W85（裁决 B-09 executor 回归与空树 missing 口径）和 QA #W86 独立审核；后续按裁决修正或合入 | T0（`1d2def86`） | `READY_FOR_REVIEW` | 交付报告已回复总控；待审核结论归档 |
 | `Sync-T2索引` | T2 本地索引 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t2-local-index` | `sync-v2-t2-local-index` | `sync-v2/t2-local-index` | T2（#W76）已交付 `5247b0d8`（19 个白名单文件，S-02/S-28/H1）；交付状态 NEEDS_ARCHITECTURE_REVIEW：白名单外 `scan-scope.test.ts` 旧播种断言失败（B-08）；待架构评审 #W83 裁决与 QA #W84 复核；后续按裁决追加最小修正 | T0（`1d2def86`） | `BLOCKED` | 交付报告已回复总控；待审核结论归档 |
 | `Sync-T8GitHub` | T8 GitHub REST | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t8-github-rest` | `sync-v2-t8-github-rest` | `sync-v2/t8-github-rest` | T8（#W77）已交付 `6c1572d2`，审核通过：架构 #W79 PASS、QA #W80 QA_PASS_WITH_NOTES；待按固定顺序 T1→T2→T8→T9 合并（备注见 tracker B-07） | T0（`1d2def86`） | `READY_FOR_REVIEW` | 审核结论已归档 tracker §6；待总控合并后回填 |
-| `Sync-T9加固` | T9 Provider 加固 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t9-provider-hardening` | `sync-v2-t9-provider-hardening` | `sync-v2/t9-provider-hardening` | T9（#W78）已交付 `192fed76`，状态 `READY_FOR_REVIEW`；现排队等待架构评审 #W81 / QA #W82 独立审核；后续按裁决修正或合入 | T0（`1d2def86`） | `READY_FOR_REVIEW` | 交付报告已回复总控；待审核结论归档 |
+| `Sync-T9加固` | T9 Provider 加固 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t9-provider-hardening` | `sync-v2-t9-provider-hardening` | `sync-v2/t9-provider-hardening` | T9（#W78）已交付 `192fed76`，审核通过：架构 #W81 PASS、QA #W82 QA_PASS_WITH_NOTES；待按固定顺序 T1→T2→T8→T9 合并（备注见 tracker B-10、ADR-007） | T0（`1d2def86`） | `READY_FOR_REVIEW` | 审核结论已归档 tracker §6；待总控合并后回填 |
 
 ### 2.1 已创建成员的文件边界与权限
 
