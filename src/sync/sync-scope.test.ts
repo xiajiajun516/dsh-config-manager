@@ -5,7 +5,7 @@
  *  1. 默认档案（web）路径与槽位名**逐字不变** —— 这是「老用户零迁移」的全部依据；
  *  2. 其它档案的目录与槽位后缀互相一致（同一份档案名只有一个作用域）；
  *  3. 非法档案名回落默认档案 —— 绝不拼出 \`..\` 之类的越界目录段；
- *  4. 采纳（adopt）只搬「怎么同步」的配置，且幂等（目录一存在就跳过）。
+ *  4. 采纳（adopt）只搬「怎么同步」的配置，且幂等（完成标记为准；apply 先建的空目录仍算首次）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,6 +17,7 @@ import { CLOUD_SECRET_REFS, CLOUD_SYNC_PROVIDERS, SYNC_CHANNELS } from '../utils
 import {
   SYNC_CREDENTIAL_REF,
   SYNC_DEFAULT_PROFILE,
+  SYNC_SCOPE_ADOPT_MARKER,
   SYNC_SCOPE_ADOPT_FILES,
   SYNC_WEBDAV_CREDENTIAL_REF,
   adoptLegacySyncScope,
@@ -148,6 +149,50 @@ test('采纳历史根：历史根不存在时建目录但不搬文件（不因�
     // 白名单常量与实现同源：每个名字都应被尝试（此处只校验表本身非空且全是 basename）
     assert.ok(SYNC_SCOPE_ADOPT_FILES.length > 0)
     for (const name of SYNC_SCOPE_ADOPT_FILES) assert.ok(!name.includes('/'))
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('采纳历史根：apply 先建好的空作用域目录仍会继承配置（空目录 ≠ 已采纳）', async () => {
+  const dataDir = await tempDataDir()
+  try {
+    const scope = syncScopeFor(dataDir, 'desktop')
+    await mkdir(scope.rootDir, { recursive: true })
+    await writeFile(join(scope.rootDir, 'sync-config.json'), '{"transport":"git"}', 'utf8')
+    // 模拟生产 apply()：启动时先 mkdirSync(syncDir) 建出空目录，随后才走采纳
+    await mkdir(scope.dir, { recursive: true })
+
+    const copied = await adoptLegacySyncScope(scope)
+    assert.deepEqual(copied, ['sync-config.json'])
+    assert.equal(await readFile(join(scope.dir, 'sync-config.json'), 'utf8'), '{"transport":"git"}')
+    assert.equal(existsSync(join(scope.dir, SYNC_SCOPE_ADOPT_MARKER)), true)
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('采纳历史根：已有内容的目录不复制、不覆盖，并补上完成标记', async () => {
+  const dataDir = await tempDataDir()
+  try {
+    const scope = syncScopeFor(dataDir, 'desktop')
+    await mkdir(scope.rootDir, { recursive: true })
+    await writeFile(join(scope.rootDir, 'sync-config.json'), '{"transport":"git"}', 'utf8')
+    await writeFile(join(scope.rootDir, 'sync-selection.json'), '{"git":["settings"]}', 'utf8')
+    // 旧版本 / 用户自建的作用域目录：没有标记但有内容
+    await mkdir(scope.dir, { recursive: true })
+    await writeFile(join(scope.dir, 'sync-config.json'), '{"transport":"webdav"}', 'utf8')
+
+    const copied = await adoptLegacySyncScope(scope)
+    assert.deepEqual(copied, [])
+    assert.equal(await readFile(join(scope.dir, 'sync-config.json'), 'utf8'), '{"transport":"webdav"}')
+    assert.equal(existsSync(join(scope.dir, 'sync-selection.json')), false)
+    assert.equal(existsSync(join(scope.dir, SYNC_SCOPE_ADOPT_MARKER)), true)
+
+    // 再次调用：标记命中，来源变化也不再搬
+    await writeFile(join(scope.rootDir, 'sync-config.json'), '{"transport":"s3"}', 'utf8')
+    assert.deepEqual(await adoptLegacySyncScope(scope), [])
+    assert.equal(await readFile(join(scope.dir, 'sync-config.json'), 'utf8'), '{"transport":"webdav"}')
   } finally {
     await rm(dataDir, { recursive: true, force: true })
   }

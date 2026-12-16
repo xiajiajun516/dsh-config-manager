@@ -2170,7 +2170,7 @@ export function apply(ctx: Context, config?: Config): void {
 
   const host = new ConfigManagerHostContext(ctx, homeDir, profileResolution.name)
   // 非默认档案首次启动继承历史同步根（配置 + 凭据值，best-effort；见 src/sync/sync-scope-boot.ts）
-  bootSyncScope(syncScope, ctx.credentials, (line) => host.log.warn(line))
+  void bootSyncScope(syncScope, ctx.credentials, (line) => host.log.warn(line))
   // SYNC-SCOPE-01：档案名兜底必须留痕（不抛错、不阻断启动；判定与文案在 sync-scope-status.ts）。
   const fallbackWarning = profileFallbackWarning(profileResolution, syncScope.dir)
   if (fallbackWarning !== null) host.log.warn(fallbackWarning)

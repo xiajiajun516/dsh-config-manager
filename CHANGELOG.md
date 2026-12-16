@@ -37,6 +37,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **`dsh.dataDirs` 协议英文版**：插件数据目录声明协议重新提供英文规范，方便国际插件作者阅读和接入。
   **English `dsh.dataDirs` specification**: The plugin data-directory declaration protocol is again available as an English specification for international plugin authors to read and adopt.
 
+### 🐛 修复 · Fixed
+
+- **非默认档案升级后继承历史同步配置与凭据**：桌面端等非默认档案首次启动时会正确带入原本共用历史根的同步设置与已保存凭据，且不覆盖该档案已有的配置或用户自己填过的凭据。
+  **Legacy sync settings and saved credentials now carry over to non-default profiles**: desktop and other non-default profiles inherit the historical sync configuration and saved credentials on first launch, without overwriting profile-specific settings or credentials the user already entered.
+
 ## [0.16.0] - 2026-12-15
 
 > **同步更稳更快，共享 Agents 目录可按需同步**：新增默认关闭的共享 Agents 目录分区；同步推送连点、升级迁移与冲突裁决的误报和失败得到修复，同步概览与推送拉取更快，页面底色与 DS Bot 设置页适配更统一。
