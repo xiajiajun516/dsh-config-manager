@@ -10,6 +10,8 @@
 // 输出：docs/audits/agent-context-inventory.generated.md（含字节、估算 token、入边引用数）
 // 用法：node scripts/audit-agent-context.mjs [--check]
 //   --check：只比对生成结果与磁盘文件是否一致（CI 用），不一致 exit 1。
+// 字节/行/节/列表项按 LF 归一化后计量：Windows 工作区里的 CRLF 与 Linux 干净检出的 LF
+// 必须产出同一份清单，否则同一提交在本地与 CI 上会一绿一红。
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,7 +62,7 @@ export function collectRefs(text) {
 
 export function buildInventory(root = ROOT) {
   const agentsPath = join(root, 'AGENTS.md');
-  const agentsText = existsSync(agentsPath) ? readFileSync(agentsPath, 'utf8') : '';
+  const agentsText = existsSync(agentsPath) ? readFileSync(agentsPath, 'utf8').replace(/\r\n/g, '\n') : '';
   const agentsRefs = collectRefs(agentsText);
   // 路由表第 2 列（必读硬规则）才是「一开工就被要求读」；第 3 列只是「需要时看」。
   // 两者都要分开算，否则「强制读取」的预算会被参考材料虚高十倍。
@@ -91,8 +93,8 @@ export function buildInventory(root = ROOT) {
   const rows = [];
   for (const abs of [...new Set(files)].sort()) {
     const rel = posix.join(...abs.slice(root.length + 1).split(/[\\/]/));
-    const text = readFileSync(abs, 'utf8');
-    const bytes = statSync(abs).size;
+    const text = readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
+    const bytes = Buffer.byteLength(text, 'utf8');
     const kind = INJECTED.some((i) => i.path === rel)
       ? rel === 'AGENTS.md'
         ? 'injected'
