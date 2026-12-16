@@ -178,6 +178,23 @@ function makeCorruptObjectsRootCommit(bare: string, branch: string): string {
   return commit;
 }
 
+function makeEmptyObjectsRootCommit(bare: string, branch: string): string {
+  // objectsRoot 存在但是空树：固定 pin 视图必须报 missing，不得返回 ok([]) 假阴性。
+  const inner = gitInput(['--git-dir', bare, 'mktree', '-z'], tmpdir(), Buffer.alloc(0));
+  const outer = gitInput(
+    ['--git-dir', bare, 'mktree', '-z'],
+    tmpdir(),
+    Buffer.concat([Buffer.from(`040000 tree ${inner}\tobjects\0`, 'ascii')]),
+  );
+  const commit = gitInput(
+    ['--git-dir', bare, 'commit-tree', outer, '-m', 'empty objects tree'],
+    tmpdir(),
+    Buffer.alloc(0),
+  );
+  gitStdout(['--git-dir', bare, 'update-ref', `refs/heads/${branch}`, commit], tmpdir());
+  return commit;
+}
+
 async function viewHookOf(
   provider: object,
 ): Promise<RemoteCommitTreeViewProvider> {
@@ -489,6 +506,32 @@ test('B-12(a) 空树 / 对象根 missing：三态 missing + list 抛 object-list
   } finally {
     resetWorkdirLockChainsForTest();
     await rm(second.root, { recursive: true, force: true });
+  }
+
+  // 3) objectsRoot 指向空树（root 存在但没有任何对象）：同样报 missing，不得返回 ok([])
+  const third = await makeEnv('dsh-b12-empty-objects-tree-');
+  try {
+    const emptyObjectsCommit = makeEmptyObjectsRootCommit(third.bare, GIT_V2_DEFAULT_BRANCH);
+    const provider = gitProvider(third.workdir, third.bare);
+    await provider.connect();
+    assert.equal(pinOidOf(provider.defaultReadPin), emptyObjectsCommit);
+    const view = await provider.openRemoteCommitTreeView();
+    assert.equal((await view.listDetailed()).kind, 'missing', '根级空树不得返回 ok([])');
+    await assert.rejects(
+      () => view.list(),
+      (err: unknown) => isSyncTransportError(err) && err.code === 'object-list-missing',
+    );
+    const stack = composeProviderStack(provider, { chunking: true });
+    const hook = await viewHookOf(stack.provider);
+    const stackView = await hook.openRemoteCommitTreeView!();
+    assert.equal((await stackView.listDetailed()).kind, 'missing');
+    await assert.rejects(
+      () => stackView.list(),
+      (err: unknown) => isSyncTransportError(err) && err.code === 'object-list-missing',
+    );
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(third.root, { recursive: true, force: true });
   }
 });
 

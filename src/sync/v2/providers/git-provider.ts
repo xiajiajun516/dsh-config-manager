@@ -45,7 +45,7 @@ import { credentialHeaderEnv } from '../../git/credential-auth.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../../utils/workdir-lock.ts';
 import { listCorrupt, listOk } from './listing.ts';
 import type { DetailedListing, ObjectListOutcome } from './listing.ts';
-import { providerConflict } from './errors.ts';
+import { objectListCorrupt, objectListMissing, providerConflict } from './errors.ts';
 import {
   GIT_WORKDIR_CORRUPT_CODE,
   isManagedV2Workdir,
@@ -1281,16 +1281,33 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         );
       }
       const viewPin = { kind: 'git-commit' as const, oid: resolved.oid };
-      return {
+      const view: RemoteCommitTreeView = {
         kind: 'pinned' as const,
         pin: viewPin,
-        listDetailed: async (prefix = '') => await this.listDetailed(prefix, viewPin),
-        list: async (prefix = '') => await this.list(prefix, viewPin),
+        listDetailed: async (prefix = '') => {
+          const outcome = await this.listDetailed(prefix, viewPin);
+          // 根级空树（objectsRoot 存在但没有任何逻辑对象）按 missing 呈现，不返回 ok([]) 假阴性。
+          if (
+            outcome.kind === 'ok'
+            && outcome.objects.length === 0
+            && normalizeListPrefix(prefix) === ''
+          ) {
+            return { kind: 'missing' as const };
+          }
+          return outcome;
+        },
+        list: async (prefix = '') => {
+          const outcome = await view.listDetailed(prefix);
+          if (outcome.kind === 'ok') return outcome.objects;
+          if (outcome.kind === 'missing') throw objectListMissing(this.id, prefix);
+          throw objectListCorrupt(this.id, prefix, `${outcome.reason}: ${outcome.detail}`);
+        },
         read: async (ref: RemoteObjectRef | string): Promise<Uint8Array> => {
           const target: RemoteObjectRef = typeof ref === 'string' ? { key: ref } : ref;
           return await this.read(target, viewPin);
         },
       };
+      return view;
     }, { readOnly: true, op: 'v2-remote-commit-tree-view-open' });
   }
 
