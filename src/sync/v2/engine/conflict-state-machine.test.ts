@@ -763,3 +763,250 @@ test('POST /conflict：resolve 响应保留兼容字段并新增 state/conflictI
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+/* ------------------------------------------------ ADR-014 共享根分区归属 */
+
+function ownedManifest(path: string, bytes: Uint8Array, owner: SectionId): ManifestV2 {
+  const base = manifestOf({ [path]: bytes })
+  const entry = { ...base.objects[path]!, sectionId: owner }
+  return { ...base, objects: { [path]: entry } }
+}
+
+interface SharedRootLocal {
+  readonly source: LocalSectionSource
+  readonly files: Map<SectionId, Map<string, Uint8Array>>
+  readonly writeCalls: Map<string, number>
+  readonly removeCalls: Map<string, number>
+}
+
+function makeSharedRootLocal(
+  initial: Partial<Record<SectionId, Record<string, Uint8Array>>>,
+): SharedRootLocal {
+  const files = new Map<SectionId, Map<string, Uint8Array>>()
+  for (const [section, entries] of Object.entries(initial)) {
+    if (entries === undefined) continue
+    const map = new Map<string, Uint8Array>()
+    for (const [path, bytes] of Object.entries(entries)) map.set(path, bytes)
+    files.set(section as SectionId, map)
+  }
+  const writeCalls = new Map<string, number>()
+  const removeCalls = new Map<string, number>()
+  const mapOf = (section: SectionId): Map<string, Uint8Array> => {
+    let map = files.get(section)
+    if (map === undefined) {
+      map = new Map()
+      files.set(section, map)
+    }
+    return map
+  }
+  const source: LocalSectionSource = {
+    async scan(section) {
+      const map = mapOf(section)
+      const objects: Record<string, ObjectEntry> = {}
+      for (const [path, bytes] of map) {
+        objects[path] = { path, hash: hashBytes(bytes), size: bytes.byteLength, kind: 'file' }
+      }
+      const manifest: ManifestV2 = {
+        ...manifestOf({}),
+        objects,
+        groupId: 'local',
+        providerId: 'local',
+        deviceId: 'device-local',
+      }
+      return {
+        manifest,
+        async read(path) {
+          const bytes = map.get(path)
+          if (bytes === undefined) throw new Error(`missing local object: ${path}`)
+          return bytes
+        },
+      }
+    },
+    async writeObject(section, path, body, expectedHash) {
+      writeCalls.set(`${section}:${path}`, (writeCalls.get(`${section}:${path}`) ?? 0) + 1)
+      const map = mapOf(section)
+      const current = map.get(path)
+      const actual = current === undefined ? null : hashBytes(current)
+      if (actual !== expectedHash) {
+        throw new SyncTransportError(`local object changed before write: ${path}`, {
+          kind: 'conflict',
+          retryable: false,
+          code: 'provider-conflict',
+        })
+      }
+      map.set(path, body)
+    },
+    async removeObject(section, path, expectedHash) {
+      removeCalls.set(`${section}:${path}`, (removeCalls.get(`${section}:${path}`) ?? 0) + 1)
+      const map = mapOf(section)
+      const current = map.get(path)
+      if (current === undefined) return
+      if (hashBytes(current) !== expectedHash) {
+        throw new SyncTransportError(`local object changed before delete: ${path}`, {
+          kind: 'conflict',
+          retryable: false,
+          code: 'provider-conflict',
+        })
+      }
+      map.delete(path)
+    },
+  }
+  return { source, files, writeCalls, removeCalls }
+}
+
+test('ADR-014 共享根归属：非属主 root Section 不消费/不清理/不 supersede；属主收敛最终事实', async () => {
+  const pairs = [
+    { owner: 'pluginAssets' as const, nonOwner: 'pluginData' as const },
+    { owner: 'extras' as const, nonOwner: 'pluginFiles' as const },
+  ]
+  for (const pair of pairs) {
+    for (const mode of ['open', 'keep-local', 'use-remote', 'delete'] as const) {
+      const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-shared-owner-'))
+      try {
+        const sharedPath = 'notes/shared.txt'
+        const Lbytes = enc('local-L')
+        const Rbytes = enc('remote-R')
+        const ancestorBytes = enc('base')
+        const remote = makeSharedRemote()
+        remote.store.set(sharedPath, Rbytes)
+        remote.store.set('manifest.json', writeManifestV2(ownedManifest(sharedPath, Rbytes, pair.owner)))
+        const local = makeSharedRootLocal({ [pair.owner]: { [sharedPath]: Lbytes } })
+        await createBaselineStore({ syncDir: dir }).write(
+          'default',
+          ownedManifest(sharedPath, ancestorBytes, pair.owner),
+        )
+        let remoteWriteKeys: string[] = []
+        let remoteRemoveKeys: string[] = []
+        const runtime = await makeRuntime(
+          {
+            syncDir: dir,
+            source: local.source,
+            store: new Map(),
+            writeCalls: local.writeCalls,
+            removeCalls: local.removeCalls,
+          },
+          remote,
+          {
+            beforeWrite: (key) => {
+              remoteWriteKeys.push(key)
+            },
+            beforeRemove: (key) => {
+              remoteRemoveKeys.push(key)
+            },
+          },
+        )
+
+        // Round 1：属主任务检测到冲突，上报必须带 item.sectionId
+        await runtime.enqueue({ sections: [pair.owner], direction: 'bidirectional' })
+        const round1 = await runtime.runOnce()
+        assert.notEqual(round1.succeeded, 1, `${pair.owner}/${mode}: 冲突轮不得成功`)
+        const conflictStore = createSyncV2ConflictStore({ syncDir: dir })
+        const opened = await conflictStore.get(sharedPath)
+        assert.equal(opened?.state, 'open')
+        assert.equal(opened?.sectionId, pair.owner, 'record/onConflict 必须持久化属主 sectionId')
+        assert.equal(opened?.local?.hash, hashBytes(Lbytes))
+        assert.equal(opened?.remote?.hash, hashBytes(Rbytes))
+        if (mode !== 'open') {
+          const pending = await conflictStore.setPending(
+            sharedPath,
+            {
+              choice: mode,
+              planId: opened!.conflictId,
+              conflictId: opened!.conflictId,
+              recordedTriple: {
+                reason: opened!.reason,
+                ancestor: opened!.ancestor,
+                local: opened!.local,
+                remote: opened!.remote,
+              },
+              requestedAt: '2026-12-13T00:01:00.000Z',
+            },
+            { planId: opened!.conflictId },
+          )
+          assert.equal(pending.kind, 'ok')
+        }
+        const conflictBefore = await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8')
+        const manifestBefore = remote.store.get('manifest.json')!
+        const remoteObjectBefore = remote.store.get(sharedPath)!
+        remoteWriteKeys = []
+        remoteRemoveKeys = []
+
+        // 1) 非属主单独执行（pull，避免普通 manifest 收尾干扰）：零写删、零记录变化
+        await runtime.enqueue({ sections: [pair.nonOwner], direction: 'pull' })
+        await runtime.runOnce()
+        assert.equal(local.writeCalls.size, 0, `${pair.nonOwner}/${mode}: 非属主不得写本机`)
+        assert.equal(local.removeCalls.size, 0, `${pair.nonOwner}/${mode}: 非属主不得删本机`)
+        assert.deepEqual(remoteWriteKeys, [], `${pair.nonOwner}/${mode}: 非属主不得调用 provider.write`)
+        assert.deepEqual(remoteRemoveKeys, [], `${pair.nonOwner}/${mode}: 非属主不得调用 provider.remove`)
+        assert.equal(local.files.get(pair.nonOwner)?.size ?? 0, 0, '非属主本机文件集合不得变化')
+        assert.equal(await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8'), conflictBefore, '非属主不得清记录/supersede/改写')
+        assert.equal(remote.store.get(sharedPath)?.byteLength, remoteObjectBefore.byteLength)
+        assert.equal(hashBytes(remote.store.get(sharedPath)!), hashBytes(remoteObjectBefore))
+        assert.equal(hashBytes(remote.store.get('manifest.json')!), hashBytes(manifestBefore))
+        const afterNonOwner = await conflictStore.get(sharedPath)
+        assert.equal(afterNonOwner?.sectionId, pair.owner)
+        if (mode === 'open') {
+          assert.equal(afterNonOwner?.state, 'open')
+          assert.equal(afterNonOwner?.superseded, undefined)
+        } else {
+          assert.equal(afterNonOwner?.state, 'resolved-pending')
+          assert.equal(afterNonOwner?.intent?.choice, mode)
+          assert.equal(afterNonOwner?.superseded, undefined, '非属主不得把 pending 记为 superseded')
+        }
+
+        // 2) 同轮多 root Section：非属主 + 属主一起跑；属主正常消费并达成最终事实
+        remoteWriteKeys = []
+        remoteRemoveKeys = []
+        await runtime.enqueue({ sections: [pair.nonOwner, pair.owner], direction: 'pull' })
+        const round2 = await runtime.runOnce({ maxTasks: 2 })
+        const L = hashBytes(Lbytes)
+        const R = hashBytes(Rbytes)
+        if (mode === 'open') {
+          assert.notEqual(round2.failed, 0, 'owner 仍应报冲突（open 未被误清）')
+          const still = await conflictStore.get(sharedPath)
+          assert.equal(still?.state, 'open')
+          assert.equal(still?.sectionId, pair.owner)
+          assert.equal(still?.superseded, undefined)
+          assert.equal(hashBytes(local.files.get(pair.owner)!.get(sharedPath)!), L)
+          assert.equal(hashBytes(remote.store.get(sharedPath)!), R)
+          assert.equal(remoteWriteKeys.includes(sharedPath), false, 'open 冲突不得写远端对象')
+          assert.equal(remoteRemoveKeys.includes(sharedPath), false, 'open 冲突不得删远端对象')
+        } else {
+          assert.equal(round2.failed, 0, `${pair.owner}/${mode}: 属主应正常收敛`)
+          assert.equal(await conflictStore.get(sharedPath), null, `${pair.owner}/${mode}: 冲突记录应清除`)
+          const manifest = remoteManifestOf(remote)
+          const baseline = await createBaselineStore({ syncDir: dir }).read('default')
+          if (mode === 'keep-local') {
+            assert.equal(hashBytes(local.files.get(pair.owner)!.get(sharedPath)!), L)
+            assert.equal(hashBytes(remote.store.get(sharedPath)!), L)
+            assert.equal(manifest.objects[sharedPath]?.hash, L)
+            assert.equal(manifest.objects[sharedPath]?.sectionId, pair.owner)
+            assert.equal(baseline?.objects[sharedPath]?.hash, L)
+            assert.equal(baseline?.objects[sharedPath]?.sectionId, pair.owner)
+            assert.equal(remoteWriteKeys.filter((key) => key === sharedPath).length, 1)
+            assert.equal(remoteRemoveKeys.filter((key) => key === sharedPath).length, 0)
+          } else if (mode === 'use-remote') {
+            assert.equal(hashBytes(local.files.get(pair.owner)!.get(sharedPath)!), R)
+            assert.equal(hashBytes(remote.store.get(sharedPath)!), R)
+            assert.equal(manifest.objects[sharedPath]?.hash, R)
+            assert.equal(baseline?.objects[sharedPath]?.hash, R)
+            assert.equal(remoteWriteKeys.includes(sharedPath), false)
+            assert.equal(remoteRemoveKeys.includes(sharedPath), false)
+          } else {
+            assert.equal(local.files.get(pair.owner)!.has(sharedPath), false)
+            assert.equal(remote.store.has(sharedPath), false)
+            assert.equal(manifest.objects[sharedPath], undefined)
+            assert.ok(manifest.tombstones[sharedPath] !== undefined)
+            assert.equal(baseline?.objects[sharedPath], undefined)
+            assert.equal(remoteRemoveKeys.filter((key) => key === sharedPath).length, 1)
+            assert.equal(remoteWriteKeys.includes(sharedPath), false)
+          }
+          assert.equal(local.writeCalls.has(`${pair.nonOwner}:${sharedPath}`), false, '非属主本机写入必须为 0')
+          assert.equal(local.removeCalls.has(`${pair.nonOwner}:${sharedPath}`), false, '非属主本机删除必须为 0')
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+    }
+  }
+})

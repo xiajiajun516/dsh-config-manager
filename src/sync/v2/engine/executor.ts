@@ -26,10 +26,12 @@ export { applyJsonSectionPayload } from './apply/json-apply.ts';
 import type { ContentHash, DeviceId, ManifestV2, MergeConflictReason, ObjectEntry, ObjectPath, RemoteObjectRef, SyncProvider } from '../contracts.ts';
 import type {
   ConflictConvergenceEvidence,
+  ConflictOwnershipProof,
   ConflictSupersedeCause,
   StoredConflictRecord,
   StoredConflictRecordV2,
 } from '../state/conflict-store.ts';
+import { resolveConflictOwnership } from '../state/conflict-store.ts';
 import type { SectionDigest } from './landed-baseline.ts';
 import type { SectionExecution, SectionExecutionContext, SectionExecutor } from '../coordinator/sync-group.ts';
 import type { LandedObjectRecord, SectionPlanItem } from '../coordinator/types.ts';
@@ -202,7 +204,10 @@ export interface SectionExecutorOptions {
    */
   readonly onConflict?: (
     record: StoredConflictRecord,
-    meta?: { readonly supersedeCause?: ConflictSupersedeCause },
+    meta?: {
+      readonly supersedeCause?: ConflictSupersedeCause;
+      readonly ownership?: ConflictOwnershipProof;
+    },
   ) => Promise<void>;
   /**
    * 对象收敛收口回调（T3 / S-17）。
@@ -513,7 +518,10 @@ function serializeSectionCallbacks(options: SectionExecutorOptions): SectionExec
       : {
           onConflict: (
             record: StoredConflictRecord,
-            meta?: { readonly supersedeCause?: ConflictSupersedeCause },
+            meta?: {
+              readonly supersedeCause?: ConflictSupersedeCause;
+              readonly ownership?: ConflictOwnershipProof;
+            },
           ) => queue(() => onConflict(record, meta)),
         }),
   };
@@ -558,6 +566,15 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       for (const entry of Object.values(local.manifest.objects)) {
         localMap.set(entry.path, entry);
       }
+      /** ADR-014：显式归属证据（带 sectionId 的基线/对象条目）；缺省项不构成证据。 */
+      const sectionEvidenceFor = (path: ObjectPath): Array<SectionId | null | undefined> => {
+        const ids: Array<SectionId | null | undefined> = [];
+        const baselineEntry = baseline?.objects[path];
+        if (baselineEntry !== undefined) ids.push(sectionIdOfEntry(baselineEntry));
+        const localEntryForPath = localMap.get(path);
+        if (localEntryForPath !== undefined) ids.push(sectionIdOfEntry(localEntryForPath));
+        return ids;
+      };
 
       const pathSet = new Set<ObjectPath>(localMap.keys());
       // pull / bidirectional 纳入远端属于本分区的对象；push 也纳入基线中属于本分区且远端仍存在的对象以传播删除。
@@ -583,13 +600,26 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           pathSet.add(path);
         }
       }
-      // T3：durable intent 的路径与既有冲突记录必须进评估集 —— 即使本机/远端/基线里
-      // 都已不存在（S-17 双方都不存在时仍要收口清记录）。
+      // T3 + ADR-014：只有属主分区才能把冲突路径纳入评估集（消费/清理/重开/远端写删）。
+      // - 记录自带 sectionId：仅 `rec.sectionId === item.sectionId` 可消费；
+      // - 旧记录缺 sectionId：只在显式对象/清单 sectionId 或路径唯一归属可证明时消费；
+      //   共享根歧义路径（pluginData/pluginFiles/pluginAssets/extras）一律 fail-closed：
+      //   任何 root Section 都不得处理该路径，也不得清除/重开记录。
       const pendingByPath = new Map<ObjectPath, StoredConflictRecordV2>();
+      const conflictRecordsByPath = new Map<ObjectPath, StoredConflictRecordV2>();
       if (opts.local.conflictState !== undefined) {
         const conflictRecords = await opts.local.conflictState.list();
         for (const rec of conflictRecords) {
-          if (!pathBelongsToSection(rec.path, item.sectionId)) continue;
+          conflictRecordsByPath.set(rec.path, rec);
+          const ownership = resolveConflictOwnership({
+            record: rec,
+            actingSectionId: item.sectionId,
+            objectSectionIds: sectionEvidenceFor(rec.path),
+          });
+          if (!ownership.owned) {
+            pathSet.delete(rec.path);
+            continue;
+          }
           pathSet.add(rec.path);
           if (rec.state === 'resolved-pending' && rec.intent !== undefined) {
             pendingByPath.set(rec.path, rec);
@@ -665,6 +695,33 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         }
       };
 
+      /**
+       * ADR-014：收敛收口只对「属主分区」调用 onPathConverged。
+       * 若该路径存在冲突记录且本分区不是属主（含旧记录歧义），直接跳过 —— 不清记录、
+       * 不触发远端 manifest 收尾标记。
+       */
+      const converge = async (
+        path: ObjectPath,
+        evidence: Omit<ConflictConvergenceEvidence, 'sectionId' | 'ownership'>,
+      ): Promise<void> => {
+        const record = conflictRecordsByPath.get(path);
+        if (record !== undefined) {
+          const ownership = resolveConflictOwnership({
+            record,
+            actingSectionId: item.sectionId,
+            objectSectionIds: sectionEvidenceFor(path),
+          });
+          if (!ownership.owned) return;
+          await opts.onPathConverged?.(path, {
+            ...evidence,
+            sectionId: item.sectionId,
+            ownership: ownership.proof,
+          });
+          return;
+        }
+        await opts.onPathConverged?.(path, { ...evidence, sectionId: item.sectionId });
+      };
+
       const recordConflictAndThrow = async (
         path: ObjectPath,
         key: string,
@@ -676,15 +733,30 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           readonly remoteHash?: ContentHash;
         },
       ): Promise<never> => {
-        if (opts.onConflict !== undefined) {
-          await opts.onConflict({
-            path,
-            reason,
-            detectedAt: new Date().toISOString(),
-            ancestor: { hash: sides.ancestorHash ?? null, modifiedAt: null },
-            local: { hash: sides.localHash ?? null, modifiedAt: null },
-            remote: { hash: sides.remoteHash ?? null, modifiedAt: null },
+        const existingConflict = conflictRecordsByPath.get(path);
+        const existingOwnership = existingConflict === undefined
+          ? undefined
+          : resolveConflictOwnership({
+            record: existingConflict,
+            actingSectionId: item.sectionId,
+            objectSectionIds: sectionEvidenceFor(path),
           });
+        const mayWriteConflict = existingOwnership === undefined || existingOwnership.owned;
+        if (opts.onConflict !== undefined && mayWriteConflict) {
+          await opts.onConflict(
+            {
+              path,
+              reason,
+              detectedAt: new Date().toISOString(),
+              sectionId: item.sectionId,
+              ancestor: { hash: sides.ancestorHash ?? null, modifiedAt: null },
+              local: { hash: sides.localHash ?? null, modifiedAt: null },
+              remote: { hash: sides.remoteHash ?? null, modifiedAt: null },
+            },
+            existingOwnership !== undefined && existingOwnership.owned
+              ? { ownership: existingOwnership.proof }
+              : undefined,
+          );
         }
         throw providerConflict(provider.id, key, message);
       };
@@ -753,6 +825,11 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           remoteRefNow === undefined ? undefined : await resolveRemoteInfo(provider, remoteRefNow);
         const remoteHashNow = remoteInfoNow?.hash ?? null;
         const baselineHashNow = baseline?.objects[path]?.hash;
+        const applyOwnership = resolveConflictOwnership({
+          record,
+          actingSectionId: item.sectionId,
+          objectSectionIds: sectionEvidenceFor(path),
+        });
 
         const reopen = async (detail: string): Promise<never> => {
           if (opts.onConflict !== undefined) {
@@ -761,11 +838,15 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 path,
                 reason: record.reason,
                 detectedAt: new Date().toISOString(),
+                sectionId: item.sectionId,
                 ancestor: { hash: baselineHashNow ?? record.ancestor?.hash ?? null, modifiedAt: null },
                 local: { hash: localHashNow, modifiedAt: null },
                 remote: { hash: remoteHashNow, modifiedAt: null },
               },
-              { supersedeCause: 'state-changed' },
+              {
+                supersedeCause: 'state-changed',
+                ...(applyOwnership.owned ? { ownership: applyOwnership.proof } : {}),
+              },
             );
           }
           throw providerConflict(provider.id, pendingKey, `conflict-reopened: ${detail}`);
@@ -782,7 +863,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             return await reopen(`local object disappeared: ${path}`);
           }
           if (remoteHashNow === recordedLocal) {
-            await opts.onPathConverged?.(path, {
+            await converge(path, {
               localHash: recordedLocal,
               remoteHash: recordedLocal,
               reason: 'keep-local-converged',
@@ -802,7 +883,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               : writeExpectationFor(remoteRefNow, { hash: remoteHashNow });
           surfaceGuardNotice(await writeGuarded(provider, pendingKey, body, expected));
           await opts.onBaseBlob?.(recordedLocal, body);
-          await opts.onPathConverged?.(path, {
+          await converge(path, {
             localHash: recordedLocal,
             remoteHash: recordedLocal,
             reason: 'keep-local-applied',
@@ -827,7 +908,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             if (localEntryNow === undefined) {
               return await reopen(`local object disappeared: ${path}`);
             }
-            await opts.onPathConverged?.(path, {
+            await converge(path, {
               localHash: recordedRemote,
               remoteHash: recordedRemote,
               reason: 'use-remote-converged',
@@ -860,7 +941,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           const writePendingLocal = assertLocalWriter(opts.local);
           await writePendingLocal(item.sectionId, path, remoteBytes, localHashNow);
           await opts.onBaseBlob?.(afterHash, remoteBytes);
-          await opts.onPathConverged?.(path, {
+          await converge(path, {
             localHash: afterHash,
             remoteHash: afterHash,
             reason: 'use-remote-applied',
@@ -932,7 +1013,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         const finalLocalHash = localDeleted || localHashNow === null ? null : localHashNow;
         const finalRemoteHash = remoteDeleted || remoteHashNow === null ? null : remoteHashNow;
         if (localError === undefined && remoteError === undefined) {
-          await opts.onPathConverged?.(path, {
+          await converge(path, {
             localHash: null,
             remoteHash: null,
             reason: 'delete-converged',
@@ -980,7 +1061,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               // C4：两侧都不存在 = 双端一致地「没有」。落一条 both-null 记录，让
               // `advanceLocalBaseline` 走「落墓碑 + 从 objects 移除」，把僵尸条目清掉。
               // T3 / S-17：双方都不存在也是收敛分支，必须调用 onPathConverged 收口冲突记录。
-              await opts.onPathConverged?.(path, {
+              await converge(path, {
                 localHash: null,
                 remoteHash: null,
                 reason: 'both-absent',
@@ -1031,7 +1112,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                       encrypted: sectionEncrypted,
                     });
                     await removeLocal(item.sectionId, path, localEntry.hash);
-                    await opts.onPathConverged?.(path, {
+                    await converge(path, {
                       localHash: null,
                       remoteHash: null,
                       reason: 'removed-local',
@@ -1058,7 +1139,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               // 断言仍在服务端执行，被别人抢先创建照样 412/409 回来。
               surfaceGuardNotice(await writeGuarded(provider, key, body, { kind: 'absent-listed' }));
                 await opts.onBaseBlob?.(localEntry.hash, body);
-                await opts.onPathConverged?.(path, {
+                await converge(path, {
                   localHash: localEntry.hash,
                   remoteHash: localEntry.hash,
                   reason: 'pushed-new',
@@ -1090,7 +1171,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 // 本机单侧删除，远端未动
                 if ((direction === 'push' || direction === 'bidirectional') && provider.capabilities.has('delete')) {
                   surfaceGuardNotice(await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash }));
-                  await opts.onPathConverged?.(path, {
+                  await converge(path, {
                     localHash: null,
                     remoteHash: null,
                     reason: 'removed-remote',
@@ -1117,7 +1198,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 });
                 await writeLocal!(item.sectionId, path, remoteBytes, null);
                 await opts.onBaseBlob?.(afterHash, remoteBytes);
-                await opts.onPathConverged?.(path, {
+                await converge(path, {
                   localHash: afterHash,
                   remoteHash: afterHash,
                   reason: 'pulled-new',
@@ -1150,7 +1231,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 const body = await readLocalChecked(local, path, localOk.hash);
                 await opts.onBaseBlob(localOk.hash, body);
               }
-              await opts.onPathConverged?.(path, {
+              await converge(path, {
                 localHash: localOk.hash,
                 remoteHash: localOk.hash,
                 reason: 'in-sync',
@@ -1178,7 +1259,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               const body = await readLocalChecked(local, path, localOk.hash);
               surfaceGuardNotice(await writeGuarded(provider, key, body, writeExpectationFor(remoteOk, remoteInfo)));
               await opts.onBaseBlob?.(localOk.hash, body);
-              await opts.onPathConverged?.(path, {
+              await converge(path, {
                 localHash: localOk.hash,
                 remoteHash: localOk.hash,
                 reason: 'pushed',
@@ -1209,7 +1290,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 ? (await opts.local.readCurrentHash(item.sectionId, path)) ?? afterHash
                 : afterHash;
               await opts.onBaseBlob?.(afterHash, remoteBytes);
-              await opts.onPathConverged?.(path, {
+              await converge(path, {
                 localHash: actualLocalHash,
                 remoteHash: afterHash,
                 reason: 'pulled',
@@ -1232,7 +1313,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 const body = await readLocalChecked(local, path, localOk.hash);
                 surfaceGuardNotice(await writeGuarded(provider, key, body, writeExpectationFor(remoteOk, remoteInfo)));
                 await opts.onBaseBlob?.(localOk.hash, body);
-                await opts.onPathConverged?.(path, {
+                await converge(path, {
                   localHash: localOk.hash,
                   remoteHash: localOk.hash,
                   reason: 'pushed-single-side',
@@ -1327,7 +1408,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               if (direction === 'bidirectional' && provider.capabilities.has('delete')) {
                 surfaceGuardNotice(await removeGuarded(provider, key, { kind: 'hash', hash: remoteInfo.hash }));
               }
-              await opts.onPathConverged?.(path, {
+              await converge(path, {
                 localHash: null,
                 remoteHash: null,
                 reason: 'merged-delete',
@@ -1361,7 +1442,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             if (direction === 'bidirectional' || mergedHash === remoteInfo.hash) {
               await opts.onBaseBlob?.(mergedHash, mergedBytes);
             }
-            await opts.onPathConverged?.(path, {
+            await converge(path, {
               localHash: actualMergedLocalHash,
               remoteHash: direction === 'bidirectional' ? mergedHash : remoteInfo.hash,
               reason: 'merged',

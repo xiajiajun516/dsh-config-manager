@@ -39,6 +39,7 @@ import type { DetailedListing } from '../providers/listing.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import type {
   ConflictConvergenceEvidence,
+  ConflictOwnershipProof,
   ConflictSupersedeCause,
   StoredConflictRecord,
 } from '../state/conflict-store.ts'
@@ -427,11 +428,20 @@ const groups = makeSyncV2Groups({
     },
     onConflict: async (
       record: StoredConflictRecord,
-      meta?: { readonly supersedeCause?: ConflictSupersedeCause },
+      meta?: {
+        readonly supersedeCause?: ConflictSupersedeCause
+        readonly ownership?: ConflictOwnershipProof
+      },
     ) => {
+      const recordOptions = meta === undefined
+        ? undefined
+        : {
+            ...(meta.supersedeCause === undefined ? {} : { supersedeCause: meta.supersedeCause }),
+            ...(meta.ownership === undefined ? {} : { ownership: meta.ownership }),
+          }
       await conflictStore.record(
         record,
-        meta?.supersedeCause === undefined ? undefined : { supersedeCause: meta.supersedeCause },
+        recordOptions,
       )
     },
     onPathConverged: async (path, evidence?: ConflictConvergenceEvidence) => {
@@ -963,4 +973,3 @@ export function makeLazySyncV2Groups(options: SyncV2RuntimeOptions): (groupId: s
     return lazy
   }
 }
-

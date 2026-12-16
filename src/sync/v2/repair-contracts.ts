@@ -179,6 +179,11 @@ export interface ConflictResolutionIntent {
 /** v2 冲突记录：`open` 或已持久化意图的 `resolved-pending`。 */
 export interface StoredConflictRecordV2 {
   readonly schemaVersion: 2;
+  /**
+   * ADR-014：冲突记录的属主分区（跨共享根分区归属的唯一权威）。
+   * 可选：旧记录/旧 v1 文件没有该字段，消费侧必须 fail-closed 或凭显式归属证据判定。
+   */
+  readonly sectionId?: SectionId;
   readonly conflictId: string;
   readonly path: ObjectPath;
   readonly reason: MergeConflictReason;

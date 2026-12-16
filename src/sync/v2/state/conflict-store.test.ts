@@ -10,6 +10,7 @@ import {
   CONFLICTS_SCHEMA,
   CONFLICTS_SCHEMA_V1,
   CONFLICTS_V1_BACKUP_FILE_NAME,
+  conflictPathOwnershipOf,
   createSyncV2ConflictStore,
   SyncV2ConflictStoreError,
 } from './conflict-store.ts';
@@ -219,6 +220,7 @@ test('旧 v1 文件：兼容读为 open；首次写回升级 v2 前原子备份 
     const loaded = await store.get('skills/a.md');
     assert.equal(loaded?.state, 'open');
     assert.equal(loaded?.schemaVersion, 2);
+    assert.equal(loaded?.sectionId, undefined, '旧 v1 记录没有 sectionId（缺省，不当成任何分区）');
     assert.equal(loaded?.intent, undefined);
     assert.match(loaded!.conflictId, /^conflict-[0-9a-f]{16}$/);
     assert.equal(await readFile(conflictPath, 'utf8'), v1Raw, '只读加载不得改写 v1 文件');
@@ -346,6 +348,192 @@ test('convergePath：open 只在证据收敛时清；pending 只在目标终态�
       false,
     );
     assert.equal((await store.convergePath('skills/a.md', { localHash: R, remoteHash: R, reason: 'done' })).cleared, true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('ADR-014：sectionId 持久化/保留/校验 + 非属主 record 不覆盖 pending + convergePath 属主校验', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-v2-conflicts-owner-'));
+  try {
+    const store = createSyncV2ConflictStore({ syncDir: dir });
+    const path = 'notes/shared.txt';
+    const record = openRecord({
+      path,
+      sectionId: 'pluginAssets',
+      ancestor: { hash: h('base'), modifiedAt: null },
+      local: { hash: h('local'), modifiedAt: null },
+      remote: { hash: h('remote'), modifiedAt: null },
+    });
+    const stored = await store.record(record);
+    assert.equal(stored.sectionId, 'pluginAssets');
+    const onDisk = JSON.parse(await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8')) as {
+      conflicts: Record<string, { sectionId?: string; state?: string }>;
+    };
+    assert.equal(onDisk.conflicts[path]?.sectionId, 'pluginAssets', 'sectionId 必须落盘');
+    assert.equal((await store.get(path))?.sectionId, 'pluginAssets');
+    assert.equal((await store.list())[0]?.sectionId, 'pluginAssets');
+
+    // resolve 写 intent 后 sectionId 保留
+    const pending = await store.setPending(
+      path,
+      intentOf(record, stored.conflictId, 'keep-local'),
+      { planId: stored.conflictId },
+    );
+    assert.equal(pending.kind, 'ok');
+    if (pending.kind !== 'ok') return;
+    assert.equal(pending.record.state, 'resolved-pending');
+    assert.equal(pending.record.sectionId, 'pluginAssets', 'setPending 必须保留属主');
+
+    // 非属主（pluginData）上报冲突/重开：不得覆盖或 supersede 属主 pending
+    const beforeBytes = await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8');
+    const nonOwner = await store.record({
+      ...record,
+      sectionId: 'pluginData',
+      detectedAt: '2026-12-13T00:10:00.000Z',
+      local: { hash: h('local-other'), modifiedAt: null },
+    });
+    assert.equal(nonOwner.state, 'resolved-pending', '非属主不得改动 pending 状态');
+    assert.equal(nonOwner.sectionId, 'pluginAssets');
+    assert.equal(nonOwner.intent?.choice, 'keep-local');
+    assert.equal(nonOwner.superseded, undefined, '非属主不得把 pending 记为 superseded');
+    assert.equal(await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8'), beforeBytes);
+
+    // 属主自身重开（受保护侧变化）：保留 sectionId 并记 superseded
+    const reopened = await store.record(
+      { ...record, local: { hash: h('local-2'), modifiedAt: null } },
+      { supersedeCause: 'state-changed' },
+    );
+    assert.equal(reopened.state, 'open');
+    assert.equal(reopened.sectionId, 'pluginAssets');
+    assert.equal(reopened.superseded?.cause, 'state-changed');
+
+    // 旧调用不带 sectionId 再次检测同一路径：保留已有 sectionId，不把属主抹掉
+    const withoutSection = await store.record({ ...openRecord({ path }) });
+    assert.equal(withoutSection.sectionId, 'pluginAssets', '缺 sectionId 的上报必须保留既有属主');
+
+    // convergePath：非属主即使证据收敛也不能清记录
+    const wrongOwner = await store.convergePath(path, {
+      localHash: h('local-2'),
+      remoteHash: h('local-2'),
+      sectionId: 'pluginData',
+    });
+    assert.equal(wrongOwner.cleared, false);
+    assert.equal(wrongOwner.kept, 'owner-mismatch');
+    assert.ok((await store.get(path)) !== null);
+
+    // 属主带 sectionId 证据可清
+    const rightOwner = await store.convergePath(path, {
+      localHash: h('local-2'),
+      remoteHash: h('local-2'),
+      sectionId: 'pluginAssets',
+    });
+    assert.equal(rightOwner.cleared, true);
+    assert.equal(await store.get(path), null);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('ADR-014：旧记录无 sectionId 时，唯一路径可证明归属；共享根歧义路径 fail-closed（仅显式证据可清）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-v2-conflicts-legacy-owner-'));
+  try {
+    const store = createSyncV2ConflictStore({ syncDir: dir });
+    const L = h('local');
+    const R = h('remote');
+    const ambiguous = 'notes/shared.txt';
+    const unique = 'skills/a.md';
+
+    // 路径归属判定
+    assert.deepEqual(conflictPathOwnershipOf(unique), { kind: 'unique', sectionId: 'skills' });
+    assert.deepEqual(conflictPathOwnershipOf('config/settings.json'), { kind: 'unique', sectionId: 'settings' });
+    assert.deepEqual(conflictPathOwnershipOf('AGENTS.md'), { kind: 'unique', sectionId: 'agentInstructions' });
+    const amb = conflictPathOwnershipOf(ambiguous);
+    assert.equal(amb.kind, 'ambiguous');
+    if (amb.kind === 'ambiguous') {
+      assert.deepEqual([...amb.candidates].sort(), ['extras', 'pluginAssets', 'pluginData', 'pluginFiles']);
+    }
+
+    // 旧记录（无 sectionId）在歧义路径上：无可信证据 → 任何 sectionId 都不能清
+    await store.record(openRecord({ path: ambiguous, local: { hash: L, modifiedAt: null }, remote: { hash: R, modifiedAt: null } }));
+    // 非属主直接 record 试图给旧歧义记录“认领/覆盖”sectionId：无对象证据必须被拒（字节不变）
+    const legacyBytes = await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8');
+    const rejectedClaim = await store.record(
+      openRecord({
+        path: ambiguous,
+        sectionId: 'pluginData',
+        local: { hash: h('other'), modifiedAt: null },
+        remote: { hash: R, modifiedAt: null },
+      }),
+    );
+    assert.equal(rejectedClaim.sectionId, undefined);
+    assert.equal(rejectedClaim.state, 'open');
+    assert.equal(await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8'), legacyBytes, '无证据认领不得改写旧记录');
+
+    const noEvidence = await store.convergePath(ambiguous, { localHash: R, remoteHash: R });
+    assert.equal(noEvidence.cleared, false);
+    assert.equal(noEvidence.kept, 'owner-mismatch');
+    const wrongUniqueProof = await store.convergePath(ambiguous, {
+      localHash: R,
+      remoteHash: R,
+      sectionId: 'pluginAssets',
+      ownership: 'unique-path',
+    });
+    assert.equal(wrongUniqueProof.cleared, false, '歧义路径不能靠 unique-path 证明');
+    assert.ok((await store.get(ambiguous)) !== null);
+
+    // 显式对象/清单归属证据（ownership=object-section）才能清歧义旧记录
+    const withObjectProof = await store.convergePath(ambiguous, {
+      localHash: R,
+      remoteHash: R,
+      sectionId: 'pluginAssets',
+      ownership: 'object-section',
+    });
+    assert.equal(withObjectProof.cleared, true, '有明确归属证据的旧记录仍可清');
+
+    // 唯一路径旧记录：属主可清，非属主不可清
+    await store.record(openRecord({ path: unique, local: { hash: L, modifiedAt: null }, remote: { hash: R, modifiedAt: null } }));
+    assert.equal(
+      (await store.convergePath(unique, { localHash: L, remoteHash: L, sectionId: 'pluginData' })).cleared,
+      false,
+      '唯一路径的非属主不能清',
+    );
+    assert.equal(
+      (await store.convergePath(unique, { localHash: L, remoteHash: L, sectionId: 'skills', ownership: 'unique-path' })).cleared,
+      true,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('ADR-014：v2 文件中的非法 sectionId 视为 conflicts-corrupt', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-v2-conflicts-badowner-'));
+  try {
+    await mkdir(join(dir, 'v2'), { recursive: true });
+    const conflictPath = join(dir, 'v2', 'conflicts.json');
+    const raw = JSON.stringify({
+      schema: CONFLICTS_SCHEMA,
+      updatedAt: '2026-12-13T00:00:00.000Z',
+      conflicts: {
+        'notes/shared.txt': {
+          schemaVersion: 2,
+          sectionId: 'not-a-section',
+          conflictId: 'conflict-0000000000000000',
+          path: 'notes/shared.txt',
+          reason: 'both-modified-same-region',
+          detectedAt: '2026-12-13T00:00:00.000Z',
+          state: 'open',
+        },
+      },
+    });
+    await writeFile(conflictPath, raw, 'utf8');
+    const store = createSyncV2ConflictStore({ syncDir: dir });
+    await assert.rejects(
+      () => store.list(),
+      (err: unknown) => err instanceof SyncV2ConflictStoreError && err.code === 'conflicts-corrupt',
+    );
+    assert.equal(await readFile(conflictPath, 'utf8'), raw);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

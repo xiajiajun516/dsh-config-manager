@@ -18,7 +18,10 @@ import { dirname, join } from 'node:path';
 
 import { atomicWriteFile } from '../../../utils/atomic-write.ts';
 import { isENOENT } from '../../../utils/guards.ts';
+import type { SectionId } from '../../../schema/types.ts';
+import { SECTION_IDS, isFileSection, jsonPathOf } from '../../../schema/section-registry.ts';
 import type { ContentHash, DeviceId, MergeConflictReason, ObjectPath } from '../contracts.ts';
+import { resolveHomeBase } from '../migrate/home-base.ts';
 import { computeConflictPlanId } from '../view-types.ts';
 import type { StateWriteLockGuard } from './state-lock.ts';
 
@@ -50,6 +53,8 @@ export interface ConflictResolutionIntent {
 }
 export interface StoredConflictRecordV2 {
   readonly schemaVersion: 2;
+  /** ADR-014：属主分区；旧记录缺省时消费侧必须 fail-closed 或凭显式归属证据判定。 */
+  readonly sectionId?: SectionId;
   readonly conflictId: string;
   readonly path: ObjectPath;
   readonly reason: MergeConflictReason;
@@ -78,6 +83,8 @@ export interface StoredConflictRecord {
   readonly path: ObjectPath;
   readonly reason: MergeConflictReason;
   readonly detectedAt: string;
+  /** ADR-014：执行器上报时必须带本任务 `item.sectionId`（旧调用可选）。 */
+  readonly sectionId?: SectionId;
   readonly ancestor?: ConflictSideRecord;
   readonly local?: ConflictSideRecord;
   readonly remote?: ConflictSideRecord;
@@ -100,7 +107,28 @@ export interface ConflictConvergenceEvidence {
   readonly pending?: boolean;
   /** 该裁决是否可能改动远端（keep-local / delete 远端侧）。 */
   readonly remoteMayChange?: boolean;
+  /** ADR-014：本次收敛由哪个分区发起（store 据此拒绝非属主清记录）。 */
+  readonly sectionId?: SectionId;
+  /** ADR-014：归属证明来源（缺省 = 无额外证明；record 自带 sectionId 时不需要）。 */
+  readonly ownership?: ConflictOwnershipProof;
 }
+
+/** ADR-014：冲突记录属主判定的证明来源。 */
+export type ConflictOwnershipProof = 'record-section' | 'object-section' | 'unique-path';
+
+/** ADR-014：对象路径的分区归属判定（用于旧记录缺 `sectionId` 时的 fail-closed 规则）。 */
+export type ConflictPathOwnership =
+  | { readonly kind: 'unique'; readonly sectionId: SectionId }
+  | { readonly kind: 'ambiguous'; readonly candidates: readonly SectionId[] }
+  | { readonly kind: 'none' };
+
+export type ConflictOwnershipResolution =
+  | { readonly owned: true; readonly proof: ConflictOwnershipProof; readonly ownerSectionId: SectionId }
+  | {
+      readonly owned: false;
+      readonly ownerSectionId?: SectionId;
+      readonly reason: 'other-section' | 'ambiguous' | 'no-owner' | 'contradictory-evidence';
+    };
 
 export type SetPendingResult =
   | { readonly kind: 'ok'; readonly record: StoredConflictRecordV2 }
@@ -110,13 +138,96 @@ export type SetPendingResult =
 export interface ConvergeResult {
   readonly cleared: boolean;
   /** 保留原因：pending 目标未达成 / 证据未收敛。 */
-  readonly kept?: 'pending-target-not-reached' | 'not-converged';
+  readonly kept?: 'pending-target-not-reached' | 'not-converged' | 'owner-mismatch';
 }
 
 interface StoredConflictsFileV2 {
   readonly schema: typeof CONFLICTS_SCHEMA;
   readonly updatedAt: string;
   readonly conflicts: Readonly<Record<ObjectPath, StoredConflictRecordV2>>;
+}
+
+const KNOWN_SECTION_IDS: ReadonlySet<string> = new Set<string>(SECTION_IDS);
+const AGENT_INSTRUCTION_PATHS: ReadonlySet<string> = new Set(['AGENTS.md', 'CLAUDE.md']);
+/** 共享 home 根（base === ''）且路径自身无法区分归属的分区（agentInstructions 有固定路径，除外）。 */
+const GENERIC_HOME_SECTION_IDS: readonly SectionId[] = SECTION_IDS.filter(
+  (id) => isFileSection(id) && resolveHomeBase(id) === '' && id !== 'agentInstructions',
+);
+
+/**
+ * ADR-014：按路径本身判定能否证明唯一属主。
+ *
+ * - JSON 分区路径、显式文件根（非空 base）与 `AGENTS.md` / `CLAUDE.md` 可证明唯一归属；
+ * - 共享 home 根（`pluginData` / `pluginFiles` / `pluginAssets` / `extras`）的普通路径
+ *   返回 `ambiguous` —— 只靠路径前缀投票必然串台，调用方必须 fail-closed 或依赖显式证据。
+ */
+export function conflictPathOwnershipOf(path: ObjectPath): ConflictPathOwnership {
+  if (path === '') return { kind: 'none' };
+  for (const id of SECTION_IDS) {
+    const jsonPath = jsonPathOf(id);
+    if (jsonPath !== null && jsonPath === path) return { kind: 'unique', sectionId: id };
+  }
+  for (const id of SECTION_IDS) {
+    if (!isFileSection(id)) continue;
+    const base = resolveHomeBase(id);
+    if (typeof base !== 'string') continue;
+    const normalized = base.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+    if (normalized === '') continue;
+    if (path === normalized || path.startsWith(`${normalized}/`)) {
+      return { kind: 'unique', sectionId: id };
+    }
+  }
+  if (AGENT_INSTRUCTION_PATHS.has(path)) {
+    return { kind: 'unique', sectionId: 'agentInstructions' };
+  }
+  if (GENERIC_HOME_SECTION_IDS.length > 0) {
+    return { kind: 'ambiguous', candidates: GENERIC_HOME_SECTION_IDS };
+  }
+  return { kind: 'none' };
+}
+
+export interface ConflictOwnershipInput {
+  readonly record: Pick<StoredConflictRecordV2, 'path' | 'sectionId'>;
+  readonly actingSectionId: SectionId;
+  /** 带显式 `sectionId` 的清单/对象条目（baseline / local）提供的归属证据。 */
+  readonly objectSectionIds?: readonly (SectionId | null | undefined)[];
+}
+
+/**
+ * ADR-014 最终归属规则：
+ * 1. 记录自带 `sectionId`：它是唯一权威，只允许同分区消费；
+ * 2. 旧记录无 `sectionId`：先看显式对象/清单 `sectionId` 证据；证据矛盾 → fail-closed；
+ *    无显式证据时只有路径能证明唯一分区才可消费；共享根歧义路径 → fail-closed（不归任何分区）。
+ */
+export function resolveConflictOwnership(input: ConflictOwnershipInput): ConflictOwnershipResolution {
+  const recorded = input.record.sectionId;
+  if (recorded !== undefined) {
+    return recorded === input.actingSectionId
+      ? { owned: true, proof: 'record-section', ownerSectionId: recorded }
+      : { owned: false, ownerSectionId: recorded, reason: 'other-section' };
+  }
+  const pathOwnership = conflictPathOwnershipOf(input.record.path);
+  const explicit = new Set<SectionId>();
+  for (const id of input.objectSectionIds ?? []) {
+    if (id !== null && id !== undefined) explicit.add(id);
+  }
+  if (explicit.size > 1) return { owned: false, reason: 'contradictory-evidence' };
+  const explicitOwner = explicit.size === 1 ? [...explicit][0] : undefined;
+  if (explicitOwner !== undefined) {
+    if (pathOwnership.kind === 'unique' && pathOwnership.sectionId !== explicitOwner) {
+      return { owned: false, reason: 'contradictory-evidence' };
+    }
+    return explicitOwner === input.actingSectionId
+      ? { owned: true, proof: 'object-section', ownerSectionId: explicitOwner }
+      : { owned: false, ownerSectionId: explicitOwner, reason: 'other-section' };
+  }
+  if (pathOwnership.kind === 'unique') {
+    return pathOwnership.sectionId === input.actingSectionId
+      ? { owned: true, proof: 'unique-path', ownerSectionId: pathOwnership.sectionId }
+      : { owned: false, ownerSectionId: pathOwnership.sectionId, reason: 'other-section' };
+  }
+  if (pathOwnership.kind === 'ambiguous') return { owned: false, reason: 'ambiguous' };
+  return { owned: false, reason: 'no-owner' };
 }
 
 export class SyncV2ConflictStoreError extends Error {
@@ -139,6 +250,11 @@ export interface SyncV2ConflictStoreOptions {
 export interface RecordConflictOptions {
   /** 明确指定 supersede 原因；缺省按「新三元组覆盖旧 pending」记 `new-conflict`。 */
   readonly supersedeCause?: ConflictSupersedeCause;
+  /**
+   * ADR-014：旧记录缺 `sectionId` 且路径属共享根歧义时，升级/重开必须携带的归属证明
+   * （执行器仅在显式对象/清单 `sectionId` 证据匹配时传 `object-section`）。
+   */
+  readonly ownership?: ConflictOwnershipProof;
 }
 
 export interface SyncV2ConflictStore {
@@ -329,8 +445,17 @@ function parseRecord(
   const ancestor = parseSide(rec['ancestor'], `${where}.ancestor`);
   const local = parseSide(rec['local'], `${where}.local`);
   const remote = parseSide(rec['remote'], `${where}.remote`);
+  let sectionId: SectionId | undefined;
+  if (rec['sectionId'] !== undefined) {
+    const rawSectionId = rec['sectionId'];
+    if (typeof rawSectionId !== 'string' || !KNOWN_SECTION_IDS.has(rawSectionId)) {
+      throw new SyncV2ConflictStoreError(`${where}.sectionId invalid`);
+    }
+    sectionId = rawSectionId as SectionId;
+  }
   const base = {
     schemaVersion: 2 as const,
+    ...(sectionId === undefined ? {} : { sectionId }),
     path: key as ObjectPath,
     reason: reason as MergeConflictReason,
     detectedAt,
@@ -464,6 +589,23 @@ function pendingTargetReached(
   }
 }
 
+function convergenceOwnershipAllowed(
+  record: StoredConflictRecordV2,
+  evidence: ConflictConvergenceEvidence | undefined,
+): boolean {
+  if (evidence?.sectionId !== undefined) {
+    const resolution = resolveConflictOwnership({
+      record,
+      actingSectionId: evidence.sectionId,
+      objectSectionIds: evidence.ownership === 'object-section' ? [evidence.sectionId] : [],
+    });
+    return resolution.owned;
+  }
+  if (record.sectionId !== undefined) return false;
+  // 兼容旧调用：无 sectionId 证据时，只有路径本身可证明唯一归属才允许清记录（歧义 → fail-closed）。
+  return conflictPathOwnershipOf(record.path).kind === 'unique';
+}
+
 export function createSyncV2ConflictStore(options: SyncV2ConflictStoreOptions): SyncV2ConflictStore {
   const dir = join(options.syncDir, 'v2');
   const filePath = join(dir, CONFLICTS_FILE_NAME);
@@ -515,6 +657,7 @@ export function createSyncV2ConflictStore(options: SyncV2ConflictStoreOptions): 
     };
     return {
       schemaVersion: 2,
+      ...(entry.sectionId === undefined ? {} : { sectionId: entry.sectionId }),
       conflictId: conflictIdOfRecord(base),
       path: entry.path,
       reason: entry.reason,
@@ -544,21 +687,46 @@ export function createSyncV2ConflictStore(options: SyncV2ConflictStoreOptions): 
         const all = { ...parsed.conflicts };
         const incoming = inputToRecord(entry);
         const existing = all[entry.path];
+        if (
+          existing !== undefined
+          && existing.sectionId !== undefined
+          && entry.sectionId !== undefined
+          && existing.sectionId !== entry.sectionId
+        ) {
+          // ADR-014：非属主分区不得改写/重开/supersede 既有属主记录（保持原字节语义）。
+          return existing;
+        }
+        if (
+          existing !== undefined
+          && existing.sectionId === undefined
+          && entry.sectionId !== undefined
+        ) {
+          // 旧记录无 sectionId：升级归属必须有可证明的属主（唯一路径，或显式对象证据）。
+          const pathOwnership = conflictPathOwnershipOf(entry.path);
+          const canClaim =
+            pathOwnership.kind === 'unique'
+              ? pathOwnership.sectionId === entry.sectionId
+              : pathOwnership.kind === 'ambiguous' && recordOptions?.ownership === 'object-section';
+          if (!canClaim) return existing;
+        }
+        const mergedSectionId = existing?.sectionId ?? entry.sectionId;
+        const withSectionId = (rec: StoredConflictRecordV2): StoredConflictRecordV2 =>
+          mergedSectionId === undefined ? rec : { ...rec, sectionId: mergedSectionId };
         let next: StoredConflictRecordV2;
         if (existing === undefined) {
           next = incoming;
         } else if (existing.state === 'resolved-pending' && existing.intent !== undefined) {
           if (sameSides(existing, incoming) && existing.intent.planId === incoming.conflictId) {
             // 同一三元组再次检测：保持 pending 与 intent，只刷新 detectedAt（不丢已确认意图）。
-            next = {
+            next = withSectionId({
               ...existing,
               detectedAt: incoming.detectedAt,
               ...sidesOf(incoming),
-            };
+            });
           } else {
             const cause: ConflictSupersedeCause =
               recordOptions?.supersedeCause ?? 'new-conflict';
-            next = {
+            next = withSectionId({
               ...incoming,
               state: 'open',
               superseded: {
@@ -567,14 +735,14 @@ export function createSyncV2ConflictStore(options: SyncV2ConflictStoreOptions): 
                 at: nowIso(),
                 cause,
               },
-            };
+            });
           }
         } else {
           // 旧 open 记录：同三元组刷新；三元组变化时用新记录覆盖，保留既有 superseded 审计字段。
-          next = {
+          next = withSectionId({
             ...incoming,
             ...(existing.superseded !== undefined ? { superseded: existing.superseded } : {}),
-          };
+          });
         }
         all[entry.path] = next;
         await writeAll(parsed, all);
@@ -643,6 +811,9 @@ export function createSyncV2ConflictStore(options: SyncV2ConflictStoreOptions): 
         const all = { ...parsed.conflicts };
         const existing = all[path];
         if (existing === undefined) return { cleared: false };
+        if (!convergenceOwnershipAllowed(existing, evidence)) {
+          return { cleared: false, kept: 'owner-mismatch' };
+        }
         if (existing.state === 'resolved-pending') {
           if (evidence === undefined || !pendingTargetReached(existing, evidence)) {
             return { cleared: false, kept: 'pending-target-not-reached' };

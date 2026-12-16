@@ -336,3 +336,45 @@ test('resolve 幂等重试；pending 期间换 choice 先 supersede 旧 intent �
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('ADR-014：resolve 只写 intent，planId 算法不变并保留记录属主 sectionId', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-owner-'));
+  try {
+    const store = createSyncV2ConflictStore({ syncDir: dir });
+    const sharedPath = 'notes/shared.txt';
+    const seeded = await store.record({
+      path: sharedPath,
+      reason: 'both-modified-same-region',
+      detectedAt: '2026-12-13T00:00:00.000Z',
+      sectionId: 'pluginAssets',
+      ancestor: { hash: H_BASE, modifiedAt: null },
+      local: { hash: H_LOCAL, modifiedAt: null },
+      remote: { hash: H_REMOTE, modifiedAt: null },
+    });
+    const resolver = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: {
+        query: async (path) => ({
+          kind: 'found',
+          path: path as never,
+          sectionId: 'pluginAssets' as SectionId,
+          storage: 'file',
+          hash: H_LOCAL,
+          size: 1,
+        }),
+      },
+      observeRemote: async () => ({ kind: 'found', hash: H_REMOTE }),
+    });
+    const [item] = await resolver.list();
+    assert.equal(item!.planId, seeded.conflictId, 'planId 不因 sectionId 改变（向后兼容）');
+    const result = await resolver.resolve({ path: sharedPath, choice: 'keep-local', planId: item!.planId });
+    assert.equal(result.state, 'pending');
+    assert.equal(result.planId, seeded.conflictId);
+    const stored = await store.get(sharedPath);
+    assert.equal(stored?.state, 'resolved-pending');
+    assert.equal(stored?.sectionId, 'pluginAssets', 'resolve 不得丢失属主 sectionId');
+    assert.equal(stored?.intent?.planId, seeded.conflictId);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

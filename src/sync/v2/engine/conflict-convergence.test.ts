@@ -329,3 +329,191 @@ test('onPathConverged 仅在真实收敛时清记录：open 非收敛证据保�
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('ADR-014：缺 sectionId 的旧记录在共享根歧义路径上 fail-closed（任何 root Section 都不清/不 supersede/不写删）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-legacy-ambiguous-'))
+  try {
+    const store = createSyncV2ConflictStore({ syncDir: dir })
+    const sharedPath = 'notes/shared.txt'
+    const L = hashBytes(enc('local'))
+    const R = hashBytes(enc('remote'))
+    const rootSections = ['pluginData', 'pluginFiles', 'pluginAssets', 'extras'] as const
+
+    // 1) open 冲突 + 双方都不存在（S-17）：所有 root Section 都不得清理
+    await store.record({
+      path: sharedPath,
+      reason: 'both-modified-same-region',
+      detectedAt: '2026-12-13T00:00:00.000Z',
+      ancestor: { hash: hashBytes(enc('base')), modifiedAt: null },
+      local: { hash: L, modifiedAt: null },
+      remote: { hash: R, modifiedAt: null },
+    })
+    for (const section of rootSections) {
+      const remoteStore = new Map<string, Uint8Array>()
+      const provider = stubProvider(remoteStore)
+      const local = emptyLocal({ list: () => store.list() })
+      const { options, counters } = conflictOptions(store, local.source, manifestWith(sharedPath, enc('base')), {
+        providers: [provider],
+      })
+      const executor = createSectionExecutor(options)
+      const result = await executor.execute({ sectionId: section, providerId: 'provider-a' }, {
+        ...CONTEXT,
+        direction: 'bidirectional',
+      })
+      assert.equal(result.status, 'succeeded', JSON.stringify(result))
+      assert.equal(counters.convergences, 0, `${section}: 非属主/歧义旧记录不得调用 onPathConverged`)
+      assert.equal(provider.writes + provider.removes, 0, `${section}: 不得写/删远端`)
+      assert.equal(local.localWrites + local.localRemoves, 0, `${section}: 不得写/删本机`)
+      assert.equal(remoteStore.size, 0)
+      const still = await store.get(sharedPath)
+      assert.equal(still?.state, 'open', `${section}: S-17 旧记录不得被误清`)
+    }
+    assert.equal((await store.get(sharedPath))?.sectionId, undefined)
+
+    // 2) pending legacy 记录（无 sectionId）在歧义路径上：任何 root Section 都不能执行/重开/清记录
+    const existing = (await store.get(sharedPath))!
+    const pending = await store.setPending(
+      sharedPath,
+      {
+        choice: 'delete',
+        planId: existing.conflictId,
+        conflictId: existing.conflictId,
+        recordedTriple: {
+          reason: existing.reason,
+          ancestor: existing.ancestor,
+          local: existing.local,
+          remote: existing.remote,
+        },
+        requestedAt: '2026-12-13T00:01:00.000Z',
+      },
+      { planId: existing.conflictId },
+    )
+    assert.equal(pending.kind, 'ok')
+    const pendingBefore = await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8')
+    for (const section of rootSections) {
+      const remoteStore = new Map<string, Uint8Array>()
+      const provider = stubProvider(remoteStore)
+      const local = emptyLocal({ list: () => store.list() })
+      const { options, counters } = conflictOptions(store, local.source, manifestWith(sharedPath, enc('base')), {
+        providers: [provider],
+      })
+      const executor = createSectionExecutor(options)
+      const result = await executor.execute({ sectionId: section, providerId: 'provider-a' }, {
+        ...CONTEXT,
+        direction: 'bidirectional',
+      })
+      assert.equal(result.status, 'succeeded', JSON.stringify(result))
+      assert.equal(counters.convergences, 0, `${section}: 不得对歧义旧 pending 调收敛`)
+      assert.equal(provider.writes + provider.removes, 0, `${section}: 不得执行 pending delete 的远端删除`)
+      assert.equal(local.localWrites + local.localRemoves, 0)
+      assert.equal(
+        await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8'),
+        pendingBefore,
+        `${section}: 记录字节不得变化（不 supersede/不清）`,
+      )
+    }
+
+    // 3) 同样 fail-closed 覆盖 pending keep-local / use-remote（不得写本机/清记录/重开 supersede）
+    for (const choice of ['keep-local', 'use-remote'] as const) {
+      const current = (await store.get(sharedPath))!
+      const switched = await store.setPending(
+        sharedPath,
+        {
+          choice,
+          planId: current.conflictId,
+          conflictId: current.conflictId,
+          recordedTriple: {
+            reason: current.reason,
+            ancestor: current.ancestor,
+            local: current.local,
+            remote: current.remote,
+          },
+          requestedAt: '2026-12-13T00:02:00.000Z',
+        },
+        { planId: current.conflictId },
+      )
+      assert.equal(switched.kind, 'ok')
+      const snapshot = await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8')
+      for (const section of rootSections) {
+        const remoteStore = new Map<string, Uint8Array>()
+        const provider = stubProvider(remoteStore)
+        const local = emptyLocal({ list: () => store.list() })
+        const { options, counters } = conflictOptions(store, local.source, manifestWith(sharedPath, enc('base')), {
+          providers: [provider],
+        })
+        const executor = createSectionExecutor(options)
+        const result = await executor.execute({ sectionId: section, providerId: 'provider-a' }, {
+          ...CONTEXT,
+          direction: 'bidirectional',
+        })
+        assert.equal(result.status, 'succeeded', JSON.stringify(result))
+        assert.equal(counters.convergences, 0)
+        assert.equal(provider.writes + provider.removes + local.localWrites + local.localRemoves, 0)
+        assert.equal(await readFile(join(dir, 'v2', 'conflicts.json'), 'utf8'), snapshot)
+        assert.equal((await store.get(sharedPath))?.intent?.choice, choice)
+        assert.equal(
+          (await store.get(sharedPath))?.superseded?.choice,
+          choice === 'keep-local' ? 'delete' : 'keep-local',
+          '上次换 choice 的 superseded 审计保留且不被再次改写',
+        )
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('ADR-014：旧记录缺 sectionId 但有明确对象归属证据时，仅属主可消费并清理', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-legacy-evidence-'))
+  try {
+    const store = createSyncV2ConflictStore({ syncDir: dir })
+    const sharedPath = 'notes/shared.txt'
+    const L = hashBytes(enc('local'))
+    const R = hashBytes(enc('remote'))
+    await store.record({
+      path: sharedPath,
+      reason: 'both-modified-same-region',
+      detectedAt: '2026-12-13T00:00:00.000Z',
+      ancestor: { hash: hashBytes(enc('base')), modifiedAt: null },
+      local: { hash: L, modifiedAt: null },
+      remote: { hash: R, modifiedAt: null },
+    })
+    // 基线对象条目带显式 sectionId=pluginAssets（明确归属证据）
+    const base = manifestWith(sharedPath, enc('base'))
+    const baseline: ManifestV2 = {
+      ...base,
+      objects: {
+        [sharedPath]: { ...base.objects[sharedPath]!, sectionId: 'pluginAssets' },
+      },
+    }
+
+    // 非属主 pluginData：写删为 0，记录保留
+    {
+      const remoteStore = new Map<string, Uint8Array>()
+      const provider = stubProvider(remoteStore)
+      const local = emptyLocal({ list: () => store.list() })
+      const { options, counters } = conflictOptions(store, local.source, baseline, { providers: [provider] })
+      const executor = createSectionExecutor(options)
+      const result = await executor.execute({ sectionId: 'pluginData', providerId: 'provider-a' }, CONTEXT)
+      assert.equal(result.status, 'succeeded')
+      assert.equal(counters.convergences, 0)
+      assert.equal(provider.writes + provider.removes + local.localWrites + local.localRemoves, 0)
+      assert.equal((await store.get(sharedPath))?.state, 'open')
+    }
+
+    // 属主 pluginAssets：按对象证据消费（双方不存在 → 收敛清记录）
+    {
+      const remoteStore = new Map<string, Uint8Array>()
+      const provider = stubProvider(remoteStore)
+      const local = emptyLocal({ list: () => store.list() })
+      const { options, counters } = conflictOptions(store, local.source, baseline, { providers: [provider] })
+      const executor = createSectionExecutor(options)
+      const result = await executor.execute({ sectionId: 'pluginAssets', providerId: 'provider-a' }, CONTEXT)
+      assert.equal(result.status, 'succeeded')
+      assert.equal(counters.convergences, 1, '有明确归属证据的旧记录仍可由属主消费')
+      assert.equal(await store.get(sharedPath), null, '属主执行后记录清除')
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
