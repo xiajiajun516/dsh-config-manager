@@ -23,6 +23,7 @@ import {
   normalizeSyncProfile,
   scopedSyncRef,
   syncPasswordRef,
+  syncScopeFromDir,
   syncScopeFor,
   syncScopeLegacyCredentialRefs,
   syncScopeSuffix,
@@ -63,6 +64,34 @@ test('其它档案：目录 = sync-profiles/<name>，槽位追加 __<PROFILE>', 
   for (const ref of [scope.tokenRef, scope.webdavPasswordRef, scope.passwordRef('ENCRYPT', 's3')]) {
     assert.match(ref, /^[A-Z_][A-Z0-9_]*$/)
   }
+})
+
+test('从作用域目录还原 scope：非默认目录反查档案，默认与临时目录保持历史槽位', () => {
+  const dataDir = join(tmpdir(), 'home', 'dsh-config-manager')
+  const desktop = syncScopeFromDir(join(dataDir, 'sync-profiles', 'desktop'))
+  assert.equal(desktop.profile, 'desktop')
+  assert.equal(desktop.isDefault, false)
+  assert.equal(desktop.dir, join(dataDir, 'sync-profiles', 'desktop'))
+  assert.equal(desktop.tokenRef, SYNC_CREDENTIAL_REF + '__DESKTOP')
+  assert.equal(desktop.webdavPasswordRef, SYNC_WEBDAV_CREDENTIAL_REF + '__DESKTOP')
+  assert.equal(desktop.passwordRef('ENCRYPT', 'webdav'), syncPasswordRef('ENCRYPT', 'webdav', 'desktop'))
+
+  const mixed = syncScopeFromDir(join(dataDir, 'sync-profiles', 'Test-1'))
+  assert.equal(mixed.profile, 'Test-1')
+  assert.equal(mixed.webdavPasswordRef, SYNC_WEBDAV_CREDENTIAL_REF + '__TEST_1')
+
+  const web = syncScopeFromDir(join(dataDir, 'sync'))
+  assert.equal(web.profile, SYNC_DEFAULT_PROFILE)
+  assert.equal(web.isDefault, true)
+  assert.equal(web.tokenRef, SYNC_CREDENTIAL_REF)
+  assert.equal(web.dir, join(dataDir, 'sync'))
+
+  // 测试夹具仍可把顶层临时目录当作默认作用域：目录不改写，槽位仍为历史裸名
+  const fixture = join(tmpdir(), 'dcm-fixture-only')
+  const fromFixture = syncScopeFromDir(fixture)
+  assert.equal(fromFixture.profile, SYNC_DEFAULT_PROFILE)
+  assert.equal(fromFixture.dir, fixture)
+  assert.equal(fromFixture.webdavPasswordRef, SYNC_WEBDAV_CREDENTIAL_REF)
 })
 
 test('档案名归一：非法名 / 空名 / 带路径分隔符一律回落默认档案', () => {

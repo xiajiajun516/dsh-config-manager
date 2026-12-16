@@ -17,7 +17,7 @@ import { withWorkdirLock } from '../../../utils/workdir-lock.ts'
 import { credentialHeaderEnv } from '../../git/credential-auth.ts'
 import { defaultGitExec, type GitExecFn } from '../../git/git-transport.ts'
 import { normalizeGitSubdir, readSyncConfig, type SyncConfig } from '../../sync-config.ts'
-import { syncScopeFor, SYNC_DEFAULT_PROFILE, SYNC_SCOPES_DIR_NAME } from '../../sync-scope.ts'
+import { syncScopeFromDir } from '../../sync-scope.ts'
 import type { ContentHash, ManifestV2, ObjectPath, SealedBlob, SnapshotCipher, SyncProvider } from '../contracts.ts'
 import { readManifestV2 } from '../model/manifest.ts'
 import {
@@ -560,10 +560,7 @@ export async function listHostRemoteV2Timeline(
 
   if (config.transport === 'git') {
     const workDir = options.gitWorkdir ?? path.join(options.syncDir, 'v2', 'work')
-    const profile = path.basename(path.dirname(options.syncDir)) === SYNC_SCOPES_DIR_NAME
-      ? path.basename(options.syncDir)
-      : SYNC_DEFAULT_PROFILE
-    const scope = syncScopeFor(path.dirname(options.syncDir), profile)
+    const scope = syncScopeFromDir(options.syncDir)
     const versions = await listGitV2Timeline({
       workDir,
       ...(config.git?.subdir === undefined ? {} : { subdir: config.git.subdir }),

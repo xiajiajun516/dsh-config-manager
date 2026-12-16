@@ -25,7 +25,7 @@
  *   因此本模块**不**按 dataDir 分档。
  */
 import { copyFile, mkdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { CLOUD_SECRET_REFS, CLOUD_SYNC_PROVIDERS, SYNC_CHANNELS } from '../utils/shared-constants.ts'
 import { isENOENT } from '../utils/guards.ts'
 // 导入即注册本域追加目录（zh/en 两本）；宿主日志文案不走字面量
@@ -166,6 +166,24 @@ export function syncScopeOrDefault(syncDir: string, scope?: SyncScope): SyncScop
     scopeRef: (ref: string) => ref,
     passwordRef: (kind, channel) => syncPasswordRef(kind, channel),
   }
+}
+
+/**
+ * 从同步作用域目录还原该目录所属的档案作用域。
+ *
+ * 只给仅有 `syncDir` 的装配面使用（v2 host-diff / timeline 等）：
+ * - `<dataDir>/sync-profiles/<profile>` → 与写入端 `syncScopeFor(dataDir, profile)` 完全一致；
+ * - 默认目录 `<dataDir>/sync` 与测试/历史用的顶层临时目录 → `syncScopeOrDefault(syncDir)`，
+ *   保持默认档案无后缀槽位与历史行为逐字不变。
+ *
+ * 不提供跨档案回退：非默认目录只返回它自己的 scope，槽位缺失就是缺失。
+ */
+export function syncScopeFromDir(syncDir: string): SyncScope {
+  const parent = dirname(syncDir)
+  if (basename(parent) === SYNC_SCOPES_DIR_NAME) {
+    return syncScopeFor(dirname(parent), basename(syncDir))
+  }
+  return syncScopeOrDefault(syncDir)
 }
 
 /**
