@@ -20,7 +20,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import type { SectionId } from '../../../schema/types.ts'
-import type { ManifestV2, SealedBlob, SyncProvider, SyncTask } from '../contracts.ts'
+import type { ContentHash, ManifestV2, ObjectPath, SealedBlob, SyncProvider, SyncTask } from '../contracts.ts'
 import type { LandedObjectRecord } from '../coordinator/types.ts'
 import { advanceLocalBaseline, buildRemoteManifest, tombstoneFloorOf } from './landed-baseline.ts'
 import type { SectionDigest } from './landed-baseline.ts'
@@ -37,6 +37,12 @@ import { SYNC_V2_HISTORY_MANIFESTS_PREFIX, SYNC_V2_MANIFEST_KEY, observeRemote, 
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
 import type { DetailedListing } from '../providers/listing.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
+import type {
+  ConflictConvergenceEvidence,
+  ConflictOwnershipProof,
+  ConflictSupersedeCause,
+  StoredConflictRecord,
+} from '../state/conflict-store.ts'
 import { createSyncV2BaseBlobStore } from '../state/base-blob-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { createStateWriteLockGuard } from '../state/state-lock.ts'
@@ -56,7 +62,13 @@ import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
 import { makeAdapterSectionSource } from './executor.ts'
-import type { LocalObjectChangeEvent, LocalSectionSource, SectionProgressEvent, RemoteTombstoneFacts } from './executor.ts'
+import type {
+  ConflictStatePort,
+  LocalObjectChangeEvent,
+  LocalSectionSource,
+  SectionProgressEvent,
+  RemoteTombstoneFacts,
+} from './executor.ts'
 import type { ScanScopeProvider } from './section-scan.ts'
 import { makeSyncV2Groups } from './groups.ts'
 import { createSyncV2LocalReaders } from './local-readers.ts'
@@ -327,7 +339,12 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(unlandedWriteLock === undefined ? {} : { writeLock: unlandedWriteLock }),
   })
-  const local =
+  const conflictStore = createSyncV2ConflictStore({
+    syncDir: options.syncDir,
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(conflictWriteLock === undefined ? {} : { writeLock: conflictWriteLock }),
+  })
+  const localBase =
     options.local ??
     makeAdapterSectionSource({
       adapters: options.adapters,
@@ -339,11 +356,43 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
       // （撤销账本 `activeLocalChange` 的 `event.encrypted` 正是从分区摘要取的）。
       encrypted,
     })
+  // T3：把冲突状态机只读桥接到本机源上（executor 经 LocalSectionSource.conflictState 消费
+  // durable intent；写入仍只走 onConflict / onPathConverged）。不修改调用方传入的 local 对象。
+  const conflictState: ConflictStatePort = {
+    list: () => conflictStore.list(),
+  }
+  const local: LocalSectionSource = {
+    scan: (section) => localBase.scan(section),
+    ...(localBase.cachedSectionDigest === undefined
+      ? {}
+      : { cachedSectionDigest: (section: SectionId) => localBase.cachedSectionDigest!(section) }),
+    ...(localBase.resetSectionDigests === undefined
+      ? {}
+      : { resetSectionDigests: () => localBase.resetSectionDigests!() }),
+    ...(localBase.writeObject === undefined
+      ? {}
+      : {
+          writeObject: (section: SectionId, path: ObjectPath, body: Uint8Array, expectedHash: ContentHash | null) =>
+            localBase.writeObject!(section, path, body, expectedHash),
+        }),
+    ...(localBase.readCurrentHash === undefined
+      ? {}
+      : { readCurrentHash: (section: SectionId, path: ObjectPath) => localBase.readCurrentHash!(section, path) }),
+    ...(localBase.removeObject === undefined
+      ? {}
+      : {
+          removeObject: (section: SectionId, path: ObjectPath, expectedHash: ContentHash) =>
+            localBase.removeObject!(section, path, expectedHash),
+        }),
+    conflictState,
+  }
   // 执行器只认识一个 onProgress 回调；「它现在在跑哪条任务」由 runOnce 在每次 claim 后绑定。
   let activeProgress: ((event: SectionProgressEvent) => void) | undefined
   let activeLocalChange: ((event: LocalObjectChangeEvent) => Promise<void>) | undefined
   let activeNotices: Set<string> | undefined
   let activePluginSummary: ((summary: SyncV2PluginSyncSummary) => void) | undefined
+  /** T3：当前任务是否消费了会改动远端的 pending 裁决（决定是否补远端 manifest 收尾）。 */
+  let taskPendingRemoteMutation = false
   const localReaders = createSyncV2LocalReaders({
     syncDir: options.syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -356,11 +405,6 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     syncDir: options.syncDir,
     ...(encryption === undefined ? {} : { encryption }),
     ...(options.now === undefined ? {} : { now: options.now }),
-  })
-  const conflictStore = createSyncV2ConflictStore({
-    syncDir: options.syncDir,
-    ...(options.now === undefined ? {} : { now: options.now }),
-    ...(conflictWriteLock === undefined ? {} : { writeLock: conflictWriteLock }),
   })
 /** 执行前捕获的远端墓碑事实：`buildRequest` 里绑一次，整个任务期间由执行器按需读取。 */
 let activeRemoteTombstones: RemoteTombstoneFacts | undefined
@@ -382,11 +426,29 @@ const groups = makeSyncV2Groups({
     onLocalChange: async (event) => {
       if (activeLocalChange !== undefined) await activeLocalChange(event)
     },
-    onConflict: async (record) => {
-      await conflictStore.record(record)
+    onConflict: async (
+      record: StoredConflictRecord,
+      meta?: {
+        readonly supersedeCause?: ConflictSupersedeCause
+        readonly ownership?: ConflictOwnershipProof
+      },
+    ) => {
+      const recordOptions = meta === undefined
+        ? undefined
+        : {
+            ...(meta.supersedeCause === undefined ? {} : { supersedeCause: meta.supersedeCause }),
+            ...(meta.ownership === undefined ? {} : { ownership: meta.ownership }),
+          }
+      await conflictStore.record(
+        record,
+        recordOptions,
+      )
     },
-    onPathConverged: async (path) => {
-      await conflictStore.resolve(path)
+    onPathConverged: async (path, evidence?: ConflictConvergenceEvidence) => {
+      if (evidence?.pending === true && evidence.remoteMayChange === true) {
+        taskPendingRemoteMutation = true
+      }
+      await conflictStore.convergePath(path, evidence)
     },
     onProgress: (event) => {
       activeProgress?.(event)
@@ -721,6 +783,7 @@ const groups = makeSyncV2Groups({
           },
           buildRequest: async (task) => {
             await commitTaskLedger()
+            taskPendingRemoteMutation = false
             const req = await buildRequest(task)
             lastRemoteByTask.set(task.id, req.remote)
             // 把本轮的中止信号带进 `runSync`：执行器在**对象循环**里检查 `context.signal`
@@ -730,6 +793,8 @@ const groups = makeSyncV2Groups({
           },
           onTaskSuccess: async (task, result) => {
             await commitTaskLedger()
+            const pendingRemoteMutation = taskPendingRemoteMutation
+            taskPendingRemoteMutation = false
             const remoteObs = lastRemoteByTask.get(task.id)
             lastRemoteByTask.delete(task.id)
             if (result.verdict !== 'PASS' || !result.baselineComplete) return
@@ -767,7 +832,10 @@ const groups = makeSyncV2Groups({
               observed: existingGroup?.observed ?? remoteObs,
               sections,
               deviceId: computed.deviceId,
-              wroteRemote: (existingGroup?.wroteRemote === true) || result.direction !== 'pull',
+              wroteRemote:
+                (existingGroup?.wroteRemote === true)
+                || result.direction !== 'pull'
+                || pendingRemoteMutation,
             })
           },
           // 绑定「当前任务」的进度通道：执行器回调只会打到当前这条任务上（串行消费）。
@@ -840,6 +908,7 @@ const groups = makeSyncV2Groups({
         activeLocalChange = undefined
         activeNotices = undefined
         activePluginSummary = undefined
+        taskPendingRemoteMutation = false
         // BUG-10：最后一条任务若失败或被取消且已改写本机，必须在 finally 落 `.done`。
         await commitTaskLedger()
         if (roundUnlandedOutcomes.length > 0 && runOptions.signal?.aborted !== true) {
@@ -904,9 +973,3 @@ export function makeLazySyncV2Groups(options: SyncV2RuntimeOptions): (groupId: s
     return lazy
   }
 }
-
-
-
-
-
-

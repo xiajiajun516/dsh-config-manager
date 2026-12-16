@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 宿主运行时工厂（D3）的三条判据。
  *
  * 用法说明（队长要的两选一）：**真 engine + 假 provider/observer/local** —— 走的是
@@ -9,7 +9,7 @@
  * **不许**变成 `{status:'missing'}` —— 那等于告诉编排层「远端是空的」，正是 R-01 的入口。
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -34,6 +34,7 @@ import type { SyncV2RuntimeOptions } from './runtime.ts'
 import { DEGRADED_WRITE_NOTICE } from '../providers/write-guard.ts'
 import { createBaselineStore } from './baseline-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
+import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import type { LocalSectionSource } from './executor.ts'
 import { sectionIdOfEntry } from './executor.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
@@ -1302,4 +1303,69 @@ test('y) ISSUE-186：加密判定零额外远端读取（读次数 = 观测自�
   }
 })
 
+test('T3：runtime onConflict/onPathConverged 接入冲突状态机：v2 记录 → pending → 下一轮收敛', async () => {
+  const initialManifest = snapshotOf(
+    { 'skills/a.md': 'remote-R' },
+    { groupId: 'default', providerId: 'provider-a' },
+  )
+  const observer = fakeObserver(async () => ({ status: 'ok', manifest: initialManifest }))
+  const local = mutableLocalSource({ 'skills/a.md': 'local-L' })
+  const { runtime, harness } = await makeHarness(observer, { local: local.source })
+  try {
+    harness.provider.seed('manifest.json', writeManifestV2(initialManifest))
+    harness.provider.seed('skills/a.md', enc('remote-R'))
+    await createBaselineStore({ syncDir: harness.dir }).write(
+      'default',
+      snapshotOf({ 'skills/a.md': 'base' }, { groupId: 'default', providerId: 'provider-a', deviceId: 'device-local' }),
+    )
+
+    await runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report1 = await runtime.runOnce()
+    assert.equal(report1.succeeded, 0, '第一轮检测到冲突不得判成功')
+
+    const conflictStore = createSyncV2ConflictStore({ syncDir: harness.dir })
+    const opened = await conflictStore.get('skills/a.md')
+    assert.equal(opened?.schemaVersion, 2)
+    assert.equal(opened?.state, 'open')
+    const rawFile = JSON.parse(
+      await readFile(join(harness.dir, 'v2', 'conflicts.json'), 'utf8'),
+    ) as { schema: string }
+    assert.equal(rawFile.schema, 'dcm-sync-v2-conflicts-v2', 'runtime onConflict 必须写 v2 冲突库')
+
+    const pending = await conflictStore.setPending(
+      'skills/a.md',
+      {
+        choice: 'keep-local',
+        planId: opened!.conflictId,
+        conflictId: opened!.conflictId,
+        recordedTriple: {
+          reason: opened!.reason,
+          ancestor: opened!.ancestor,
+          local: opened!.local,
+          remote: opened!.remote,
+        },
+        requestedAt: '2026-12-13T00:01:00.000Z',
+      },
+      { planId: opened!.conflictId },
+    )
+    assert.equal(pending.kind, 'ok')
+
+    await runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report2 = await runtime.runOnce()
+    assert.equal(report2.succeeded, 1, `pending 下一轮应收敛 :: ${JSON.stringify(report2)}`)
+    const L = hashBytes(enc('local-L'))
+    assert.equal(hashBytes(local.store.get('skills/a.md')!), L)
+    assert.equal(hashBytes(harness.provider.peek('skills/a.md')!), L)
+    const parsed = readManifestV2(harness.provider.peek('manifest.json') ?? null)
+    assert.equal(parsed.kind, 'ok')
+    if (parsed.kind === 'ok') {
+      assert.equal(parsed.manifest.objects['skills/a.md']?.hash, L)
+    }
+    const baseline = await runtime.baseline()
+    assert.equal(baseline?.objects['skills/a.md']?.hash, L)
+    assert.equal(await conflictStore.get('skills/a.md'), null, 'onPathConverged 已清除 pending 记录')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
 

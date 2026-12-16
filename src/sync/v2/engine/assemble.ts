@@ -42,6 +42,7 @@ import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
 import type { LocalObjectIndex as FrozenLocalObjectIndex } from '../repair-contracts.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
+import type { ConflictRemoteObservation } from '../state/conflict-resolution.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
@@ -75,6 +76,11 @@ export interface SyncV2AssembleOptions {
   readonly localObjectIndex?: FrozenLocalObjectIndex
   /** T2 VersionCatalog 的远端固定 pin 树证据源（T1 接线时注入）。 */
   readonly remoteCommitTree?: PinnedRemoteCommitTreeSource
+  /**
+   * T3：resolve 写门内的远端事实复核（缺省由 hostDiff 观测构造；显式给值可覆盖/测试）。
+   * 返回 undetermined 时 resolve 以 conflict-resolve-unavailable fail-closed。
+   */
+  readonly observeConflictRemote?: (path: ObjectPath) => Promise<ConflictRemoteObservation>
   /** 差异源（本机扫描器 + 远端观测器 + 基线存储的成品）；缺省时用 host diff 懒源。 */
   readonly diff?: SyncV2DiffSource
   /** 凭据端口（host 传）：给 provider 用；缺省时不构造差异源。 */
@@ -254,10 +260,25 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     ...(options.restoreVersion === undefined ? {} : { restoreVersion: options.restoreVersion }),
     ...(options.withMutationGate === undefined ? {} : { withMutationGate: options.withMutationGate }),
   })
+  const observeConflictRemote: ((path: ObjectPath) => Promise<ConflictRemoteObservation>) | undefined =
+    options.observeConflictRemote
+    ?? (hostDiff === undefined
+      ? undefined
+      : async (path: ObjectPath): Promise<ConflictRemoteObservation> => {
+          const view = await hostDiff.observe(null)
+          if (view.remote.status === 'missing') return { kind: 'absent' }
+          if (view.remote.status !== 'ok') {
+            return { kind: 'undetermined', reason: view.remote.reason ?? 'remote-observe-failed' }
+          }
+          const entry = view.remote.manifest.objects[path]
+          return entry === undefined
+            ? { kind: 'absent' }
+            : { kind: 'found', hash: entry.hash }
+        })
   const conflictResolver = createSyncV2ConflictResolver({
     conflictStore,
-    ...(sources.versions === undefined ? {} : { restoreVersion: sources.versions.restore }),
-    ...(options.removeLocalObject === undefined ? {} : { removeLocalObject: options.removeLocalObject }),
+    ...(options.localObjectIndex === undefined ? {} : { localObjectIndex: options.localObjectIndex }),
+    ...(observeConflictRemote === undefined ? {} : { observeRemote: observeConflictRemote }),
     ...(options.now === undefined ? {} : { now: options.now }),
   })
   const engine = createSyncV2Engine({
