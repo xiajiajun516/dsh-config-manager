@@ -24,7 +24,7 @@ test('dsh-data-dirs-probe fixture passes offline declaration validator with zero
 
   const result = validateDeclarationManifest(manifest);
   assert.equal(result.ok, true, `unexpected errors: ${JSON.stringify(result.errors)}`);
-  assert.equal(result.areas, 12);
+  assert.equal(result.areas, 17);
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.warnings, []);
 });

@@ -14,6 +14,8 @@ import path from 'node:path';
 
 const HOME = os.homedir();
 const ROOT = path.join(HOME, '.dsh-data-dirs-probe');
+const DSH_HOME = process.env.DSH_HOME || path.join(HOME, '.dsh');
+const DSH_PROBE_ROOT = path.join(DSH_HOME, 'dsh-data-dirs-probe');
 
 async function writeText(filePath, content) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -61,10 +63,26 @@ async function seed(outsideDir) {
 
     // 4. external-media default path (used when neither env nor resolve applies)
     'default-media/sample.bin': 'SHOULD BE IN pluginAssets (fallback path when resolve/env unset)\n',
+
+    // 5. explicit root: "osHome" top-level area
+    'explicit-os/os-only.json': JSON.stringify({ root: 'osHome' }, null, 2),
+
+    // 6. child detached from dshHome parent via root: "osHome"
+    'detached-os-child/detached.bin': 'SHOULD BE IN pluginAssets (root: osHome detaches from dshHome parent)\n',
   };
 
   for (const [rel, content] of Object.entries(files)) {
     await writeText(path.join(ROOT, rel), content);
+  }
+
+  // 7. protocol v2 root: "dshHome" area and its same-root children
+  const dshHomeFiles = {
+    'home-config/config.json': JSON.stringify({ root: 'dshHome', area: 'dsh-home-main' }, null, 2),
+    'home-config/inherited/inherited-asset.bin': 'SHOULD BE IN pluginAssets (child inherits parent root dshHome)\n',
+    'home-config/explicit-dsh/note.json': JSON.stringify({ root: 'dshHome', explicit: true }, null, 2),
+  };
+  for (const [rel, content] of Object.entries(dshHomeFiles)) {
+    await writeText(path.join(DSH_PROBE_ROOT, rel), content);
   }
 
   if (outsideDir) {
@@ -78,6 +96,7 @@ async function seed(outsideDir) {
       JSON.stringify({ mediaDir: resolvedOutside }, null, 2),
     );
     process.stdout.write(`Seeded probe files under: ${ROOT}\n`);
+    process.stdout.write(`Seeded dshHome probe files under: ${DSH_PROBE_ROOT}\n`);
     process.stdout.write(`Seeded outside-home media under: ${resolvedOutside} (referenced by probe-config.json)\n`);
   } else {
     const resolvedInside = path.join(ROOT, 'resolved-media');
@@ -90,6 +109,7 @@ async function seed(outsideDir) {
       JSON.stringify({ mediaDir: '.dsh-data-dirs-probe/resolved-media' }, null, 2),
     );
     process.stdout.write(`Seeded probe files under: ${ROOT}\n`);
+    process.stdout.write(`Seeded dshHome probe files under: ${DSH_PROBE_ROOT}\n`);
     process.stdout.write(`resolve.from points to: .dsh-data-dirs-probe/resolved-media\n`);
     process.stdout.write(`Tip: pass --outside <dir> to also test allowOutsideHome.\n`);
   }
@@ -98,6 +118,8 @@ async function seed(outsideDir) {
 async function clean() {
   await fs.rm(ROOT, { recursive: true, force: true });
   process.stdout.write(`Removed: ${ROOT}\n`);
+  await fs.rm(DSH_PROBE_ROOT, { recursive: true, force: true });
+  process.stdout.write(`Removed: ${DSH_PROBE_ROOT}\n`);
 }
 
 const args = process.argv.slice(2);
