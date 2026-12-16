@@ -12,6 +12,7 @@
 
 ## 2 提 PR 前的门
 
+- 分支名须符合 `<type>/<topic>`：type ∈ `feat|fix|chore|refactor|perf|docs|test`，topic 须以小写字母或数字开头，且只含小写字母、数字、`.`、`_`、`-`；`dependabot/**` 与 `scripts/check-branch-name.mjs` 的 `LEGACY_EXEMPT`（临时存量豁免，所列 PR 关闭或合并后即删）除外。CI 在 `pull_request` 上运行该脚本拦截，本地可 `node scripts/check-branch-name.mjs <branch>` 复跑。
 - 当前分支不是 base，且相对 base 有提交（`git log origin/<base>..HEAD` 非空）。
 - 工作区干净；本 PR 的改动已提交，提交信息风格为 `type(scope): 摘要` 或 `type: 摘要`。
 - 计划存在时：`walkthrough.md` 状态为 `done`，AC 逐条为 PASS / FAIL / NOT VERIFIED，FAIL 为 0，NOT VERIFIED 写清原因；`node scripts/check-plans.mjs` 通过。
@@ -76,6 +77,7 @@
 
 ## 6 提交前自检
 
+- [ ] 分支名符合 §2（CI `Branch name guard` 会拦）
 - [ ] 当前分支不是 base，`git log origin/<base>..HEAD` 有提交，无无关改动混入
 - [ ] 计划 `walkthrough.md` 状态与 AC 判定一致（无计划则跳过）
 - [ ] 本轮 `npm run check:all` exit 0；证据已写进 PR 正文

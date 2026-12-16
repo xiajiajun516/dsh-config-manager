@@ -14,6 +14,8 @@
  *  4. publish.yml 仍保留它的 4 件发版专属事，且顺序仍是「Update npm → 阶梯 → Tag guard →
  *     Release notes guard → Publish」（Update npm 要早于 install，三个 guard 要早于 publish）；
  *  5. ci.yml 仍是三平台矩阵 + `cache: npm`（矩阵与缓存是调用方语义，不进共享 action）。
+ *  6. ci.yml 有 PR 专属的源分支命名门禁（只跑 pull_request，传 `github.head_ref`），
+ *     publish.yml 没有（发版没有 PR 源分支语义；门禁不进共享阶梯）。
  *
  * 变异验证（任一改动必须让本文件红灯）：把 `npm run typecheck` 复制回 ci.yml 的 run 步骤；
  * 删掉 action 里的 Package tarball；把 publish.yml 的 Tag guard 挪到 npm publish 之后。
@@ -229,4 +231,30 @@ test('C-5 ci.yml 仍是三平台矩阵 + cache: npm', () => {
   const setupStep = steps[setupAt];
   assert.ok(setupStep, `ci.yml#${jobKey} 的 Setup Node.js 步骤取不到`);
   assert.equal(setupStep.with?.cache, 'npm', 'ci.yml 的 setup-node 必须保留 cache: npm（调用方语义，不进 action）');
+});
+
+test('C-6 ci.yml 有 PR 专属分支命名门禁，publish.yml 没有', () => {
+  const { jobKey, steps } = soloJob('ci.yml');
+  const guardAt = indexOfStep(steps, 'Branch name guard');
+  assert.ok(guardAt >= 0, `ci.yml#${jobKey} 缺少 Branch name guard 步骤`);
+  const guard = steps[guardAt];
+  assert.ok(guard, 'ci.yml 的 Branch name guard 步骤取不到');
+  assert.equal(guard.if, "github.event_name == 'pull_request'", '分支名门禁只能在 pull_request 上执行');
+  assert.equal(guard.env?.BRANCH_NAME, '${{ github.head_ref }}', '分支名门禁必须检查 PR 源分支名');
+  assert.equal(guard.run, 'node scripts/check-branch-name.mjs', '分支名门禁必须调用真实校验脚本');
+  assert.equal(guard.shell, 'bash', '分支名门禁步骤必须显式声明 shell: bash');
+
+  const setupAt = indexOfStep(steps, 'Setup Node.js');
+  const verifyAt = steps.findIndex((s) => s.uses === SHARED_ACTION);
+  assert.ok(setupAt >= 0, `ci.yml#${jobKey} 缺少 Setup Node.js`);
+  assert.ok(verifyAt >= 0, `ci.yml#${jobKey} 缺少共享 action`);
+  assert.ok(setupAt < guardAt, '分支名门禁必须在 Setup Node.js 之后（Node 24 就绪）');
+  assert.ok(guardAt < verifyAt, '分支名门禁应在共享阶梯之前快速失败');
+
+  const { jobKey: publishJobKey, steps: publishSteps } = soloJob('publish.yml');
+  assert.equal(
+    indexOfStep(publishSteps, 'Branch name guard'),
+    -1,
+    `publish.yml#${publishJobKey} 不应有 PR 专属的分支名门禁`,
+  );
 });

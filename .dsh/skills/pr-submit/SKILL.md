@@ -16,7 +16,7 @@ description: 在 dsh-config-manager 里用户明确要求提交、创建或更�
 ## 步骤
 
 1. **确认目标与授权**：运行 `gh repo view --json nameWithOwner,defaultBranchRef`，确认仓库是 `xiajiajun516/dsh-config-manager`、base 是默认分支；不符就停下确认。确认用户这句话授权 push 与创建或更新 PR（不授权 merge）。
-2. **检查分支与工作区**：`git branch --show-current` 不得等于 base；在 base 上停下问用户分支名，不自动新建。`git status --porcelain` 应为空；有未提交改动时只暂存并提交属于本次 PR 的文件（`git add <路径>` → `git commit -m "type(scope): 摘要"`），无关改动不暂存、不 `git add -A`，并在汇报里说明。`git fetch origin <base>` 后运行 `git log --oneline origin/<base>..HEAD` 与 `git diff --stat origin/<base>...HEAD`，确认有提交且范围就是本次 PR；无提交则停下。
+2. **检查分支与工作区**：`git branch --show-current` 不得等于 base；在 base 上停下问用户分支名（命名规则见 `docs/contributing/pr-workflow.md` §2），不自动新建。`git status --porcelain` 应为空；有未提交改动时只暂存并提交属于本次 PR 的文件（`git add <路径>` → `git commit -m "type(scope): 摘要"`），无关改动不暂存、不 `git add -A`，并在汇报里说明。`git fetch origin <base>` 后运行 `git log --oneline origin/<base>..HEAD` 与 `git diff --stat origin/<base>...HEAD`，确认有提交且范围就是本次 PR；无提交则停下。
 3. **核对门禁**：有本任务计划时确认 `walkthrough.md` 状态 `done`、AC 无 FAIL（NOT VERIFIED 有原因）；确认本轮 `npm run check:all` exit 0（本轮已跑且之后无改动可复用输出，否则跑一次）；用户可见改动已写进 `CHANGELOG.md`；issue 修复用 `Refs #N`。未达标就停下报告；只有用户明确要草稿时才加 `--draft` 并写清未验证项。
 4. **写 PR 正文**：把 `.github/PULL_REQUEST_TEMPLATE.md` 复制到 `.tmp/pr-body.md`（已被 git 忽略），按 `docs/contributing/pr-workflow.md` §3 填 Summary / Evidence / Spec / Plan / Merge Danger。Evidence 用本轮真实 Before / After（命令、退出码、失败数或截图）；不留下占位符。PR 标题用 `type(scope): 摘要` 或 `type: 摘要`。
 5. **检测已有 PR**：`gh pr list --head <branch> --state open --json number,url --jq '.[0]'`；已有则走第 7 步更新，不重复创建。

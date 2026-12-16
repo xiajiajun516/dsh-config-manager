@@ -8,11 +8,11 @@
 |---|---:|---:|---:|
 | 无条件注入（每会话必付） | 1 | 7818 | 2224 |
 | 路由表「必读」列点名（一开工就要求读） | 11 | 85240 | 24830 |
-| 技能（按需加载） | 7 | 33353 | 9804 |
+| 技能（按需加载） | 7 | 33413 | 9820 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
-| 根指令里提到过（按需打开） | 19 | 696857 | 201747 |
+| 根指令里提到过（按需打开） | 19 | 697359 | 201888 |
 | 无人点名（只有主动搜索才会打开） | 73 | 2414727 | 685592 |
-| **合计** | 113 | — | 959582 |
+| **合计** | 113 | — | 959739 |
 
 根指令 `AGENTS.md`：7818 B ≈ 2224 token（占无条件上下文 100%）。
 
@@ -35,7 +35,7 @@
 | `.dsh/skills/issue-intake-response/SKILL.md` | 技能（按需加载） | 10413 | 3085 | 170 | 8 | 4 |
 | `.dsh/skills/changelog-writing/SKILL.md` | 技能（按需加载） | 7352 | 2157 | 122 | 6 | 19 |
 | `.dsh/skills/plan-writing/SKILL.md` | 技能（按需加载） | 3923 | 1169 | 33 | 3 | 5 |
-| `.dsh/skills/pr-submit/SKILL.md` | 技能（按需加载） | 3657 | 1045 | 34 | 3 | 7 |
+| `.dsh/skills/pr-submit/SKILL.md` | 技能（按需加载） | 3717 | 1061 | 34 | 3 | 7 |
 | `.dsh/skills/technical-documentation/SKILL.md` | 技能（按需加载） | 2894 | 853 | 43 | 7 | 0 |
 | `.dsh/skills/repo-self-update/SKILL.md` | 技能（按需加载） | 2649 | 784 | 36 | 4 | 8 |
 | `.dsh/skills/team-review/SKILL.md` | 技能（按需加载） | 2465 | 711 | 33 | 3 | 6 |
@@ -57,7 +57,7 @@
 | `docs/evidence/git-and-release.md` | 根指令里提到过（按需打开） | 11575 | 3286 | 64 | 9 | 22 |
 | `docs/index.md` | 根指令里提到过（按需打开） | 9188 | 2584 | 109 | 6 | 0 |
 | `docs/architecture/foreign-import.md` | 根指令里提到过（按需打开） | 8682 | 2493 | 116 | 10 | 7 |
-| `docs/contributing/pr-workflow.md` | 根指令里提到过（按需打开） | 6849 | 2015 | 90 | 7 | 42 |
+| `docs/contributing/pr-workflow.md` | 根指令里提到过（按需打开） | 7351 | 2156 | 92 | 7 | 44 |
 | `docs/architecture/architecture-guardrails.md` | 根指令里提到过（按需打开） | 6106 | 1765 | 91 | 8 | 2 |
 | `docs/agents/domain.md` | 根指令里提到过（按需打开） | 3067 | 856 | 51 | 4 | 3 |
 | `docs/archive/2026-11-01-technical-audit.md` | 无人点名（只有主动搜索才会打开） | 207755 | 59601 | 1724 | 20 | 45 |

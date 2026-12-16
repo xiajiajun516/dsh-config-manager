@@ -80,6 +80,15 @@ jobs:
           registry-url: https://registry.npmjs.org
           cache: npm
 
+      - name: Branch name guard
+        # PR 源分支命名门禁（规则唯一出处 docs/contributing/pr-workflow.md §2）：
+        # PR 专属语义，publish.yml 与 push main 没有源分支概念，所以留在调用方而不进共享阶梯。
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BRANCH_NAME: ${{ github.head_ref }}
+        run: node scripts/check-branch-name.mjs
+
       # 校验阶梯本体（install → typecheck → typecheck:tests → test → repo shape → 架构护栏 → build → bundle 护栏 →
       # AGENTS 预算 → 文档体例 → 文档路径 → 计划三件套 → 项目 skill → 文档版本 → prose 防复述 →
       # agent 上下文盘点 → CSS 守卫 → 布局守卫 → pack）在共享 composite action 里，
