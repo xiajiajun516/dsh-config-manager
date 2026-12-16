@@ -274,3 +274,32 @@ test('空目录：没有任何快照与身份时给出空设备表与 0 活跃�
   assert.equal(await readers.countActiveDevices(), 0)
   assert.equal(await readers.resolveVersion('skills/foo/SKILL.md', sha256('x')), false, '没有快照 ⇒ 确实没有这一版')
 })
+
+test('resolveVersionEvidence：区分 proven(sourceId)/absent/undetermined(sources)，损坏快照不阻塞合法证明', async (t) => {
+  const syncDir = await makeSyncDir(t)
+  const content = '# foo skill\n'
+  await writeSnapshot(syncDir, {
+    id: 'sync-1',
+    createdAt: '2026-12-02T10:00:00.000Z',
+    deviceId: 'dev-a',
+    files: { 'foo/SKILL.md': content },
+  })
+  const readers = createSyncV2LocalReaders({ syncDir, now: () => NOW })
+  assert.ok(readers.resolveVersionEvidence !== undefined)
+  const evidence = readers.resolveVersionEvidence
+  const path = 'skills/foo/SKILL.md' as const
+  const proven = await evidence(path, sha256(content))
+  assert.deepEqual(proven, { kind: 'proven', sourceId: 'sync-1' })
+  assert.deepEqual(await evidence(path, sha256('other')), { kind: 'absent' })
+
+  const brokenDir = join(syncDir, 'snapshots', 'sync-broken')
+  await mkdir(brokenDir, { recursive: true })
+  await writeFile(join(brokenDir, 'manifest.json'), '{ broken', 'utf8')
+  const stillProven = await evidence(path, sha256(content))
+  assert.deepEqual(stillProven, { kind: 'proven', sourceId: 'sync-1' })
+  const undetermined = await evidence(path, sha256('missing-after-corrupt'))
+  assert.equal(undetermined.kind, 'undetermined')
+  if (undetermined.kind === 'undetermined') {
+    assert.ok(undetermined.sources.includes('sync-broken'))
+  }
+})

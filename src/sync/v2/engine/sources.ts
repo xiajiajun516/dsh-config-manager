@@ -95,6 +95,23 @@ export interface SyncV2BaselineFacts {
   readonly local: readonly ObjectEntry[];
 }
 
+/**
+ * 本模块只需的 canonical 本机事实面（与冻结的 `LocalObjectIndex` 结构兼容）。
+ *
+ * 不从 `repair-contracts.ts` import type：那条链会经 runtime 回到本文件形成依赖环，
+ * 冻结模块本身也禁止被 engine 实现反向依赖（T0 契约只导出类型/常量）。
+ */
+export type LocalObjectFactsObservation =
+  | { readonly kind: 'found'; readonly hash: ContentHash }
+  | { readonly kind: 'not-found' }
+  | { readonly kind: 'invalid-path'; readonly reason: string }
+  | { readonly kind: 'inaccessible' }
+  | { readonly kind: 'scan-failed' };
+
+export interface LocalObjectFactsSource {
+  query(path: string): Promise<LocalObjectFactsObservation>;
+}
+
 /** 远端观测三态 + 是否加密（`RemoteObservation` 由通道层给出，含 `corrupt`）。 */
 export interface SyncV2RemoteFacts {
   readonly remote: RemoteObservation;
@@ -158,6 +175,11 @@ export interface SyncV2SourcesInput {
   readonly resolveVersion?: (path: ObjectPath, hash: ContentHash) => Promise<boolean>;
   /** 版本源必需：恢复某一版（**写路径**，必须经 `withMutationGate`）。 */
   readonly restoreVersion?: (path: ObjectPath, hash: ContentHash) => Promise<SyncV2RestoreResult>;
+  /**
+   * 写前条件与撤销计划的 canonical 本机事实源（T2/H1）。给了它就不再依赖
+   * `readCurrentHashes`（后者可能来自被 selection 收窄的扫描）。
+   */
+  readonly localObjectIndex?: LocalObjectFactsSource;
   /** 版本源/撤销源写路径的门；与路由 `withMutationGate` 同一道。 */
   readonly withMutationGate?: <T>(operation: string, run: () => Promise<T>) => Promise<T>;
   /** 撤销源必需：该 tx 触及的变更记录（`ChangeRecord` 账本）。 */
@@ -664,7 +686,7 @@ export type SyncV2VersionSourceWithPrecondition = Omit<SyncV2VersionSource, 'res
 };
 
 function buildVersionSource(input: SyncV2SourcesInput): SyncV2VersionSourceWithPrecondition | undefined {
-  const { resolveVersion, restoreVersion, withMutationGate, readCurrentHashes } = input;
+  const { resolveVersion, restoreVersion, withMutationGate, readCurrentHashes, localObjectIndex } = input;
   // F9：**读侧不该被写门拦**。只要有 `resolveVersion` 就有 versions 源；缺门/缺恢复器时
   // `restore` 自己报 `version-restore-unavailable`，而不是让整个能力凭空消失。
   if (resolveVersion === undefined) return undefined;
@@ -691,15 +713,36 @@ function buildVersionSource(input: SyncV2SourcesInput): SyncV2VersionSourceWithP
       }
       return withMutationGate('sync-v2-restore-version', async () => {
         if (expected !== undefined) {
-          if (readCurrentHashes === undefined) {
+          if (localObjectIndex === undefined && readCurrentHashes === undefined) {
             // 验不了条件就不写：这是 fail-closed，不是「条件通不过」。
             throw new SyncV2SourceError(
               'version-precondition-failed',
               `cannot verify precondition for ${path}: no current-hash reader`,
             );
           }
-          const currentHashes = await readCurrentHashes();
-          const current = currentHashes[path] ?? null;
+          let current: ContentHash | null;
+          if (localObjectIndex !== undefined) {
+            const observation = await localObjectIndex.query(path);
+            if (observation.kind === 'found') {
+              current = observation.hash;
+            } else if (observation.kind === 'not-found') {
+              current = null;
+            } else if (observation.kind === 'invalid-path') {
+              throw new SyncV2SourceError(
+                'version-precondition-failed',
+                `cannot verify precondition for ${path}: invalid-path (${observation.reason})`,
+              );
+            } else {
+              // inaccessible / scan-failed：读不出绝不当作不存在。
+              throw new SyncV2SourceError(
+                'version-precondition-failed',
+                `cannot verify precondition for ${path}: local state unreadable`,
+              );
+            }
+          } else {
+            const currentHashes = await readCurrentHashes!();
+            current = currentHashes[path] ?? null;
+          }
           if (current !== expected.current) {
             throw new SyncV2SourceError(
               'version-precondition-failed',
@@ -722,15 +765,47 @@ function buildVersionSource(input: SyncV2SourcesInput): SyncV2VersionSourceWithP
 }
 
 function buildUndoSource(input: SyncV2SourcesInput): SyncV2UndoSource | undefined {
-  const { readChangeRecords, readCurrentHashes, readObjectBytes } = input;
-  if (readChangeRecords === undefined || readCurrentHashes === undefined || readObjectBytes === undefined) {
+  const { readChangeRecords, readCurrentHashes, readObjectBytes, localObjectIndex } = input;
+  if (
+    readChangeRecords === undefined
+    || readObjectBytes === undefined
+    || (readCurrentHashes === undefined && localObjectIndex === undefined)
+  ) {
     return undefined;
   }
 
   return {
     async plan(txId) {
       const records = await readChangeRecords(txId);
-      const currentHashes = await readCurrentHashes();
+      let currentHashes: Readonly<Record<ObjectPath, ContentHash>>;
+      if (localObjectIndex !== undefined) {
+        const fromIndex: Record<ObjectPath, ContentHash> = {};
+        const paths = new Set<string>();
+        for (const record of records) {
+          if (typeof record.path === 'string') paths.add(record.path);
+        }
+        for (const rawPath of paths) {
+          const observation = await localObjectIndex.query(rawPath);
+          if (observation.kind === 'found') {
+            fromIndex[rawPath as ObjectPath] = observation.hash;
+            continue;
+          }
+          if (observation.kind === 'not-found') continue;
+          if (observation.kind === 'invalid-path') {
+            throw new SyncV2SourceError(
+              'undo-ledger-invalid',
+              `${rawPath}: invalid-path (${observation.reason})`,
+            );
+          }
+          throw new SyncV2SourceError(
+            'version-undetermined',
+            `${rawPath}: local state unreadable (${observation.kind})`,
+          );
+        }
+        currentHashes = fromIndex;
+      } else {
+        currentHashes = await readCurrentHashes!();
+      }
       return buildUndoPlan({ txId, records, currentHashes, readObjectBytes });
     },
   };

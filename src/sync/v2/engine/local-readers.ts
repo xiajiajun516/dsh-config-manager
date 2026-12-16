@@ -45,6 +45,14 @@ export interface SyncV2LocalReaders {
   /** `(path, hash)` 是否在本机某份可读快照里存在（只读判定，不写任何东西）。 */
   readonly resolveVersion: (path: ObjectPath, hash: ContentHash) => Promise<boolean>
   /**
+   * 版本归属证据（T2 VersionCatalog 复用）：区分「有证据」「确认没有」「读不出」。
+   * `resolveVersion` 是它的布尔/抛错包装，不另写第二套快照匹配口径。
+   */
+  readonly resolveVersionEvidence?: (
+    path: ObjectPath,
+    hash: ContentHash,
+  ) => Promise<LocalVersionEvidenceResult>
+  /**
    * 本机各对象的当前 hash（**以最近一份可读快照为准**）。
    *
    * 语义边界写在实现注释里：快照之后发生的本机改动它看不到，因此**只能**用于
@@ -70,6 +78,11 @@ export interface SyncV2LocalReaders {
    */
   readonly readObjectBytes: (path: ObjectPath, hash: ContentHash) => Promise<Uint8Array | null>
 }
+
+export type LocalVersionEvidenceResult =
+  | { readonly kind: 'proven'; readonly sourceId: string }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'undetermined'; readonly reason: string; readonly sources: readonly string[] }
 
 export interface SyncV2LocalReadersOptions {
   /** v1/v2 共用的同步根（`syncDir`）。 */
@@ -120,40 +133,46 @@ function asNonEmptyString(raw: unknown): string | null {
  * 所以这里只跳过**根本没有 manifest 的目录**（`.gitkeep` 之类不是快照），有 manifest 却解析失败
  * 就抛错，由端点如实报 `device-source-failed`。
  */
-async function readSnapshotSummaries(root: string): Promise<SnapshotSummary[]> {
-  let names: string[]
+type SnapshotSummaryRead =
+  | { readonly kind: 'ok'; readonly summary: SnapshotSummary }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'unreadable'; readonly reason: string }
+
+async function listSnapshotDirs(root: string): Promise<string[]> {
   try {
     const entries = await readdir(root, { withFileTypes: true })
-    names = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
   } catch (error) {
     if (isENOENT(error)) return []
     throw error
   }
+}
 
-  const out: SnapshotSummary[] = []
-  for (const name of names) {
-    const dir = join(root, name)
-    let bytes: string
-    try {
-      bytes = await readFile(join(dir, SNAPSHOT_MANIFEST_FILE), 'utf8')
-    } catch (error) {
-      if (isENOENT(error)) continue
-      throw new SyncV2SourceError(
-        'device-record-invalid',
-        `snapshot ${name} manifest unreadable: ${String((error as NodeJS.ErrnoException).code ?? error)}`,
-      )
+async function readSnapshotSummary(root: string, name: string): Promise<SnapshotSummaryRead> {
+  const dir = join(root, name)
+  let bytes: string
+  try {
+    bytes = await readFile(join(dir, SNAPSHOT_MANIFEST_FILE), 'utf8')
+  } catch (error) {
+    if (isENOENT(error)) return { kind: 'missing' }
+    return {
+      kind: 'unreadable',
+      reason: `snapshot ${name} manifest unreadable: ${String((error as NodeJS.ErrnoException).code ?? error)}`,
     }
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(bytes)
-    } catch {
-      throw new SyncV2SourceError('device-record-invalid', `snapshot ${name} manifest is not valid JSON`)
-    }
-    if (!isPlainObject(parsed)) {
-      throw new SyncV2SourceError('device-record-invalid', `snapshot ${name} manifest is not an object`)
-    }
-    const manifest = isPlainObject(parsed['manifest']) ? parsed['manifest'] : {}
-    out.push({
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(bytes)
+  } catch {
+    return { kind: 'unreadable', reason: `snapshot ${name} manifest is not valid JSON` }
+  }
+  if (!isPlainObject(parsed)) {
+    return { kind: 'unreadable', reason: `snapshot ${name} manifest is not an object` }
+  }
+  const manifest = isPlainObject(parsed['manifest']) ? parsed['manifest'] : {}
+  return {
+    kind: 'ok',
+    summary: {
       dir,
       id: asNonEmptyString(parsed['id']) ?? name,
       createdAt: asIsoTimestamp(parsed['createdAt']),
@@ -161,7 +180,20 @@ async function readSnapshotSummaries(root: string): Promise<SnapshotSummary[]> {
       // 不是「读不到」：这类快照只是贡献不了设备行，不构成未知。
       deviceId: asNonEmptyString(manifest['deviceId']),
       deviceName: asNonEmptyString(manifest['deviceName']),
-    })
+    },
+  }
+}
+
+async function readSnapshotSummaries(root: string): Promise<SnapshotSummary[]> {
+  const names = await listSnapshotDirs(root)
+  const out: SnapshotSummary[] = []
+  for (const name of names) {
+    const read = await readSnapshotSummary(root, name)
+    if (read.kind === 'missing') continue
+    if (read.kind === 'unreadable') {
+      throw new SyncV2SourceError('device-record-invalid', read.reason)
+    }
+    out.push(read.summary)
   }
   return out
 }
@@ -293,20 +325,50 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     return sha256HexOf(bytes) === expectedHex ? bytes : null
   }
 
-  const resolveVersion = async (path: ObjectPath, hash: ContentHash): Promise<boolean> => {
+  const resolveVersionEvidence = async (
+    path: ObjectPath,
+    hash: ContentHash,
+  ): Promise<LocalVersionEvidenceResult> => {
     if (!SHA256_PREFIXED.test(hash)) {
       throw new SyncV2SourceError('version-record-invalid', `${hash} is not a content hash`)
     }
-    const summaries = await readSnapshotSummaries(snapshotsRoot)
+    let dirNames: string[]
+    try {
+      dirNames = await listSnapshotDirs(snapshotsRoot)
+    } catch (error) {
+      return {
+        kind: 'undetermined',
+        reason: `local snapshots unreadable (${error instanceof Error ? error.message : String(error)})`,
+        sources: ['local-snapshot'],
+      }
+    }
+    const summaries: SnapshotSummary[] = []
+    const unreadableSummaries: { readonly id: string; readonly reason: string }[] = []
+    for (const name of dirNames) {
+      const read = await readSnapshotSummary(snapshotsRoot, name)
+      if (read.kind === 'ok') summaries.push(read.summary)
+      else if (read.kind === 'unreadable') unreadableSummaries.push({ id: name, reason: read.reason })
+    }
     // 新的先看：常见情形是「刚才那一版」，命中即停。
     summaries.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.id.localeCompare(b.id))
 
     const jsonSection = jsonSectionOfPath(path)
     const expectedHex = hash.slice('sha256:'.length)
-    let undetermined = 0
-    let firstUndetermined: string | null = null
+    let undetermined = unreadableSummaries.length
+    let firstUndetermined: string | null = unreadableSummaries.length > 0
+      ? `${unreadableSummaries[0]!.id}: ${unreadableSummaries[0]!.reason}`
+      : null
+    const undeterminedSources: string[] = unreadableSummaries.map((entry) => entry.id)
     for (const summary of summaries) {
-      const facts = await readSnapshotFacts(summary.dir)
+      let facts: Awaited<ReturnType<typeof readSnapshotFacts>>
+      try {
+        facts = await readSnapshotFacts(summary.dir)
+      } catch (error) {
+        undetermined += 1
+        undeterminedSources.push(summary.id)
+        firstUndetermined ??= `${summary.id}: ${error instanceof Error ? error.message : String(error)}`
+        continue
+      }
       if (facts.status !== 'ok') {
         // `missing` = 刚扫到时目录已经没了（没信息）；`foreign` = 同目录里混着的旧版备份快照
         // （schemaVersion/snapshotId 形态，本就不是 v1 同步快照，内容未知也不属于版本判定证据）。
@@ -314,6 +376,7 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
         // 绝不能报「这版不存在」（R-04）。
         if (facts.status !== 'missing' && facts.status !== 'foreign') {
           undetermined += 1
+          undeterminedSources.push(summary.id)
           firstUndetermined ??= `${summary.id}: ${facts.status}`
         }
         continue
@@ -321,11 +384,20 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
       if (jsonSection !== null) {
         if (facts.encrypted) {
           undetermined += 1
+          undeterminedSources.push(summary.id)
           firstUndetermined ??= `${summary.id}: encrypted`
           continue
         }
-        const matched = await readJsonFileFromSnapshot(summary.dir, path, expectedHex)
-        if (matched !== null) return true
+        let matched: Uint8Array | null
+        try {
+          matched = await readJsonFileFromSnapshot(summary.dir, path, expectedHex)
+        } catch (error) {
+          undetermined += 1
+          undeterminedSources.push(summary.id)
+          firstUndetermined ??= `${summary.id}: ${error instanceof Error ? error.message : String(error)}`
+          continue
+        }
+        if (matched !== null) return { kind: 'proven', sourceId: summary.id }
         continue
       }
       for (const file of facts.files) {
@@ -341,17 +413,25 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
           // 非安全相对路径 → 不可能是一个对象路径，跳过（不是「这版不存在」的结论依据）。
           continue
         }
-        if (objectPath === path) return true
+        if (objectPath === path) return { kind: 'proven', sourceId: summary.id }
       }
     }
 
     if (undetermined > 0) {
-      throw new SyncV2SourceError(
-        'version-undetermined',
-        `${undetermined} local snapshot(s) unreadable (${firstUndetermined ?? 'unknown'})`,
-      )
+      return {
+        kind: 'undetermined',
+        reason: `${undetermined} local snapshot(s) unreadable (${firstUndetermined ?? 'unknown'})`,
+        sources: undeterminedSources,
+      }
     }
-    return false
+    return { kind: 'absent' }
+  }
+
+  const resolveVersion = async (path: ObjectPath, hash: ContentHash): Promise<boolean> => {
+    const result = await resolveVersionEvidence(path, hash)
+    if (result.kind === 'proven') return true
+    if (result.kind === 'absent') return false
+    throw new SyncV2SourceError('version-undetermined', result.reason)
   }
 
   /**
@@ -517,6 +597,7 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     countActiveDevices,
     currentDeviceId,
     resolveVersion,
+    resolveVersionEvidence,
     readCurrentHashes,
     readConflict,
     readObjectBytes,
