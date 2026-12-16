@@ -416,6 +416,147 @@ test('B-12(a) 加密+分块真实 stack：固定 pin 视图返回逻辑明文域
 });
 
 /* ------------------------------------------------------------------ */
+/* 逻辑域根级空 / 分块与解密错误传播（#W135 M1）                        */
+/* ------------------------------------------------------------------ */
+
+test('B-12(a) M1：根级仅物理 chunks 时 chunking 与加密+分块真实 stack 都归一 missing，子前缀仍 ok([])', async () => {
+  const { root, bare, workdir } = await makeEnv('dsh-b12-chunks-only-');
+  try {
+    // 远端提交仅含 objects/chunks/... 物理对象，没有任何逻辑对象
+    await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, {
+      'objects/chunks/domain-x/0123456789abcdef0123456789abcdef': 'opaque-chunk-bytes',
+    });
+    const raw = gitProvider(workdir, bare);
+    await raw.connect();
+    const pinBefore = raw.defaultReadPin;
+
+    // raw 明文视图仍如实列出物理对象（分块过滤属于 stack 逻辑域职责）
+    const rawView = await raw.openRemoteCommitTreeView();
+    assert.equal((await rawView.listDetailed()).kind, 'ok');
+    assert.deepEqual(
+      (await rawView.list()).map((o) => o.key),
+      ['chunks/domain-x/0123456789abcdef0123456789abcdef'],
+    );
+
+    // chunking stack：chunks/* 被过滤后逻辑对象为空 → 根级归一 missing，list 抛 object-list-missing
+    const chunkStack = composeProviderStack(raw, { chunking: { chunkSizeBytes: 64 } });
+    const chunkHook = await viewHookOf(chunkStack.provider);
+    const chunkView = await chunkHook.openRemoteCommitTreeView!();
+    assert.equal((await chunkView.listDetailed()).kind, 'missing');
+    await assert.rejects(
+      () => chunkView.list(),
+      (err: unknown) => isSyncTransportError(err) && err.code === 'object-list-missing',
+      '根级只有物理 chunks 时 list 必须抛 object-list-missing，不得返回 []',
+    );
+    // 子前缀无对象保持 ok([])（钉住“仅根级归一”）
+    const chunkSub = await chunkView.listDetailed('does-not-exist/');
+    assert.equal(chunkSub.kind, 'ok');
+    if (chunkSub.kind === 'ok') assert.deepEqual(chunkSub.objects, []);
+    assert.deepEqual(await chunkView.list('does-not-exist/'), []);
+    // 非法前缀不得被误判为根级 missing（沿用 normalizeListPrefix 口径 → corrupt）
+    assert.equal((await chunkView.listDetailed('../escape')).kind, 'corrupt');
+
+    // 加密+chunking stack：同样根级 missing / list 抛错，不返回 ok([]) / []
+    const cipher = createPasswordSnapshotCipher('b12-chunks-only-pass', 'git:b12-pinned-tree');
+    const encStack = composeProviderStack(raw, {
+      encryption: { cipher, keyId: CHANNEL_PASSWORD_KEY_ID },
+      chunking: { chunkSizeBytes: 64 },
+    });
+    const encHook = await viewHookOf(encStack.provider);
+    const encView = await encHook.openRemoteCommitTreeView!();
+    assert.equal((await encView.listDetailed()).kind, 'missing');
+    await assert.rejects(
+      () => encView.list(),
+      (err: unknown) => isSyncTransportError(err) && err.code === 'object-list-missing',
+    );
+    const encSub = await encView.listDetailed('does-not-exist/');
+    assert.equal(encSub.kind, 'ok');
+    if (encSub.kind === 'ok') assert.deepEqual(encSub.objects, []);
+    assert.equal((await encView.listDetailed('../escape')).kind, 'corrupt');
+    assert.deepEqual(raw.defaultReadPin, pinBefore);
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-12(a) 固定 pin 分块视图：被篡改的物理 chunk 读取时明确报 chunk-corrupt，不返回空', async () => {
+  const { root, bare, workdir } = await makeEnv('dsh-b12-chunk-tamper-');
+  try {
+    await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    const raw = gitProvider(workdir, bare);
+    await raw.connect();
+    const stack = composeProviderStack(raw, { chunking: { chunkSizeBytes: 64 } });
+    const big = payloadWithMarker(260, 'tamper-target');
+    await stack.provider.write('big.json', big);
+
+    const chunkPath = remoteTree(bare, GIT_V2_DEFAULT_BRANCH).find((p) => p.startsWith('objects/chunks/'));
+    if (chunkPath === undefined) throw new Error('fixture must contain a physical chunk');
+    await advanceRemote(bare, GIT_V2_DEFAULT_BRANCH, async (dir) => {
+      const abs = join(dir, ...chunkPath.split('/'));
+      const existing = await readFile(abs);
+      const tampered = Buffer.from(existing);
+      tampered.writeUInt8((tampered.readUInt8(0) ^ 0xff) & 0xff, 0);
+      await writeFile(abs, tampered);
+    });
+
+    const pin = await raw.openRemotePin();
+    const hook = await viewHookOf(stack.provider);
+    const view = await hook.openRemoteCommitTreeView!(pin);
+    assert.ok((await view.list()).some((o) => o.key === 'big.json'), '逻辑对象键仍可见');
+    await assert.rejects(
+      () => view.read('big.json'),
+      (err: unknown) => {
+        assert.ok(isSyncTransportError(err));
+        assert.equal(err.code, 'chunk-corrupt');
+        return true;
+      },
+      '被篡改的 chunk 必须显式报 chunk-corrupt，绝不返回空/伪明文',
+    );
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-12(a) 固定 pin 加密+分块视图：错密钥读取明确 auth-failed，不返回空', async () => {
+  const { root, bare, workdir } = await makeEnv('dsh-b12-wrong-key-');
+  try {
+    await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    const rightCipher = createPasswordSnapshotCipher('b12-right-pass', 'git:b12-pinned-tree');
+    const raw = gitProvider(workdir, bare);
+    await raw.connect();
+    const rightStack = composeProviderStack(raw, {
+      encryption: { cipher: rightCipher, keyId: CHANNEL_PASSWORD_KEY_ID },
+      chunking: { chunkSizeBytes: 64 },
+    });
+    await rightStack.provider.write('big.json', payloadWithMarker(260, 'wrong-key-payload'));
+    const pin = await raw.openRemotePin();
+
+    const wrongCipher = createPasswordSnapshotCipher('b12-wrong-pass', 'git:b12-pinned-tree');
+    const wrongStack = composeProviderStack(raw, {
+      encryption: { cipher: wrongCipher, keyId: CHANNEL_PASSWORD_KEY_ID },
+      chunking: { chunkSizeBytes: 64 },
+    });
+    const hook = await viewHookOf(wrongStack.provider);
+    const view = await hook.openRemoteCommitTreeView!(pin);
+    assert.deepEqual((await view.list()).map((o) => o.key), ['big.json', 'manifest.json']);
+    await assert.rejects(
+      () => view.read('big.json'),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.equal((err as { code?: unknown }).code, 'auth-failed');
+        return true;
+      },
+      '错密钥读取必须显式报解密错误，绝不返回空/伪明文',
+    );
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+/* ------------------------------------------------------------------ */
 /* 缺 pin / 空树 / 对象根 missing / 损坏 / 读取失败                     */
 /* ------------------------------------------------------------------ */
 
