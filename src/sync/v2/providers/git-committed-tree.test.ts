@@ -692,3 +692,102 @@ test('S-03 fail-closed：超过 SYNC_V2_MAX_OBJECT_BYTES 的对象 read/checkInt
     await rm(root, { recursive: true, force: true });
   }
 });
+
+/* ------------------------------------------------------------------ */
+/* S-08：同一 provider 实例并发不得绕过 workdir 锁（移除实例级重入）     */
+/* ------------------------------------------------------------------ */
+
+test('S-08 同一 provider 实例并发：openRemotePin 持锁 fetch 时 list/read/write 等待，不重叠执行', async () => {
+  const { root, bare, workdir } = await makeEnv('dsh-t1-sameinst-');
+  try {
+    await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    let armed = false;
+    let entered!: () => void;
+    let release!: () => void;
+    const gateEntered = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    const exec: GitExecFn = async (cmd, args, opts) => {
+      if (armed && args.includes('fetch')) {
+        armed = false;
+        entered();
+        await gate;
+      }
+      return await defaultGitExec(cmd, args, opts);
+    };
+    const provider = gitProvider(workdir, bare, { exec, timeoutMs: 5000 });
+    await provider.connect();
+
+    armed = true;
+    let pinDone = false;
+    let listDone = false;
+    let readDone = false;
+    let writeDone = false;
+    const pinPromise = provider.openRemotePin().then((p) => { pinDone = true; return p; });
+    await gateEntered;
+    const listPromise = provider.listDetailed('').then((o) => { listDone = true; return o; });
+    const readPromise = provider.read({ key: 'manifest.json' }).then((b) => { readDone = true; return b; });
+    const writePromise = provider.write('concurrent.json', enc('{"c":1}')).then((r) => { writeDone = true; return r; });
+
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(pinDone, false);
+    assert.equal(listDone, false, 'openRemotePin 持锁时同实例 listDetailed 不得并发完成');
+    assert.equal(readDone, false, 'openRemotePin 持锁时同实例 read 不得并发完成');
+    assert.equal(writeDone, false, 'openRemotePin 持锁时同实例 write 不得并发完成');
+
+    release();
+    const [pin, listed, bytes, ref] = await Promise.all([pinPromise, listPromise, readPromise, writePromise]);
+    assert.equal(pin.kind, 'git-commit');
+    assert.equal(listed.kind, 'ok');
+    if (listed.kind === 'ok') assert.deepEqual(listed.objects.map((o) => o.key), ['manifest.json']);
+    assert.deepEqual(Buffer.from(bytes), encBuf('{"v":1}'));
+    assert.equal(ref.key, 'concurrent.json');
+    const remoteKeys = gitStdout(
+      ['--git-dir', bare, 'ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH],
+      tmpdir(),
+    ).split('\n').filter(Boolean).sort();
+    assert.deepEqual(remoteKeys, ['objects/concurrent.json', 'objects/manifest.json']);
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('S-08 同一 provider 实例并发：持锁 fetch 期间另一调用按超时返回 workdir-busy', async () => {
+  const { root, bare, workdir } = await makeEnv('dsh-t1-sameinst-busy-');
+  let release: (() => void) | undefined;
+  try {
+    await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    let armed = false;
+    let entered!: () => void;
+    const gateEntered = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    const exec: GitExecFn = async (cmd, args, opts) => {
+      if (armed && args.includes('fetch')) {
+        armed = false;
+        entered();
+        await gate;
+      }
+      return await defaultGitExec(cmd, args, opts);
+    };
+    const provider = gitProvider(workdir, bare, { exec, timeoutMs: 350 });
+    await provider.connect();
+
+    armed = true;
+    const pinPromise = provider.openRemotePin();
+    await gateEntered;
+    const error = await provider.listDetailed('').then(() => null, (e: unknown) => e);
+    assert.ok(error !== null, '同实例并发读不得在持锁期间完成');
+    assert.ok(isSyncTransportError(error));
+    assert.equal(error.code, 'workdir-busy');
+    assert.equal(error.kind, 'timeout');
+    assert.equal(error.retryable, true);
+    release?.();
+    release = undefined;
+    const pin = await pinPromise;
+    assert.equal(pin.kind, 'git-commit');
+  } finally {
+    release?.();
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});

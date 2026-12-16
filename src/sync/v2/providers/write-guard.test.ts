@@ -8,6 +8,10 @@
  *   3. 任何一条路径上「远端被改过」都要变成 conflict，不能变成成功。
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import type {
   ContentHash,
@@ -20,7 +24,12 @@ import type {
 } from '../contracts.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { isSyncTransportError, SyncTransportError } from '../../transport.ts';
+import { defaultGitExec } from '../../git/git-transport.ts';
+import type { GitExecFn } from '../../git/git-transport.ts';
+import { GIT_V2_DEFAULT_BRANCH, GitProvider } from './git-provider.ts';
+import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
 import {
+  BATCH_POST_WRITE_DEFERRED_NOTICE,
   DEGRADED_WRITE_MODE,
   DEGRADED_WRITE_NOTICE,
   removeGuarded,
@@ -375,3 +384,302 @@ test('SYNC-FAST-04 版本已过期时不覆盖：ifMatch 不符必须 conflict�
   )
   assert.equal(new TextDecoder().decode(provider.store.get('a.json')!.bytes), 'B', '他机那份必须原样保留')
 })
+
+/* ------------------------------------------------------------------ */
+/* T1 B-09：真实 GitProvider 的 writeGuarded / removeGuarded 集成      */
+/* ------------------------------------------------------------------ */
+
+const textEnc = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+function gitText(args: readonly string[], cwd: string): string {
+  return execFileSync('git', [...args], {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+  }).trim();
+}
+
+async function makeGitEnv(prefix: string): Promise<{ root: string; bare: string; workdir: string }> {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  const bare = join(root, 'remote.git');
+  const workdir = join(root, 'sync', 'v2', 'work');
+  gitText(['init', '--bare', '-q', bare], root);
+  return { root, bare, workdir };
+}
+
+async function seedGitRemote(
+  bare: string,
+  branch: string,
+  files: Record<string, string>,
+): Promise<string> {
+  const seed = await mkdtemp(join(tmpdir(), 'dsh-wg-seed-'));
+  try {
+    gitText(['init', '-q', '-b', branch], seed);
+    gitText(['config', 'user.email', 't@t'], seed);
+    gitText(['config', 'user.name', 't'], seed);
+    for (const [rel, body] of Object.entries(files)) {
+      const abs = join(seed, ...rel.split('/'));
+      await mkdir(dirname(abs), { recursive: true });
+      await writeFile(abs, body);
+    }
+    gitText(['add', '-A'], seed);
+    gitText(['commit', '-q', '-m', 'seed'], seed);
+    gitText(['push', '-q', bare, `HEAD:refs/heads/${branch}`], seed);
+    return gitText(['rev-parse', 'HEAD'], seed);
+  } finally {
+    await rm(seed, { recursive: true, force: true });
+  }
+}
+
+function remoteTree(bare: string, branch: string): string[] {
+  return gitText(['--git-dir', bare, 'ls-tree', '-r', '--name-only', branch], tmpdir())
+    .split('\n').filter(Boolean).sort();
+}
+
+function remoteBlob(bare: string, branch: string, path: string): string {
+  return gitText(['--git-dir', bare, 'cat-file', 'blob', `${branch}:${path}`], tmpdir());
+}
+
+function remoteCommitCount(bare: string, branch: string): string {
+  return gitText(['--git-dir', bare, 'rev-list', '--count', branch], tmpdir());
+}
+
+function gitProviderFor(workdir: string, bare: string, extra: Record<string, unknown> = {}): GitProvider {
+  return new GitProvider({
+    workdir,
+    repoUrl: bare,
+    branch: GIT_V2_DEFAULT_BRANCH,
+    isolatedBranch: true,
+    id: 'git:write-guard-real',
+    ...extra,
+  });
+}
+
+function isConflictError(err: unknown): boolean {
+  return isSyncTransportError(err) && err.kind === 'conflict';
+}
+
+test('B-09 真实 Git：writeGuarded 单写成功用本次推送提交复核，不移动 defaultPin，远端 tree 最终一致', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-single-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    const provider = gitProviderFor(workdir, bare);
+    await provider.connect();
+    const oldPin = provider.defaultReadPin;
+    assert.ok(oldPin !== undefined && oldPin.kind === 'git-commit');
+
+    const result = await writeGuarded(provider, 'a.json', textEnc('{"a":1}'), { kind: 'absent' });
+    assert.equal(result.guard, 'recheck');
+    assert.equal(result.degraded, true);
+    assert.equal(result.postWriteVerification, 'immediate');
+    assert.equal(result.notice, DEGRADED_WRITE_NOTICE);
+    assert.deepEqual(provider.defaultReadPin, oldPin, 'writeGuarded 结束后 defaultPin 不得移动');
+
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), ['objects/a.json', 'objects/manifest.json']);
+    assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/a.json'), '{"a":1}');
+    assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '2');
+
+    const newPin = await provider.openRemotePin();
+    assert.notDeepEqual(newPin, oldPin);
+    const listed = await provider.listDetailed('');
+    assert.equal(listed.kind, 'ok');
+    if (listed.kind === 'ok') assert.deepEqual(listed.objects.map((o) => o.key), ['a.json', 'manifest.json']);
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-09 真实 Git：writeGuarded 单写失败（期望不符 / 写后复核发现未落地）零远端变化且报 conflict', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-single-fail-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    let skipCommit = false;
+    const exec: GitExecFn = async (cmd, args, opts) => {
+      if (skipCommit && args.includes('commit')) return { stdout: '', stderr: '', code: 0 };
+      return await defaultGitExec(cmd, args, opts);
+    };
+    const provider = gitProviderFor(workdir, bare, { exec });
+    await provider.connect();
+    const oldPin = provider.defaultReadPin;
+    assert.ok(oldPin !== undefined);
+
+    // 写前期望不符：根本不写
+    await assert.rejects(
+      () => writeGuarded(provider, 'a.json', textEnc('{"a":1}'), {
+        kind: 'hash',
+        hash: hashBytes(textEnc('{"other":1}')),
+      }),
+      isConflictError,
+    );
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), ['objects/manifest.json']);
+    assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '1');
+    assert.deepEqual(provider.defaultReadPin, oldPin);
+
+    // 写后复核：commit 被模拟跳过 ⇒ 新“验证 pin”树里没有该对象 ⇒ conflict，不得谎报成功
+    skipCommit = true;
+    await assert.rejects(
+      () => writeGuarded(provider, 'b.json', textEnc('{"b":1}'), { kind: 'absent' }),
+      (err: unknown) => {
+        assert.ok(isSyncTransportError(err));
+        assert.equal(err.kind, 'conflict');
+        assert.match(err.message, /post-write verification/);
+        return true;
+      },
+    );
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), ['objects/manifest.json']);
+    assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '1');
+    assert.deepEqual(provider.defaultReadPin, oldPin);
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-09 真实 Git：批写 writeGuarded 延迟复核到 flush/push，flush 后远端 tree 含全部写入且删除生效', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-batch-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, {
+      'objects/manifest.json': '{"v":1}',
+      'objects/obsolete.json': 'old',
+    });
+    const provider = gitProviderFor(workdir, bare);
+    await provider.connect();
+    const oldPin = provider.defaultReadPin;
+    assert.ok(oldPin !== undefined && oldPin.kind === 'git-commit');
+
+    await provider.beginBatch();
+    const w1 = await writeGuarded(provider, 'a.json', textEnc('{"a":1}'), { kind: 'absent' });
+    assert.equal(w1.guard, 'recheck');
+    assert.equal(w1.postWriteVerification, 'deferred-to-batch-flush');
+    assert.match(w1.notice ?? '', /deferred/);
+    assert.ok((w1.notice ?? '').includes(BATCH_POST_WRITE_DEFERRED_NOTICE));
+    const w2 = await writeGuarded(provider, 'b.json', textEnc('{"b":2}'), { kind: 'absent' });
+    assert.equal(w2.postWriteVerification, 'deferred-to-batch-flush');
+    const del = await removeGuarded(provider, 'obsolete.json', {
+      kind: 'hash',
+      hash: hashBytes(textEnc('old')),
+    });
+    assert.equal(del.guard, 'recheck');
+    assert.equal(del.postWriteVerification, 'deferred-to-batch-flush');
+    assert.match(del.notice ?? '', /deferred/);
+
+    // flush 前远端完全未动
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), [
+      'objects/manifest.json',
+      'objects/obsolete.json',
+    ]);
+    assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '1');
+    assert.deepEqual(provider.defaultReadPin, oldPin);
+
+    await provider.flushBatch('guarded batch');
+    assert.deepEqual(provider.defaultReadPin, oldPin, 'flush 后 defaultPin 也不移动');
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), [
+      'objects/a.json',
+      'objects/b.json',
+      'objects/manifest.json',
+    ]);
+    assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/a.json'), '{"a":1}');
+    assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/b.json'), '{"b":2}');
+    assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '2', '批内写入/删除必须合并为 1 次 commit');
+
+    const newPin = await provider.openRemotePin();
+    assert.notDeepEqual(newPin, oldPin);
+    const listed = await provider.listDetailed('');
+    assert.equal(listed.kind, 'ok');
+    if (listed.kind === 'ok') assert.deepEqual(listed.objects.map((o) => o.key), ['a.json', 'b.json', 'manifest.json']);
+    await assert.rejects(() => provider.read({ key: 'obsolete.json' }), (err: unknown) => {
+      assert.ok(isSyncTransportError(err));
+      assert.equal(err.kind, 'notfound');
+      return true;
+    });
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-09 真实 Git：批写 flush 的复核失败报 conflict（不静默跳过、远端未被伪成功）', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-batch-fail-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    let skipCommit = false;
+    const exec: GitExecFn = async (cmd, args, opts) => {
+      if (skipCommit && args.includes('commit')) return { stdout: '', stderr: '', code: 0 };
+      return await defaultGitExec(cmd, args, opts);
+    };
+    const provider = gitProviderFor(workdir, bare, { exec });
+    await provider.connect();
+    const oldPin = provider.defaultReadPin;
+    assert.ok(oldPin !== undefined);
+
+    await provider.beginBatch();
+    const staged = await writeGuarded(provider, 'c.json', textEnc('{"c":3}'), { kind: 'absent' });
+    assert.equal(staged.postWriteVerification, 'deferred-to-batch-flush');
+    skipCommit = true;
+    await assert.rejects(
+      () => provider.flushBatch('broken batch'),
+      (err: unknown) => {
+        assert.ok(isSyncTransportError(err));
+        assert.equal(err.kind, 'conflict');
+        assert.match(err.message, /post-batch verification/);
+        return true;
+      },
+    );
+    assert.deepEqual(provider.defaultReadPin, oldPin);
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), ['objects/manifest.json']);
+    assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '1');
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('B-09 真实 Git：removeGuarded 单删成功以本次删除后提交复核不存在，失败则零删除', async () => {
+  const { root, bare, workdir } = await makeGitEnv('dsh-wg-remove-');
+  try {
+    await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, {
+      'objects/manifest.json': '{"v":1}',
+      'objects/old.json': 'old',
+    });
+    const provider = gitProviderFor(workdir, bare);
+    await provider.connect();
+    const oldPin = provider.defaultReadPin;
+    assert.ok(oldPin !== undefined && oldPin.kind === 'git-commit');
+
+    // 期望不符：拒绝删除，旧对象仍在
+    await assert.rejects(
+      () => removeGuarded(provider, 'old.json', {
+        kind: 'hash',
+        hash: hashBytes(textEnc('not-old')),
+      }),
+      isConflictError,
+    );
+    assert.equal(remoteBlob(bare, GIT_V2_DEFAULT_BRANCH, 'objects/old.json'), 'old');
+    assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '1');
+
+    const ok = await removeGuarded(provider, 'old.json', {
+      kind: 'hash',
+      hash: hashBytes(textEnc('old')),
+    });
+    assert.equal(ok.guard, 'recheck');
+    assert.equal(ok.degraded, true);
+    assert.equal(ok.postWriteVerification, 'immediate');
+    assert.match(ok.notice ?? '', /conditional delete/);
+    assert.deepEqual(provider.defaultReadPin, oldPin, 'removeGuarded 不移动 defaultPin');
+
+    assert.deepEqual(remoteTree(bare, GIT_V2_DEFAULT_BRANCH), ['objects/manifest.json']);
+    assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '2');
+    const newPin = await provider.openRemotePin();
+    assert.notDeepEqual(newPin, oldPin);
+    await assert.rejects(() => provider.read({ key: 'old.json' }), (err: unknown) => {
+      assert.ok(isSyncTransportError(err));
+      assert.equal(err.kind, 'notfound');
+      return true;
+    });
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});

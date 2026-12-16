@@ -408,3 +408,99 @@ test('S-03 abortBatch 幂等：回滚未推送批改动并清理 objectsRoot，d
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('S-10 空远端 + 本地残留旧分支/旧对象：managed v2 workdir 隔离重建，首次写入是独立根提交且旧对象不出现', async () => {
+  const { root, bare, syncDir, workdir } = await makeEnv('dsh-t1-empty-stale-');
+  const branch = GIT_V2_DEFAULT_BRANCH;
+  try {
+    const oldOid = await seedFiles(bare, branch, {
+      'objects/old.json': '{"old":true}',
+      'objects/manifest.json': '{"v":1}',
+    });
+    const provider = gitProvider(workdir, bare);
+    await provider.connect();
+    assert.deepEqual(await listedKeys(provider), ['manifest.json', 'old.json']);
+    assert.equal(
+      (await gitAsync(['rev-parse', 'HEAD'], workdir)).stdout.trim(),
+      oldOid,
+    );
+
+    // 远端被清空（分支引用删除；旧对象仍在裸仓对象库但不再可达）
+    await gitAsync(['--git-dir', bare, 'update-ref', '-d', `refs/heads/${branch}`], tmpdir());
+    await gitAsync(['--git-dir', bare, 'symbolic-ref', '-d', 'HEAD'], tmpdir()).catch(() => undefined);
+    const refsBefore = await gitAsync(['--git-dir', bare, 'show-ref'], tmpdir()).then((r) => r.stdout.trim(), () => '');
+    assert.equal(refsBefore, '');
+
+    const notices: GitWorkdirNotice[] = [];
+    const provider2 = gitProvider(workdir, bare, notices);
+    const pin = await provider2.openRemotePin();
+    assert.equal(pin.kind, 'git-commit');
+    const rebuilt = notices.find((n) => n.kind === 'workdir-rebuilt');
+    assert.ok(rebuilt !== undefined, '空远端 + 本地旧历史必须隔离重建 managed v2 workdir');
+    if (rebuilt.kind === 'workdir-rebuilt') assert.equal(rebuilt.reason, 'empty-remote-stale-state');
+    assert.equal((await staleSiblings(syncDir)).length, 1, '旧 workdir 保留在 work.stale-*');
+    assert.equal((await provider2.listDetailed('')).kind, 'missing');
+
+    const body = { 'objects/new.json': '{"new":true}' };
+    await provider2.write('new.json', enc('{"new":true}'));
+    assert.deepEqual(await remoteTree(bare, branch), Object.keys(body));
+    assert.equal(
+      (await gitAsync(['--git-dir', bare, 'cat-file', 'blob', `${branch}:objects/new.json`], tmpdir())).stdout,
+      '{"new":true}',
+    );
+    // 独立根提交：远端分支只有本次新提交，无旧祖先
+    assert.equal((await gitAsync(['--git-dir', bare, 'rev-list', '--count', branch], tmpdir())).stdout.trim(), '1');
+    const parentLine = (await gitAsync(['--git-dir', bare, 'rev-list', '--parents', '-n', '1', branch], tmpdir())).stdout.trim();
+    assert.equal(parentLine.split(/\s+/).length, 1, '首次写入必须是独立根提交（无旧父提交）');
+    const reachable = (await gitAsync(['--git-dir', bare, 'rev-list', branch], tmpdir())).stdout.trim().split('\n');
+    assert.equal(reachable.includes(oldOid), false, '远端分支历史不得包含旧提交');
+    // 旧对象不再出现在新 pin/工作树中
+    const remoteKeys = await remoteTree(bare, branch);
+    assert.equal(remoteKeys.includes('objects/old.json'), false);
+    assert.equal(await provider2.read({ key: 'old.json' }).then(() => true, () => false), false);
+    await assert.rejects(() => stat(join(workdir, 'objects', 'old.json')));
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('S-10 空远端 + 非 managed 目录有本地历史：显式失败，不 reset/clean 用户工作区', async () => {
+  const { root, bare } = await makeEnv('dsh-t1-empty-nonmanaged-');
+  const workdir = join(root, 'user-history');
+  try {
+    await gitAsync(['init', '-q', '-b', 'main', workdir], root);
+    await gitAsync(['config', 'user.email', 't@t'], workdir);
+    await gitAsync(['config', 'user.name', 't'], workdir);
+    await writeFile(join(workdir, 'old.json'), '{"old":true}');
+    await gitAsync(['add', '-A'], workdir);
+    await gitAsync(['commit', '-q', '-m', 'user commit'], workdir);
+    const headBefore = (await gitAsync(['rev-parse', 'HEAD'], workdir)).stdout.trim();
+
+    const provider = new GitProvider({
+      workdir,
+      repoUrl: bare,
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      id: 'git:nonmanaged-empty',
+    });
+    const err = await provider.connect().then(() => null, (e: unknown) => e);
+    assert.ok(err !== null, '非 managed 有历史目录在空远端必须显式失败');
+    assert.ok(isSyncTransportError(err));
+    assert.equal(err.code, 'git-empty-remote-local-history');
+    assert.equal(err.kind, 'config');
+    assert.equal(err.retryable, false);
+    assert.equal(provider.defaultReadPin, undefined);
+
+    // 用户工作区完全未被 reset/clean
+    assert.equal((await gitAsync(['rev-parse', 'HEAD'], workdir)).stdout.trim(), headBefore);
+    assert.equal(await readFile(join(workdir, 'old.json'), 'utf8'), '{"old":true}');
+    assert.equal((await gitAsync(['status', '--porcelain'], workdir)).stdout.trim(), '');
+    // 远端仍为空
+    const refs = await gitAsync(['--git-dir', bare, 'show-ref'], tmpdir()).then((r) => r.stdout.trim(), () => '');
+    assert.equal(refs, '');
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});

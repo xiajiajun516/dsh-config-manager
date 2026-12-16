@@ -405,3 +405,40 @@ test('S-10 远端仓库地址无效 → config 错误（不初始化、不建立
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('S-10 非专属目录无 HEAD：不 reset/clean 用户工作区，显式失败且远端不变', async () => {
+  const { root, bare } = await makeEnv('dsh-t1-nonmanaged-unborn-');
+  const workdir = join(root, 'work-unborn');
+  try {
+    await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    await mkdir(workdir, { recursive: true });
+    await gitAsync(['init', '-q', '-b', 'main'], workdir);
+    const before = await remoteTree(bare, GIT_V2_DEFAULT_BRANCH);
+
+    const provider = new GitProvider({
+      workdir,
+      repoUrl: bare,
+      branch: GIT_V2_DEFAULT_BRANCH,
+      id: 'git:nonmanaged-unborn',
+    });
+    const err = await provider.connect().then(() => null, (e: unknown) => e);
+    assert.ok(err !== null, '非专属目录 head 未建立时不得偷偷 reset 填充工作树');
+    assert.ok(isSyncTransportError(err));
+    assert.equal(err.code, 'git-workdir-not-isolated');
+    assert.equal(err.kind, 'config');
+    assert.equal(err.retryable, false);
+    assert.equal(provider.defaultReadPin, undefined);
+
+    // 工作树未被填充/清理：既没有新对象文件，HEAD 仍未出生
+    const head = await gitAsync(['rev-parse', '--verify', '--quiet', 'HEAD'], workdir)
+      .then((r) => r.stdout.trim(), () => '');
+    assert.equal(head, '');
+    await assert.rejects(() => gitAsync(['cat-file', '-e', 'HEAD:objects/manifest.json'], workdir));
+    assert.equal(await readFile(join(workdir, '.git', 'HEAD'), 'utf8')
+      .then((t) => t.startsWith('ref: ')), true);
+    assert.deepEqual(await remoteTree(bare, GIT_V2_DEFAULT_BRANCH), before);
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});

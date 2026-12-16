@@ -95,6 +95,8 @@ export interface GuardedWriteResult {
   degraded: boolean;
   /** 降级时必填，非降级为 undefined */
   notice: string | undefined;
+  /** 写后复核发生在本次写后（immediate）还是延后到批 flush/push（deferred-to-batch-flush）。 */
+  postWriteVerification?: 'immediate' | 'deferred-to-batch-flush';
 }
 
 /** 受保护删除的结果。 */
@@ -102,15 +104,40 @@ export interface GuardedRemoveResult {
   guard: 'conditional' | 'recheck';
   degraded: boolean;
   notice: string | undefined;
+  /** 删后复核发生在本次删后（immediate）还是延后到批 flush/push（deferred-to-batch-flush）。 */
+  postWriteVerification?: 'immediate' | 'deferred-to-batch-flush';
 }
 
+/** 批写/批删的写后复核视图：pinned = 本次提交/删除后的验证 pin；deferred = 延后到 flush/push。 */
+export type PostWriteVerifyView =
+  | { readonly kind: 'pinned'; read(ref: RemoteObjectRef): Promise<Uint8Array> }
+  | { readonly kind: 'deferred'; readonly detail: string };
+
+/** 可选 provider 钩子（不改冻结 SyncProvider 签名）；Git provider 实现之。 */
+export interface PostWriteVerifiableProvider {
+  openWritePostVerify?(): Promise<PostWriteVerifyView>;
+}
+
+/**
+ * 批写/批删复核延后说明：必须显性交代，不能静默跳过。
+ * Git provider 在 flushBatch push 成功后以「本次推送提交的 committed tree」核验全部批内写/删；
+ * 核验失败报 conflict（远端 push 已发生，不回滚远端，下次 openRemotePin 会看到该提交）。
+ */
+export const BATCH_POST_WRITE_DEFERRED_NOTICE =
+  'Post-write verification is deferred to batch flush/push: this operation only stages in the v2 workdir; '
+  + 'flushBatch commits, pushes and verifies every staged write/delete against the pushed committed tree '
+  + '(a verification failure at flush is reported as conflict and never silently skipped).';
+
 /** 读取远端当前对象：区分「确证不存在」与「读失败」。 */
+type KeyReader = (key: string) => Promise<Uint8Array>;
+
 async function readCurrent(
   provider: SyncProvider,
   key: string,
+  readKey?: KeyReader,
 ): Promise<{ kind: 'present'; bytes: Uint8Array } | { kind: 'missing' }> {
   try {
-    const bytes = await provider.read({ key });
+    const bytes = readKey === undefined ? await provider.read({ key }) : await readKey(key);
     return { kind: 'present', bytes };
   } catch (err) {
     if (isSyncTransportError(err) && err.kind === 'notfound') return { kind: 'missing' };
@@ -224,8 +251,9 @@ async function recheckAfterWrite(
   provider: SyncProvider,
   key: string,
   body: Uint8Array,
+  readKey?: KeyReader,
 ): Promise<void> {
-  const after = await readCurrent(provider, key);
+  const after = await readCurrent(provider, key, readKey);
   if (after.kind === 'missing') {
     throw providerConflict(provider.id, key, 'post-write verification found no object (possibly deleted concurrently)');
   }
@@ -238,6 +266,58 @@ async function recheckAfterWrite(
       `post-write verification found the content changed concurrently: expected ${expectedHash}, found ${actualHash}`,
     );
   }
+}
+
+function postWriteVerifierOf(provider: SyncProvider): PostWriteVerifiableProvider | undefined {
+  const candidate = provider as SyncProvider & Partial<PostWriteVerifiableProvider>;
+  return typeof candidate.openWritePostVerify === 'function' ? candidate : undefined;
+}
+
+/** 单写后的复核：优先用 provider 的本次验证 pin 视图；批写返回 deferred（由 flush 复核）。 */
+async function verifyWriteAfter(
+  provider: SyncProvider,
+  key: string,
+  body: Uint8Array,
+): Promise<{ readonly deferred: boolean }> {
+  const hook = postWriteVerifierOf(provider);
+  if (hook?.openWritePostVerify !== undefined) {
+    const view = await hook.openWritePostVerify();
+    if (view.kind === 'deferred') return { deferred: true };
+    await recheckAfterWrite(provider, key, body, (k) => view.read({ key: k }));
+    return { deferred: false };
+  }
+  await recheckAfterWrite(provider, key, body);
+  return { deferred: false };
+}
+
+/** 单删后的复核：优先用 provider 的本次验证 pin 视图；批删返回 deferred（由 flush 复核）。 */
+async function verifyRemoveAfter(
+  provider: SyncProvider,
+  key: string,
+): Promise<{ readonly deferred: boolean }> {
+  const hook = postWriteVerifierOf(provider);
+  if (hook?.openWritePostVerify !== undefined) {
+    const view = await hook.openWritePostVerify();
+    if (view.kind === 'deferred') return { deferred: true };
+    const after = await readCurrent(provider, key, (k) => view.read({ key: k }));
+    if (after.kind === 'present') {
+      throw providerConflict(
+        provider.id,
+        key,
+        'post-delete verification found the object still present (possibly recreated concurrently)',
+      );
+    }
+    return { deferred: false };
+  }
+  const after = await readCurrent(provider, key);
+  if (after.kind === 'present') {
+    throw providerConflict(
+      provider.id,
+      key,
+      'post-delete verification found the object still present (possibly recreated concurrently)',
+    );
+  }
+  return { deferred: false };
 }
 
 /**
@@ -279,19 +359,27 @@ export async function writeGuarded(
     }
     // 能力声明了条件写，但拿不到版本令牌：降级，且必须说清原因。
     const ref = await provider.write(key, body);
-    await recheckAfterWrite(provider, key, body);
+    const post = await verifyWriteAfter(provider, key, body);
     return {
       ref,
       guard: 'recheck',
       degraded: true,
-      notice: `${DEGRADED_WRITE_NOTICE} (reason: the channel returned no version token, so a conditional write is impossible)`,
+      notice: `${DEGRADED_WRITE_NOTICE} (reason: the channel returned no version token, so a conditional write is impossible)`
+        + (post.deferred ? ` ${BATCH_POST_WRITE_DEFERRED_NOTICE}` : ''),
+      postWriteVerification: post.deferred ? 'deferred-to-batch-flush' : 'immediate',
     };
   }
 
   await assertExpectedCurrent(provider, key, expected);
   const ref = await provider.write(key, body);
-  await recheckAfterWrite(provider, key, body);
-  return { ref, guard: 'recheck', degraded: true, notice: strategy.notice };
+  const post = await verifyWriteAfter(provider, key, body);
+  return {
+    ref,
+    guard: 'recheck',
+    degraded: true,
+    notice: post.deferred ? `${strategy.notice} ${BATCH_POST_WRITE_DEFERRED_NOTICE}` : strategy.notice,
+    postWriteVerification: post.deferred ? 'deferred-to-batch-flush' : 'immediate',
+  };
 }
 
 /**
@@ -325,15 +413,14 @@ export async function removeGuarded(
     // 通道对条件删的支持是靠 ifMatch 表达的，但我们没传；这里只可能是真实故障。
     throw err;
   }
-  const after = await readCurrent(provider, key);
-  if (after.kind === 'present') {
-    throw providerConflict(provider.id, key, 'post-delete verification found the object still present (possibly recreated concurrently)');
-  }
+  const post = await verifyRemoveAfter(provider, key);
   return {
     guard: 'recheck',
     degraded: true,
     notice:
-      'This channel has no object-level conditional delete; degraded to check before + confirm after: a concurrent recreate is only detected afterwards.',
+      'This channel has no object-level conditional delete; degraded to check before + confirm after: a concurrent recreate is only detected afterwards.'
+      + (post.deferred ? ` ${BATCH_POST_WRITE_DEFERRED_NOTICE}` : ''),
+    postWriteVerification: post.deferred ? 'deferred-to-batch-flush' : 'immediate',
   };
 }
 

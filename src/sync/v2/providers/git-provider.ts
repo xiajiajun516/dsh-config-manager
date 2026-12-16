@@ -45,6 +45,7 @@ import { credentialHeaderEnv } from '../../git/credential-auth.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../../utils/workdir-lock.ts';
 import { listCorrupt, listOk } from './listing.ts';
 import type { DetailedListing, ObjectListOutcome } from './listing.ts';
+import { providerConflict } from './errors.ts';
 import {
   GIT_WORKDIR_CORRUPT_CODE,
   isManagedV2Workdir,
@@ -154,12 +155,18 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   private branch: string | undefined;
   private signal: AbortSignal | undefined;
   private defaultPin: ProviderReadPin | undefined;
-  private lockDepth = 0;
+  /** 最近一次写/删成功后的本次远端提交（仅用于写后/删后复核；不改变 defaultPin）。 */
+  private lastPostWritePin: { kind: 'git-commit'; oid: string } | undefined;
   private batchActive = false;
   private batchDirty = false;
   private batchHeadCaptured = false;
   private batchPrevHead: string | undefined;
   private batchPin: ProviderReadPin | undefined;
+  /** 批内 write/remove 的复核期望；在 flushBatch push 成功后按新提交树核验。 */
+  private batchExpectations = new Map<
+    string,
+    { readonly kind: 'write'; readonly hash: ContentHash } | { readonly kind: 'delete' }
+  >();
 
   constructor(options: GitProviderOptions) {
     const workdir = options.workdir.trim();
@@ -221,6 +228,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     await this.withWorkdir(async () => {
       this.batchActive = true;
       this.batchDirty = false;
+      this.batchExpectations = new Map();
       this.batchPrevHead = await this.tryGitHeadLocked();
       this.batchHeadCaptured = true;
       this.batchPin = this.defaultPin;
@@ -231,6 +239,31 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   async flushBatch(message = 'batch sync'): Promise<void> {
     if (!this.batchActive) return;
     if (!this.batchDirty) {
+      if (this.batchExpectations.size > 0) {
+        this.throwIfAborted();
+        await this.withWorkdir(async () => {
+          try {
+            const head = await this.tryGitHeadLocked();
+            if (head !== undefined) {
+              await this.verifyBatchPushedLocked(head);
+              this.lastPostWritePin = { kind: 'git-commit', oid: head };
+            } else {
+              for (const [key, expected] of this.batchExpectations) {
+                if (expected.kind === 'write') {
+                  throw providerConflict(
+                    this.id,
+                    key,
+                    'post-batch verification: pushed batch has no commit for a written object',
+                  );
+                }
+              }
+            }
+          } finally {
+            this.resetBatchState();
+          }
+        }, { op: 'v2-flush-batch-verify' });
+        return;
+      }
       this.resetBatchState();
       return;
     }
@@ -238,11 +271,30 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     await this.withWorkdir(async () => {
       const prevHead = this.batchPrevHead;
       try {
-        await this.stageAndCommitPath(this.objectsRoot, message);
-        await this.push();
-      } catch (err) {
-        await this.rollbackBatch(prevHead);
-        throw err;
+        try {
+          await this.stageAndCommitPath(this.objectsRoot, message);
+          await this.push();
+        } catch (err) {
+          await this.rollbackBatch(prevHead);
+          throw err;
+        }
+        // push 成功之后才做批写复核：基于「本次推送出去的提交」的 committed tree，
+        // 不复用轮次旧 pin，也不读工作树；失败不回滚已推送的远端（下次 openRemotePin 看到它）。
+        const pushedHead = await this.tryGitHeadLocked();
+        if (pushedHead !== undefined) {
+          await this.verifyBatchPushedLocked(pushedHead);
+          this.lastPostWritePin = { kind: 'git-commit', oid: pushedHead };
+        } else {
+          for (const [key, expected] of this.batchExpectations) {
+            if (expected.kind === 'write') {
+              throw providerConflict(
+                this.id,
+                key,
+                'post-batch verification: pushed batch has no commit for a written object',
+              );
+            }
+          }
+        }
       } finally {
         this.resetBatchState();
       }
@@ -267,6 +319,52 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     this.batchHeadCaptured = false;
     this.batchPrevHead = undefined;
     this.batchPin = undefined;
+    this.batchExpectations = new Map();
+  }
+
+  /**
+   * 批写/批删复核（flushBatch push 成功、workdir 锁内）：
+   * 逐个期待对象在本次推送提交的树里核对字节 sha256 / 删除缺失；失败报 conflict。
+   */
+  private async verifyBatchPushedLocked(pushedHead: string): Promise<void> {
+    if (this.batchExpectations.size === 0) return;
+    const pin = { kind: 'git-commit', oid: pushedHead } as const;
+    for (const [key, expected] of this.batchExpectations) {
+      const lookup = await this.lookupBlobLocked(pushedHead, key);
+      if (expected.kind === 'write') {
+        if (!lookup.ok) {
+          throw providerConflict(
+            this.id,
+            key,
+            `post-batch verification found no object at pushed commit ${pushedHead.slice(0, 12)}`,
+          );
+        }
+        const bytes = await this.readBlobAtLocked(pin, key);
+        const actual = hashBytes(bytes);
+        if (actual !== expected.hash) {
+          throw providerConflict(
+            this.id,
+            key,
+            `post-batch verification hash mismatch at pushed commit ${pushedHead.slice(0, 12)}: expected ${expected.hash} found ${actual}`,
+          );
+        }
+        continue;
+      }
+      if (lookup.ok) {
+        throw providerConflict(
+          this.id,
+          key,
+          `post-batch verification found deleted object still present at pushed commit ${pushedHead.slice(0, 12)}`,
+        );
+      }
+      if (lookup.reason !== 'notfound') {
+        throw providerConflict(
+          this.id,
+          key,
+          `post-batch verification could not prove deletion at pushed commit ${pushedHead.slice(0, 12)}`,
+        );
+      }
+    }
   }
 
   private async captureBatchHeadLocked(): Promise<void> {
@@ -284,28 +382,16 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
    *
    * **等锁超时必须转成可重试形状**（SYNC-BUSY-02）：裸抛 `WorkdirLockError` 会让
    * `coordinator/errors.ts` 的 `classifyError` 把它归成 `permanent`。
-   * 同一实例内嵌套调用（如 write 内取版本/ok）复用外层持锁（lockDepth）。
+   * 不做任何实例级重入：同一 provider 实例的并发调用也必须排队/超时失败，
+   * 否则 openRemotePin 持锁 fetch 时并发 listDetailed 会绕过工作副本锁。
    */
   private async withWorkdir<T>(
     fn: () => Promise<T>,
     opts: { readOnly?: boolean; op?: string } = {},
   ): Promise<T> {
-    if (this.lockDepth > 0) {
-      this.lockDepth += 1;
-      try {
-        return await fn();
-      } finally {
-        this.lockDepth -= 1;
-      }
-    }
     try {
       return await withWorkdirLock(this.workdir, async () => {
-        this.lockDepth += 1;
-        try {
-          return await fn();
-        } finally {
-          this.lockDepth -= 1;
-        }
+        return await fn();
       }, {
         timeoutMs: this.timeoutMs,
         owner: {
@@ -417,7 +503,28 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         await this.reconcileToPinLocked(remoteOid);
         pinOid = remoteOid;
       } else if (probe.kind === 'empty') {
-        // 远端确证为空：允许初始化空仓（本地空根提交承载 git-commit pin）。
+        // 远端确证为空：允许初始化空仓，但本地若残留旧分支/旧提交/工作树状态：
+        //  - managed v2 workdir：整目录隔离改名重建（绝不把旧历史带进首次推送）；
+        //  - 非 managed 目录：显式失败，不 reset/clean 用户工作区。
+        if (await this.hasLocalStateLocked()) {
+          if (!this.managedV2) {
+            throw new SyncTransportError(
+              `provider ${this.id}  remote is empty but non-managed workdir has local history/worktree state; refusing to reset/clean it`,
+              { kind: 'config', retryable: false, code: 'git-empty-remote-local-history' },
+            );
+          }
+          await this.quarantineAndNoticeLocked('empty-remote-stale-state');
+          try {
+            await mkdir(this.workdir, { recursive: true });
+          } catch (err) {
+            throw this.fsFailure('mkdir workdir', err);
+          }
+          const init = await this.git(['init']);
+          if (init.code !== 0) throw this.gitFailure('init', init.stderr);
+          if (this.repoUrl !== undefined && this.remote !== '') {
+            await this.ensureRepositoryLocked(this.repoUrl);
+          }
+        }
         await this.checkoutEmptyRemoteBranchLocked(branch);
         pinOid = await this.createEmptyTreeCommitPinLocked();
       } else {
@@ -677,6 +784,21 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   }
 
   /**
+   * 空远端初始化前的本地残留判据：有 HEAD/分支引用/工作树改动或非 .git 文件即视为有状态。
+   * 只读探测（tryGit），不修改工作树。
+   */
+  private async hasLocalStateLocked(): Promise<boolean> {
+    if ((await this.tryGitHeadLocked()) !== undefined) return true;
+    const refs = await this.tryGit(['for-each-ref', '--format=%(refname)', 'refs/heads']);
+    if ((refs?.stdout.trim() ?? '') !== '') return true;
+    const status = await this.tryGit(['status', '--porcelain']);
+    if ((status?.stdout.trim() ?? '') !== '') return true;
+    const entries = await readdir(this.workdir).catch(() => null);
+    if (entries !== null && entries.some((name) => name !== '.git')) return true;
+    return false;
+  }
+
+  /**
    * 远端确证为空时的 pin：一个空 tree 的 commit 对象（不移动分支/工作树/远端）。
    *
    * 为什么不用本地 HEAD：反馈链里「远端空 + 本地残留提交」时本地 HEAD 不能冒充远端真值；
@@ -751,9 +873,11 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     }
 
     if (head === undefined) {
-      const reset = await this.git(['reset', '--hard', pinOid]);
-      if (reset.code !== 0) throw this.gitFailure('reset --hard pin', reset.stderr);
-      return;
+      // 非专属目录：绝不 reset/clean 用户工作区；无 HEAD 时显式失败。
+      throw new SyncTransportError(
+        `provider ${this.id}  non-managed workdir has no HEAD; refusing to populate or reset it (use <syncDir>/v2/work)`,
+        { kind: 'config', retryable: false, code: 'git-workdir-not-isolated' },
+      );
     }
     if (head === pinOid) return;
     if (await this.isAncestorLocked(head, pinOid)) {
@@ -943,6 +1067,10 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
           throw this.fsFailure(`write ${key}`, err);
         }
         this.batchDirty = true;
+        this.batchExpectations.set(this.objectKeyNormalized(key), {
+          kind: 'write',
+          hash: hashBytes(body),
+        });
         return { key, size: body.byteLength };
       }
       const prevHead = await this.tryGitHeadLocked();
@@ -961,6 +1089,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         await this.rollbackUnpushedCommit(prevHead, abs);
         throw err;
       }
+      await this.capturePostWritePinLocked();
       const version = await this.versionOfHeadPathLocked(key);
       const ref: RemoteObjectRef = { key, size: body.byteLength };
       if (version !== undefined) ref.version = version;
@@ -985,10 +1114,15 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         try {
           await rm(abs, { force: false });
         } catch (err) {
-          if (isEnoent(err)) return; // 幂等
+          if (isEnoent(err)) {
+            // 仍记录删除期待，flush 核验「该 key 在推送树里不存在」（不产生新提交）。
+            this.batchExpectations.set(this.objectKeyNormalized(key), { kind: 'delete' });
+            return; // 幂等
+          }
           throw this.fsFailure(`delete ${key}`, err);
         }
         this.batchDirty = true;
+        this.batchExpectations.set(this.objectKeyNormalized(key), { kind: 'delete' });
         return;
       }
       const prevHead = await this.tryGitHeadLocked();
@@ -996,7 +1130,14 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
       try {
         await rm(abs, { force: false });
       } catch (err) {
-        if (isEnoent(err)) return; // 幂等
+        if (isEnoent(err)) {
+          // 没发生写入：本次"删后真值"仍是当前 default pin（若 key 在那里存在，复核会报仍在）。
+          this.lastPostWritePin =
+            this.defaultPin?.kind === 'git-commit'
+              ? { kind: 'git-commit', oid: this.defaultPin.oid }
+              : undefined;
+          return; // 幂等
+        }
         throw this.fsFailure(`delete ${key}`, err);
       }
       await this.stageAndCommit(key, `delete ${key}`);
@@ -1006,7 +1147,50 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         await this.rollbackUnpushedCommit(prevHead, abs);
         throw err;
       }
+      await this.capturePostWritePinLocked();
     }, { op: 'v2-remove' });
+  }
+
+  /**
+   * 写后/删后复核视图（write-guard 可选钩子；不改冻结 SyncProvider 签名）：
+   *  - 批写/批删进行中：`deferred` —— 复核延后到 `flushBatch()` push 成功后的新提交树；
+   *  - 单写/单删成功：`pinned` —— 使用本次提交的 commit oid（不移动 defaultPin），
+   *    读取仍走 committed-tree plumbing，不读工作树/HEAD 文件。
+   */
+  async openWritePostVerify(): Promise<
+    | { readonly kind: 'pinned'; readonly read: (ref: RemoteObjectRef) => Promise<Uint8Array> }
+    | { readonly kind: 'deferred'; readonly detail: string }
+  > {
+    if (this.batchActive) {
+      return {
+        kind: 'deferred',
+        detail: 'batch write/remove is staged in the v2 workdir; commit/push and committed-tree verification happen in flushBatch',
+      };
+    }
+    const pin = this.lastPostWritePin
+      ?? (this.defaultPin?.kind === 'git-commit' ? { kind: 'git-commit' as const, oid: this.defaultPin.oid } : undefined);
+    if (pin === undefined) {
+      throw new SyncTransportError(
+        `provider ${this.id}  post-write verification pin unavailable (no completed write and no default pin)`,
+        { kind: 'config', retryable: false, code: 'remote-pin-unavailable' },
+      );
+    }
+    const resolved = this.resolvePin(pin);
+    return {
+      kind: 'pinned',
+      read: async (ref: RemoteObjectRef): Promise<Uint8Array> => {
+        this.throwIfAborted();
+        return await this.withWorkdir(async () => {
+          return await this.readBlobAtLocked(resolved, ref.key);
+        }, { readOnly: true, op: 'v2-post-write-verify' });
+      },
+    };
+  }
+
+  /** 记录单写/单删成功后的验证 pin（本次生成的提交；不改变 defaultPin）。 */
+  private async capturePostWritePinLocked(): Promise<void> {
+    const head = await this.tryGitHeadLocked();
+    this.lastPostWritePin = head === undefined ? undefined : { kind: 'git-commit', oid: head };
   }
 
   /**
