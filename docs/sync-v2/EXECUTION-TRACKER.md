@@ -33,7 +33,7 @@
 |---|---|---|---|---|---|---|---|
 | T0 | 接口冻结与契约基线 | Sync-T0契约 | — | `sync-v2-t0-contracts` | `sync-v2/t0-contracts` | `VERIFIED` | — | 交付 `655007e9` + `55b436ef`；架构评审 #W71 有条件通过（A–E = ADR-001..005；F 已修正为 `DeriveRemoteMutationSet` 类型别名并加运行时导出守卫）；QA #W74 `QA_ACCEPT_WITH_NOTES`（复验 F 与新增测试，非阻断测试补强备注已记录）；已合入集成 `1d2def86`，合并后 `node --test` 7/7、`typecheck`、`arch:check` 通过 |
 | T1 | Git committed-tree 真值 | Sync-T1Git | T0（已合入 `1d2def86`） | `sync-v2-t1-git-pin` | `sync-v2/t1-git-pin` | `IN_PROGRESS` | — | S-03/S-08/S-10；工作树自集成 `707f3ab6` 创建；#W75 进行中 |
-| T2 | LocalObjectIndex / VersionCatalog / 路径围栏 | Sync-T2索引 | T0（已合入 `1d2def86`） | `sync-v2-t2-local-index` | `sync-v2/t2-local-index` | `IN_PROGRESS` | — | S-02/S-28/H1；工作树自集成 `707f3ab6` 创建；#W76 进行中 |
+| T2 | LocalObjectIndex / VersionCatalog / 路径围栏 | Sync-T2索引 | T0（已合入 `1d2def86`） | `sync-v2/t2-local-index` | `sync-v2/t2-local-index` | `BLOCKED` | — | S-02/S-28/H1；交付 `5247b0d8`（19 个白名单文件；自报 T2 指定 72/72、回归 84/84、typecheck/typecheck:tests/arch:check 通过）；**阻塞 B-08**：白名单外既有 `scan-scope.test.ts` 旧首启播种断言与 S-28 冲突而失败；待架构评审 #W83 裁决白名单扩展，QA #W84 独立验收排队中 |
 | T3 | 冲突裁决 durable intent 状态机 | Sync-T3冲突（待 W2 创建） | T2、T0 | `sync-v2-t3-conflict`（待创建） | `sync-v2/t3-conflict` | `PENDING` | — | S-01/S-17/S-24/H4 |
 | T4A | 最小锁协议（GLOBAL 注入、队列锁、ALS） | Sync-T4A锁（待 W2 创建） | T2、T0 | `sync-v2-t4a-lock`（待创建） | `sync-v2/t4a-lock` | `PENDING` | — | S-04(最小锁)/S-05/S-09(重置) |
 | T4B | 完整 RunCoordinator（统一调度/取消/恢复） | Sync-T4B协调（待 W3 创建） | T3、T4A | `sync-v2-t4b-coordinator`（待创建） | `sync-v2/t4b-coordinator` | `PENDING` | — | S-04/S-05/S-09/S-13/S-16 取消侧 |
@@ -115,6 +115,7 @@
 | B-05 | 主工作区当前分支 `fix/conflict-clear-error-precision` 与 `main` 同 commit，但属用户当前分支 | 全部任务 | `PENDING` | 所有工程工作在独立工作树执行；不切/不改主工作区分支 |
 | B-06 | T0 契约冻结与计划约束冲突：§3 引用 7 个不在允许 import 三文件（`contracts.ts`/`view-types.ts`/`utils/env-lock.ts`）中的既有类型；`RemoteObservation` 仓库有两处同名定义；`§2.3` 的路径解析类型、`§2.6` 的 `PersistedSyncTask` 扩展字段未在 §3 冻结；`deriveRemoteMutationSet` 为 `declare function` | T0、T2、T4B、T5、T7 | `FIXED` | 已按 ADR-001..006 裁决并记录；T0 F 修正 `55b436ef` 经 QA #W74 复验接受，T0 合并 `1d2def86`；后续任务按 ADR 约束执行 |
 | B-07 | T8 已接受的非阻断限制与审查备注（#W79/#W80）：单目录>1000 条仅依赖 Contents API 403 message 识别 truncated（当前未接入 runtime，无生产影响；接入前须改用 Git Trees API 或其它可证明完整方式并补测）；remove 显式 `ifMatch:''` 未校验非空；部分二线错误分支/越界条目/目录环/分页或对象数上限缺测；同源 Link 仅校验 origin 未限定仓库/目录；分页续页瞬时错误被归为 corrupt、403 截断判定先于限流分类 | T8 后续加固、未来 github-rest 接入设计 | `PENDING` | 记录为接入前复核项与非阻断测试补强；T8 本身保持未接入；不阻断本次按序合并 |
+| B-08 | T2 白名单冲突：`src/sync/v2/engine/scan-scope.test.ts`（不在 T2 允许清单）旧用例断言 `readScanScope` 首启写盘/播种（S-28 要求移除）；T2 未改该文件，导致全量测试至少该 1 条旧断言失败 | T2、W1 集成、全量回归 | `IN_PROGRESS` | 架构评审 #W83 裁决：是否允许 T2 仅更新该测试至 S-28 语义并保留显式播种验证；QA #W84 同时核查是否还有其它既有测试因此失败；裁决前不合入 T2 |
 
 ## 6. 检查点记录
 
@@ -128,6 +129,7 @@
 | 2026-12-16 | T0 复验、验收与合入集成 | T0 修订 `55b436ef`（F 项 + 72 条形状断言 + ExactKinds + 运行时导出守卫）；`Sync验收` #W74 `QA_ACCEPT_WITH_NOTES`：F 项正确落地、7/7 测试、typecheck/typecheck:tests/arch:check 通过、仅 2 文件、变异测试证明断言有约束力；非阻断备注：部分接口/分支仍非全字段级精确断言（建议后续若再改 T0 测试可补）。总控合入 `integration/sync-v2-repair` 生成 merge commit `1d2def86`；合并后在本工作树复跑 `repair-contracts.test.ts` 7/7、typecheck、arch:check 通过 | T0 判定 `VERIFIED`，W0 门禁通过（条件：架构评审条件满足 + QA 独立复验 + 合并后测试通过） | 启动 W1：从最新集成创建 T1/T2/T8/T9 工作树与专项 Agent；未启动前 W1 仍 `PENDING` |
 | 2026-12-16 | W1 启动 | 关闭 W0 文档提交 `707f3ab6`；从集成 `707f3ab6` 创建 T1/T2/T8/T9 四个工作树与分支；创建持久成员 `Sync-T1Git`、`Sync-T2索引`、`Sync-T8GitHub`、`Sync-T9加固`；分别委派 #W75、#W76、#W77、#W78 | 工作树均 HEAD=`707f3ab6`；四个任务并行（文件集互斥） | 等待四个任务交付 → 总控逐项初审 → Architecture Reviewer / QA 独立审核 → 按 T1→T2→T8→T9 合并；T2 合并后才启动 W2 |
 | 2026-12-16 | T8 审核通过（待按序合并） | T8 交付 `6c1572d2`；`Sync架构评审` #W79 **PASS**（无必须修改项；已知限制接受为接入前复核风险）；`Sync验收` #W80 **QA_PASS_WITH_NOTES**（实跑 20/20 test、typecheck、typecheck:tests；独立 harness 复验 AUDIT-H1/H2、截断/损坏不返回 ok([])、损坏元数据零 DELETE；确认仍未接入 runtime） | 审核均通过；备注登记 B-07；T8 工作区干净，未推送 | 按计划固定合并顺序 T1→T2→T8→T9，T1/T2 尚未交付，暂不提前合入 T8；T9 审核 #W81/#W82 排队中；T1/T2 继续运行 |
+| 2026-12-16 | T2 交付与白名单冲突 | T2 提交 `5247b0d8`（19 个白名单文件，S-02/S-28/H1）；交付状态 NEEDS_ARCHITECTURE_REVIEW；自报指定测试 72/72、回归 84/84、typecheck/typecheck:tests/arch:check 通过；复现白名单外 `scan-scope.test.ts` 旧首播用例失败（1 fail，旧断言与新 S-28 行为冲突，该文件不在 T2 白名单）。登记 B-08；委派架构评审 #W83、QA #W84 | 总控确认工作树干净、仅 19 文件、scan-scope 旧用例可复现失败 | 等 #W83 裁决白名单处理与 #W84 独立 QA；T2 暂不合入；T1 继续运行；T9 架构 #W81 PASS，待 #W82 QA |
 
 ## 7. 架构裁决记录（ADR）
 

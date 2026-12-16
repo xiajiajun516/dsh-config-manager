@@ -11,8 +11,8 @@
 | 技能（按需加载） | 1 | 7352 | 2157 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
 | 根指令里提到过（按需打开） | 19 | 694185 | 200864 |
-| 无人点名（只有主动搜索才会打开） | 82 | 2945937 | 839135 |
-| **合计** | 115 | — | 1101241 |
+| 无人点名（只有主动搜索才会打开） | 82 | 2947373 | 839569 |
+| **合计** | 115 | — | 1101675 |
 
 根指令 `AGENTS.md`：7056 B ≈ 2005 token（占无条件上下文 100%）。
 
@@ -85,12 +85,12 @@
 | `docs/evidence/coverage-audit.md` | 无人点名（只有主动搜索才会打开） | 29818 | 8587 | 359 | 10 | 4 |
 | `docs/known-issues/tech-debt.md` | 无人点名（只有主动搜索才会打开） | 28909 | 8306 | 74 | 4 | 3 |
 | `docs/evidence/sync-v2-dataplane-audit.md` | 无人点名（只有主动搜索才会打开） | 28676 | 8073 | 203 | 9 | 5 |
+| `docs/sync-v2/EXECUTION-TRACKER.md` | 无人点名（只有主动搜索才会打开） | 28034 | 8092 | 144 | 8 | 0 |
 | `docs/archive/reference-ibm-design.md` | 无人点名（只有主动搜索才会打开） | 26655 | 6634 | 553 | 11 | 98 |
-| `docs/sync-v2/EXECUTION-TRACKER.md` | 无人点名（只有主动搜索才会打开） | 26650 | 7679 | 142 | 8 | 0 |
 | `docs/ui/rollback-and-chat.md` | 无人点名（只有主动搜索才会打开） | 26617 | 7728 | 154 | 3 | 16 |
 | `docs/archive/2026-08-20-my-configs-design.md` | 无人点名（只有主动搜索才会打开） | 26607 | 7692 | 324 | 5 | 43 |
 | `docs/evidence/ui-design-system.md` | 无人点名（只有主动搜索才会打开） | 26347 | 7644 | 188 | 6 | 19 |
-| `docs/sync-v2/AGENT-REGISTRY.md` | 无人点名（只有主动搜索才会打开） | 24593 | 6912 | 64 | 4 | 10 |
+| `docs/sync-v2/AGENT-REGISTRY.md` | 无人点名（只有主动搜索才会打开） | 24645 | 6933 | 64 | 4 | 10 |
 | `docs/evidence/sync-v2-sources-review.md` | 无人点名（只有主动搜索才会打开） | 24166 | 6970 | 238 | 6 | 46 |
 | `docs/evidence/home-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 22364 | 6466 | 239 | 10 | 5 |
 | `docs/evidence/about-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 21397 | 5951 | 336 | 8 | 6 |
