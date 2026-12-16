@@ -164,8 +164,10 @@ test('BUG-14：分块按密钥域隔离 —— 两域键集不相交，互不覆
   const domainA = wrapChunkedProvider(inner, { chunkSizeBytes: 512, keyDomain: { id: 'profile-a' } });
   const domainB = wrapChunkedProvider(inner, { chunkSizeBytes: 512, keyDomain: { id: 'profile-b' } });
 
-  assert.equal(domainA.chunkKeyPrefix, 'chunks/profile-a/');
-  assert.equal(domainB.chunkKeyPrefix, 'chunks/profile-b/');
+  // S-22：新写入域段 = 可读短标签 + 完整 id 的定长 sha256；旧 `chunks/profile-a/` 仅作只读兼容。
+  assert.match(domainA.chunkKeyPrefix, /^chunks\/profile-a-[0-9a-f]{64}\/$/u);
+  assert.match(domainB.chunkKeyPrefix, /^chunks\/profile-b-[0-9a-f]{64}\/$/u);
+  assert.notEqual(domainA.chunkKeyPrefix, domainB.chunkKeyPrefix);
 
   const data = new Uint8Array(1200);
   for (let i = 0; i < data.length; i += 1) data[i] = (i * 53 + (i >> 6) + 7) & 0xff;
@@ -384,4 +386,100 @@ test('BUG-14：块损坏时 checkIntegrity 返回 mismatch（不把 chunk-corrup
   inner.store.set(ptr.chunks[0]!.key, chunkBytes);
 
   assert.equal(await chunked.checkIntegrity({ key: 'attachments/c.bin' }, hashBytes(data)), 'mismatch');
+});
+
+/** 旧格式域段算法（迁移前仅保留可读标签，按 64 字符截断）。 */
+function legacyDomainSegment(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .slice(0, 64);
+  return cleaned === '' ? 'default' : cleaned;
+}
+
+test('S-22：仅前缀不同的超长 provider.id#digest 生成不同且稳定的域键，远端分块键无碰撞', async () => {
+  const inner = memoryProvider();
+  const shared = `webdav:default#${'a'.repeat(80)}`;
+  const idA = `${shared}A`;
+  const idB = `${shared}B`;
+  assert.equal(
+    legacyDomainSegment(idA),
+    legacyDomainSegment(idB),
+    '测试前提：旧算法按前 64 字符截断会让这两个 id 碰撞',
+  );
+
+  const a1 = wrapChunkedProvider(inner, { chunkSizeBytes: 512, keyDomain: { id: idA } });
+  const a2 = wrapChunkedProvider(inner, { chunkSizeBytes: 512, keyDomain: { id: idA } });
+  const b1 = wrapChunkedProvider(inner, { chunkSizeBytes: 512, keyDomain: { id: idB } });
+  assert.equal(a1.chunkKeyPrefix, a2.chunkKeyPrefix, '同一完整 id 的域键必须稳定');
+  assert.notEqual(a1.chunkKeyPrefix, b1.chunkKeyPrefix, '仅前缀不同的超长 id 不得碰撞');
+  assert.match(a1.chunkKeyPrefix, /^chunks\/[A-Za-z0-9._-]+-[0-9a-f]{64}\/$/u);
+  assert.match(b1.chunkKeyPrefix, /^chunks\/[A-Za-z0-9._-]+-[0-9a-f]{64}\/$/u);
+
+  const data = new Uint8Array(1200);
+  for (let i = 0; i < data.length; i += 1) data[i] = (i * 41 + (i >> 5) + 3) & 0xff;
+  await a1.write('attachments/a.bin', data);
+  await b1.write('attachments/b.bin', data);
+
+  const keysA = [...inner.store.keys()].filter((key) => key.startsWith(a1.chunkKeyPrefix));
+  const keysB = [...inner.store.keys()].filter((key) => key.startsWith(b1.chunkKeyPrefix));
+  assert.ok(keysA.length > 0);
+  assert.ok(keysB.length > 0);
+  assert.equal(keysA.some((key) => keysB.includes(key)), false, '两个域的实际远端块键必须不相交');
+  assert.equal(
+    [...inner.store.keys()].some((key) => key.startsWith(`chunks/${legacyDomainSegment(idA)}/`)),
+    false,
+    '新写入不得再落旧格式域前缀',
+  );
+  const pointerA = detectChunkedPointer(inner.store.get('attachments/a.bin')!)!;
+  assert.ok(pointerA.chunks.every((chunk) => chunk.key.startsWith(a1.chunkKeyPrefix)));
+  assert.deepEqual(await a1.read({ key: 'attachments/a.bin' }), data);
+  assert.deepEqual(await b1.read({ key: 'attachments/b.bin' }), data);
+});
+
+test('S-22：旧格式分块域（按截断标签命名）仍可精确读回，新写入不再落旧域', async () => {
+  const inner = memoryProvider();
+  const data = new Uint8Array(1024);
+  for (let i = 0; i < data.length; i += 1) data[i] = (i * 29 + 5) & 0xff;
+
+  // 旧格式：chunks/<旧域段>/<32 hex 块名>，旧域段是 profile-a。
+  const legacyChunkKey = `chunks/profile-a/${'a'.repeat(32)}`;
+  inner.store.set(legacyChunkKey, data);
+  inner.store.set(
+    'attachments/legacy.bin',
+    encodeJson({
+      schema: 'dcm-sync-chunked-object',
+      schemaVersion: 1,
+      totalSize: data.length,
+      totalHash: hashBytes(data),
+      chunkSize: data.length,
+      chunks: [{ key: legacyChunkKey, hash: hashBytes(data), size: data.length }],
+    }),
+  );
+
+  const provider = wrapChunkedProvider(inner, {
+    chunkSizeBytes: data.length,
+    keyDomain: { id: 'profile-a' },
+  });
+  assert.notEqual(provider.chunkKeyPrefix, 'chunks/profile-a/', '新映射不得继续写旧格式域');
+  assert.deepEqual(await provider.read({ key: 'attachments/legacy.bin' }), data);
+
+  const big = new Uint8Array(data.length * 2);
+  for (let i = 0; i < big.length; i += 1) big[i] = (i * 13 + 1) & 0xff;
+  await provider.write('attachments/new.bin', big);
+  const newChunkKeys = [...inner.store.keys()].filter((key) =>
+    key.startsWith(provider.chunkKeyPrefix));
+  assert.ok(newChunkKeys.length > 0);
+  assert.equal(
+    newChunkKeys.some((key) => key.startsWith('chunks/profile-a/')),
+    false,
+    '新写入块必须全部位于新域前缀',
+  );
+  assert.deepEqual(
+    [...inner.store.keys()].filter((key) => key.startsWith('chunks/profile-a/')),
+    [legacyChunkKey],
+    '旧格式块只保留既有数据，不得被新写入复用/覆盖',
+  );
+  assert.deepEqual(await provider.read({ key: 'attachments/new.bin' }), big);
 });

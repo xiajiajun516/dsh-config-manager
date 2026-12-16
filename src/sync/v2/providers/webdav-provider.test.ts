@@ -192,3 +192,115 @@ test('BUG-26：WebDAV DELETE 返回 207 Multi-Status（部分失败）必须报 
     (err: unknown) => isSyncTransportError(err) && err.kind === 'conflict',
   );
 });
+
+/** 构造包含自指根条目与一个恶意 href 的 multistatus。 */
+function multistatusWithHref(href: string, collection: boolean): string {
+  const resourceType = collection ? '<d:collection/>' : '';
+  return `<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>/dsh/</d:href>
+    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>${href}</d:href>
+    <d:propstat><d:prop><d:resourcetype>${resourceType}</d:resourcetype></d:prop></d:propstat>
+  </d:response>
+</d:multistatus>`;
+}
+
+test('S-21：恶意 href（编码 .. / 斜杠 / 跨域 / file:）被拒，无请求发往逃逸 URL', async () => {
+  const malicious: Array<{ href: string; collection?: boolean }> = [
+    { href: '/dsh/..%2Fevil.json' },
+    { href: '/dsh/%2e%2e/evil.json' },
+    { href: '/dsh/sub/%2e%2e%2fevil.json' },
+    { href: '/dsh/a%2Fb.json' },
+    { href: '/dsh/objects%2F..%2F..%2Fevil.json' },
+    { href: '/dsh/..%2Fsub/', collection: true },
+    { href: 'file:///dsh/evil.json' },
+    { href: 'https://evil.example/dsh/evil.json' },
+    { href: '//evil.example/dsh/evil.json' },
+  ];
+
+  for (const { href, collection } of malicious) {
+    const { request, seen } = scripted(() => ({
+      status: 207,
+      headers: { 'content-type': 'application/xml' },
+      body: new TextEncoder().encode(multistatusWithHref(href, collection === true)),
+    }));
+    const provider = makeWebDav(request);
+    await assert.rejects(
+      () => provider.listDetailed(''),
+      (err: unknown) => {
+        assert.ok(isSyncTransportError(err), `${href}: 必须是结构化错误`);
+        assert.equal(err.code, 'object-list-corrupt', `${href}: 恶意 href 必须按 corrupt 索引拒绝`);
+        return true;
+      },
+      href,
+    );
+    assert.equal(seen.length, 1, `${href}: 只允许根 PROPFIND，拒绝后不得再发任何请求`);
+    assert.equal(seen[0]?.url, 'http://dav.test/dsh/');
+    assert.equal(
+      seen.some((req) => {
+        const u = new URL(req.url);
+        return u.origin !== 'http://dav.test' || !u.pathname.startsWith('/dsh/');
+      }),
+      false,
+      `${href}: 请求 URL 必须始终留在基地址下`,
+    );
+  }
+});
+
+test('S-21：对象 URL 最终前缀检查 —— key 含 ./.. /反斜杠/NUL 时零请求拒绝', async () => {
+  const unsafeKeys = [
+    '../evil.json',
+    'objects/../../evil.json',
+    '..',
+    'objects/./a.json',
+    'objects\\evil.json',
+    'bad\u0000name',
+  ];
+  for (const key of unsafeKeys) {
+    const { request, seen } = scripted(() => ({ status: 200, body: new TextEncoder().encode('x') }));
+    const provider = makeWebDav(request);
+    await assert.rejects(
+      () => provider.read({ key }),
+      (err: unknown) =>
+        isSyncTransportError(err)
+        && err.kind === 'protocol'
+        && err.code === 'webdav-path-rejected',
+      `read ${JSON.stringify(key)}`,
+    );
+    assert.equal(seen.length, 0, `key ${JSON.stringify(key)} 不得发出任何请求`);
+  }
+
+  // 写路径同样在发出 MKCOL/PUT 前拒绝逃逸 key。
+  const { request, seen } = scripted(() => ({ status: 200 }));
+  const provider = makeWebDav(request);
+  await assert.rejects(
+    () => provider.write('../evil.json', new TextEncoder().encode('x')),
+    (err: unknown) =>
+      isSyncTransportError(err)
+      && err.kind === 'protocol'
+      && err.code === 'webdav-path-rejected',
+  );
+  assert.equal(seen.length, 0);
+});
+
+test('S-21：同源绝对 href 与既有合法编码 key 仍兼容（绝对地址不逃出基地址）', async () => {
+  const xml = `<d:multistatus xmlns:d="DAV:"><d:response>
+    <d:href>http://dav.test/dsh/objects/a%20b.json</d:href>
+    <d:propstat><d:prop><d:resourcetype/><d:getcontentlength>7</d:getcontentlength></d:prop></d:propstat>
+  </d:response></d:multistatus>`;
+  const { request, seen } = scripted(() => ({
+    status: 207,
+    body: new TextEncoder().encode(xml),
+  }));
+  const provider = makeWebDav(request);
+  const outcome = await provider.listDetailed('');
+  assert.equal(outcome.kind, 'ok');
+  if (outcome.kind !== 'ok') return;
+  assert.deepEqual(outcome.objects.map((o) => o.key), ['objects/a b.json']);
+  assert.ok(seen.every((req) => new URL(req.url).origin === 'http://dav.test'));
+  assert.ok(seen.every((req) => new URL(req.url).pathname.startsWith('/dsh/')));
+});

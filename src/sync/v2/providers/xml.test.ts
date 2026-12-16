@@ -10,7 +10,14 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isWellFormedXml, parseDavResponses, parseS3ListPage } from './xml.ts';
+import { isSyncTransportError } from '../../transport.ts';
+import {
+  decodeXmlText,
+  firstElementDecoded,
+  isWellFormedXml,
+  parseDavResponses,
+  parseS3ListPage,
+} from './xml.ts';
 
 const S3_HEAD = '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">';
 const S3_TAIL = '</ListBucketResult>';
@@ -97,4 +104,62 @@ test('属性值里的 > 不截断标签，嵌套错序必须失败', () => {
   assert.equal(isWellFormedXml('<Error><Code>InternalError</Code></Error>'), true);
   assert.equal(parseS3ListPage('<Error><Code>InternalError</Code></Error>'), undefined);
   assert.equal(parseDavResponses('<Error><Code>InternalError</Code></Error>'), undefined);
+});
+
+/** S-20：XML 数字实体越界/非法码点必须是结构化解析错误，不得裸抛 RangeError。 */
+function assertXmlEntityError(fn: () => unknown, label: string): void {
+  assert.throws(
+    fn,
+    (err: unknown) => {
+      assert.equal(err instanceof RangeError, false, `${label}: 不得抛裸 RangeError`);
+      assert.ok(isSyncTransportError(err), `${label}: 必须是结构化传输错误`);
+      assert.equal(err.kind, 'protocol');
+      assert.equal(err.code, 'xml-entity-invalid');
+      assert.equal(err.retryable, false);
+      return true;
+    },
+    label,
+  );
+}
+
+test('S-20：AUDIT-X1 转正 —— 越界十进制/十六进制数字实体与孤立代理项 → 结构化解析错误（非 RangeError）', () => {
+  // 合法实体与合法码点解码结果保持不变。
+  assert.equal(
+    decodeXmlText('&amp;&lt;&gt;&quot;&apos;&#65;&#x42;&#x1F600;'),
+    '&<>"\'AB😀',
+  );
+  assert.equal(decodeXmlText('&#x9;&#xA;&#xD;&#x20;&#x7F;'), '\t\n\r \x7f');
+
+  const invalidEntities = [
+    '&#1114112;', // 0x110000 越界
+    '&#x110000;',
+    '&#xFFFFFFFF;',
+    '&#99999999999999999999;', // 解析溢出
+    '&#55296;', // 0xD800 孤立代理项
+    '&#xD800;',
+    '&#xDFFF;',
+    '&#0;', // XML 1.0 不允许的 NUL
+    '&#xFFFE;',
+  ];
+  for (const entity of invalidEntities) {
+    assertXmlEntityError(() => decodeXmlText(entity), `decodeXmlText ${entity}`);
+    assertXmlEntityError(
+      () => firstElementDecoded(`<A>${entity}</A>`, 'A'),
+      `firstElementDecoded ${entity}`,
+    );
+    assertXmlEntityError(
+      () =>
+        parseDavResponses(
+          `<d:multistatus xmlns:d="DAV:"><d:response><d:href>${entity}</d:href></d:response></d:multistatus>`,
+        ),
+      `parseDavResponses ${entity}`,
+    );
+    assertXmlEntityError(
+      () =>
+        parseS3ListPage(
+          `<ListBucketResult><Contents><Key>${entity}</Key></Contents></ListBucketResult>`,
+        ),
+      `parseS3ListPage ${entity}`,
+    );
+  }
 });
