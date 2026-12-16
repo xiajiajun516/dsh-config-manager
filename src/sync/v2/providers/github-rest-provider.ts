@@ -32,6 +32,7 @@ import {
   encodeKeyPath,
   encodeText,
   fromBase64,
+  headerValue,
   httpFailure,
   isSuccessStatus,
   toBase64,
@@ -71,6 +72,17 @@ const CAPABILITIES: readonly ProviderCapability[] = [
   'object-version',
 ];
 
+/**
+ * 递归列举上限：任一上限触发即报 corrupt，绝不静默截断。
+ *
+ * 截断列表会让上层把「没列出来的对象」判成远端已删除，进而生成错误墓碑；
+ * 因此宁可失败也不返回不完整结果。
+ */
+export const GITHUB_REST_LIST_MAX_DIRECTORIES = 2000;
+export const GITHUB_REST_LIST_DEPTH_LIMIT = 64;
+export const GITHUB_REST_LIST_MAX_PAGES = 200;
+export const GITHUB_REST_LIST_MAX_OBJECTS = 100_000;
+
 /** Contents API 文件条目。 */
 interface ContentsEntry {
   name?: string;
@@ -84,6 +96,17 @@ interface ContentsEntry {
 interface ContentsWriteResult {
   content?: { sha?: string; size?: number };
 }
+
+/** 内部：单个目录（含其 Link 分页）的抓取结果。 */
+type DirectoryFetchOutcome =
+  | { kind: 'ok'; entries: ContentsEntry[] }
+  | { kind: 'missing' }
+  | { kind: 'corrupt'; reason: string; detail: string };
+
+/** 内部：Link 头解析结果。 */
+type NextLinkOutcome =
+  | { ok: true; next: string | undefined }
+  | { ok: false };
 
 /** GitHub Contents provider。 */
 export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider, DetailedListing {
@@ -176,53 +199,134 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
   /**
    * 三态列表。
    *
+   * Contents API 一次只返回目标目录的**直接子项**，没有递归参数；本实现逐目录递归，
+   * 把所有 `dir` 下的 `file` 汇总成完整对象集合（`dir` 不会被当成对象或静默跳过）。
+   * 若目录响应带 `Link: ... rel="next"` 则跟随下一页；页数/深度/目录数/对象数超限、
+   * 链接非法或跨源、响应形状损坏一律报 corrupt，绝不把不完整结果返回为 `ok([])`。
+   *
    * 注意 git 的事实约束：**空目录不存在**。因此 404 在这里无法区分
    * 「目录为空」与「目录不存在」——两者都按 `missing` 报（这是 git 的语义决定的，
    * 不是我们把读不出当不存在）。上层据此走「首次同步」，与真实情况一致。
    */
   async listDetailed(prefix: string): Promise<ObjectListOutcome> {
-    const dirPath = this.dirPathOf(prefix);
-    const res = await this.req('GET', this.contentsUrl(dirPath), { headers: this.authHeaders() });
-    if (isDefiniteMissingStatus(res.status)) return { kind: 'missing' };
-    if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `list ${prefix}`, res);
+    const label = prefix === '' ? '<root>' : prefix;
+    const rootDir = this.dirPathOf(prefix);
+    const root = await this.fetchDirectory(rootDir, label, true);
+    if (root.kind === 'missing') return { kind: 'missing' };
+    if (root.kind === 'corrupt') return root;
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(new TextDecoder('utf-8').decode(res.body));
-    } catch (err) {
-      return {
-        kind: 'corrupt',
-        reason: 'malformed-json',
-        detail: err instanceof Error ? err.message : String(err),
-      };
-    }
-    if (!Array.isArray(parsed)) {
-      // 该路径指向单个文件而不是目录：形状不符，报 corrupt（不猜成空目录）。
-      return {
-        kind: 'corrupt',
-        reason: 'prefix-is-not-directory',
-        detail: `path ${dirPath} did not return a directory listing`,
-      };
+    const objects = new Map<string, RemoteObjectRef>();
+    const visitedDirs = new Set<string>([rootDir]);
+    const stack: { dirPath: string; depth: number; entries: ContentsEntry[] }[] = [
+      { dirPath: rootDir, depth: 0, entries: root.entries },
+    ];
+    let directoryCount = 1;
+
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (current === undefined) break;
+      for (const entry of current.entries) {
+        if (typeof entry.path !== 'string' || entry.path === '') {
+          return { kind: 'corrupt', reason: 'entry-path-missing', detail: 'directory entry has no path' };
+        }
+        if (this.directChildName(current.dirPath, entry.path) === undefined) {
+          return {
+            kind: 'corrupt',
+            reason: 'entry-outside-directory',
+            detail: `entry path ${entry.path} is not a direct child of ${current.dirPath === '' ? '<repo-root>' : current.dirPath}`,
+          };
+        }
+
+        if (entry.type === 'dir') {
+          const nextDepth = current.depth + 1;
+          if (nextDepth > GITHUB_REST_LIST_DEPTH_LIMIT) {
+            return {
+              kind: 'corrupt',
+              reason: 'listing-depth-exceeded',
+              detail: `directory depth exceeds ${GITHUB_REST_LIST_DEPTH_LIMIT} at ${entry.path}`,
+            };
+          }
+          if (visitedDirs.has(entry.path)) {
+            return {
+              kind: 'corrupt',
+              reason: 'directory-cycle',
+              detail: `directory listed more than once: ${entry.path}`,
+            };
+          }
+          directoryCount += 1;
+          if (directoryCount > GITHUB_REST_LIST_MAX_DIRECTORIES) {
+            return {
+              kind: 'corrupt',
+              reason: 'listing-limit-exceeded',
+              detail: `directory count exceeds ${GITHUB_REST_LIST_MAX_DIRECTORIES}`,
+            };
+          }
+          const child = await this.fetchDirectory(entry.path, label, false);
+          if (child.kind === 'missing') {
+            return {
+              kind: 'corrupt',
+              reason: 'directory-missing',
+              detail: `subdirectory ${entry.path} disappeared during recursive listing`,
+            };
+          }
+          if (child.kind === 'corrupt') return child;
+          visitedDirs.add(entry.path);
+          stack.push({ dirPath: entry.path, depth: nextDepth, entries: child.entries });
+          continue;
+        }
+
+        if (entry.type === 'file') {
+          if (entry.sha !== undefined && (typeof entry.sha !== 'string' || entry.sha === '')) {
+            return { kind: 'corrupt', reason: 'entry-sha-invalid', detail: `file entry ${entry.path} has an invalid sha` };
+          }
+          if (
+            entry.size !== undefined
+            && (typeof entry.size !== 'number' || !Number.isFinite(entry.size) || entry.size < 0)
+          ) {
+            return { kind: 'corrupt', reason: 'entry-size-invalid', detail: `file entry ${entry.path} has an invalid size` };
+          }
+          const key = this.toLogicalKey(entry.path);
+          if (key === undefined) {
+            return {
+              kind: 'corrupt',
+              reason: 'entry-outside-object-root',
+              detail: `file entry ${entry.path} is outside the configured object root`,
+            };
+          }
+          const ref: RemoteObjectRef = { key };
+          if (entry.size !== undefined) ref.size = entry.size;
+          if (entry.sha !== undefined) ref.version = entry.sha;
+          const existing = objects.get(key);
+          if (existing !== undefined) {
+            if (existing.version === ref.version && existing.size === ref.size) continue;
+            return {
+              kind: 'corrupt',
+              reason: 'duplicate-entry',
+              detail: `object ${key} was listed twice with different metadata`,
+            };
+          }
+          if (objects.size >= GITHUB_REST_LIST_MAX_OBJECTS) {
+            return {
+              kind: 'corrupt',
+              reason: 'listing-limit-exceeded',
+              detail: `object count exceeds ${GITHUB_REST_LIST_MAX_OBJECTS}`,
+            };
+          }
+          objects.set(key, ref);
+          continue;
+        }
+
+        // symlink / submodule / 未知类型：不能证明它对应普通对象，fail-closed。
+        return {
+          kind: 'corrupt',
+          reason: 'unsupported-entry-type',
+          detail: `directory entry ${entry.path} has unsupported type ${String(entry.type)}`,
+        };
+      }
     }
 
-    const objects: RemoteObjectRef[] = [];
-    for (const raw of parsed) {
-      if (typeof raw !== 'object' || raw === null) {
-        return { kind: 'corrupt', reason: 'entry-invalid', detail: 'directory entry is not an object' };
-      }
-      const entry = raw as ContentsEntry;
-      if (entry.type !== 'file') continue;
-      if (typeof entry.path !== 'string') {
-        return { kind: 'corrupt', reason: 'entry-path-missing', detail: 'directory entry has no path' };
-      }
-      const key = this.toLogicalKey(entry.path);
-      if (key === undefined) continue;
-      const ref: RemoteObjectRef = { key };
-      if (typeof entry.size === 'number') ref.size = entry.size;
-      if (typeof entry.sha === 'string' && entry.sha !== '') ref.version = entry.sha;
-      objects.push(ref);
-    }
-    return listOk(objects);
+    const sorted = [...objects.values()].sort(compareObjectRefs);
+    return listOk(sorted);
   }
 
   /** 冻结契约入口。 */
@@ -330,9 +434,162 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
     const res = await this.req('GET', this.contentsUrl(path), { headers: this.authHeaders() });
     if (isDefiniteMissingStatus(res.status)) return undefined;
     if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read metadata of ${path}`, res);
-    const parsed = decodeJson(res.body);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
-    return parsed as ContentsEntry;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(new TextDecoder('utf-8').decode(res.body));
+    } catch (err) {
+      throw metadataCorrupt(this.id, path, `metadata is not valid JSON (${err instanceof Error ? err.message : String(err)})`);
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw metadataCorrupt(this.id, path, 'metadata is not an object');
+    }
+    const entry = parsed as ContentsEntry;
+    if (entry.sha !== undefined && (typeof entry.sha !== 'string' || entry.sha.trim() === '')) {
+      throw metadataCorrupt(this.id, path, 'metadata sha field is not a non-empty string');
+    }
+    return entry;
+  }
+
+  /**
+   * 抓取单个目录的全部条目（必要时跟随 `Link: rel="next"`）。
+   *
+   * 仅根目录首屏允许 404/410 → missing（与既有三态语义一致）；递归中发现的子目录消失、
+   * 后续分页请求失败都按 corrupt 处理——已经看到过该目录却读不到，不能假装它为空。
+   */
+  private async fetchDirectory(
+    dirPath: string,
+    label: string,
+    allowMissing: boolean,
+  ): Promise<DirectoryFetchOutcome> {
+    const entries: ContentsEntry[] = [];
+    const visitedPages = new Set<string>();
+    let nextUrl: string | undefined = this.contentsUrl(dirPath);
+    let page = 0;
+
+    while (nextUrl !== undefined) {
+      if (visitedPages.has(nextUrl)) {
+        return { kind: 'corrupt', reason: 'pagination-loop', detail: `pagination revisited ${nextUrl}` };
+      }
+      visitedPages.add(nextUrl);
+      page += 1;
+      if (page > GITHUB_REST_LIST_MAX_PAGES) {
+        return {
+          kind: 'corrupt',
+          reason: 'pagination-exceeded',
+          detail: `pagination exceeded ${GITHUB_REST_LIST_MAX_PAGES} pages`,
+        };
+      }
+      const isFirstPage = page === 1;
+      const res = await this.req('GET', nextUrl, { headers: this.authHeaders() });
+      if (isDefiniteMissingStatus(res.status)) {
+        if (isFirstPage && allowMissing) return { kind: 'missing' };
+        return {
+          kind: 'corrupt',
+          reason: isFirstPage ? 'directory-missing' : 'pagination-page-failed',
+          detail: isFirstPage
+            ? `directory ${dirPath === '' ? '<repo-root>' : dirPath} disappeared during recursive listing`
+            : `next page request for ${dirPath === '' ? '<repo-root>' : dirPath} failed with HTTP ${res.status}`,
+        };
+      }
+      if (!isSuccessStatus(res.status)) {
+        if (res.status === 403 && isGitHubDirectoryCapResponse(res.body)) {
+          return {
+            kind: 'corrupt',
+            reason: 'directory-listing-truncated',
+            detail: `GitHub Contents API refused directory ${dirPath === '' ? '<repo-root>' : dirPath}: more than 1,000 entries; refusing a partial listing`,
+          };
+        }
+        if (!isFirstPage) {
+          return {
+            kind: 'corrupt',
+            reason: 'pagination-page-failed',
+            detail: `next page request for ${dirPath === '' ? '<repo-root>' : dirPath} failed with HTTP ${res.status}`,
+          };
+        }
+        throw httpFailure(this.id, `list ${label}`, res);
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(new TextDecoder('utf-8').decode(res.body));
+      } catch (err) {
+        return {
+          kind: 'corrupt',
+          reason: 'malformed-json',
+          detail: err instanceof Error ? err.message : String(err),
+        };
+      }
+      if (!Array.isArray(parsed)) {
+        if (isTruncatedResponseObject(parsed)) {
+          return {
+            kind: 'corrupt',
+            reason: 'truncated-response',
+            detail: `directory ${dirPath === '' ? '<repo-root>' : dirPath} response is marked truncated`,
+          };
+        }
+        // 该路径指向单个文件而不是目录：形状不符，报 corrupt（不猜成空目录）。
+        return {
+          kind: 'corrupt',
+          reason: 'prefix-is-not-directory',
+          detail: `path ${dirPath} did not return a directory listing`,
+        };
+      }
+      for (const raw of parsed) {
+        if (typeof raw !== 'object' || raw === null) {
+          return { kind: 'corrupt', reason: 'entry-invalid', detail: 'directory entry is not an object' };
+        }
+        entries.push(raw as ContentsEntry);
+      }
+
+      const link = parseNextLink(headerValue(res.headers, 'link'));
+      if (!link.ok) {
+        return {
+          kind: 'corrupt',
+          reason: 'pagination-link-invalid',
+          detail: `directory ${dirPath === '' ? '<repo-root>' : dirPath} has a malformed Link header`,
+        };
+      }
+      if (link.next === undefined) {
+        nextUrl = undefined;
+        break;
+      }
+      let resolved: URL;
+      try {
+        resolved = new URL(link.next, nextUrl);
+      } catch {
+        return {
+          kind: 'corrupt',
+          reason: 'pagination-link-invalid',
+          detail: `directory ${dirPath === '' ? '<repo-root>' : dirPath} next link is not a valid URL`,
+        };
+      }
+      if (resolved.origin !== apiOriginOf(this.apiBaseUrl)) {
+        return {
+          kind: 'corrupt',
+          reason: 'pagination-origin-mismatch',
+          detail: `directory ${dirPath === '' ? '<repo-root>' : dirPath} next link points to a different origin`,
+        };
+      }
+      // 指定分支时，服务端下一页链接若省略 ref 也不能悄悄切回默认分支。
+      if (this.branch !== undefined && !resolved.searchParams.has('ref')) {
+        resolved.searchParams.set('ref', this.branch);
+      }
+      nextUrl = resolved.toString();
+    }
+
+    return { kind: 'ok', entries };
+  }
+
+  /** 条目路径必须是当前目录的直接子项，返回相对名；否则 undefined。 */
+  private directChildName(dirPath: string, entryPath: string): string | undefined {
+    if (entryPath === '' || entryPath.startsWith('/') || entryPath.includes('\\')) return undefined;
+    if (dirPath === '') {
+      return entryPath.includes('/') ? undefined : entryPath;
+    }
+    const prefix = `${dirPath}/`;
+    if (!entryPath.startsWith(prefix)) return undefined;
+    const rest = entryPath.slice(prefix.length);
+    return rest === '' || rest.includes('/') ? undefined : rest;
   }
 
   /** 仓库 URL。 */
@@ -388,6 +645,80 @@ function decodeJson(bytes: Uint8Array): unknown {
   } catch {
     return undefined;
   }
+}
+
+/** 对象引用按 key 的稳定（UTF-16 码元）升序排列。 */
+function compareObjectRefs(a: RemoteObjectRef, b: RemoteObjectRef): number {
+  if (a.key < b.key) return -1;
+  if (a.key > b.key) return 1;
+  return 0;
+}
+
+/** 响应体是否显式标记「已截断」。 */
+function isTruncatedResponseObject(parsed: unknown): boolean {
+  return (
+    typeof parsed === 'object'
+    && parsed !== null
+    && !Array.isArray(parsed)
+    && (parsed as { truncated?: unknown }).truncated === true
+  );
+}
+
+/**
+ * GitHub Contents API 对超过 1,000 条目的目录会返回 403，并在 message 中说明上限。
+ * 只认这一种明确信号，把它映射为 corrupt；其余 403 仍按权限/限流分类。
+ */
+function isGitHubDirectoryCapResponse(body: Uint8Array): boolean {
+  const parsed = decodeJson(body);
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+  const message = (parsed as { message?: unknown }).message;
+  if (typeof message !== 'string') return false;
+  return /maximum of\s+1,?000\s+entries\s+per\s+directory/iu.test(message);
+}
+
+/**
+ * 解析目录响应的 `Link` 头，取出 `rel="next"` 的 URL。
+ *
+ * 没有 Link 头 = 单页完整；有头但没有可解析的链接段 = 损坏。只取 next，
+ * 其余 rel（prev/last）不参与遍历；next 指向别处由调用方按同源校验拒绝。
+ */
+function parseNextLink(header: string | undefined): NextLinkOutcome {
+  if (header === undefined) return { ok: true, next: undefined };
+  const trimmed = header.trim();
+  if (trimmed === '') return { ok: true, next: undefined };
+  let sawValidSegment = false;
+  for (const segment of trimmed.split(/,\s*(?=<)/u)) {
+    const match = /^\s*<([^>]*)>((?:\s*;\s*[^;]*)*)\s*$/u.exec(segment);
+    if (match === null) continue;
+    sawValidSegment = true;
+    const target = (match[1] ?? '').trim();
+    const params = match[2] ?? '';
+    const rel = /;\s*rel\s*=\s*"?([^";]+)"?/iu.exec(params);
+    if (rel === null) continue;
+    const rels = (rel[1] ?? '').trim().toLowerCase().split(/\s+/u);
+    if (!rels.includes('next')) continue;
+    if (target === '') return { ok: false };
+    return { ok: true, next: target };
+  }
+  if (!sawValidSegment) return { ok: false };
+  return { ok: true, next: undefined };
+}
+
+/** API 基地址的 origin（Link 分页只允许同源）。 */
+function apiOriginOf(apiBaseUrl: string): string {
+  try {
+    return new URL(apiBaseUrl).origin;
+  } catch {
+    return apiBaseUrl;
+  }
+}
+
+/** 元数据损坏 / 非对象 / 非法 JSON：协议错误，绝不当作「不存在」。 */
+function metadataCorrupt(providerId: string, path: string, detail: string): SyncTransportError {
+  return new SyncTransportError(`provider ${providerId}  metadata corrupt: ${path} —— ${detail}`, {
+    kind: 'protocol',
+    retryable: false,
+  });
 }
 
 /** 从写入响应里取新 blob sha。 */

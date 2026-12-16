@@ -56,13 +56,11 @@ test('能力声明：有条件写与对象级版本（blob sha）', () => {
   );
 });
 
-test('R-03 三态 list：目录条目归位、非文件条目跳过、404 = missing、形状不对 = corrupt', async () => {
+test('R-03 三态 list：文件条目归位、404 = missing、形状不对 = corrupt', async () => {
   const { request, seen } = scripted(() => ({
     status: 200,
     body: json([
       { type: 'file', path: 'dsh-sync-v2/objects/a.json', size: 12, sha: 'sha-a' },
-      { type: 'dir', path: 'dsh-sync-v2/objects/sub' },
-      { type: 'file', path: 'elsewhere/b.json', size: 1, sha: 'sha-b' },
     ]),
   }));
   const p = provider(request);
