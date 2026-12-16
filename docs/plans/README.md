@@ -26,7 +26,7 @@
 
 仅团队协作（多人 / 多 worktree）的计划需要本文件（模板 `docs/plans/_template/team.md`），与三件套同目录：
 
-- `team.md`：用 Markdown 表格为每名员工声明 `员工`、`worktree`、`工作范围` 三列（至少一行成员，每格非空，员工不重名）；worktree 写清路径 / 分支，工作范围写清负责的目录、文件或阶段与边界。
+- `team.md`：用 Markdown 表格为每名员工声明 `员工`、`worktree`、`工作范围` 三列（至少一行成员，每格非空，员工不重名）；worktree 写清路径或分支（如 `.agents/worktrees/foo`（分支 `feat/foo`）；只写一个孤立的 `foo` 会被校验拒绝），工作范围写清负责的目录、文件或阶段与边界。
 - `task.md`：每条任务行（`- [ ]` / `[/]` / `[x]`）还必须写明负责员工 `@<员工名>`（须出现在 `team.md`）与可追踪进度 `进度：…`（当前状态、commit 或证据路径），例如：
   `- [ ] T1 @<员工>：<任务描述与验证条件>｜进度：<可追踪证据>`
 - 非团队计划不需要 `team.md`，`task.md` 保持普通清单格式。
@@ -71,6 +71,6 @@
 - `task.md` 没有未完成项（`[ ]` / `[/]`）时必须已有 `walkthrough.md`。
 - 新计划一旦写了 `walkthrough.md`，必须有合法状态行；`task.md` 全勾后状态必须是 `done` / `stalled` / `abandoned`。
 - `archive/` 只允许 `README.md` 与归档计划目录；历史归档只校验命名；2026-12-15 起的归档计划必须三件套齐全且状态为 `done` / `stalled` / `abandoned`。
-- 带 `team.md` 的计划：`team.md` 必须有「员工 / worktree / 工作范围」表且至少一名成员；`task.md` 每条任务必须有 `team.md` 内的 `@员工` 与非空的 `进度：…`。
+- 带 `team.md` 的计划：`team.md` 必须有「员工 / worktree / 工作范围」表且至少一名成员，worktree 单元格必须含路径或分支说明（`/`、`\`、`branch` 或 `分支`）；`task.md` 每条任务必须有 `team.md` 内的 `@员工` 与非空的 `进度：…`。
 - 带 `team.md` 的计划：`task.md` 每个任务块还必须含缩进的 `接口：` 行且同时含 `Consumes` 与 `Produces`。
 - `_template/` 必须三件套齐全且含 `team.md` 模板。

@@ -7,9 +7,11 @@
 1. **复述并确认**：接到需求先复述范围 / 口径 / 改动点与不做什么，等用户确认后再动代码（`AGENTS.md`「全局红线与验证」）。
 2. **查事实与影响面**：只读相关代码与文档，确认调用链、改动涉及面与验收标准；把证据写进计划，不确定的标「待确认」。
 3. **先写计划**：非平凡改动在 `docs/plans/<YYYY-MM-DD>-<slug>/` 建三件套（`implementation_plan.md` / `task.md` / `walkthrough.md`），操作步骤见项目 skill `plan-writing`；计划经确认后再实施。团队协作的计划另建 `team.md` 声明每名员工的 worktree 与工作范围，并在 `task.md` 标注负责员工与可追踪进度（见 `docs/plans/README.md` §2）。
-4. **隔离实施**：大改在独立分支或 worktree 进行；按 TDD 先补失败测试再实现；只改与任务直接相关的代码，完成一项勾一项。
-5. **质量门**：按 `AGENTS.md`「验证顺序」跑检查；改动后 `npm run check:all` 须 0 违规；文档按 `docs/contributing/doc-maintenance.md` 同轮更新；没跑过的验证写 NOT VERIFIED 并说明原因。
+4. **隔离实施**：大改在独立分支或 worktree 进行（先用 DSH 原生 worktree 工具 `enter_worktree`；回退 `git worktree` 前确认目录已被 git 忽略）；开工前跑基线检查（或记录已知基线失败）；按 TDD 先补失败测试再实现；只改与任务直接相关的代码，完成一项勾一项。
+5. **质量门**：按 `AGENTS.md`「验证顺序」跑检查；改动后 `npm run check:all` 须 0 违规；文档按 `docs/contributing/doc-maintenance.md` 同轮更新；宣称完成必须引用本轮真实命令输出、退出码与失败数，只跑子集只能报部分验证（详见 §7）。
 6. **收尾与交接**：把真实命令与结果写进 `walkthrough.md`，AC 逐条判 PASS / FAIL / NOT VERIFIED；需要时归档到 `docs/plans/archive/`（见 `docs/plans/README.md`）；提交信息用 `type: 摘要`，不推送远端除非用户明确指定。
+
+> **修 bug 专用**：bug / 测试失败 / 异常行为先加载 `systematic-debugging`：复现、读完整错误、查最近改动与调用链，根因确认后再改；根因未确认不提交修复。
 
 ## 2 自更新协议（文档、规则与 skill）
 
@@ -60,3 +62,23 @@ DSH 自动发现 `.dsh/skills/<name>/SKILL.md`；skill 是「按需加载的操�
 ## 5 本地提交前钩子（可选）
 
 仓库提供 `.githooks/pre-commit`，跑 `check-doc-paths`、`check-plans`、`check-skills`、`check-agents-budget` 四个快检。启用：`git config core.hooksPath .githooks`（本地配置，不随仓库提交）；不启用时 CI 仍跑共享校验阶梯。
+
+## 6 执行中的决定记录与停止条件
+
+- **Ruling 记录**：实施中遇到计划冲突、歧义或缺陷，由执行者裁定并写进 `walkthrough.md` 的「决策 / 偏差」小节：`Ruling: <决定> — <原因> — <错了的代价>`；不悄悄偏离计划。
+- **只在四类情况停下问用户**：不可逆或破坏性操作；安全敏感动作；对外副作用（合并 / 推送 / publish 等）；计划彻底不可行、每条路都是猜测。其余按已确认计划连续执行，不必每个任务反复问「继续吗」。
+- 用户的新指令优先于本流程。
+
+## 7 完成前的证据规则
+
+- 声称「完成 / 通过 / 已修复」前，必须在**本轮**运行相应验证命令，读完整输出、退出码与失败数；不得用上一轮结果、推断或「应该会通过」代替。
+- 只跑了子集就只报「部分验证」；未跑的写 NOT VERIFIED 并说明原因。`walkthrough.md` 的验证表逐行写命令与结果，AC 逐条判 PASS / FAIL / NOT VERIFIED。
+- 团队任务以仓库实际 diff 与验证输出为准，不以成员的口头「完成」为准。
+
+## 8 团队协作与评审协议
+
+- **分工与 worktree**：团队协作计划用 `team.md` 声明每名员工的 worktree 路径或分支与工作范围（见 `docs/plans/README.md` §2）；执行前先检测是否已在隔离 worktree，不重复创建；开工前跑基线检查（或记录已知基线失败）。
+- **评审上下文**：评审者只拿任务目标、需求 / 计划路径与 `BASE_SHA` / `HEAD_SHA`，不传整段会话历史；用 DSH 的 `delegate_work` 派给评审 Bot / 成员。
+- **反馈分级**：发现按 Critical / Important / Minor 分级并附证据位置；Critical 立即修，Important 进入下一步前修，Minor 记入遗留。
+- **收到反馈**：先核实是否适用于本代码库再实现；不表演式认同（「你说得对」）；不清楚先问；按阻塞 → 简单 → 复杂顺序逐条处理并验证；不成立的反馈给出技术理由反驳。
+- **整分支复审**：团队任务完成后做一次独立的全分支复审；Critical / Important 修复后复验，Minor 记录遗留。

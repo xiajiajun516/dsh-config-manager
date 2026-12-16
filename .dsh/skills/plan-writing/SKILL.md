@@ -21,9 +21,9 @@ description: 在 dsh-config-manager 里开工写计划、拆任务、实施收�
 4. **填 implementation_plan.md**：目标、依据、非目标、已核实事实、决策与理由、改动面、文档面（点名的活文档用反引号写 `.md` 路径，没有就写「无」）、AC 验收表、边界 / 风险（规格隐含但未明说的输入 / 失败模式，挂到 task 的测试或验证）。跨独立子系统的大需求拆成多个计划目录。
 5. **填 task.md**：一个任务 = 最小可独立测试、值得单独评审的交付单元（配置 / 脚手架 / 文档并入对应交付任务）；每条带精确路径与验证条件，用 `[ ]` / `[/]` / `[x]`。多任务 / 团队计划在任务行下缩进写 `接口：Consumes …；Produces …` 与 `步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 提交`（纯文档 / 配置任务用 `基线检查 → 修改 → 复验`）；步骤是文本行，不另起勾选项。团队计划任务行还须写 `@员工`（在 `team.md` 中）与 `进度：…`，接口必填。
 6. **完稿自审**（自己核对，不派子 agent）：AC 是否都有任务覆盖；依据 / 事实是否有证据；步骤是否无歧义（无 TBD / 模糊句）；接口、命名、类型前后是否一致；边界 / 风险是否都有测试或验证；篇幅是否克制（不写实现誊写）；团队任务是否都有负责人 / 进度 / 接口。发现问题当轮改完。
-7. **实施**：计划确认后按 task 推进，完成一项勾一项；发现事实或范围变化回写计划，不闷头改。
-8. **收尾**：按 `AGENTS.md`「验证顺序」跑验证，改动后 `npm run check:all` 须 0 违规；写 `walkthrough.md`：改动、真实命令输出、AC 逐条判 PASS / FAIL / NOT VERIFIED、未验证原因与遗留；状态行写 `> 状态：done`（或 `stalled` / `abandoned`）。
-9. **自检**：跑 `node scripts/check-plans.mjs` 与 `node scripts/check-doc-paths.mjs`；需要同步的活文档按 `docs/contributing/doc-maintenance.md` 同轮更新。
+7. **实施**：计划确认后按 task 推进，完成一项勾一项；修 bug 先加载 `systematic-debugging` 确认根因再改；计划偏差写成 `Ruling: <决定> — <原因> — <错了的代价>` 记入 `walkthrough.md`；只有不可逆 / 安全敏感 / 对外副作用（合并、推送、发布）/ 计划彻底不可行四类情况停下问用户；发现事实或范围变化回写计划。
+8. **收尾**：按 `AGENTS.md`「验证顺序」跑验证，改动后 `npm run check:all` 须 0 违规；写 `walkthrough.md`：改动、真实命令输出、AC 逐条判 PASS / FAIL / NOT VERIFIED、未验证原因与遗留；宣称完成前必须引用本轮真实命令输出、退出码与失败数，只跑子集只能报部分验证，不得用上一轮结果替代；状态行写 `> 状态：done`（或 `stalled` / `abandoned`）。
+9. **自检**：跑 `node scripts/check-plans.mjs` 与 `node scripts/check-doc-paths.mjs`；需要同步的活文档按 `docs/contributing/doc-maintenance.md` 同轮更新；团队评审按 `docs/agents/workflow.md` §8（评审者只拿目标、需求或计划路径与 `BASE_SHA` / `HEAD_SHA`，反馈分 Critical / Important / Minor；收到反馈先核实再实现，不表演式认同）。
 10. **归档**（可选）：需要归档时把整个计划目录移入 `docs/plans/archive/<同名目录>/`，在文件顶部加 `> 归档于 <YYYY-MM-DD>；状态：<done|stalled|abandoned>`，不改正文。
 
 ## 输出格式

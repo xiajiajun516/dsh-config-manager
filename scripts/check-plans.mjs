@@ -103,6 +103,9 @@ export function parseTeamMembers(teamText) {
       errors.push(`team.md 成员行缺员工 / worktree / 工作范围：${lines[i].trim()}`)
       continue
     }
+    if (!/[/\\]|branch|分支/i.test(worktree)) {
+      errors.push(`team.md worktree 必须写清路径或分支：${lines[i].trim()}`)
+    }
     if (names.has(name)) {
       errors.push(`team.md 员工重复：${name}`)
       continue

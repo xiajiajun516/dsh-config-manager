@@ -127,6 +127,7 @@ test('team.md：缺表头、缺成员行、空 worktree 或重复员工都报错
     '# 团队\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n',
     '# 团队\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n| 甲 | `wt` |  |\n',
     '# 团队\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n| 甲 | `a` | x |\n| 甲 | `b` | y |\n',
+    '# 团队\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n| 甲 | wt | x |\n',
   ]
   for (const teamText of badTeams) {
     const errors = mod.evaluatePlanDir('2026-12-15-team-work', files, {
@@ -136,6 +137,12 @@ test('team.md：缺表头、缺成员行、空 worktree 或重复员工都报错
     })
     assert.ok(errors.some((e) => e.includes('team.md')), teamText)
   }
+  const bareWorktree = mod.evaluatePlanDir('2026-12-15-team-work', files, {
+    taskText: TEAM_TASKS_OK,
+    planText: SURFACE,
+    teamText: '# 团队\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n| 甲 | wt | x |\n',
+  })
+  assert.ok(bareWorktree.some((e) => e.includes('路径或分支')))
 })
 
 test('团队计划 task.md：缺负责人、缺进度、@ 未在 team.md 登记都报错', () => {
