@@ -11,8 +11,8 @@
 | 技能（按需加载） | 1 | 7352 | 2157 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
 | 根指令里提到过（按需打开） | 19 | 694185 | 200864 |
-| 无人点名（只有主动搜索才会打开） | 82 | 2963237 | 844225 |
-| **合计** | 115 | — | 1106331 |
+| 无人点名（只有主动搜索才会打开） | 82 | 2963562 | 844313 |
+| **合计** | 115 | — | 1106419 |
 
 根指令 `AGENTS.md`：7056 B ≈ 2005 token（占无条件上下文 100%）。
 
@@ -76,7 +76,7 @@
 | `docs/archive/2026-10-04-foreign-import-v1.md` | 无人点名（只有主动搜索才会打开） | 47549 | 13419 | 437 | 8 | 23 |
 | `docs/sync-v2/SYNC-V2-REPAIR-PLAN-ROUND1.md` | 无人点名（只有主动搜索才会打开） | 46587 | 13742 | 429 | 10 | 165 |
 | `docs/contracts/compat-matrix.md` | 无人点名（只有主动搜索才会打开） | 45059 | 12750 | 421 | 9 | 11 |
-| `docs/sync-v2/EXECUTION-TRACKER.md` | 无人点名（只有主动搜索才会打开） | 43800 | 12726 | 161 | 8 | 0 |
+| `docs/sync-v2/EXECUTION-TRACKER.md` | 无人点名（只有主动搜索才会打开） | 44139 | 12817 | 161 | 8 | 0 |
 | `docs/architecture/p0-remediation-plan-review.md` | 无人点名（只有主动搜索才会打开） | 43057 | 12561 | 459 | 15 | 0 |
 | `docs/archive/reference-raycast-design.md` | 无人点名（只有主动搜索才会打开） | 41449 | 10284 | 672 | 11 | 131 |
 | `docs/evidence/environment-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 41028 | 11547 | 350 | 10 | 133 |
@@ -90,7 +90,7 @@
 | `docs/ui/rollback-and-chat.md` | 无人点名（只有主动搜索才会打开） | 26617 | 7728 | 154 | 3 | 16 |
 | `docs/archive/2026-08-20-my-configs-design.md` | 无人点名（只有主动搜索才会打开） | 26607 | 7692 | 324 | 5 | 43 |
 | `docs/evidence/ui-design-system.md` | 无人点名（只有主动搜索才会打开） | 26347 | 7644 | 188 | 6 | 19 |
-| `docs/sync-v2/AGENT-REGISTRY.md` | 无人点名（只有主动搜索才会打开） | 24743 | 6955 | 64 | 4 | 10 |
+| `docs/sync-v2/AGENT-REGISTRY.md` | 无人点名（只有主动搜索才会打开） | 24729 | 6952 | 64 | 4 | 10 |
 | `docs/evidence/sync-v2-sources-review.md` | 无人点名（只有主动搜索才会打开） | 24166 | 6970 | 238 | 6 | 46 |
 | `docs/evidence/home-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 22364 | 6466 | 239 | 10 | 5 |
 | `docs/evidence/about-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 21397 | 5951 | 336 | 8 | 6 |
