@@ -2,13 +2,14 @@
  * Sync V2 修复工程 · T0 冻结接口契约（唯一接口源）。
  *
  * 权威来源：`docs/sync-v2/SYNC-V2-REPAIR-PLAN-ROUND2.md` §3「最终接口契约（T0 冻结）」。
- * 本文件只含纯类型、常量数组（唯一运行时值）与一条无实现的 `declare function` 签名，
- * 不改变任何运行时行为；后续任务只能实现这里的接口，不得另造同义类型，也不得单方面
- * 改动本文件（确需改契约先回设计评审）。
+ * 本文件只含纯类型与常量数组（唯一运行时导出）；不改变任何运行时行为；后续任务只能实现
+ * 这里的接口，不得另造同义类型，也不得单方面改动本文件（确需改契约先回设计评审）。
  *
  * 约束：
  * - 全部 import 走 `import type`，不引入任何运行时值；不 import engine/coordinator/state 的
  *   实现逻辑，因此不产生运行时依赖环。
+ * - 运行时值只有三个常量数组（`INVALID_PATH_REASONS` / `MANIFEST_REASONS` /
+ *   `OBSERVATION_ERROR_CLASSES`）；`DeriveRemoteMutationSet` 只是类型别名，不导出函数值。
  * - §3 引用了若干未在 §3 内定义、也不在 `contracts.ts` / `view-types.ts` / `env-lock.ts`
  *   导出的既有类型：`SectionId`（纯类型，定义在 `schema/types.ts`，`contracts.ts` 只内部
  *   import 未 re-export）、`PersistentTaskQueue`、`SyncV2RuntimeIntent`、`RunPendingReport`、
@@ -345,18 +346,19 @@ export interface RemoteMutationSet {
 }
 
 /**
- * 纯函数签名（仅冻结形状，**无运行时实现**）。
+ * `deriveRemoteMutationSet` 的函数类型（仅类型别名，**无运行时值**）。
  *
- * 运行时实现由 T5 在 `engine/remote-mutation.ts` 提供；本声明不是可调用的运行时导出，
- * 消费方不得从本模块导入该函数作为值。
+ * §3 冻结的纯函数签名由本别名表达；运行时实现由 T5 在
+ * `src/sync/v2/engine/remote-mutation.ts` 导出 `deriveRemoteMutationSet`，其签名必须满足
+ * `DeriveRemoteMutationSet`。消费方不得从 `repair-contracts.ts` 以值导入该函数。
  */
-export declare function deriveRemoteMutationSet(input: {
+export type DeriveRemoteMutationSet = (input: {
   readonly groupId: string;
   readonly sectionId: SectionId;
   readonly landed: readonly LandedObjectRecord[];
   readonly observed: ManifestV2 | null;
   readonly baseline: ManifestV2 | null;
-}): RemoteMutationSet;
+}) => RemoteMutationSet;
 
 // ─────────────────────────────────────────────────────────────
 // 7. ObservationHandle / ProviderReadPin

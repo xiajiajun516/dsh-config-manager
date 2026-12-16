@@ -8,13 +8,52 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import type { SectionId } from '../../schema/types.ts'
+import type { MutationLockContext, MutationLockPort } from '../../utils/env-lock.ts'
+import type {
+  ContentHash,
+  DeviceId,
+  ManifestV2,
+  MergeConflictReason,
+  ObjectPath,
+  SyncTask,
+} from './contracts.ts'
+import type { LandedObjectRecord } from './coordinator/types.ts'
+import type { SyncV2RuntimeIntent } from './engine/runtime.ts'
+import * as contracts from './repair-contracts.ts'
 import type {
   CancelDecision,
+  ConflictResolutionChoice,
+  ConflictResolutionIntent,
+  ConflictResolverV2,
+  ConflictSideRef,
+  ConflictTripleRef,
+  DeriveRemoteMutationSet,
   InvalidPathReason,
+  LocalObjectIndex,
   LocalObjectObservation,
   ManifestReason,
+  ObservationError,
   ObservationErrorClass,
+  ObservationHandle,
+  PendingConflictAction,
+  ProviderReadPin,
+  QueueLockGuard,
+  RemoteMutationSet,
+  RemoteObjectMutation,
+  RemoteReadView,
+  RunCoordinator,
+  RunOutcome,
+  StoredConflictRecordV2,
+  SyncV2LockScope,
+  SyncV2QueueControlPort,
+  SyncV2TaskQueueExt,
+  TaskControlResult,
+  TaskOutcome,
   TaskSettlement,
+  VersionCatalog,
+  VersionEvidence,
+  VersionEvidenceKind,
   VersionResolution,
 } from './repair-contracts.ts'
 import {
@@ -22,6 +61,8 @@ import {
   MANIFEST_REASONS,
   OBSERVATION_ERROR_CLASSES,
 } from './repair-contracts.ts'
+import type { PersistentTaskQueue } from './state/task-queue.ts'
+import type { SyncV2ConflictResolveResult, SyncV2ConflictSummary } from './view-types.ts'
 
 /** 仅用于把类型断言写成可读的编译期检查函数；运行时不产生任何效果。 */
 function accepts<T>(_value: T): void {}
@@ -261,5 +302,312 @@ test('TaskSettlement 既有终态与 missing 均被接受', () => {
   assert.deepEqual(
     taskSettlements.map((settlement) => settlement.state),
     ['succeeded', 'missing'],
+  )
+})
+
+/* ============================================ 全量导出形状 / 判别联合会话恰好性 */
+
+/** 编译期精确相等；成员增删、可选性变化或类型漂移都会让右侧 `true` 编译失败。 */
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+
+/** 判别联合的 kind 集合恰好等于 K（双向 `Exclude` 均为 `never`）。 */
+type ExactKinds<U extends { readonly kind: string }, K extends string> = [
+  Exclude<U['kind'], K>,
+  Exclude<K, U['kind']>,
+] extends [never, never]
+  ? true
+  : false
+
+/**
+ * 上述 36 个导出中 33 个类型/类型别名与 3 个常量数组的覆盖清单（常量数组见第一组测试）：
+ * LocalObjectIndex 组、VersionCatalog 组、冲突裁决组、锁组、RunCoordinator 组、
+ * TaskQueue 组、RemoteMutationSet/DeriveRemoteMutationSet 组、Observation 组、错误通道组。
+ * 每条都是 `true satisfies <断言>`：断言失败即编译失败，运行时只断言数组全为 true。
+ */
+const contractShapeChecks: readonly true[] = [
+  // 判别联合恰好性：LocalObjectObservation / VersionResolution / CancelDecision 及其它判别联合。
+  true satisfies ExactKinds<
+    LocalObjectObservation,
+    'found' | 'not-found' | 'inaccessible' | 'invalid-path' | 'scan-failed'
+  >,
+  true satisfies ExactKinds<VersionResolution, 'proven' | 'absent' | 'undetermined'>,
+  true satisfies ExactKinds<
+    CancelDecision,
+    'not-found' | 'cancel-recorded' | 'abort-signalled' | 'cancel-requested' | 'too-late' | 'terminal'
+  >,
+  true satisfies ExactKinds<PendingConflictAction, 'apply' | 'reopen' | 'noop'>,
+  true satisfies ExactKinds<RunOutcome, 'ran' | 'busy' | 'locked' | 'skipped'>,
+  true satisfies ExactKinds<TaskOutcome, 'succeeded' | 'failed'>,
+  true satisfies ExactKinds<TaskControlResult, 'ok' | 'not-found' | 'invalid-state'>,
+  true satisfies ExactKinds<RemoteObjectMutation, 'put' | 'delete'>,
+  true satisfies ExactKinds<ProviderReadPin, 'git-commit' | 'provider-version' | 'version-set'>,
+
+  // 字符串联合与常量表同源。
+  true satisfies Equal<InvalidPathReason, (typeof INVALID_PATH_REASONS)[number]>,
+  true satisfies Equal<ManifestReason, (typeof MANIFEST_REASONS)[number]>,
+  true satisfies Equal<ObservationErrorClass, (typeof OBSERVATION_ERROR_CLASSES)[number]>,
+  true satisfies Equal<
+    VersionEvidenceKind,
+    'local-snapshot' | 'committed-ledger' | 'baseline-manifest' | 'remote-commit-tree'
+  >,
+  true satisfies Equal<ConflictResolutionChoice, 'keep-local' | 'use-remote' | 'delete'>,
+  true satisfies Equal<StoredConflictRecordV2['state'], 'open' | 'resolved-pending'>,
+  true satisfies Equal<ObservationHandle['kind'], 'sync-round' | 'diff-preview'>,
+
+  // §1 LocalObjectIndex / VersionCatalog。
+  true satisfies Equal<LocalObjectIndex['query'], (path: string) => Promise<LocalObjectObservation>>,
+  true satisfies Equal<
+    VersionEvidence,
+    { readonly kind: VersionEvidenceKind; readonly sourceId: string; readonly sectionId: SectionId }
+  >,
+  true satisfies Equal<
+    VersionCatalog['resolve'],
+    (path: ObjectPath, hash: ContentHash) => Promise<VersionResolution>
+  >,
+
+  // §2 Conflict resolution。
+  true satisfies Equal<
+    ConflictSideRef,
+    { readonly hash: ContentHash | null; readonly modifiedAt: string | null }
+  >,
+  true satisfies Equal<
+    ConflictTripleRef,
+    {
+      readonly reason: MergeConflictReason
+      readonly ancestor: ConflictSideRef | undefined
+      readonly local: ConflictSideRef | undefined
+      readonly remote: ConflictSideRef | undefined
+    }
+  >,
+  true satisfies Equal<
+    ConflictResolutionIntent,
+    {
+      readonly choice: ConflictResolutionChoice
+      readonly planId: string
+      readonly conflictId: string
+      readonly recordedTriple: ConflictTripleRef
+      readonly requestedAt: string
+      readonly requestedBy?: DeviceId
+    }
+  >,
+  true satisfies Equal<StoredConflictRecordV2['schemaVersion'], 2>,
+  true satisfies Equal<
+    NonNullable<StoredConflictRecordV2['superseded']>,
+    {
+      readonly choice: ConflictResolutionChoice
+      readonly planId: string
+      readonly at: string
+      readonly cause: 'state-changed' | 'new-conflict'
+    }
+  >,
+  true satisfies Equal<keyof ConflictResolverV2, 'list' | 'resolve'>,
+  true satisfies Equal<
+    ReturnType<ConflictResolverV2['list']>,
+    Promise<readonly SyncV2ConflictSummary[]>
+  >,
+  true satisfies Equal<
+    Parameters<ConflictResolverV2['resolve']>[0],
+    { readonly path: ObjectPath; readonly choice: ConflictResolutionChoice; readonly planId: string }
+  >,
+  true satisfies Equal<
+    ReturnType<ConflictResolverV2['resolve']>,
+    Promise<
+      SyncV2ConflictResolveResult & { readonly state: 'pending' | 'converged'; readonly conflictId: string }
+    >
+  >,
+
+  // §3 Locks。
+  true satisfies Equal<keyof SyncV2LockScope, 'runExclusive' | 'stateGuard' | 'port'>,
+  true satisfies Equal<SyncV2LockScope['port'], MutationLockPort>,
+  true satisfies Equal<
+    SyncV2LockScope['runExclusive'],
+    <T>(op: string, fn: (ctx: MutationLockContext) => Promise<T>) => Promise<T>
+  >,
+  true satisfies Equal<
+    SyncV2LockScope['stateGuard'],
+    <T>(op: string, fn: () => Promise<T>) => Promise<T>
+  >,
+  true satisfies Equal<QueueLockGuard, <T>(fn: () => Promise<T>) => Promise<T>>,
+  true satisfies Equal<keyof SyncV2QueueControlPort, 'requestCancel' | 'setPaused'>,
+  true satisfies Equal<
+    ReturnType<SyncV2QueueControlPort['requestCancel']>,
+    Promise<CancelDecision>
+  >,
+  true satisfies Equal<
+    Parameters<SyncV2QueueControlPort['setPaused']>,
+    [taskId: string, paused: boolean]
+  >,
+  true satisfies Equal<
+    ReturnType<SyncV2QueueControlPort['setPaused']>,
+    Promise<TaskControlResult>
+  >,
+
+  // §4 RunCoordinator。
+  true satisfies Equal<
+    keyof RunCoordinator,
+    'queue' | 'enqueue' | 'runOnce' | 'requestCancel' | 'setPaused' | 'invalidateRuntime' | 'reloadQueue'
+  >,
+  true satisfies Equal<RunCoordinator['queue'], PersistentTaskQueue>,
+  true satisfies Equal<Parameters<RunCoordinator['enqueue']>[0], SyncV2RuntimeIntent>,
+  true satisfies Equal<ReturnType<RunCoordinator['enqueue']>, Promise<SyncTask[]>>,
+  true satisfies Equal<
+    Parameters<RunCoordinator['runOnce']>[0],
+    {
+      readonly maxTasks?: number
+      readonly signal?: AbortSignal
+      readonly trigger?: 'manual' | 'auto'
+    }
+  >,
+  true satisfies Equal<ReturnType<RunCoordinator['runOnce']>, Promise<RunOutcome>>,
+  true satisfies Equal<
+    ReturnType<RunCoordinator['requestCancel']>,
+    Promise<CancelDecision>
+  >,
+  true satisfies Equal<
+    ReturnType<RunCoordinator['setPaused']>,
+    Promise<TaskControlResult>
+  >,
+  true satisfies Equal<
+    Parameters<RunCoordinator['invalidateRuntime']>[0],
+    'credentials-changed' | 'config-changed'
+  >,
+  true satisfies Equal<ReturnType<RunCoordinator['invalidateRuntime']>, void>,
+  true satisfies Equal<ReturnType<RunCoordinator['reloadQueue']>, Promise<void>>,
+
+  // §5 TaskQueue settle / cancel。
+  true satisfies Equal<
+    Extract<TaskOutcome, { readonly kind: 'failed' }>['error'],
+    SyncTask['error']
+  >,
+  true satisfies Equal<
+    TaskSettlement,
+    {
+      readonly taskId: string
+      readonly changed: boolean
+      readonly state: SyncTask['state'] | 'missing'
+    }
+  >,
+  true satisfies Equal<keyof SyncV2TaskQueueExt, 'settle' | 'requestCancel' | 'pauseTask'>,
+  true satisfies Equal<
+    Parameters<SyncV2TaskQueueExt['settle']>,
+    [taskId: string, outcome: TaskOutcome | { readonly kind: 'cancelled' }]
+  >,
+  true satisfies Equal<ReturnType<SyncV2TaskQueueExt['settle']>, Promise<TaskSettlement>>,
+  true satisfies Equal<
+    ReturnType<SyncV2TaskQueueExt['pauseTask']>,
+    Promise<TaskControlResult>
+  >,
+  true satisfies Equal<
+    Extract<TaskControlResult, { readonly kind: 'ok' }>,
+    { readonly kind: 'ok'; readonly taskId: string; readonly state: 'queued'; readonly paused: boolean }
+  >,
+  true satisfies Equal<
+    Extract<TaskControlResult, { readonly kind: 'invalid-state' }>['state'],
+    SyncTask['state']
+  >,
+
+  // §6 RemoteMutationSet + DeriveRemoteMutationSet 精确签名。
+  true satisfies Equal<
+    keyof RemoteMutationSet,
+    | 'groupId'
+    | 'sectionId'
+    | 'objectMutations'
+    | 'tombstonesChanged'
+    | 'metadataRequired'
+    | 'manifestRequired'
+    | 'reasons'
+    | 'landed'
+  >,
+  true satisfies Equal<RemoteMutationSet['objectMutations'], readonly RemoteObjectMutation[]>,
+  true satisfies Equal<RemoteMutationSet['reasons'], readonly ManifestReason[]>,
+  true satisfies Equal<RemoteMutationSet['landed'], readonly LandedObjectRecord[]>,
+  true satisfies Equal<Parameters<DeriveRemoteMutationSet>['length'], 1>,
+  true satisfies Equal<
+    Parameters<DeriveRemoteMutationSet>[0],
+    {
+      readonly groupId: string
+      readonly sectionId: SectionId
+      readonly landed: readonly LandedObjectRecord[]
+      readonly observed: ManifestV2 | null
+      readonly baseline: ManifestV2 | null
+    }
+  >,
+  true satisfies Equal<ReturnType<DeriveRemoteMutationSet>, RemoteMutationSet>,
+
+  // §7 Observation。
+  true satisfies Equal<
+    Extract<ProviderReadPin, { readonly kind: 'version-set' }>['versions'],
+    Readonly<Record<string, string>>
+  >,
+  true satisfies Equal<
+    keyof ObservationHandle,
+    | 'id'
+    | 'kind'
+    | 'groupId'
+    | 'providerId'
+    | 'providerIdentity'
+    | 'observedAt'
+    | 'pin'
+    | 'remote'
+    | 'tombstones'
+    | 'singleUse'
+  >,
+  true satisfies Equal<ObservationHandle['groupId'], string | null>,
+  true satisfies Equal<ObservationHandle['pin'], ProviderReadPin>,
+  true satisfies Equal<ObservationHandle['singleUse'], boolean>,
+
+  // §8 错误通道。
+  true satisfies Equal<keyof RemoteReadView, 'pin' | 'manifestHash'>,
+  true satisfies Equal<RemoteReadView['pin'], ProviderReadPin>,
+  true satisfies Equal<RemoteReadView['manifestHash'], string | null>,
+  true satisfies Equal<
+    ObservationError,
+    {
+      readonly kind: ObservationErrorClass
+      readonly code: string
+      readonly retryable: boolean
+      readonly detail?: string
+    }
+  >,
+]
+
+/** DeriveRemoteMutationSet 可被一个具体纯函数先实现（签名由类型别名约束）。 */
+const deriveContract: DeriveRemoteMutationSet = (input) => ({
+  groupId: input.groupId,
+  sectionId: input.sectionId,
+  objectMutations: [],
+  tombstonesChanged: false,
+  metadataRequired: false,
+  manifestRequired: false,
+  reasons: [],
+  landed: input.landed,
+})
+
+// DeriveRemoteMutationSet 的负例：参数/返回类型不符必须编译失败。
+// @ts-expect-error 返回类型不能是 void
+accepts<DeriveRemoteMutationSet>(() => {})
+// @ts-expect-error 入参 baseline 必须是 ManifestV2 | null（不接受 string）
+accepts<DeriveRemoteMutationSet>((_input: { readonly baseline: string }) => deriveContract({ groupId: 'g', sectionId: 'settings', landed: [], observed: null, baseline: null }))
+
+test('全部 33 个类型导出与 3 个常量数组的形状断言均成立', () => {
+  assert.equal(contractShapeChecks.length, 72)
+  assert.equal(
+    contractShapeChecks.every((check) => check === true),
+    true,
+  )
+  assert.equal(typeof deriveContract, 'function')
+})
+
+test('运行时导出守卫：模块只导出三个常量数组，不含任何函数值', () => {
+  assert.deepEqual(Object.keys(contracts).sort(), [
+    'INVALID_PATH_REASONS',
+    'MANIFEST_REASONS',
+    'OBSERVATION_ERROR_CLASSES',
+  ])
+  assert.equal('deriveRemoteMutationSet' in contracts, false)
+  assert.equal('DeriveRemoteMutationSet' in contracts, false)
+  assert.equal(
+    Object.values(contracts).every((value) => Array.isArray(value)),
+    true,
   )
 })
