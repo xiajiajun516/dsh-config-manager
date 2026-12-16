@@ -1,9 +1,10 @@
 /**
  * git 通道的远端对象观测。
  *
- * 复用 WS-C 的 `GitProvider`（工作副本 + 裸仓远端）：它的 `listDetailed` 已经是三态
- * （对象根不存在 = `missing`、读不出 = `corrupt`），`read` 直接读工作副本文件 —— 因此
- * 观测这里只做装配，不重复任何 git 命令。
+ * 复用 WS-C 的 `GitProvider`（T1 起读面只认固定 commit pin 的 committed tree）：
+ * `listDetailed` 已经是三态（对象根不存在 = `missing`、读不出 = `corrupt`），
+ * `read` 从同一 pin 的 git blob 读取字节（不读共享工作树）—— 观测这里只做装配，
+ * 不重复任何 git 命令；`connect()` 一次建立该 provider 的默认读 pin。
  *
  * 能力位如实交代：git 的条件语义在**分支 ref** 级（一次 push 自带 CAS），不是对象级，
  * 所以 `conditional-write` 恒不出现。
