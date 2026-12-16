@@ -19,7 +19,7 @@
 | `总控 Agent` | 总控（本会话） | 持久 Main Bot | `C:\Repository\DSH Config Manager`（主工作区） | 操作集成分支工作树 `sync-v2-integration` 的规划文档；不直接写 T1～T11 生产代码 | `integration/sync-v2-repair`（文档/合并）；不切主工作区分支 | 架构总协调、任务依赖、Agent 分配、Integration 管理、PR/测试审核、冲突解决、风险管理、最终验收、唯一状态管理员 | — | `IN_PROGRESS` | 本会话回复 + `docs/sync-v2/` 三份项目文档 |
 | `Sync架构评审` | 架构评审 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-integration` | 只读访问集成与 T0 工作树 | 只读；不提交 | T0 架构审核（#W71 已完成）：有条件通过，A–E 裁决为 ADR-001..005，F 为唯一必改项（ADR-006）；后续待命跨模块设计/锁顺序/数据安全不变量与重大偏离审核 | T0 交付 | `PENDING` | 直接回复总控（审核结论、阻断意见、要求补证）；总控归档到 tracker §7 |
 | `Sync验收` | QA / 验收 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-integration` | 只读访问集成与各任务工作树，可在临时目录运行测试 | 只读；不提交 | T0 独立验收（#W72 已完成，`QA_PASS_WITH_NOTES`）；待 #W73 交付后复验 F 项与新增测试；后续验证 S-01～S-32/H1～H4 复现、最终事实断言、真实 fs/git/多进程/崩溃恢复证据 | T0 修订交付 | `PENDING` | 直接回复总控（验收结论、命令输出摘要、最终事实证据、缺口）；总控归档 |
-| `Sync-T0契约` | T0 契约 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t0-contracts` | `sync-v2-t0-contracts` | `sync-v2/t0-contracts` | T0 续作（#W73）：按 ADR-006 将 `deriveRemoteMutationSet` 改为 `DeriveRemoteMutationSet` 类型别名、加运行时导出守卫，并按 QA #W72 补强导出存在性/联合恰好性测试；只改两允许文件 | #W71/W72 审核结果 | `IN_PROGRESS` | 其在 T0 工作树会话中的最终回复（已归档）；总控回填 tracker |
+| `Sync-T0契约` | T0 契约 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t0-contracts` | `sync-v2-t0-contracts` | `sync-v2/t0-contracts` | T0 已完成并经 #W74 复验接受：`655007e9` + `55b436ef`；已合入集成 `1d2def86`；保留非阻断测试补强 TODO（部分字段/分支全字段级断言），后续如需再改 T0 测试可由总控派发 | T0 后续修订已闭环 | `PENDING` | 交付记录已归档到 tracker §6；当前无进行中任务 |
 
 ### 2.1 已创建成员的文件边界与权限
 

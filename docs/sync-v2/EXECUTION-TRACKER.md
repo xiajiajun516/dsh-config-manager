@@ -31,7 +31,7 @@
 
 | 任务 | 名称 | 负责人 Agent | 前置依赖 | 工作树（`.agents/worktrees/`） | 分支 | 状态 | PR | 验收证据 / 阻塞 |
 |---|---|---|---|---|---|---|---|
-| T0 | 接口冻结与契约基线 | Sync-T0契约 | — | `sync-v2-t0-contracts` | `sync-v2/t0-contracts` | `IN_PROGRESS` | — | 交付 `655007e9`；架构评审 #W71 有条件通过（A–E 按裁决记录，见 §7；F 必须改为 `DeriveRemoteMutationSet` 类型别名），QA #W72 `QA_PASS_WITH_NOTES`；追加提交 #W73 正在按 W71/W72 修正 F 并补强测试 |
+| T0 | 接口冻结与契约基线 | Sync-T0契约 | — | `sync-v2-t0-contracts` | `sync-v2/t0-contracts` | `VERIFIED` | — | 交付 `655007e9` + `55b436ef`；架构评审 #W71 有条件通过（A–E = ADR-001..005；F 已修正为 `DeriveRemoteMutationSet` 类型别名并加运行时导出守卫）；QA #W74 `QA_ACCEPT_WITH_NOTES`（复验 F 与新增测试，非阻断测试补强备注已记录）；已合入集成 `1d2def86`，合并后 `node --test` 7/7、`typecheck`、`arch:check` 通过 |
 | T1 | Git committed-tree 真值 | Sync-T1Git（待 W1 创建） | T0 | `sync-v2-t1-git-pin`（待创建） | `sync-v2/t1-git-pin` | `PENDING` | — | S-03/S-08/S-10；受管测试待转正 |
 | T2 | LocalObjectIndex / VersionCatalog / 路径围栏 | Sync-T2索引（待 W1 创建） | T0 | `sync-v2-t2-local-index`（待创建） | `sync-v2/t2-local-index` | `PENDING` | — | S-02/S-28/H1 |
 | T3 | 冲突裁决 durable intent 状态机 | Sync-T3冲突（待 W2 创建） | T2、T0 | `sync-v2-t3-conflict`（待创建） | `sync-v2/t3-conflict` | `PENDING` | — | S-01/S-17/S-24/H4 |
@@ -95,7 +95,7 @@
 
 | 波次 | 任务 | 状态 | 进入条件 | 退出条件 / 验收门 |
 |---|---|---|---|---|
-| W0 | T0（串行） | `IN_PROGRESS` | 基线与团队规划完成 | `repair-contracts.ts` 与测试合入集成；Architecture Reviewer 审核通过（T0 冻结清单 §3 无偏离）；QA 独立验证类型/常量测试与 `npm run typecheck` |
+| W0 | T0（串行） | `VERIFIED` | 基线与团队规划完成 | T0 已合入集成 `1d2def86`；架构评审 #W71 条件满足并经 QA #W74 独立复验（7/7 tests、typecheck、typecheck:tests、arch:check）；可进入 W1 |
 | W1 | T1 ∥ T2 ∥ T8 ∥ T9 | `PENDING` | T0 审核通过并合入集成 | 四任务各自允许清单内实现与受管测试全绿；合并顺序 T1 → T2 → T8 → T9；每合并一个跑该任务测试与 typecheck |
 | W2 | T3 ∥ T4A | `PENDING` | T2 已合入集成 | T3 冲突状态机/部分成功/多设备测试全绿；T4A 锁/队列/两进程互斥测试全绿；两任务文件集互斥（若交集则串行 T3 → T4A） |
 | W3 | T4B（串行） | `PENDING` | T3、T4A 已合入 | 取消范围/提交边界/跨进程恢复测试全绿；重跑 T3 冲突与 T4A 锁回归 |
@@ -113,7 +113,7 @@
 | B-03 | 当前 Windows 环境 `npm test` 有 7 条 `EPERM symlink` 失败（基线既有，与 Sync V2 无关） | 全量回归结论 | `PENDING` | 基线记录为环境限制；不伪造通过；需要符号链接的用例在具备权限环境复核，报告如实标注 |
 | B-04 | 32 项独立审计报告缺失，复现测试只在被忽略的 `.tmp` | 全部 S-ID/H-ID 验收 | `PENDING` | 各任务转正为受管测试；QA 独立验收；W7 前补齐 32 项问题台账（提交/测试/延期结论） |
 | B-05 | 主工作区当前分支 `fix/conflict-clear-error-precision` 与 `main` 同 commit，但属用户当前分支 | 全部任务 | `PENDING` | 所有工程工作在独立工作树执行；不切/不改主工作区分支 |
-| B-06 | T0 契约冻结与计划约束冲突：§3 引用 7 个不在允许 import 三文件（`contracts.ts`/`view-types.ts`/`utils/env-lock.ts`）中的既有类型；`RemoteObservation` 仓库有两处同名定义；`§2.3` 的路径解析类型、`§2.6` 的 `PersistedSyncTask` 扩展字段未在 §3 冻结；`deriveRemoteMutationSet` 为 `declare function` | T0、T2、T4B、T5、T7 | `IN_PROGRESS` | 架构评审 #W71 已裁决 A–E（按 ADR-001..005 记录）且 F 为有条件通过的唯一必改项（ADR-006）；QA #W72 `QA_PASS_WITH_NOTES`；`Sync-T0契约` 正在 #W73 执行 F + 补测，待 QA 复验后合入 |
+| B-06 | T0 契约冻结与计划约束冲突：§3 引用 7 个不在允许 import 三文件（`contracts.ts`/`view-types.ts`/`utils/env-lock.ts`）中的既有类型；`RemoteObservation` 仓库有两处同名定义；`§2.3` 的路径解析类型、`§2.6` 的 `PersistedSyncTask` 扩展字段未在 §3 冻结；`deriveRemoteMutationSet` 为 `declare function` | T0、T2、T4B、T5、T7 | `FIXED` | 已按 ADR-001..006 裁决并记录；T0 F 修正 `55b436ef` 经 QA #W74 复验接受，T0 合并 `1d2def86`；后续任务按 ADR 约束执行 |
 
 ## 6. 检查点记录
 
@@ -124,6 +124,7 @@
 | 2026-12-16 | 第三阶段：团队与 T0 启动 | 创建持久成员 Sync架构评审、Sync验收、Sync-T0契约；创建 T0 工作树 `sync-v2-t0-contracts`；向 Sync-T0契约 委派 T0 | T0 交付后登记实际测试结果与提交 | T0 交付后交 Architecture Reviewer + QA 审核；**T0 审核通过前不启动 W1** |
 | 2026-12-16 | T0 交付与审核启动 | `Sync-T0契约` 交付提交 `655007e9`（仅 `repair-contracts.ts` + `repair-contracts.test.ts`；自报 5/5 test、typecheck、typecheck:tests、arch:check 通过）；交付状态 `NEEDS_ARCHITECTURE_REVIEW`；已登记 B-06 并委派独立审核 | 总控初查 Git 事实：`ae6e255c..655007e9` 仅 2 个新增文件，工作区干净；测试结论待 QA 复跑 | `Sync架构评审`（#W71）裁决 A–F 与 `Sync验收`（#W72）独立验收进行中；结果回来后更新 T0/合入/启动 W1 决定 |
 | 2026-12-16 | T0 独立审核结果与修订 | `Sync验收` #W72：`QA_PASS_WITH_NOTES`（四条命令实跑通过；仅 2 文件、本地单提交；36 导出齐全；测试对 26 个导出与部分联合“恰好性”有盲点，建议补测）。`Sync架构评审` #W71：有条件通过（A–E 裁决记录为 ADR-001..005；F 必须将 `declare function` 改为 `DeriveRemoteMutationSet` 类型别名并加运行时导出守卫）；无需用户裁决。已向 `Sync-T0契约` 派发 #W73 执行 F + QA 补测 | 已记录 ADR 与判定；T0 暂不合入 | 等 #W73 交付 → `Sync验收` 复验 → 满足条件后合并 T0 至集成并启动 W1 |
+| 2026-12-16 | T0 复验、验收与合入集成 | T0 修订 `55b436ef`（F 项 + 72 条形状断言 + ExactKinds + 运行时导出守卫）；`Sync验收` #W74 `QA_ACCEPT_WITH_NOTES`：F 项正确落地、7/7 测试、typecheck/typecheck:tests/arch:check 通过、仅 2 文件、变异测试证明断言有约束力；非阻断备注：部分接口/分支仍非全字段级精确断言（建议后续若再改 T0 测试可补）。总控合入 `integration/sync-v2-repair` 生成 merge commit `1d2def86`；合并后在本工作树复跑 `repair-contracts.test.ts` 7/7、typecheck、arch:check 通过 | T0 判定 `VERIFIED`，W0 门禁通过（条件：架构评审条件满足 + QA 独立复验 + 合并后测试通过） | 启动 W1：从最新集成创建 T1/T2/T8/T9 工作树与专项 Agent；未启动前 W1 仍 `PENDING` |
 
 ## 7. 架构裁决记录（ADR）
 
