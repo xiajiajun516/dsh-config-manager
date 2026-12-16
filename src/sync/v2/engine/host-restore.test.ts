@@ -10,6 +10,7 @@ import test from 'node:test';
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts';
 import type { MutationLockPort } from '../../../utils/env-lock.ts';
 import { runWithMutationLock } from '../../../utils/env-lock.ts';
+import { bindSyncV2LockContext, createSyncV2LockScope } from '../coordinator/lock-scope.ts';
 import { canonicalJsonBytes } from './section-scan.ts';
 import {
   makeHostRestoreVersion,
@@ -145,10 +146,13 @@ test('A9 真锁下不死锁：外层 runWithMutationLock 持锁后调用 restore
       validate: (_token: unknown): _token is never => true,
       release: async () => undefined,
     } as unknown as MutationLockPort;
-    const restore = makeHostRestoreVersion({ fs: homeFs(home), homeDir: home, profile: 'web', syncDir });
+    const lockScope = createSyncV2LockScope(lockPort);
+    const restore = makeHostRestoreVersion({ fs: homeFs(home), homeDir: home, profile: 'web', syncDir, lockScope });
     const started = performance.now();
-    const result = await runWithMutationLock(lockPort, { op: 'sync-v2-restore-test' }, async () =>
-      await restore.withMutationGate('sync-v2-restore-version', async () => await restore.restoreVersion(REL, DESIRED_HASH)),
+    const result = await runWithMutationLock(lockPort, { op: 'sync-v2-restore-test' }, async (lockCtx) =>
+      await bindSyncV2LockContext(lockScope, lockCtx, async () =>
+        await restore.withMutationGate('sync-v2-restore-version', async () => await restore.restoreVersion(REL, DESIRED_HASH)),
+      ),
     );
     const elapsed = performance.now() - started;
     assert.equal(result.action, 'restored');
