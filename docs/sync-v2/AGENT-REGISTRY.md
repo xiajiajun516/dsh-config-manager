@@ -23,7 +23,7 @@
 | `Sync-T1Git` | T1 Git 真值 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t1-git-pin` | `sync-v2-t1-git-pin` | `sync-v2/t1-git-pin` | T1（#W75）：实现 committed-tree pin 读面、工作副本隔离/崩溃恢复、connect 错误传播（S-03/S-08/S-10）；仅改 `git-provider.ts`、`observe-git.ts`、新增 `git-remote-view.ts` 与允许测试 | T0（`1d2def86`） | `IN_PROGRESS` | 直接回复总控（11 项交付报告）；总控回填 tracker |
 | `Sync-T2索引` | T2 本地索引 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t2-local-index` | `sync-v2-t2-local-index` | `sync-v2/t2-local-index` | T2（#W76）：实现 ObjectPathResolver、LocalObjectIndex、VersionCatalog、restore 路径围栏与只读不落盘（S-02/S-28/H1）；按 §3 T2 白名单与 ADR-003 | T0（`1d2def86`） | `IN_PROGRESS` | 直接回复总控（11 项交付报告 + 证据来源/兼容说明）；总控回填 tracker |
 | `Sync-T8GitHub` | T8 GitHub REST | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t8-github-rest` | `sync-v2-t8-github-rest` | `sync-v2/t8-github-rest` | T8（#W77）已交付 `6c1572d2`，状态 `READY_FOR_REVIEW`；现由架构评审 #W79 / QA #W80 独立审核；后续按裁决修正或合入 | T0（`1d2def86`） | `READY_FOR_REVIEW` | 交付报告已回复总控；待审核结论归档 |
-| `Sync-T9加固` | T9 Provider 加固 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t9-provider-hardening` | `sync-v2-t9-provider-hardening` | `sync-v2/t9-provider-hardening` | T9（#W78）：XML 数字实体、WebDAV path traversal、chunked 域碰撞、Gist 严格 base64、HTTP 跨域重定向敏感头（S-20/S-21/S-22/S-26/S-27）；仅改六个允许 provider 与测试 | T0（`1d2def86`） | `IN_PROGRESS` | 直接回复总控（11 项交付报告 + 边界/兼容说明）；总控回填 tracker |
+| `Sync-T9加固` | T9 Provider 加固 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t9-provider-hardening` | `sync-v2-t9-provider-hardening` | `sync-v2/t9-provider-hardening` | T9（#W78）已交付 `192fed76`，状态 `READY_FOR_REVIEW`；现排队等待架构评审 #W81 / QA #W82 独立审核；后续按裁决修正或合入 | T0（`1d2def86`） | `READY_FOR_REVIEW` | 交付报告已回复总控；待审核结论归档 |
 
 ### 2.1 已创建成员的文件边界与权限
 
