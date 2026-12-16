@@ -785,52 +785,75 @@ export class AutoSyncScheduler {
     let idle = false;
     try {
       if (this.isBlocked?.() === true) {
-        const res: AutosyncRunResult = {
+        return await this.finalizeV2AutosyncRound(channel, cfg, nowIso, historyId, {
           status: 'skipped',
-          direction: 'none',
           skipReason: 'safe-mode',
-          historyId,
-          consecutiveFailures: cfg.consecutiveFailures,
-        };
-        await this.writeConfig(channel, {
-          ...cfg,
-          lastRunAt: nowIso,
-          lastRunStatus: 'skipped',
-          lastRunHistoryId: historyId,
-          lastRunMessage: 'safe-mode',
-        }).catch(() => undefined);
-        return res;
+          consecutiveOverride: cfg.consecutiveFailures,
+        });
       }
       const outcome = await this.runV2Round!(channel, { ...(opts.reason === undefined ? {} : { reason: opts.reason }) });
       idle = outcome.idle === true;
-      const nextFailures = outcome.status === 'failed' ? cfg.consecutiveFailures + 1 : 0;
-      // v1 的跳因/计数是 v1 轮次的字段：v2 轮次必须覆盖或清掉，否则升级前留下的
-      // 「conflict / N 个分区待裁决」会一直挂在状态里（v2 不再写 pendingMerge 去收口它们）。
-      const nextConfig: AutosyncConfig = {
-        ...cfg,
-        lastRunAt: nowIso,
-        lastRunStatus: outcome.status,
-        consecutiveFailures: nextFailures,
-        lastRunHistoryId: historyId,
-        ...(outcome.status === 'success' ? { lastSuccessAt: nowIso } : {}),
-        lastRunMessage: outcome.error ?? outcome.skipReason ?? '',
-      };
-      if (outcome.skipReason !== undefined) nextConfig.lastRunSkipReason = outcome.skipReason;
-      else delete nextConfig.lastRunSkipReason;
-      delete nextConfig.lastRunSkipCount;
-      await this.writeConfig(channel, nextConfig).catch(() => undefined);
-      return {
+      if (outcome.skipReason === 'mutation-locked') {
+        // GLOBAL 被别的进程持有不是失败；保留 dirty 重试触发（与 v1 的锁忙路径同口径）。
+        this.scheduleDirtyLockRetry(channel);
+      }
+      return await this.finalizeV2AutosyncRound(channel, cfg, nowIso, historyId, {
         status: outcome.status,
-        direction: outcome.status === 'success' || outcome.status === 'partial' ? 'both' : 'none',
         ...(outcome.skipReason === undefined ? {} : { skipReason: outcome.skipReason }),
         ...(outcome.error === undefined ? {} : { error: outcome.error }),
-        historyId,
-        consecutiveFailures: nextFailures,
-      };
+      });
     } finally {
       this.watcher?.resume();
       finishRun(idle ? { idle: true } : {});
     }
+  }
+
+  /**
+   * v2 自动轮的收尾统一走 scheduler（T5 / S-15）：与 v1 共用 `appendHistory` /
+   * `writeFinalConfig` / `maybeNotify`，因此 history 条目、nextAttemptAt、连续失败计数、
+   * 重试定时与 lastRunStatus/skipReason 的口径不会出现第二套。
+   *
+   * 映射口径：`failed` 与 `partial` 都计一次连续失败；`success` / `skipped` 清零连续失败
+   * （mutation-locked 不视为失败、清零并保留 dirty 重试触发）；history 去重与 v1 同一实现。
+   */
+  private async finalizeV2AutosyncRound(
+    channel: SyncTransportType,
+    cfg: AutosyncConfig,
+    nowIso: string,
+    historyId: string,
+    outcome: {
+      readonly status: 'success' | 'partial' | 'failed' | 'skipped';
+      readonly skipReason?: string;
+      readonly error?: string;
+      readonly consecutiveOverride?: number;
+    },
+  ): Promise<AutosyncRunResult> {
+    const countsFailure = outcome.status === 'failed' || outcome.status === 'partial';
+    const consecutiveFailures =
+      outcome.consecutiveOverride ?? (countsFailure ? cfg.consecutiveFailures + 1 : 0);
+    const direction: AutosyncRunResult['direction'] =
+      outcome.status === 'success' || outcome.status === 'partial' ? 'both' : 'none';
+    const result: AutosyncRunResult = {
+      status: outcome.status,
+      direction,
+      ...(outcome.skipReason === undefined ? {} : { skipReason: outcome.skipReason }),
+      ...(outcome.error === undefined ? {} : { error: outcome.error }),
+      historyId,
+      consecutiveFailures,
+    };
+    // v1 的跳因/计数是 v1 轮次的字段：v2 轮次必须覆盖或清掉，否则升级前留下的
+    // 「conflict / N 个分区待裁决」会一直挂在状态里（v2 不再写 pendingMerge 去收口它们）。
+    await this.appendHistory(channel, {
+      direction: 'both',
+      status: outcome.status,
+      ...(outcome.skipReason === undefined ? {} : { skipReason: outcome.skipReason }),
+      ...(outcome.error === undefined ? {} : { error: outcome.error }),
+      createdAt: nowIso,
+      failureCountAtRun: consecutiveFailures,
+    });
+    await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
+    if (countsFailure) this.maybeNotify(consecutiveFailures, historyId, nowIso, channel);
+    return result;
   }
 
   /**

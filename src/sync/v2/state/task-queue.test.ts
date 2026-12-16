@@ -1349,3 +1349,88 @@ test('B-17 口径：读侧加载期尾行修复仅需 queue lock，GLOBAL 忙时
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+async function journalCount(file: string): Promise<number> {
+  const text = await fs.readFile(file, 'utf8').catch(() => '');
+  return text.split('\n').filter((line) => line !== '').length;
+}
+
+test('T5 settle 幂等：未知任务不抛、重复终态不写第二条 journal、不抛 task-state', async () => {
+  const { open, dir } = await makeQueue();
+  const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+  try {
+    const queue = open();
+    const unknown = await queue.settle('no-such-task', { kind: 'succeeded' });
+    assert.deepEqual(unknown, { taskId: 'no-such-task', changed: false, state: 'missing' });
+
+    // 1) succeeded：running 落定一次；重复 succeed / 换 fail / 换 cancel 都是 no-op。
+    const doneTask = await queue.enqueue(taskInput('settle-done'));
+    await queue.claim();
+    const linesBeforeDone = await journalCount(journalPath);
+    const done = await queue.settle(doneTask.id, { kind: 'succeeded' });
+    assert.deepEqual(done, { taskId: doneTask.id, changed: true, state: 'succeeded' });
+    const linesAfterDone = await journalCount(journalPath);
+    assert.equal(linesAfterDone, linesBeforeDone + 1);
+    assert.deepEqual(await queue.settle(doneTask.id, { kind: 'succeeded' }), {
+      taskId: doneTask.id,
+      changed: false,
+      state: 'succeeded',
+    });
+    assert.deepEqual(await queue.settle(doneTask.id, { kind: 'cancelled' }), {
+      taskId: doneTask.id,
+      changed: false,
+      state: 'succeeded',
+    });
+    assert.deepEqual(
+      await queue.settle(doneTask.id, {
+        kind: 'failed',
+        error: { kind: 'transport', message: 'late', retryable: false },
+      }),
+      { taskId: doneTask.id, changed: false, state: 'succeeded' },
+    );
+    assert.equal(await journalCount(journalPath), linesAfterDone, '终态重复结算不写第二条 journal');
+
+    // 2) failed（非可重试）：落 failed；重复 fail / 改为 succeed 都 no-op。
+    const failedTask = await queue.enqueue(taskInput('settle-fail'));
+    await queue.claim();
+    const failOutcome = {
+      kind: 'failed' as const,
+      error: { kind: 'auth' as const, message: 'denied', retryable: false },
+    };
+    const failed = await queue.settle(failedTask.id, failOutcome);
+    assert.equal(failed.changed, true);
+    assert.equal(failed.state, 'failed');
+    const linesAfterFail = await journalCount(journalPath);
+    assert.deepEqual(await queue.settle(failedTask.id, failOutcome), {
+      taskId: failedTask.id,
+      changed: false,
+      state: 'failed',
+    });
+    assert.deepEqual(await queue.settle(failedTask.id, { kind: 'succeeded' }), {
+      taskId: failedTask.id,
+      changed: false,
+      state: 'failed',
+    });
+    assert.equal(await journalCount(journalPath), linesAfterFail, 'failed 重复结算不写第二条 journal');
+
+    // 3) cancelled：queued 直接取消；重复 cancel 不写 journal。
+    const queuedTask = await queue.enqueue(taskInput('settle-cancel'));
+    const cancelled = await queue.settle(queuedTask.id, { kind: 'cancelled' });
+    assert.deepEqual(cancelled, { taskId: queuedTask.id, changed: true, state: 'cancelled' });
+    const linesAfterCancel = await journalCount(journalPath);
+    assert.deepEqual(await queue.settle(queuedTask.id, { kind: 'cancelled' }), {
+      taskId: queuedTask.id,
+      changed: false,
+      state: 'cancelled',
+    });
+    assert.equal(await journalCount(journalPath), linesAfterCancel, 'cancelled 重复结算不写第二条 journal');
+
+    // 4) 与旧方法一致：旧 complete 未知 id 仍抛 task-not-found（兼容既有调用）。
+    await assert.rejects(
+      () => queue.complete('no-such-task'),
+      (err: unknown) => err instanceof TaskQueueError && err.code === 'task-not-found',
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

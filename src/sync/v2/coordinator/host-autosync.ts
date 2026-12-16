@@ -56,6 +56,20 @@ export interface HostV2AutosyncOptions {
 /** 构造供 `AutoSyncScheduler` 注入的 Sync v2 单轮执行器。 */
 export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): AutosyncV2RoundFn {
   const readCfg = options.readConfig ?? ((dir: string) => readSyncConfig(dir));
+  /**
+   * B-17/B-18 交接：`autoRoundHost` 的 enqueue→runOnce 是两调用协议，且协调器内部用单个
+   * staged 槽暂存入队意图（run-coordinator.ts 不在 T5 白名单）。这里把「入队 + 执行」整对
+   * 串行化，使并发自动轮调用不会互相覆盖 staged 槽；后到者排队而非丢意图。
+   */
+  let gate: Promise<unknown> = Promise.resolve();
+  const serial = <T>(run: () => Promise<T>): Promise<T> => {
+    const next = gate.then(run, run);
+    gate = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
   return async (channel): Promise<AutosyncV2RoundOutcome> => {
     if (channel === 'gist') {
       return { status: 'skipped', skipReason: 'v2-unsupported', idle: true };
@@ -69,31 +83,33 @@ export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): Autosy
       return { status: 'skipped', skipReason: 'empty-sections', idle: true };
     }
     try {
-      await options.runHost.enqueue({
-        sections,
-        trigger: 'timer',
-        direction: 'bidirectional',
+      return await serial(async () => {
+        await options.runHost.enqueue({
+          sections,
+          trigger: 'timer',
+          direction: 'bidirectional',
+        });
+        const outcome = await options.runHost.runOnce({
+          maxTasks: Math.max(sections.length, 16),
+        });
+        if (outcome.kind === 'busy') {
+          return { status: 'skipped', skipReason: 'running' } as AutosyncV2RoundOutcome;
+        }
+        const { report } = outcome;
+        if (report.failed > 0 && report.succeeded > 0) {
+          return { status: 'partial', error: `sync-v2 partial: ${String(report.succeeded)} ok, ${String(report.failed)} failed` } as AutosyncV2RoundOutcome;
+        }
+        if (report.failed > 0 || report.retried > 0) {
+          return { status: 'failed', error: `sync-v2 failed: ${String(report.failed)} failed, ${String(report.retried)} retried` } as AutosyncV2RoundOutcome;
+        }
+        if (report.remoteMissing === true) {
+          return { status: 'skipped', skipReason: 'remote-missing', idle: true } as AutosyncV2RoundOutcome;
+        }
+        if (report.succeeded > 0) {
+          return { status: 'success' } as AutosyncV2RoundOutcome;
+        }
+        return { status: 'skipped', skipReason: 'upToDate', idle: true } as AutosyncV2RoundOutcome;
       });
-      const outcome = await options.runHost.runOnce({
-        maxTasks: Math.max(sections.length, 16),
-      });
-      if (outcome.kind === 'busy') {
-        return { status: 'skipped', skipReason: 'running' };
-      }
-      const { report } = outcome;
-      if (report.failed > 0 && report.succeeded > 0) {
-        return { status: 'partial', error: `sync-v2 partial: ${String(report.succeeded)} ok, ${String(report.failed)} failed` };
-      }
-      if (report.failed > 0 || report.retried > 0) {
-        return { status: 'failed', error: `sync-v2 failed: ${String(report.failed)} failed, ${String(report.retried)} retried` };
-      }
-      if (report.remoteMissing === true) {
-        return { status: 'skipped', skipReason: 'remote-missing', idle: true };
-      }
-      if (report.succeeded > 0) {
-        return { status: 'success' };
-      }
-      return { status: 'skipped', skipReason: 'upToDate', idle: true };
     } catch (error) {
       // 环境锁被别的进程持有（常见：同时开着第二个 DSH 实例）不是「同步失败」，更不该被当成崩溃：
       // 记成 skipped + idle，等下一轮或对端跑完自愈。原先这里会一路抛成未处理拒绝，

@@ -155,3 +155,50 @@ test('T4A：GLOBAL 忙（EnvironmentLockUnavailableError）映射 skipped/mutati
   const outcome = await runner('git', { reason: 'timer' });
   assert.deepEqual(outcome, { status: 'skipped', skipReason: 'mutation-locked', idle: true });
 });
+
+test('B-17/B-18 交接：并发自动轮调用在 host-autosync 侧串行化，不依赖单个 staged 槽', async () => {
+  const events: string[] = [];
+  let active = 0;
+  let maxActive = 0;
+  let staged: { readonly sections: readonly string[] } | null = null;
+  const observedSections: Array<readonly string[]> = [];
+  const runner = makeHostV2AutosyncRunner({
+    syncDir: '/tmp/unused',
+    readConfig: async () => ({
+      schemaVersion: 2,
+      transport: 'git',
+      git: { repoUrl: 'https://github.com/acme/sync.git' },
+    }),
+    selectedSections: () => ['settings'],
+    runHost: {
+      async enqueue(intent) {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        events.push('enqueue');
+        staged = { sections: intent.sections };
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return [];
+      },
+      async runOnce() {
+        events.push('runOnce');
+        if (staged === null) throw new Error('staged intent was overwritten by a concurrent round');
+        observedSections.push(staged.sections);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active -= 1;
+        return {
+          kind: 'ran',
+          report: { claimed: 1, succeeded: 1, failed: 0, retried: 0, stopped: 'idle' },
+        };
+      },
+    },
+  });
+  const [first, second] = await Promise.all([
+    runner('git', { reason: 'timer' }),
+    runner('git', { reason: 'local-change' }),
+  ]);
+  assert.equal(first.status, 'success');
+  assert.equal(second.status, 'success');
+  assert.equal(maxActive, 1, '同一时刻至多一轮 enqueue→runOnce 在飞');
+  assert.deepEqual(events, ['enqueue', 'runOnce', 'enqueue', 'runOnce'], '两调用协议配对不交错');
+  assert.deepEqual(observedSections, [['settings'], ['settings']]);
+});

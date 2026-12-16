@@ -119,6 +119,48 @@ test('a) 入队后 queue.list() 能读到，state=queued，且一任务只带一
   }
 })
 
+test('T5：同分区 manual/auto 意图是不同幂等键 ⇒ 一轮可消费两条；重复同键不翻倍', async () => {
+  const { dir, queue } = await makeQueue()
+  try {
+    const manual = await enqueueSyncTask(queue, {
+      groupId: 'group-a',
+      providerId: 'provider-a',
+      sections: ['settings'],
+      trigger: 'manual',
+      direction: 'push',
+    })
+    const auto = await enqueueSyncTask(queue, {
+      groupId: 'group-a',
+      providerId: 'provider-a',
+      sections: ['settings'],
+      trigger: 'timer',
+      direction: 'push',
+    })
+    assert.notEqual(manual[0]?.id, auto[0]?.id, '不同 triggerClass 不合并')
+    assert.equal((await queue.list()).length, 2)
+    const autoAgain = await enqueueSyncTask(queue, {
+      groupId: 'group-a',
+      providerId: 'provider-a',
+      sections: ['settings'],
+      trigger: 'timer',
+      direction: 'push',
+    })
+    assert.equal(autoAgain[0]?.id, auto[0]?.id)
+    assert.equal((await queue.list()).length, 2)
+
+    const { engine } = stubEngine(async (request) => succeedResult(request.groupId))
+    const report = await runPending(queue, engine, {
+      maxTasks: 2,
+      buildRequest: (task) => ({ ...buildRequest(task), trigger: 'timer' }),
+    })
+    assert.equal(report.claimed, 2)
+    assert.equal(report.succeeded, 2, '两条不同意图任务都被消费并幂等完整落定')
+    assert.ok((await queue.list()).every((task) => task.state === 'succeeded'))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('b) runPending 一轮把任务消费掉：succeeded、队列不再有排队任务、每次 runSync 拿到对应分区', async () => {
   const { dir, queue } = await makeQueue()
   try {

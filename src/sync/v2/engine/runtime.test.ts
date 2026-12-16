@@ -1369,3 +1369,51 @@ test('T3：runtime onConflict/onPathConverged 接入冲突状态机：v2 记录 
   }
 })
 
+test('T5：每轮每 group 只 mint 一次 ObservationHandle，同轮多任务共享 pin/manifestHash', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-handle-'))
+  const baseProvider = fakeProvider()
+  let pinAcquires = 0
+  let pin: { kind: 'git-commit'; oid: string } | undefined
+  const provider = Object.assign(baseProvider, {
+    get defaultReadPin() {
+      return pin
+    },
+    async openRemotePin() {
+      pinAcquires += 1
+      pin = { kind: 'git-commit', oid: 'a'.repeat(40) }
+      return pin
+    },
+  })
+  let observes = 0
+  const observer = fakeObserver(async () => {
+    observes += 1
+    return { status: 'ok', manifest: emptyRemoteManifest() }
+  })
+  const runtime = await makeSyncV2Runtime({
+    syncDir: dir,
+    adapters: [],
+    host: {} as HostContext,
+    credentials: { resolve: async () => undefined },
+    readConfig: async () => ({ transport: 'git' }) as never,
+    gitWorkdir: dir,
+    providerFactory: () => provider,
+    observerFactory: () => observer,
+    local: localSource(),
+  })
+  try {
+    provider.seed('manifest.json', writeManifestV2(emptyRemoteManifest()))
+    // 同一 group 的两条不同意图任务（manual + auto），一轮内都被消费。
+    await runtime.enqueue({ sections: ['settings'], trigger: 'manual', direction: 'push' })
+    await runtime.enqueue({ sections: ['settings'], trigger: 'timer', direction: 'push' })
+    const report = await runtime.runOnce({ maxTasks: 2 })
+    assert.equal(report.claimed, 2)
+    assert.equal(report.succeeded, 2)
+    assert.equal(observes, 1, '同轮同 group 只观测一次（manifestHash 只取一次）')
+    assert.equal(pinAcquires, 1, '同轮同 group 只建立一次 pin（显式传入 handle.pin）')
+    assert.equal(pin?.kind, 'git-commit')
+    const tasks = await runtime.queue.list()
+    assert.ok(tasks.every((task) => task.state === 'succeeded'))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

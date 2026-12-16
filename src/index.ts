@@ -61,6 +61,7 @@ import type { RouteEnvInferred, SelectionView } from './routes/context.ts'
 export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'
 import { makeSyncV2Engine, makeSectionScanLocal, makeScanScope, makeHostRestoreVersion, makeLazySyncV2Groups, createSyncV2RunHost, makeHostV2AutosyncRunner, makeHostPluginPolicy, makeLocalObjectIndex } from './sync/v2/engine/assemble.ts'
+import { createHostPinnedRemoteCommitTreeSource } from './sync/v2/engine/remote-commit-tree-source.ts'
 import { configureSyncV2QueueLocks, bindSyncV2LockContext } from './sync/v2/engine/queue-registry.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
 import { Exporter, FileSnapshotStore, Importer, verifySnapshot } from './core/index.ts'
@@ -1349,6 +1350,8 @@ function makeRoutes(deps: RoutesDeps): {
   const syncSessions = new SyncSessionStore()
 
   const v2PluginPolicy = makeHostPluginPolicy({ syncDir, selection: (ch) => selectionCache[ch], selfPluginName: PLUGIN_NPM_PACKAGE })
+  // B-12(b)：真实固定 pin 远端提交树证据源（读逻辑明文对象并求 ContentHash；通道/凭据缺失时不伪造能力）。
+  const v2RemoteCommitTree = createHostPinnedRemoteCommitTreeSource({ syncDir, credentials, gitWorkdir: join(syncDir, 'v2', 'work') })
   const syncV2Run = createSyncV2RunHost({
     syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'),
     scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }),
@@ -1631,7 +1634,7 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
-      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, lockScope: syncV2LockScope, localObjectIndex, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }), pluginPolicy: v2PluginPolicy }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), localObjectIndex, lockScope: syncV2LockScope }) }),
+      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, lockScope: syncV2LockScope, localObjectIndex, remoteCommitTree: v2RemoteCommitTree, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }), pluginPolicy: v2PluginPolicy }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), localObjectIndex, remoteCommitTree: v2RemoteCommitTree, lockScope: syncV2LockScope }) }),
       syncV2Run,
       // issue #79 / Sync v2 Phase 4：工作副本自检与显式重建默认面向 `<syncDir>/v2/work`（消除 v1 `work` 锁占用）。
       syncWorkDir: {
