@@ -16,21 +16,10 @@ description: 在 dsh-config-manager 里增删改规则、工作流文档、AGENT
 ## 步骤
 
 1. **先判该不该加**：谁会因此做错事？能否用测试 / 脚本 / 类型代替文字？现有规则文件能否放下？是约束还是多步骤流程？任一为否则不加。
-2. **选落点**：
-   - 跨模块硬判据与域路由 → `AGENTS.md`（先看预算，超限就下沉）
-   - 某域硬规则 → `docs/architecture/*-rules.md`
-   - 开发流程 / 自更新协议 → `docs/agents/workflow.md`；其他协作流程 → `docs/agents/`
-   - 计划规则 → `docs/plans/README.md`
-   - 可复用多步骤操作 → `.dsh/skills/<kebab>/SKILL.md`
+2. **选落点**：按 `docs/agents/workflow.md` §2 的表选择落点；计划规则归 `docs/plans/README.md`，只有可复用的多步骤操作才建 `.dsh/skills/<kebab>/SKILL.md`。
 3. **先查重**：`ls .dsh/skills`、`rg -n "<关键词>" docs AGENTS.md .dsh`；能扩写现有文件就不新建。
-4. **写或改**：skill 的 `name` 等于目录名，触发语放 `description`；正文只写步骤与输出格式，规则链接到唯一出处；新增 / 改名 / 删除 skill 后同步 `docs/agents/workflow.md` §4 表；新增文档要在所属分区 README 与 `docs/index.md` 两跳登记（见 `docs/contributing/doc-maintenance.md`）。新写规则条文用 RFC 2119 等级词（MUST / SHOULD / MAY），删改规则要写明被哪条真实案例证伪。
-5. **自检并收口**：
-   - `node scripts/check-skills.mjs`（skill 的 frontmatter / 目录名 / 正文）
-   - `node scripts/check-agents-budget.mjs`（动了 `AGENTS.md`）
-   - `node scripts/check-doc-paths.mjs`（动了文档）
-   - `node scripts/check-prose-duplication.mjs`（动了指令层正文）
-   - 动了 skill 或 `AGENTS.md`：`node scripts/audit-agent-context.mjs` 后跑 `node scripts/audit-agent-context.mjs --check`
-   - 最终 `npm run check:all`
+4. **写或改**：skill 写法与登记按 `docs/agents/workflow.md` §3；规则条文与删改依据按 workflow §2；新增文档按 `docs/contributing/doc-maintenance.md` 登记。
+5. **自检并收口**：按 `docs/agents/workflow.md` §3「维护后自检」运行对应守卫，最终 `npm run check:all`。
 6. **回复里说明**：改了哪些规则 / 文档 / skill、为什么放这个落点；未验证的写 NOT VERIFIED。
 
 ## 写作自检（writing-for-agents）

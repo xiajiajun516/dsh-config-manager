@@ -42,8 +42,8 @@
 ## 3. 生命周期
 
 1. **开工**：写 `implementation_plan.md`（含 `- 文档面：…`、依据、边界 / 风险）与 `task.md`，并按项目 skill `plan-writing` 的完稿自审清单过一遍。
-2. **实施**：大改在独立分支或 worktree 进行，先补失败测试再实现；完成一项勾一项；未完成用 `[ ]`，进行中用 `[/]`；事实或范围变了回写计划。
-3. **收尾**：写 `walkthrough.md`，AC 逐条判定 PASS / FAIL / NOT VERIFIED；没跑过的不写 PASS，要写清未验证原因。
+2. **实施**：按 `plan-writing` 的隔离与 TDD 步骤推进；任务状态用 `[ ]`（未开始）/ `[/]`（进行中）/ `[x]`（完成）；事实或范围变了回写计划。
+3. **收尾**：写 `walkthrough.md`，AC 逐条判定 PASS / FAIL / NOT VERIFIED；证据规则见 `docs/agents/workflow.md` §7。
 4. **归档**：计划结束后可整体移入 `docs/plans/archive/<同名目录>/`（不强制）；正文不改写，只在文件顶部加一行 `> 归档于 <YYYY-MM-DD>；状态：<done|stalled|abandoned>`；续做停摆计划时新建目录并引用旧档，不复活归档文件。被活文档继续引用的结论要抽到 `docs/architecture/` 等活文档，计划只作过程记录。
 
 ## 4. 历史迁移（2026-12-15）
@@ -64,15 +64,5 @@
 
 ## 5. 校验
 
-`node scripts/check-plans.mjs`（挂在 `check:docs` → `check:all`，也进 CI 共享校验阶梯）：
-
-- `node scripts/check-plans.mjs --list` 列出活跃计划（不含 archive）及其 `walkthrough.md` 状态与 `task.md` 完成数。
-- 根目录只允许 `README.md`、`_template/`、`archive/` 与 `<YYYY-MM-DD>-<slug>/` 计划目录，旧的平铺 `.md` 视为违规。
-- 2026-12-15 起的新计划必须有 `implementation_plan.md` 与 `task.md`；`implementation_plan.md` 必须有 `- 文档面：…` 行，行内反引号点名的 `.md` 必须存在（可写「无」）。
-- `task.md` 没有未完成项（`[ ]` / `[/]`）时必须已有 `walkthrough.md`。
-- 新计划一旦写了 `walkthrough.md`，必须有合法状态行；`task.md` 全勾后状态必须是 `done` / `stalled` / `abandoned`。
-- `archive/` 只允许 `README.md` 与归档计划目录；历史归档只校验命名；2026-12-15 起的归档计划必须三件套齐全且状态为 `done` / `stalled` / `abandoned`。
-- 带 `team.md` 的计划：`team.md` 必须有「员工 / worktree / 工作范围」表且至少一名成员，worktree 单元格必须含路径或分支说明（`/`、`\`、`branch` 或 `分支`）；`task.md` 每条任务必须有 `team.md` 内的 `@员工` 与非空的 `进度：…`。
-- 带 `team.md` 的计划：`task.md` 每个任务块还必须含缩进的 `接口：` 行且同时含 `Consumes` 与 `Produces`。
-- 带 `team.md` 的计划：`task.md` 每个任务块还必须含缩进的 `阻塞：` 行（`无` 或任务编号）。
-- `_template/` 必须三件套齐全且含 `team.md` 模板。
+- 运行 `node scripts/check-plans.mjs`（挂在 `check:docs` → `check:all`，也进 CI 与本地 pre-commit）；`--list` 列出活跃计划状态与 task 完成数。
+- 拦截项以脚本与 `tests/check-plans.test.ts` 为准：目录结构、三件套、文档面、状态行、团队字段（见 §2）与 `_template/` 完整性。
