@@ -345,3 +345,78 @@ test('T4A：GLOBAL 忙时 runOnce 抛出 EnvironmentLockUnavailableError（不�
   assert.equal((await host.runOnce()).kind, 'ran')
   assert.equal(builds, 1)
 })
+
+test('T4B autoRoundHost：自动轮 enqueue+runOnce 收进同一次 GLOBAL 作用域，消除两次取锁窗口', async () => {
+  const lock = testLock()
+  const events: string[] = []
+  let enqueueHeld = false
+  let runHeld = false
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-authoround-unused')),
+    lockScope: lock.scope,
+    runtimeFactory: async () =>
+      fakeRuntime({
+        async enqueue(): Promise<SyncTask[]> {
+          enqueueHeld = lock.held()
+          events.push('enqueue')
+          return []
+        },
+        async runOnce(): Promise<RunPendingReport> {
+          runHeld = lock.held()
+          events.push('run')
+          return REPORT
+        },
+      }),
+  })
+  assert.deepEqual(await host.autoRoundHost.enqueue({ sections: ['settings'], trigger: 'timer' }), [], '自动轮入队暂存到同一次 GLOBAL 内执行')
+  const outcome = await host.autoRoundHost.runOnce({ maxTasks: 2 })
+  assert.deepEqual(outcome, { kind: 'ran', report: REPORT })
+  assert.deepEqual(events, ['enqueue', 'run'])
+  assert.equal(enqueueHeld, true, 'enqueue 必须在 GLOBAL 内')
+  assert.equal(runHeld, true, 'runOnce 在同一个 GLOBAL 内')
+  assert.deepEqual(lock.ops, ['sync-v2-run'], '整个自动轮只取一次 GLOBAL')
+  assert.deepEqual(lock.counts(), { acquires: 1, releases: 1 })
+})
+
+test('T4B autoRoundHost：GLOBAL 忙时 enqueue 零写入、映射 EnvironmentLockUnavailableError 交 host-autosync 跳过', async () => {
+  const lock = testLock()
+  let entered: (() => void) | undefined
+  const started = new Promise<void>((resolve) => { entered = resolve })
+  let leave: (() => void) | undefined
+  const gate = new Promise<void>((resolve) => { leave = resolve })
+  let builds = 0
+  let enqueued = 0
+  let ran = 0
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-authoround-locked-unused')),
+    lockScope: lock.scope,
+    runtimeFactory: async () => {
+      builds += 1
+      return fakeRuntime({
+        async enqueue(): Promise<SyncTask[]> {
+          enqueued += 1
+          return []
+        },
+        async runOnce(): Promise<RunPendingReport> {
+          ran += 1
+          return REPORT
+        },
+      })
+    },
+  })
+  const holder = lock.scope.runExclusive('other-holder', async () => {
+    entered?.()
+    await gate
+  })
+  await started
+  await host.autoRoundHost.enqueue({ sections: ['settings'], trigger: 'timer' })
+  await assert.rejects(
+    () => host.autoRoundHost.runOnce({ maxTasks: 2 }),
+    (error: unknown) => error instanceof EnvironmentLockUnavailableError && error.reason === 'locked',
+  )
+  assert.equal(enqueued, 0, 'GLOBAL 忙时自动轮不得入队/写队列')
+  assert.equal(ran, 0)
+  assert.equal(builds, 0, '拿不到 GLOBAL 不得创建运行时')
+  leave?.()
+  await holder
+})

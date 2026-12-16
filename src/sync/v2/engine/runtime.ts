@@ -146,7 +146,7 @@ export interface SyncV2Runtime {
   readonly queue: PersistentTaskQueue
   readonly providerId: string
   enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]>
-  runOnce(options?: { readonly maxTasks?: number; readonly signal?: AbortSignal }): Promise<RunPendingReport>
+  runOnce(options?: SyncV2RuntimeRunOptions): Promise<RunPendingReport>
   /** 直接观测远端（诊断/预览可用）；失败即抛，不返回「空远端」。 */
   observe(): Promise<OrchestratorObservation>
   /** 把一条任务翻成 `runSync` 入参（诊断/测试可单看「这一条会带着什么观测去跑」）。 */
@@ -154,6 +154,31 @@ export interface SyncV2Runtime {
   /** 取该组的编排实例（与 `runSync` 用的是同一个；同样的 runKey 在飞去重才成立）。 */
   group(groupId: string): import('../coordinator/sync-group.ts').SyncGroup
   baseline(): Promise<ManifestV2 | null>
+}
+
+/**
+ * T4B：协调器对单轮运行的控制面（只含 active task 绑定/取消检查点/提交边界）。
+ * 直接调用 runtime 的单测/诊断可不传（行为退化为无协调器，仍受 round signal 约束）。
+ */
+export interface SyncV2RuntimeControl {
+  /** 任务成为当前 active task；返回任务专属 AbortSignal（可缺省）。 */
+  onTaskActive(task: SyncTask): AbortSignal | undefined
+  /** 当前任务结束，清除 active 绑定。 */
+  onTaskInactive(taskId: string): void
+  /** 同步提交边界置位；之后到达的取消一律 too-late。 */
+  onEnterCommit(): void
+  /**
+   * 同步查询本轮内存中的任务取消事实（active requestCancel 即刻置位；跨进程持久标记
+   * 仍以提交前的持久化复查为准）。用于提交边界处与 enterCommit 之间的同步判定。
+   */
+  isTaskCancellationRequested?(taskId: string): boolean
+}
+
+export interface SyncV2RuntimeRunOptions {
+  readonly maxTasks?: number
+  readonly signal?: AbortSignal
+  /** T4B 协调器注入的运行控制面（正式入口必经；直接 runtime 调用可省略）。 */
+  readonly control?: SyncV2RuntimeControl
 }
 
 /**
@@ -595,7 +620,7 @@ const groups = makeSyncV2Groups({
         ...(intent.priority === undefined ? {} : { priority: intent.priority }),
       })
     },
-    async runOnce(runOptions = {}): Promise<RunPendingReport> {
+    async runOnce(runOptions: SyncV2RuntimeRunOptions = {}): Promise<RunPendingReport> {
       interface PendingGroup {
         /** 本机基线（收尾 `store.write` 的那份）。 */
         localManifest: ManifestV2
@@ -760,12 +785,68 @@ const groups = makeSyncV2Groups({
       }
       // BUG-08：PASS 任务先不 complete，等远端清单 CAS 提交成功后再落 done。
       const deferredTaskIds: string[] = []
+      const control = runOptions.control
+      /** 本轮各任务收到的专属 AbortSignal（提交前同步复查 active 取消事实）。 */
+      const taskSignals = new Map<string, AbortSignal>()
+      let commitEntered = false
+      let roundAbortedBeforeCommit = false
+      const enterCommit = (): void => {
+        if (commitEntered) return
+        commitEntered = true
+        control?.onEnterCommit()
+      }
+      const isPersistentlyCancelled = async (taskId: string): Promise<boolean> => {
+        if (typeof queue.isCancelRequested !== 'function') return false
+        return await queue.isCancelRequested(taskId).catch(() => false)
+      }
+      const cancelledDeferredIds = async (): Promise<Set<string>> => {
+        const ids = new Set<string>()
+        for (const taskId of deferredTaskIds) {
+          if (await isPersistentlyCancelled(taskId)) ids.add(taskId)
+        }
+        return ids
+      }
+      const settleDeferredWithoutCommit = async (
+        cancelledIds: ReadonlySet<string>,
+        options: { readonly cancelAll?: boolean } = {},
+      ): Promise<string[]> => {
+        const failedTaskIds: string[] = []
+        for (const taskId of deferredTaskIds) {
+          try {
+            if (options.cancelAll === true || cancelledIds.has(taskId)) {
+              await queue.cancel(taskId)
+            } else {
+              // 未提交的 deferred 任务不能记成功，也不能伪装成「用户取消的不相关任务」：
+              // 交回队列等下一轮重跑（T5 的 settle 幂等收尾会替换这条临时路径）。
+              await queue.fail(taskId, {
+                kind: 'protocol',
+                message: 'sync round cancelled before commit',
+                retryable: true,
+              })
+            }
+          } catch {
+            failedTaskIds.push(taskId)
+          }
+        }
+        return failedTaskIds
+      }
       await stack.batch?.beginBatch()
       // SYNC-FAST：摘要缓存按轮重置 —— 收尾只允许用**本轮**扫描的产物，绝不拿上一轮的摘要。
       local.resetSectionDigests?.()
       try {
         const report = await runPending(queue, engine, {
           deferCompletion: (taskId) => deferredTaskIds.push(taskId),
+          ...(control === undefined
+            ? {}
+            : {
+                onTaskStart: (task: SyncTask) => {
+                  const taskSignal = control.onTaskActive(task)
+                  if (taskSignal !== undefined) taskSignals.set(task.id, taskSignal)
+                  return taskSignal
+                },
+                onTaskEnd: (task: SyncTask) => control.onTaskInactive(task.id),
+              }),
+          isTaskCancelled: isPersistentlyCancelled,
           onTaskResult: (task, result) => {
             if (result.verdict === 'PASS' && result.baselineComplete) return
             if (result.verdict === 'CANCELLED' || runOptions.signal?.aborted === true) return
@@ -848,23 +929,94 @@ const groups = makeSyncV2Groups({
           ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
           ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
         })
+        const reportExtras = (): {
+          readonly notices?: readonly string[]
+          readonly pluginRemovals?: readonly PluginRemovalReportItem[]
+          readonly pluginRemovalSkipped?: readonly PluginRemovalSkippedItem[]
+          readonly pluginRemovalConflicts?: readonly PluginRemovalConflictItem[]
+        } => ({
+          ...(runNotices.size > 0 ? { notices: [...runNotices] } : {}),
+          ...(pluginRemovals.length > 0 ? { pluginRemovals } : {}),
+          ...(pluginRemovalSkipped.length > 0 ? { pluginRemovalSkipped } : {}),
+          ...(pluginRemovalConflicts.length > 0 ? { pluginRemovalConflicts } : {}),
+        })
+        const abortBeforeCommit = async (
+          cancelledIds: ReadonlySet<string>,
+          currentReport: RunPendingReport,
+        ): Promise<RunPendingReport> => {
+          roundAbortedBeforeCommit = true
+          const cancelAll = runOptions.signal?.aborted === true
+          const failedTaskIds = await settleDeferredWithoutCommit(cancelledIds, { cancelAll })
+          if (failedTaskIds.length > 0) {
+            runNotices.add(`cancel-settle-failed:${failedTaskIds.length}`)
+          }
+          return {
+            ...currentReport,
+            // 所有被 settleDeferredWithoutCommit 处理的 deferred 任务都不能再算成功。
+            succeeded: Math.max(0, currentReport.succeeded - deferredTaskIds.length),
+            stopped: 'aborted' as const,
+            ...reportExtras(),
+          }
+        }
+        /**
+         * 最终取消判定（同步执行）：把轮级 AbortSignal、本轮 active 任务取消事实、
+         * 持久化 cancelRequestedAt/deferred 取消集合统一收在一处。调用点必须紧邻
+         * enterCommit/flushBatch，中间不得再有 await（窗口 B）。
+         */
+        const isFinalCancelled = (
+          persistedCancelled: ReadonlySet<string>,
+          currentReport: RunPendingReport,
+        ): boolean => {
+          if (currentReport.stopped === 'aborted') return true
+          if (runOptions.signal?.aborted === true) return true
+          if (persistedCancelled.size > 0) return true
+          const roundTaskIds = new Set<string>([...deferredTaskIds, ...taskSignals.keys()])
+          for (const taskId of roundTaskIds) {
+            if (
+              control?.isTaskCancellationRequested?.(taskId) === true
+              || taskSignals.get(taskId)?.aborted === true
+            ) return true
+          }
+          return false
+        }
         // 收尾顺序（BUG-08）：按组算远端新清单 → 条件写（CAS）→ 批量提交推送 → 成功才落本机基线。
         // 写失败或 push 失败就不许 `store.write`：否则基线推进了、远端却没接受，下一轮按「远端未改」误判。
         const willCommitRemote = [...pendingByGroup.values()].some(
           (entry) => entry.wroteRemote && provider.capabilities.has('write'),
         )
-        if (willCommitRemote) {
+        if (willCommitRemote && report.stopped !== 'aborted') {
           // 进入远端清单 CAS 与批量提交推送（Git 的 add / commit / push）：把在途任务切到 committing，
           // 让前端从「2074/2074 100%」切到远端提交态，不再误导用户以为推送已完成却卡死。
           for (const taskId of deferredTaskIds) {
             await queue.reportProgress(taskId, { phase: 'committing' }).catch(() => undefined)
           }
         }
+        // 提交边界（§2.6）：非 batch provider = 首次 manifest CAS 前；
+        // Git batch = flushBatch 前（manifest 先写进 batch，push 成功才远端可见）。
+        const hasBatch = stack.batch !== undefined
+        const hasPendingWork = deferredTaskIds.length > 0 || pendingByGroup.size > 0
+        // 所有异步收尾（含 reportProgress(committing)）完成后统一做提交前最终取消检查。
+        // 之后到 enterCommit()/flushBatch() 之间不再有 await；batch 另有 CAS 后的 flush 前复检。
+        const persistedBeforeCommit = await cancelledDeferredIds()
+        if (isFinalCancelled(persistedBeforeCommit, report)) {
+          return await abortBeforeCommit(persistedBeforeCommit, report)
+        }
+        if (!hasBatch && hasPendingWork) {
+          enterCommit()
+        }
         let casAttempts = 1
         for (const [targetGroupId, entry] of pendingByGroup.entries()) {
           if (entry.wroteRemote && provider.capabilities.has('write')) {
             casAttempts = Math.max(casAttempts, await commitRemoteManifest(targetGroupId, entry))
           }
+        }
+        if (hasBatch) {
+          // batch 的 manifest 仍只写进本地 batch，真正远端可见在 flushBatch：CAS 后统一复检。
+          const cancelledBeforeFlush = await cancelledDeferredIds()
+          if (isFinalCancelled(cancelledBeforeFlush, report)) {
+            return await abortBeforeCommit(cancelledBeforeFlush, report)
+          }
+          if (hasPendingWork) enterCommit()
         }
         await stack.batch?.flushBatch()
         for (const [targetGroupId, entry] of pendingByGroup.entries()) {
@@ -877,30 +1029,31 @@ const groups = makeSyncV2Groups({
           roundUnlandedOutcomes.push({ sectionId: sid, landed: false })
         }
         const withAttempts = casAttempts > 1 ? { manifestCasAttempts: casAttempts } : {}
-        const withNotices = runNotices.size > 0 ? { notices: [...runNotices] } : {}
-        const withPluginReport = {
-          ...(pluginRemovals.length > 0 ? { pluginRemovals } : {}),
-          ...(pluginRemovalSkipped.length > 0 ? { pluginRemovalSkipped } : {}),
-          ...(pluginRemovalConflicts.length > 0 ? { pluginRemovalConflicts } : {}),
-        }
+        const extras = reportExtras()
         // 清单已提交成功，才把本轮 PASS 的任务落 done（BUG-08 的提交闭环）。
         for (const taskId of deferredTaskIds) {
           await queue.complete(taskId)
         }
         if (sawPullRemoteMissing && !sawAnyNonPullOrRemoteOk && report.failed === 0 && report.retried === 0) {
-          return { ...report, remoteMissing: true, ...withAttempts, ...withNotices, ...withPluginReport }
+          return { ...report, remoteMissing: true, ...withAttempts, ...extras }
         }
-        return { ...report, ...withAttempts, ...withNotices, ...withPluginReport }
+        return { ...report, ...withAttempts, ...extras }
       } catch (error) {
-        if (runOptions.signal?.aborted !== true) {
+        if (runOptions.signal?.aborted !== true && !roundAbortedBeforeCommit) {
           for (const sid of [...deferredLandedSections, ...deferredUnlandedSections]) {
             roundUnlandedOutcomes.push({ sectionId: sid, landed: false })
           }
         }
         await stack.batch?.abortBatch().catch(() => undefined)
         // 收尾失败（含 CAS 三次仍冲突）：这些任务绝不能留在 claimed 态，也不能记成成功。
+        // T4B：逐任务隔离清理，避免一条清理异常中断其它任务导致永久 running（T5 将换 settle）。
+        const taskError = toTaskError(classifyError(error))
         for (const taskId of deferredTaskIds) {
-          await queue.fail(taskId, toTaskError(classifyError(error)))
+          try {
+            await queue.fail(taskId, taskError)
+          } catch {
+            // 继续清理下一条；原始错误仍是本轮抛出的主错误。
+          }
         }
         throw error
       } finally {
@@ -911,7 +1064,7 @@ const groups = makeSyncV2Groups({
         taskPendingRemoteMutation = false
         // BUG-10：最后一条任务若失败或被取消且已改写本机，必须在 finally 落 `.done`。
         await commitTaskLedger()
-        if (roundUnlandedOutcomes.length > 0 && runOptions.signal?.aborted !== true) {
+        if (roundUnlandedOutcomes.length > 0 && runOptions.signal?.aborted !== true && !roundAbortedBeforeCommit) {
           await unlandedStore.recordRound(roundUnlandedOutcomes).catch(() => undefined)
         }
         // 墓碑事实只在「本轮执行前那份观测」有效：留着会被下一轮误当成当前远端。

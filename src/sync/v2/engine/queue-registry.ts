@@ -11,7 +11,7 @@
  *   拿不到 GLOBAL 记 deferred 并放行只读列表；
  * - 生产装配（`index.ts`）在构造队列前注册 `lockScope` + queue lock，不再依赖"先无锁后补挂"。
  */
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts'
 import type { MutationLockPort } from '../../../utils/env-lock.ts'
@@ -49,9 +49,11 @@ function portOf(value: MutationLockPort | SyncV2LockScopeHandle): MutationLockPo
 }
 
 export function getSyncV2Queue(syncDir: string, options: SyncV2QueueOptions = {}): PersistentTaskQueue {
-  const queueLock = options.queueLock ?? getSyncV2QueueLock(syncDir)
+  // B-17 canonical syncDir：同一目录的相对路径/尾斜杠写法必须命中同一实例与同一 queue lock。
+  const canonicalDir = resolve(syncDir)
+  const queueLock = options.queueLock ?? getSyncV2QueueLock(canonicalDir)
   const recoveryGuard = resolveRecoveryGuard(options)
-  const existing = queues.get(syncDir)
+  const existing = queues.get(canonicalDir)
   if (existing !== undefined) {
     // 测试/旧调用后置注入的兼容路径；生产在造队列前注册，不依赖这里。
     if (options.queueLock !== undefined) existing.attachWriteLock(queueLock.guard)
@@ -59,11 +61,11 @@ export function getSyncV2Queue(syncDir: string, options: SyncV2QueueOptions = {}
     return existing
   }
   const queue = new PersistentTaskQueue({
-    dir: join(syncDir, 'v2'),
+    dir: join(canonicalDir, 'v2'),
     withWriteLock: queueLock.guard,
     ...(recoveryGuard === undefined ? {} : { withRecoveryLock: recoveryGuard }),
   })
-  queues.set(syncDir, queue)
+  queues.set(canonicalDir, queue)
   return queue
 }
 
@@ -93,7 +95,8 @@ export function configureSyncV2QueueLocks(
   mutationLock: MutationLockPort | undefined,
 ): SyncV2LockScopeHandle | undefined {
   if (mutationLock === undefined) return undefined
+  const canonicalDir = resolve(syncDir)
   const lockScope = createSyncV2LockScope(mutationLock)
-  getSyncV2Queue(syncDir, { lockScope, queueLock: getSyncV2QueueLock(syncDir) })
+  getSyncV2Queue(canonicalDir, { lockScope, queueLock: getSyncV2QueueLock(canonicalDir) })
   return lockScope
 }

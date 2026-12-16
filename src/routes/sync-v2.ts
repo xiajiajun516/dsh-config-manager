@@ -57,6 +57,7 @@ import { DEFAULT_INCLUDED_SECTION_IDS, isSectionId, SECTION_REGISTRY } from '../
 import type { SectionId } from '../schema/types.ts'
 import { redact } from '../security/redaction.ts'
 import type { ContentHash, ObjectPath, SyncTask } from '../sync/v2/contracts.ts'
+import type { CancelDecision, TaskControlResult } from '../sync/v2/repair-contracts.ts'
 import {
   SYNC_V2_STATE_DIRNAME,
   SYNC_V2_TASKS_FILE,
@@ -275,6 +276,10 @@ export interface SyncV2RunHostPort {
   isRunning?(): boolean
   /** 等待在跑的轮次结束（可选；手动入口先等后台轮次跑完再开自己的轮，避免“假忙”）。 */
   waitForIdle?(): Promise<void>
+  /** T4B：精准取消（不存在/queued/paused/当前 active/非 active/commit 后 too-late）。 */
+  requestCancel?(taskId: string): Promise<CancelDecision>
+  /** T4B：暂停/恢复指定 queued 任务（非 queued 回 invalid-state）。 */
+  setPaused?(taskId: string, paused: boolean): Promise<TaskControlResult>
 }
 
 /**
@@ -578,18 +583,47 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         return
       }
       const taskId = rawId.trim()
-      if (action === 'cancel') resolveSyncV2RunHost(env)?.abort?.()
-
-      const answer = await runDataPlane<{ id: string; action: TaskAction }>(env, {
-        timeoutMs: null,
-        state,
-        call: async (port) => {
-          if (action === 'cancel') await port.cancelTask(taskId)
-          else await port.setPaused(taskId, action === 'pause')
-          return { id: taskId, action }
-        },
-      })
-      writeJson(res, answer.status, answer.body)
+      const runHost = resolveSyncV2RunHost(env)
+      try {
+        // T4B：控制动作走协调器的精准语义（只取 queue lock，不无条件 abort 整轮）。
+        if (action === 'cancel' && typeof runHost?.requestCancel === 'function') {
+          const decision = await runHost.requestCancel(taskId)
+          if (decision.kind === 'not-found') {
+            const out = failure('not-found', state, 'task-not-found')
+            writeJson(res, out.status, out.body)
+            return
+          }
+          writeJson(res, 200, available({ id: taskId, action, decision }, state))
+          return
+        }
+        if (action !== 'cancel' && typeof runHost?.setPaused === 'function') {
+          const result = await runHost.setPaused(taskId, action === 'pause')
+          if (result.kind === 'not-found') {
+            const out = failure('not-found', state, 'task-not-found')
+            writeJson(res, out.status, out.body)
+            return
+          }
+          if (result.kind === 'invalid-state') {
+            writeJson(res, 409, unavailable('invalid-request', { state, detail: 'task-state' }))
+            return
+          }
+          writeJson(res, 200, available({ id: taskId, action, control: result }, state))
+          return
+        }
+        const answer = await runDataPlane<{ id: string; action: TaskAction }>(env, {
+          timeoutMs: null,
+          state,
+          call: async (port) => {
+            if (action === 'cancel') await port.cancelTask(taskId)
+            else await port.setPaused(taskId, action === 'pause')
+            return { id: taskId, action }
+          },
+        })
+        writeJson(res, answer.status, answer.body)
+      } catch (error) {
+        const answer = failure(reasonFromError(error), state, (describeUnreadableDetail(error) ?? undefined))
+        writeJson(res, answer.status, answer.body)
+      }
     }),
 
     /* ------------------------------------------------ 2. Dashboard 五计数 */

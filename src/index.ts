@@ -1364,7 +1364,7 @@ function makeRoutes(deps: RoutesDeps): {
     syncDir,
     host,
     makeSyncEngine: (cfg: SyncConfig) => makeSyncEngine(cfg, { optInSections: selectionOptInSections(channelOf(cfg), true) }),
-    runV2Round: makeHostV2AutosyncRunner({ syncDir, runHost: syncV2Run, selectedSections: (ch) => (selectionCache[ch] === undefined ? undefined : effectiveSections(selectionCache[ch])) }),
+    runV2Round: makeHostV2AutosyncRunner({ syncDir, runHost: syncV2Run.autoRoundHost, selectedSections: (ch) => (selectionCache[ch] === undefined ? undefined : effectiveSections(selectionCache[ch])) }),
     msg,
     runs,
     mutationLock: host.mutationLock,
@@ -1631,7 +1631,7 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
-      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, localObjectIndex, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }), pluginPolicy: v2PluginPolicy }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), localObjectIndex, lockScope: syncV2LockScope }) }),
+      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, lockScope: syncV2LockScope, localObjectIndex, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), groups: makeLazySyncV2Groups({ syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }), pluginPolicy: v2PluginPolicy }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), localObjectIndex, lockScope: syncV2LockScope }) }),
       syncV2Run,
       // issue #79 / Sync v2 Phase 4：工作副本自检与显式重建默认面向 `<syncDir>/v2/work`（消除 v1 `work` 锁占用）。
       syncWorkDir: {

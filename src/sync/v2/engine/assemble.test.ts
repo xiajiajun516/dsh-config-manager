@@ -21,6 +21,8 @@ import { SyncV2EngineError } from './port.ts'
 import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
 import { computeUndoPlanId } from '../view-types.ts'
 import type { ContentHash, ObjectPath } from '../contracts.ts'
+import type { MutationLockPort, MutationLockToken } from '../../../utils/env-lock.ts'
+import { createSyncV2LockScope } from '../coordinator/lock-scope.ts'
 
 const SKILL_CONTENT = '# foo skill\n'
 const SKILL_PATH = 'skills/foo/SKILL.md' as ObjectPath
@@ -262,4 +264,66 @@ test('S-02 装配面：裸 ledger blob（无 .done 记录）不再让版本判�
     },
     '归属证据成立后才进入写路径（测试装配未注入 restoreVersion 时如实报缺）',
   )
+})
+
+test('B-16：不走路由直接 engine.resolveConflict 仍持 GLOBAL（resolver withLock + store writeLock 同链复用）', async (t) => {
+  const syncDir = await makeSyncDir(t)
+  const conflicts = createSyncV2ConflictStore({ syncDir })
+  await conflicts.record({
+    path: SKILL_PATH,
+    reason: 'both-modified-same-region',
+    detectedAt: '2026-12-12T10:01:00.000Z',
+    ancestor: { hash: SKILL_HASH, modifiedAt: null },
+    local: { hash: SKILL_HASH, modifiedAt: null },
+    remote: { hash: SKILL_HASH, modifiedAt: null },
+  })
+
+  let active: MutationLockToken | null = null
+  let seq = 0
+  let acquires = 0
+  const ops: string[] = []
+  const tokens = new Set<MutationLockToken>()
+  let heldDuringLocalQuery = false
+  const port: MutationLockPort = {
+    async acquire(opts) {
+      if (active !== null) return { state: 'LOCKED', token: null }
+      acquires += 1
+      seq += 1
+      const token: MutationLockToken = {
+        tokenId: `tok-${seq}`,
+        managerId: 'test-manager',
+        instanceId: 'test-instance',
+        acquiredAt: Date.now(),
+      }
+      active = token
+      tokens.add(token)
+      ops.push(opts.op)
+      return { state: 'ACQUIRED', token }
+    },
+    async release(token) {
+      tokens.delete(token)
+      if (active === token) active = null
+    },
+    validate(value): value is MutationLockToken {
+      return tokens.has(value as MutationLockToken) && active === value
+    },
+  }
+  const lockScope = createSyncV2LockScope(port)
+  const engine = makeSyncV2Engine(syncDir, {
+    lockScope,
+    localObjectIndex: {
+      async query(path) {
+        heldDuringLocalQuery = active !== null
+        return { kind: 'found', path, sectionId: 'skills', storage: 'file', hash: SKILL_HASH, size: 1 }
+      },
+    },
+  })
+  const summaries = await engine.listConflicts!()
+  const planId = summaries[0]!.planId
+  const resolved = await engine.resolveConflict!({ path: SKILL_PATH, choice: 'keep-local', planId })
+  assert.equal(resolved.state, 'pending')
+  assert.equal(heldDuringLocalQuery, true, '直接 resolve 必须在 GLOBAL 锁内做本机事实复核')
+  assert.deepEqual(ops, ['sync-v2-conflict-resolve'], 'resolver withLock 取一次 GLOBAL，store writeLock 同链复用')
+  assert.equal(acquires, 1)
+  assert.equal(active, null, 'resolve 结束后必须释放 GLOBAL')
 })
