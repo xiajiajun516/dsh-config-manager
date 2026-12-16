@@ -96,7 +96,7 @@ export interface ChunkedProviderOptions {
 export interface ChunkedNamespace {
   /** 命名空间根，如 `chunks/`。 */
   readonly chunksPrefix: string;
-  /** 本密钥域实际写入前缀，如 `chunks/profile-a/`（永远以 `chunksPrefix` 开头）。 */
+  /** 本密钥域实际写入前缀，如 `chunks/profile-a-<sha256>/`（永远以 `chunksPrefix` 开头）。 */
   readonly chunkKeyPrefix: string;
 }
 
@@ -177,9 +177,28 @@ function isChunkKeyInDomain(key: string, chunkKeyPrefix: string): boolean {
   return CHUNK_NAME_PATTERN.test(key.slice(chunkKeyPrefix.length));
 }
 
+/**
+ * 块名是否落在给定域的任一允许前缀下（新前缀 + 旧格式只读前缀）。
+ *
+ * 旧格式指针里的 `chunk.key` 仍是 `chunks/<旧域段>/<32hex>`；迁移后读取必须继续接受
+ * 本密钥域自己的旧前缀，但写入永远只用新前缀。
+ */
+function isChunkKeyInAllowedDomains(
+  key: string,
+  limits: ChunkedPointerLimits,
+): boolean {
+  if (isChunkKeyInDomain(key, limits.chunkKeyPrefix)) return true;
+  for (const legacyPrefix of limits.legacyChunkKeyPrefixes ?? []) {
+    if (isChunkKeyInDomain(key, legacyPrefix)) return true;
+  }
+  return false;
+}
+
 export interface ChunkedPointerLimits {
   /** 本密钥域的写入前缀；块名必须落在它里面（跨域即拒）。 */
   readonly chunkKeyPrefix: string;
+  /** 迁移前旧格式域前缀（只读兼容）；新写入从不使用。 */
+  readonly legacyChunkKeyPrefixes?: readonly string[];
   readonly maxObjectBytes: number;
 }
 
@@ -214,7 +233,7 @@ export function assertValidChunkedPointer(
   let sum = 0;
   for (let index = 0; index < chunks.length; index += 1) {
     const chunk = chunks[index]!;
-    if (!isChunkKeyInDomain(chunk.key, limits.chunkKeyPrefix)) {
+    if (!isChunkKeyInAllowedDomains(chunk.key, limits)) {
       throw pointerInvalid(`chunk key escapes this key domain: ${chunk.key}`);
     }
     if (!CONTENT_HASH_PATTERN.test(chunk.hash)) {
@@ -249,8 +268,25 @@ function normalizeChunksPrefix(raw: string): string {
   return `${cleaned}/`;
 }
 
-/** 把密钥域 id 落成一个安全的路径段（`webdav:default#profileA` → `webdav-default-profileA`）。 */
+/**
+ * 把密钥域 id 落成安全路径段：可读短标签 + **完整 id 的定长 sha256**。
+ *
+ * S-22：旧实现只保留清洗后的前 64 字符，两个仅在前缀之后不同的超长
+ * `provider.id#digest` 会映射到同一块域并互相覆盖。新段包含完整 id 的 64 位十六进制
+ * 摘要，稳定、定长、对完整输入敏感；标签只负责可读性（最多 32 字符）。
+ */
 function domainSegment(raw: string): string {
+  const label = raw
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .slice(0, 32);
+  const digest = crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
+  return label === '' ? `h-${digest}` : `${label}-${digest}`;
+}
+
+/** 迁移前旧格式域段（只用于构造只读兼容前缀；写入永不使用）。 */
+function legacyDomainSegment(raw: string): string {
   const cleaned = raw
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, '-')
@@ -298,7 +334,11 @@ export function wrapChunkedProvider(
     });
   }
   const chunksPrefix = normalizeChunksPrefix(options.chunksPrefix ?? SYNC_V2_CHUNKS_PREFIX);
-  const chunkKeyPrefix = `${chunksPrefix}${domainSegment(options.keyDomain?.id ?? 'default')}/`;
+  const keyDomainId = options.keyDomain?.id ?? 'default';
+  const chunkKeyPrefix = `${chunksPrefix}${domainSegment(keyDomainId)}/`;
+  const legacyChunkKeyPrefix = `${chunksPrefix}${legacyDomainSegment(keyDomainId)}/`;
+  const legacyChunkKeyPrefixes =
+    legacyChunkKeyPrefix === chunkKeyPrefix ? [] : [legacyChunkKeyPrefix];
   const detailed = inner as Partial<DetailedListing>;
 
   /** 逻辑对象清单：`chunks/*` 一律不进清单（本域与其他域的历史块都过滤）。 */
@@ -341,7 +381,11 @@ export function wrapChunkedProvider(
       return raw;
     }
 
-    assertValidChunkedPointer(pointer, { chunkKeyPrefix, maxObjectBytes });
+    assertValidChunkedPointer(pointer, {
+      chunkKeyPrefix,
+      legacyChunkKeyPrefixes,
+      maxObjectBytes,
+    });
 
     const merged = new Uint8Array(pointer.totalSize);
     let offset = 0;

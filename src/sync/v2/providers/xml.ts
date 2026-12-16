@@ -6,6 +6,36 @@
  * 限制写明：只做单层标签提取，同名嵌套取最内层，不做 schema 校验；
  * 因此**解析不出结构时必须报 corrupt 而不是当成空**（R-03）。
  */
+import { SyncTransportError } from '../../transport.ts';
+
+/** XML 数字实体非法/越界（S-20）：结构化协议错误，绝不裸抛 RangeError。 */
+export const XML_ENTITY_INVALID_CODE = 'xml-entity-invalid';
+
+function invalidXmlEntity(detail: string): SyncTransportError {
+  return new SyncTransportError(`XML entity rejected: ${detail}`, {
+    kind: 'protocol',
+    retryable: false,
+    code: XML_ENTITY_INVALID_CODE,
+  });
+}
+
+/**
+ * XML 1.0 Char 合法码点：`#x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]`。
+ *
+ * 单列一项的原因是 `String.fromCodePoint()` 对孤立代理项不会抛错，会静默产出
+ * 非法字符串；只有越界值才抛 RangeError。
+ */
+function isLegalXmlCodePoint(code: number): boolean {
+  if (!Number.isInteger(code)) return false;
+  return (
+    code === 0x9
+    || code === 0xa
+    || code === 0xd
+    || (code >= 0x20 && code <= 0xd7ff)
+    || (code >= 0xe000 && code <= 0xfffd)
+    || (code >= 0x10000 && code <= 0x10ffff)
+  );
+}
 
 /** 解 XML 文本实体（够用即可：五个预定义实体 + 数字实体）。 */
 export function decodeXmlText(raw: string): string {
@@ -17,10 +47,16 @@ export function decodeXmlText(raw: string): string {
     if (body === 'apos') return "'";
     if (body.startsWith('#x') || body.startsWith('#X')) {
       const code = Number.parseInt(body.slice(2), 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : _m;
+      if (!isLegalXmlCodePoint(code)) {
+        throw invalidXmlEntity(`numeric character reference is not a legal XML code point: ${_m.slice(0, 24)}`);
+      }
+      return String.fromCodePoint(code);
     }
     const code = Number.parseInt(body.slice(1), 10);
-    return Number.isFinite(code) ? String.fromCodePoint(code) : _m;
+    if (!isLegalXmlCodePoint(code)) {
+      throw invalidXmlEntity(`numeric character reference is not a legal XML code point: ${_m.slice(0, 24)}`);
+    }
+    return String.fromCodePoint(code);
   });
 }
 

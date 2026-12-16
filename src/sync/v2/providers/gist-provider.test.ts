@@ -160,3 +160,64 @@ test('读取：优先用载荷内 base64；截断时回落 raw_url 且不带 tok
   assert.ok(rawReq);
   assert.equal(rawReq.headers?.authorization, undefined, 'raw 请求跨源，绝不带 token');
 });
+
+test('S-26：Gist 严格 base64 —— 空白/非法字符/错误 pad 立即拒绝且无部分写入，合法字节精确', async () => {
+  const rawBytes = new Uint8Array([0, 1, 2, 127, 128, 254, 255]);
+  const valid = Buffer.from(rawBytes).toString('base64');
+  const validProvider = provider(
+    scripted(() => ({
+      status: 200,
+      body: gistPayload({ 'dsh-sync-v2-objects%2Fbin.dat': { content: valid } }),
+    })).request,
+  );
+  const decoded = await validProvider.read({ key: 'objects/bin.dat' });
+  assert.deepEqual(decoded, rawBytes, '合法 base64 解码字节必须逐字节一致');
+
+  const badContents = ['aG k=', 'aG\nk=', 'aGk', 'aGk===', '=aGk', 'aGk*=', '!!!!'];
+  for (const bad of badContents) {
+    const { request, seen } = scripted(() => ({
+      status: 200,
+      body: gistPayload({ 'dsh-sync-v2-objects%2Fbad.bin': { content: bad } }),
+    }));
+    const p = provider(request);
+    await assert.rejects(
+      () => p.read({ key: 'objects/bad.bin' }),
+      (err: unknown) => {
+        assert.ok(isSyncTransportError(err), `${JSON.stringify(bad)} 必须是结构化错误`);
+        assert.equal(err.kind, 'protocol');
+        assert.equal(err.code, 'base64-invalid');
+        assert.equal(err.retryable, false);
+        return true;
+      },
+      `bad base64 ${JSON.stringify(bad)}`,
+    );
+    assert.equal(seen.length, 1, '只做一次元数据 GET，非法内容不得产生后续请求');
+    assert.equal(seen.every((r) => r.method === 'GET'), true, '读路径不得产生任何写入请求');
+  }
+
+  // 截断回落 raw_url 同样严格校验，且 raw 请求仍不带 token。
+  const rawBad = scripted((req) => {
+    if (req.url.includes('/raw/')) {
+      return { status: 200, body: new TextEncoder().encode('aG k=') };
+    }
+    return {
+      status: 200,
+      body: gistPayload({
+        'dsh-sync-v2-objects%2Frawbad.bin': {
+          truncated: true,
+          raw_url: 'https://gist.githubusercontent.com/x/raw/1',
+        },
+      }),
+    };
+  });
+  await assert.rejects(
+    () => provider(rawBad.request).read({ key: 'objects/rawbad.bin' }),
+    (err: unknown) =>
+      isSyncTransportError(err)
+      && err.kind === 'protocol'
+      && err.code === 'base64-invalid',
+  );
+  const rawReq = rawBad.seen.find((r) => r.url.includes('/raw/'));
+  assert.ok(rawReq);
+  assert.equal(rawReq.headers?.authorization, undefined);
+});
