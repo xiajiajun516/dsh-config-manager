@@ -56,7 +56,13 @@ import {
   runGitBytes,
   writeWorkIdentity,
 } from './git-remote-view.ts';
-import type { GitWorkdirNotice, ParsedTree, ParsedTreeEntry, WorkIdentity } from './git-remote-view.ts';
+import type {
+  GitWorkdirNotice,
+  ParsedTree,
+  ParsedTreeEntry,
+  RemoteCommitTreeView,
+  WorkIdentity,
+} from './git-remote-view.ts';
 
 /**
  * git 网络子命令的低速上限参数。
@@ -131,6 +137,11 @@ export interface BatchWritableProvider {
   beginBatch(): Promise<void>;
   flushBatch(message?: string): Promise<void>;
   abortBatch(): Promise<void>;
+}
+
+/** 可选 provider 钩子：开启固定 pin 的逻辑树视图（duck-typed；无钩子 provider 不暴露该能力）。 */
+export interface RemoteCommitTreeViewProvider {
+  openRemoteCommitTreeView(pin?: ProviderReadPin): Promise<RemoteCommitTreeView>;
 }
 
 /** git provider。 */
@@ -1243,6 +1254,44 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         }, { readOnly: true, op: 'v2-post-write-verify' });
       },
     };
+  }
+
+  /**
+   * 固定 pin 逻辑树视图（B-12(a)，可选 duck-typed 钩子；不改冻结 SyncProvider 签名）。
+   *
+   * - 在 pin 指向的 committed-tree 上递归列出 objectsRoot 下的对象键，并按 key/ref 读取；
+   * - pin 可显式传入，缺省取 `connect()` / `openRemotePin()` 建立的固定 pin；视图创建后 pin 冻结，
+   *   远端/工作区后续变化或 defaultPin 推进都不改变已有视图；
+   * - 只读 committed-tree plumbing（`ls-tree` / `cat-file`），不读工作树/HEAD，不移动 defaultPin、
+   *   不写 lastPostWritePin/batchPin、不启动写或推送；
+   * - 缺 pin / pin 提交对象不在本地对象库 → `remote-pin-unavailable`；对象根缺失 →
+   *   `object-list-missing`；对象根/前缀损坏 → `object-list-corrupt`；绝不伪造空树。
+   */
+  async openRemoteCommitTreeView(pin?: ProviderReadPin): Promise<RemoteCommitTreeView> {
+    this.throwIfAborted();
+    return await this.withWorkdir(async () => {
+      this.throwIfAborted();
+      const resolved = this.resolvePin(pin);
+      // 校验 pin 指向的提交对象在本地对象库可用（显式传入但未 fetch 的 pin 必须显式 unavailable）。
+      const probe = await this.git(['cat-file', '-e', `${resolved.oid}^{commit}`]);
+      if (probe.code !== 0) {
+        throw new SyncTransportError(
+          `provider ${this.id}  pinned commit is unavailable in the workdir: ${resolved.oid}`,
+          { kind: 'notfound', retryable: false, code: 'remote-pin-unavailable' },
+        );
+      }
+      const viewPin = { kind: 'git-commit' as const, oid: resolved.oid };
+      return {
+        kind: 'pinned' as const,
+        pin: viewPin,
+        listDetailed: async (prefix = '') => await this.listDetailed(prefix, viewPin),
+        list: async (prefix = '') => await this.list(prefix, viewPin),
+        read: async (ref: RemoteObjectRef | string): Promise<Uint8Array> => {
+          const target: RemoteObjectRef = typeof ref === 'string' ? { key: ref } : ref;
+          return await this.read(target, viewPin);
+        },
+      };
+    }, { readOnly: true, op: 'v2-remote-commit-tree-view-open' });
   }
 
   /** 记录单写/单删成功后的验证 pin（本次生成的提交；不改变 defaultPin）。 */

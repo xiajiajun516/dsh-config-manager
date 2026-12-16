@@ -13,6 +13,8 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { RemoteObjectRef } from '../contracts.ts';
+import type { ObjectListOutcome } from './listing.ts';
 
 /** 工作副本身份文件名（与 `work` 同在 `<syncDir>/v2/` 下）。 */
 export const WORK_IDENTITY_FILE = 'work-identity.json';
@@ -45,6 +47,24 @@ export interface GitBytesResult {
   readonly code: number;
   readonly stdout: Buffer;
   readonly stderr: string;
+}
+
+/**
+ * 固定 pin 的远端提交树逻辑视图（B-12(a)；可选 duck-typed 钩子，不改冻结 SyncProvider 签名）。
+ *
+ * 视图在创建时冻结一个 git-commit pin：之后远端推进、工作区变脏或 provider.defaultPin 变化
+ * 都不影响该视图。它只读 pin 指向的 committed tree，不读工作树/HEAD，不移动任何 provider pin。
+ */
+export interface RemoteCommitTreeView {
+  readonly kind: 'pinned';
+  /** 视图固定到的 commit pin。 */
+  readonly pin: { readonly kind: 'git-commit'; readonly oid: string };
+  /** 三态列表（objectsRoot 下逻辑对象，递归；missing/corrupt 不折成 ok([])）。 */
+  listDetailed(prefix?: string): Promise<ObjectListOutcome>;
+  /** 冻结契约形状的列表：ok → 对象数组；missing/corrupt → 抛结构化错误。 */
+  list(prefix?: string): Promise<RemoteObjectRef[]>;
+  /** 按 key 或 ref 读取逻辑明文域字节（底层栈负责解密/去分块）。 */
+  read(ref: RemoteObjectRef | string): Promise<Uint8Array>;
 }
 
 /**
