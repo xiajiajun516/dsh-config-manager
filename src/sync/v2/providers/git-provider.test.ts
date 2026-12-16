@@ -7,9 +7,12 @@
  * 钉三件事：
  *   1. 能力如实：git 的 CAS 在分支 ref 级，不是对象级 ⇒ 不声明 conditional-write；
  *   2. R-03 三态 list：对象根不存在 = missing、子目录不存在 = ok([])、根是个文件 = corrupt；
- *   3. 版本是真的：`getVersion` 返回该路径最后一次提交的 40 位 sha，且与 `write` 返回来的一致。
+ *   3. 版本是真的：`getVersion` 返回固定 pin tree 中该路径的 blob oid（40 位 sha），
+ *      与 `write` 返回的版本一致（写不移动 defaultPin，需重新 openRemotePin）。
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +40,14 @@ function provider(workdir: string): GitProvider {
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
 
+function headOid(cwd: string): string {
+  try {
+    return execFileSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+}
+
 test('能力如实：声明 5 项、不声明 conditional-write，条件删除被拒', async () => {
   const workdir = await makeRepo();
   try {
@@ -57,6 +68,7 @@ test('R-03 三态 list：对象根不存在 = missing；前缀子目录不存在
   const workdir = await makeRepo();
   try {
     const p = provider(workdir);
+    await p.connect();
     const outcome = await p.listDetailed('');
     assert.equal(outcome.kind, 'missing');
     await assert.rejects(p.list(''), (err: unknown) => {
@@ -66,6 +78,7 @@ test('R-03 三态 list：对象根不存在 = missing；前缀子目录不存在
     });
 
     await p.write('objects/a.json', enc('{"a":1}'));
+    await p.openRemotePin();
     const empty = await p.listDetailed('nonexistent-prefix/');
     assert.equal(empty.kind, 'ok', '根在、子目录不在 = 确知为空，不是 missing');
     if (empty.kind === 'ok') assert.deepEqual(empty.objects, []);
@@ -77,8 +90,12 @@ test('R-03 三态 list：对象根不存在 = missing；前缀子目录不存在
 test('R-03 三态 list：对象根是个文件 = corrupt，绝不报成空', async () => {
   const workdir = await makeRepo();
   try {
+    // pin 的 committed tree 里 `objects` 是 blob（不是未提交工作树文件）。
     await writeFile(join(workdir, 'objects'), 'not a directory');
+    await defaultGitExec('git', ['add', '--', 'objects'], { cwd: workdir });
+    await defaultGitExec('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'bad-root'], { cwd: workdir });
     const p = provider(workdir);
+    await p.connect();
     const outcome = await p.listDetailed('');
     assert.equal(outcome.kind, 'corrupt');
     if (outcome.kind === 'corrupt') assert.equal(outcome.reason, 'objects-root-not-directory');
@@ -96,12 +113,14 @@ test('写入 → 提交 → 版本：返回 40 位 sha，getVersion 一致，rea
   const workdir = await makeRepo();
   try {
     const p = provider(workdir);
+    await p.connect();
     const body = enc('{"manifest":true}');
     const ref = await p.write('objects/manifest.json', body);
     assert.equal(ref.key, 'objects/manifest.json');
     assert.equal(ref.size, body.byteLength);
-    assert.match(ref.version ?? '', /^[0-9a-f]{40}$/u, '版本必须是真实提交 sha');
+    assert.match(ref.version ?? '', /^[0-9a-f]{40}$/u, '版本必须是真实对象 sha');
 
+    await p.openRemotePin();
     assert.equal(await p.getVersion('objects/manifest.json'), ref.version);
     assert.deepEqual(await p.read(ref), body);
 
@@ -123,12 +142,21 @@ test('删除幂等：不存在的 key 直接返回；存在则提交删除后不
   const workdir = await makeRepo();
   try {
     const p = provider(workdir);
+    await p.connect();
     await p.remove('objects/never-existed.json');
     await p.write('objects/a.json', enc('x'));
+    await p.openRemotePin();
+    assert.deepEqual((await p.listDetailed('')).kind, 'ok');
     await p.remove('objects/a.json');
+    await p.openRemotePin();
     const listed = await p.listDetailed('');
-    assert.equal(listed.kind, 'ok');
-    if (listed.kind === 'ok') assert.deepEqual(listed.objects, []);
+    // 空目录不进 git tree：删掉最后一个对象后 pin 树里的对象根不存在 → missing（不再是 ok([])）
+    assert.equal(listed.kind, 'missing');
+    await assert.rejects(p.list(''), (err: unknown) => {
+      assert.ok(isSyncTransportError(err));
+      assert.equal(err.code, 'object-list-missing');
+      return true;
+    });
     assert.equal(await p.getVersion('objects/a.json'), undefined);
   } finally {
     await rm(workdir, { recursive: true, force: true });
@@ -253,28 +281,42 @@ test('Phase 1.1：isolatedBranch 创建孤立分支 dsh-sync-v2，不污染原 v
 
 test('BUG-26：git push 失败时回滚未推送的本地提交，防止工作副本残留脏对象', async () => {
   const { execFileSync } = await import('node:child_process');
-  const workdir = await mkdtemp(join(tmpdir(), 'dcm-git-push-fail-'));
+  const root = await mkdtemp(join(tmpdir(), 'dcm-git-push-fail-'));
+  const bare = join(root, 'remote.git');
+  const workdir = join(root, 'work');
   try {
+    execFileSync('git', ['init', '--bare', '-q', bare], { stdio: 'ignore' });
+    await (await import('node:fs/promises')).mkdir(workdir, { recursive: true });
     execFileSync('git', ['init', '-b', 'main'], { cwd: workdir, stdio: 'ignore' });
     execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: workdir, stdio: 'ignore' });
     execFileSync('git', ['config', 'user.name', 'Test'], { cwd: workdir, stdio: 'ignore' });
-    // 先有一个初始提交 + 指向不存在的远端（push 必失败）
     execFileSync('git', ['commit', '--allow-empty', '-m', 'init'], { cwd: workdir, stdio: 'ignore' });
-    execFileSync('git', ['remote', 'add', 'origin', join(workdir, 'nonexistent-bare.git')], { cwd: workdir, stdio: 'ignore' });
-    const headBefore = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    execFileSync('git', ['remote', 'add', 'origin', bare], { cwd: workdir, stdio: 'ignore' });
+    execFileSync('git', ['push', '-q', '-u', 'origin', 'main'], { cwd: workdir, stdio: 'ignore' });
 
     const p = new GitProvider({ workdir, remote: 'origin', branch: 'main', id: 'git:push-fail' });
+    await p.connect();
+    const headBefore = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    // connect 成功后再破坏远端：push 必然失败（错误不得被当成成功）
+    await rm(bare, { recursive: true, force: true });
+
     await assert.rejects(() => p.write('settings/a.json', new TextEncoder().encode('{"a":1}')));
 
     const headAfter = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
     assert.equal(headAfter, headBefore, 'push 失败后 HEAD 必须回滚到 push 前');
-    await assert.rejects(
-      () => p.read({ key: 'settings/a.json' }),
-      'push 失败的对象绝不能留在工作副本被误读成远端已存在',
+    assert.equal(
+      execFileSync('git', ['status', '--porcelain'], { cwd: workdir, encoding: 'utf8' }).trim(),
+      '',
+      'push 失败后工作副本必须干净',
     );
+    await assert.rejects(() => p.read({ key: 'settings/a.json' }), (err: unknown) => {
+      assert.ok(isSyncTransportError(err));
+      assert.equal(err.kind, 'notfound');
+      return true;
+    });
   } finally {
     resetWorkdirLockChainsForTest();
-    await rm(workdir, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 });
 
@@ -336,6 +378,7 @@ test('HTTP(S) 远端网络命令经 GIT_CONFIG_COUNT 注入认证头，token 不
   const calls: Array<{ args: string[]; env: Record<string, string> | undefined }> = [];
   const secretToken = 'ghp_super_secret_token_987654321';
   try {
+    const remoteOid = 'a'.repeat(40);
     const p = new GitProvider({
       workdir,
       repoUrl: 'https://github.com/acme/private-sync.git',
@@ -347,11 +390,11 @@ test('HTTP(S) 远端网络命令经 GIT_CONFIG_COUNT 注入认证头，token 不
         if (args.includes('rev-parse') && args.includes('--is-inside-work-tree')) {
           return { stdout: 'true\n', stderr: '', code: 0 };
         }
-        if (args.includes('rev-parse') && args.includes('--abbrev-ref')) {
-          return { stdout: `${GIT_V2_DEFAULT_BRANCH}\n`, stderr: '', code: 0 };
-        }
         if (args.includes('get-url')) {
           return { stdout: 'https://github.com/acme/private-sync.git\n', stderr: '', code: 0 };
+        }
+        if (args.includes('ls-remote')) {
+          return { stdout: `${remoteOid}\trefs/heads/${GIT_V2_DEFAULT_BRANCH}\n`, stderr: '', code: 0 };
         }
         if (args.includes('fetch')) {
           return { stdout: '', stderr: `fatal: Authentication failed for https://oauth2:${secretToken}@github.com/acme/private-sync.git`, code: 128 };
@@ -359,7 +402,13 @@ test('HTTP(S) 远端网络命令经 GIT_CONFIG_COUNT 注入认证头，token 不
         return { stdout: '', stderr: '', code: 0 };
       },
     });
-    await p.connect();
+    const error = await p.connect().then(() => null, (e: unknown) => e);
+    assert.ok(error !== null, 'fetch 认证失败必须抛出，不得被 tryGit 吞掉');
+    assert.ok(isSyncTransportError(error));
+    assert.equal(error.kind, 'auth');
+    assert.equal(error.retryable, false);
+    assert.equal(error.message.includes(secretToken), false, '错误文案不得包含 token');
+    assert.equal(error.message.includes(encodeURIComponent(secretToken)), false);
 
     const fetchCall = calls.find((c) => c.args.includes('fetch'));
     assert.ok(fetchCall !== undefined, 'connect 必须触发一次 fetch');
@@ -379,9 +428,11 @@ test('批处理写入：多对象 write/remove 合并为单次 commit + 单次 p
   const { execFileSync } = await import('node:child_process');
   const root = await mkdtemp(join(tmpdir(), 'dcm-git-v2-batch-'));
   const bare = join(root, 'remote.git');
+  const bareBroken = join(root, 'broken.git');
   const workdir = join(root, 'v2', 'work');
   try {
     execFileSync('git', ['init', '--bare', bare], { stdio: 'ignore' });
+    execFileSync('git', ['init', '--bare', bareBroken], { stdio: 'ignore' });
     const p = new GitProvider({
       workdir,
       repoUrl: bare,
@@ -397,12 +448,12 @@ test('批处理写入：多对象 write/remove 合并为单次 commit + 单次 p
     await p.write('manifest.json', enc('{"v":1}'));
     await p.flushBatch('initial batch');
 
-    const commitCount = execFileSync(
+    const objectCommits = execFileSync(
       'git',
-      ['rev-list', '--count', GIT_V2_DEFAULT_BRANCH],
+      ['log', '--format=%H', GIT_V2_DEFAULT_BRANCH, '--', 'objects'],
       { cwd: bare, encoding: 'utf8' },
-    ).trim();
-    assert.equal(commitCount, '1', '3 个对象必须合并为 1 次 commit 推送到远端');
+    ).trim().split('\n').filter(Boolean);
+    assert.equal(objectCommits.length, 1, '3 个对象必须合并为 1 次 commit 推送到远端');
 
     const remoteFiles = execFileSync(
       'git',
@@ -411,23 +462,29 @@ test('批处理写入：多对象 write/remove 合并为单次 commit + 单次 p
     ).trim().split('\n').filter(Boolean).sort();
     assert.deepEqual(remoteFiles, ['objects/manifest.json', 'objects/skills/a.md', 'objects/skills/b.md']);
 
-    // 批处理推送失败（远端指向不存在仓库）→ 必须回滚到批前 HEAD 且清理未追踪对象
-    const headBefore = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    // 批处理推送失败（connect 后远端不可达）→ 必须回滚到批前 HEAD 且清理未追踪对象
     const broken = new GitProvider({
       workdir,
-      repoUrl: join(root, 'nonexistent.git'),
+      repoUrl: bareBroken,
       branch: GIT_V2_DEFAULT_BRANCH,
       isolatedBranch: true,
       id: 'git:batch-fail',
     });
     await broken.connect();
+    const headBefore = headOid(workdir);
+    await rm(bareBroken, { recursive: true, force: true });
     await broken.beginBatch();
     await broken.write('skills/c.md', enc('gamma'));
     await assert.rejects(() => broken.flushBatch('broken batch'));
 
-    const headAfter = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    const headAfter = headOid(workdir);
     assert.equal(headAfter, headBefore, '批推送失败后 HEAD 必须回到批前提交');
-    await assert.rejects(() => broken.read({ key: 'skills/c.md' }), '批推送失败的新增对象绝不能留在工作副本');
+    await assert.rejects(() => broken.read({ key: 'skills/c.md' }), (err: unknown) => {
+      assert.ok(isSyncTransportError(err));
+      assert.equal(err.kind, 'notfound');
+      return true;
+    });
+    assert.equal(existsSync(join(workdir, 'objects', 'skills', 'c.md')), false, '批回滚后新增对象文件必须被清理');
   } finally {
     resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
