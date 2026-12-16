@@ -41,6 +41,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **非默认档案同步凭据读取修正**：在 `desktop` 等非默认档案下，同步 v2 的差异、推送、拉取与自动同步现在会读取该档案自己的凭据，不再报缺少凭据或误用默认档案的凭据。（[#207](https://github.com/xiajiajun516/dsh-config-manager/issues/207)）
   **Use each profile's own sync credentials**: In non-default profiles such as `desktop`, Sync v2 diff, push, pull and auto-sync now use that profile's own credentials instead of reporting missing credentials or using the default profile's credentials.
+- **非默认档案升级后继承历史同步配置与凭据**：桌面端等非默认档案首次启动时会正确带入原本共用历史根的同步设置与已保存凭据，且不覆盖该档案已有的配置或用户自己填过的凭据。
+  **Legacy sync settings and saved credentials now carry over to non-default profiles**: desktop and other non-default profiles inherit the historical sync configuration and saved credentials on first launch, without overwriting profile-specific settings or credentials the user already entered.
 
 ## [0.16.0] - 2026-12-15
 
