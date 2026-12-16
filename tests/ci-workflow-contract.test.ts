@@ -9,7 +9,7 @@
  * 本文件把「只此一份」钉死：
  *  1. 两个 workflow 都必须经这个共享 action 校验，且都在 checkout 之后（本地 action 需要工作区）；
  *  2. 阶梯命令**不得**回流到任一 workflow 的 run 步骤（回流 = #17 复发，失败消息点名命令与位置）；
- *  3. action 必须是 composite，12 条 run 与下面的 `LADDER` **逐字相等**，每步都有 `shell: bash`，
+ *  3. action 必须是 composite，19 条 run 与下面的 `LADDER` **逐字相等**，每步都有 `shell: bash`，
  *     且不夹带 if / env / working-directory（带上就说明调用方语义混进了共享层）；
  *  4. publish.yml 仍保留它的 4 件发版专属事，且顺序仍是「Update npm → 阶梯 → Tag guard →
  *     Release notes guard → Publish」（Update npm 要早于 install，三个 guard 要早于 publish）；
@@ -61,12 +61,19 @@ const LADDER: ReadonlyArray<{ step: string; run: string }> = [
   { step: 'Typecheck (tests)', run: 'npm run typecheck:tests' },
   { step: 'Test', run: 'npm test' },
   { step: 'Architecture guard', run: 'npm run check:architecture' },
+  { step: 'Repo shape guard', run: 'npm run check:shape' },
   { step: 'Build', run: 'npm run build' },
   { step: 'Bundle self-contained guard', run: 'node --test src/client/bundle-selfcontained.test.ts' },
   { step: 'AGENTS.md budget guard', run: 'node scripts/check-agents-budget.mjs' },
   { step: 'Doc style guard', run: 'npm run docs:lint' },
   { step: 'Doc path guard', run: 'node scripts/check-doc-paths.mjs' },
+  { step: 'Plan kit guard', run: 'node scripts/check-plans.mjs' },
+  { step: 'Project skill guard', run: 'node scripts/check-skills.mjs' },
   { step: 'Doc version guard', run: 'node scripts/check-doc-versions.mjs' },
+  { step: 'Prose duplication guard', run: 'npm run check:prose' },
+  { step: 'Agent context inventory guard', run: 'node scripts/audit-agent-context.mjs --check' },
+  { step: 'CSS guard', run: 'npm run check:css' },
+  { step: 'Layout guard', run: 'npm run check:layout' },
   { step: 'Package tarball', run: 'mkdir -p dist && npm pack --pack-destination ./dist' },
 ];
 
@@ -79,12 +86,19 @@ const LADDER_TOKENS: readonly string[] = [
   'npm run typecheck',
   'npm test',
   'check:architecture',
+  'check:shape',
   'npm run build',
   'bundle-selfcontained.test.ts',
   'check-agents-budget',
   'docs:lint',
   'check-doc-paths',
+  'check-plans',
+  'check-skills',
   'check-doc-versions',
+  'check:prose',
+  'audit-agent-context',
+  'check:css',
+  'check:layout',
   'npm pack',
 ];
 
@@ -148,7 +162,7 @@ test('C-2 阶梯命令不得回流到任一 workflow（#17 复发探测）', () 
   );
 });
 
-test('C-3 共享 action 是 composite，12 条命令逐字相等且每步 shell: bash', () => {
+test('C-3 共享 action 是 composite，19 条命令逐字相等且每步 shell: bash', () => {
   const meta = loadYaml<ActionMeta>(ACTION_FILE);
   const steps = meta.runs?.steps ?? [];
   assert.equal(meta.runs?.using, 'composite', 'action.yml 的 runs.using 必须是 composite');
