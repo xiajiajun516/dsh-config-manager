@@ -123,11 +123,17 @@ export function evaluateTeamPlan(files, { teamText = '', taskText = '' } = {}) {
   const parsed = parseTeamMembers(teamText)
   errors.push(...parsed.errors)
   const names = new Set(parsed.members.map((m) => m.name))
-  const taskLines = String(taskText)
-    .split('\n')
-    .filter((line) => /^\s*[-*]\s+\[[^\]]\]/.test(line))
-  for (const line of taskLines) {
-    const content = line.replace(/^\s*[-*]\s+\[[^\]]\]\s*/, '').trim()
+  const lines = String(taskText).replace(/\r\n/g, '\n').split('\n')
+  for (let i = 0; i < lines.length; i += 1) {
+    const taskMatch = /^(\s*)[-*]\s+\[([^\]])\]\s*(.*)$/.exec(lines[i])
+    if (!taskMatch) continue
+    const content = taskMatch[3].trim()
+    const block = []
+    for (let j = i + 1; j < lines.length; j += 1) {
+      if (lines[j].trim() === '') break
+      if (/^\s/.test(lines[j])) block.push(lines[j])
+      else break
+    }
     const mentioned = [
       ...content.matchAll(/@([^\s，,：:；;（()）【】\[\]`]+)/g),
     ].map((m) => m[1])
@@ -141,6 +147,14 @@ export function evaluateTeamPlan(files, { teamText = '', taskText = '' } = {}) {
     }
     if (!/进度[：:]\s*\S/.test(content)) {
       errors.push(`task.md 团队任务缺可追踪进度（写 进度：…）：${content.slice(0, 60)}`)
+    }
+    const ifaceLine = block.find((line) => /^\s*[-*]?\s*接口[：:]/.test(line))
+    if (!ifaceLine) {
+      errors.push(
+        `task.md 团队任务缺接口声明（缩进写 接口：Consumes …；Produces …）：${content.slice(0, 60)}`,
+      )
+    } else if (!/Consumes/i.test(ifaceLine) || !/Produces/i.test(ifaceLine)) {
+      errors.push(`task.md 团队任务接口须同时写 Consumes 与 Produces：${ifaceLine.trim().slice(0, 80)}`)
     }
   }
   return errors

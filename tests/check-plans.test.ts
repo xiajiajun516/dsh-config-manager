@@ -36,7 +36,10 @@ const DONE_WALKTHROUGH = '> 状态：done\n'
 const TEAM_OK =
   '# 团队分工\n\n| 员工 | worktree | 工作范围 |\n|---|---|---|\n| 甲 | `.worktrees/a`（分支 `feat/a`） | `src/client/` |\n| 乙 | `.worktrees/b` | `tests/` |\n'
 const TEAM_TASKS_OK =
-  '- [ ] T1 @甲：实现 X｜进度：未开始\n- [/] T2 @乙：补测试｜进度：已写 2 条，待跑\n'
+  '- [ ] T1 @甲：实现 X｜进度：未开始\n' +
+  '  - 接口：Consumes 无；Produces `buildTeamReport()`\n' +
+  '- [/] T2 @乙：补测试｜进度：已写 2 条，待跑\n' +
+  '  - 接口：Consumes `buildTeamReport()`；Produces 无\n'
 
 function withFixture<T>(files: Record<string, string>, fn: (root: string) => T): T {
   const root = mkdtempSync(join(tmpdir(), 'dcm-check-plans-'))
@@ -147,6 +150,33 @@ test('团队计划 task.md：缺负责人、缺进度、@ 未在 team.md 登记�
   assert.ok(run('- [ ] T1 @甲：做 A\n').some((e) => e.includes('缺可追踪进度')))
   assert.ok(run('- [ ] T1 @甲：做 A｜进度：\n').some((e) => e.includes('缺可追踪进度')))
   assert.ok(run('- [ ] T1 @丙：做 A｜进度：未开始\n').some((e) => e.includes('不在 team.md')))
+})
+
+test('团队计划 task.md：缺接口或接口缺 Consumes / Produces 都报错', () => {
+  const files = ['implementation_plan.md', 'task.md', 'team.md']
+  const run = (taskText: string) =>
+    mod.evaluatePlanDir('2026-12-15-team-work', files, {
+      taskText,
+      planText: SURFACE,
+      teamText: TEAM_OK,
+    })
+  assert.ok(
+    run('- [ ] T1 @甲：做 A｜进度：未开始\n').some((e) => e.includes('缺接口声明')),
+  )
+  assert.ok(
+    run('- [ ] T1 @甲：做 A｜进度：未开始\n  - 接口：Consumes 上游\n').some((e) =>
+      e.includes('Consumes 与 Produces'),
+    ),
+  )
+  assert.ok(
+    run('- [ ] T1 @甲：做 A｜进度：未开始\n  - 接口：Produces 下游\n').some((e) =>
+      e.includes('Consumes 与 Produces'),
+    ),
+  )
+  assert.deepEqual(
+    run('- [ ] T1 @甲：做 A｜进度：未开始\n  - 接口：Consumes 无；Produces 无\n'),
+    [],
+  )
 })
 
 test('新计划 task 全部勾完但缺 walkthrough.md：报错', () => {
