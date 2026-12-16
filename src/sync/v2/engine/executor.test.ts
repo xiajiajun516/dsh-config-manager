@@ -569,6 +569,53 @@ test('i) 同分区 1 干净 + 1 冲突：已落地对象的记录不得随失败
   assert.equal(clean.localHash, hashBytes(enc('A1')))
 })
 
+test('i2) pull 对象级冲突不阻断同分区其余对象：每个冲突逐条登记，其余对象照常落地', async () => {
+  const remoteStore = new Map<string, Uint8Array>([
+    ['skills/a.md', enc('A2')],
+    ['skills/b.md', enc('B2')],
+    ['skills/c.md', enc('C2')],
+  ])
+  const provider = stubProvider({ store: remoteStore })
+  const local = writableLocalOf({ 'skills/a.md': 'A1', 'skills/b.md': 'B0', 'skills/c.md': 'C1' })
+  const baseline = manifestFor({ 'skills/a.md': 'A0', 'skills/b.md': 'B0', 'skills/c.md': 'C0' })
+  const conflicts: Array<{ path: string; reason: string }> = []
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+    onConflict: async (record) => {
+      conflicts.push({ path: record.path, reason: record.reason })
+    },
+    concurrency: 2,
+  })
+  const group = createSyncGroup({ groupId: 'group-a', mode: 'independent', providers: [provider], executor })
+  const result = await group.run({
+    trigger: 'manual',
+    direction: 'pull',
+    baseline,
+    remote: {
+      status: 'ok',
+      manifest: manifestFor({ 'skills/a.md': 'A2', 'skills/b.md': 'B2', 'skills/c.md': 'C2' }),
+    },
+    plan: [{ sectionId: 'skills', providerId: 'provider-a' }],
+  })
+
+  assert.equal(result.verdict, 'CONFLICT')
+  assert.deepEqual(
+    conflicts.map((entry) => entry.path).sort(),
+    ['skills/a.md', 'skills/c.md'],
+    '同分区每个对象级冲突都要逐条登记，不能只登记第一个',
+  )
+  assert.equal(new TextDecoder().decode(local.store.get('skills/b.md')), 'B2', '无冲突对象照常从远端合并')
+  assert.equal(new TextDecoder().decode(local.store.get('skills/a.md')), 'A1', '冲突对象不得被覆盖')
+  assert.equal(new TextDecoder().decode(local.store.get('skills/c.md')), 'C1', '冲突对象不得被覆盖')
+  assert.deepEqual(result.landed, [], '有未裁决冲突的分区整体不算已落地')
+  const landed = result.landedObjects.find((record) => record.path === 'skills/b.md')
+  assert.equal(landed?.action, 'pulled')
+  assert.equal(result.outcomes[0]?.failure?.class, 'conflict')
+  assert.equal(result.outcomes[0]?.failure?.kind, 'conflict')
+})
+
 test('j) 方向不允许而跳过的本机对象也要留 skipped 记录（C6-B）', async () => {
   const remoteStore = new Map<string, Uint8Array>([['skills/r.md', enc('remote')]])
   const provider = stubProvider({ store: remoteStore })

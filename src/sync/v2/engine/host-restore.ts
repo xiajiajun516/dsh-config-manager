@@ -145,12 +145,26 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
   } as unknown as HostContext
 
   async function resolveBytes(path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> {
-    const local = await readers.readObjectBytes(path, hash)
-    if (local !== null) return local
+    // 本机快照读不出（损坏 / 旧代际 / 加密锁定）不得阻断「改用远端已有那份已校验字节」：
+    // 本地读入器在「有任何一份不可读快照且没找到匹配」时会抛 object-bytes-undetermined；
+    // 先记下该失败，继续按 ledger → 远端 provider → 远端历史 的既有顺序找；全都没有时才如实抛。
+    let localError: unknown = null
+    try {
+      const local = await readers.readObjectBytes(path, hash)
+      if (local !== null) return local
+    } catch (error) {
+      localError = error
+    }
     const fromLedger = await ledger.readBlob(hash)
     if (fromLedger !== null) return fromLedger
+    let remoteError: unknown = null
     if (remoteRead !== null) {
-      const fromRemote = await remoteRead(path, hash)
+      let fromRemote: Uint8Array | null = null
+      try {
+        fromRemote = await remoteRead(path, hash)
+      } catch (error) {
+        remoteError = error
+      }
       if (fromRemote !== null) {
         if (sha256Hex(fromRemote) !== hash.slice('sha256:'.length)) {
           throw new SyncV2SourceError('object-bytes-unusable', `${path}@${hash}: remote bytes checksum mismatch`)
@@ -173,6 +187,8 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
         return fromHistory
       }
     }
+    if (localError !== null) throw localError
+    if (remoteError !== null) throw remoteError
     return null
   }
 

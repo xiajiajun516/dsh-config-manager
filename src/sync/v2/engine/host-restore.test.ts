@@ -241,6 +241,90 @@ test('A9 远端 provider.read 第二字节源：本机无快照时从远端拉�
   assert.equal((await readFile(join(home, REL))).toString('utf8'), DESIRED.toString('utf8'));
 });
 
+test('A9 损坏的本机快照不阻断远端字节：远端已有可用版本时照常恢复', async () => {
+  const home = await makeTempDirForTest('dcm-restore-corrupt-home-');
+  const syncDir = await makeTempDirForTest('dcm-restore-corrupt-sync-');
+  await seedHome(home, OLD);
+  const broken = join(syncDir, 'snapshots', 'broken');
+  await mkdir(broken, { recursive: true });
+  await writeFile(
+    join(broken, 'manifest.json'),
+    JSON.stringify({
+      id: 'broken',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      manifest: {},
+      sectionHashes: 'not-an-object',
+    }),
+    'utf8',
+  );
+
+  const restore = makeHostRestoreVersion({
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    syncDir,
+    readRemoteObjectBytes: async (path, hash) => (path === REL && hash === DESIRED_HASH ? DESIRED : null),
+  });
+  const result = await restore.restoreVersion(REL, DESIRED_HASH);
+  assert.equal(result.action, 'restored');
+  assert.equal((await readFile(join(home, REL))).toString('utf8'), DESIRED.toString('utf8'));
+});
+
+test('A9 JSON 分区恢复不被损坏快照阻断：远端字节可用时照常结构化写回', async () => {
+  const home = await makeTempDirForTest('dcm-restore-corrupt-json-home-');
+  const syncDir = await makeTempDirForTest('dcm-restore-corrupt-json-sync-');
+  const broken = join(syncDir, 'snapshots', 'broken');
+  await mkdir(broken, { recursive: true });
+  await writeFile(
+    join(broken, 'manifest.json'),
+    JSON.stringify({
+      id: 'broken',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      manifest: {},
+      sectionHashes: 'not-an-object',
+    }),
+    'utf8',
+  );
+
+  const desiredObj = { theme: 'dark', fontSize: 14 };
+  const desiredBytes = canonicalJsonBytes(desiredObj);
+  const desiredHash = `sha256:${createHash('sha256').update(desiredBytes).digest('hex')}` as const;
+  let currentObj: Record<string, unknown> = { theme: 'light', fontSize: 12 };
+  const settingsAdapter = {
+    id: 'settings',
+    export: async () => ({ sectionId: 'settings', data: currentObj, count: 1 }),
+    validate: async () => ({ valid: true, issues: [] }),
+    analyzeImport: async (data: Record<string, unknown>) => [
+      { id: 'settings:root', sectionId: 'settings', kind: 'Update', description: 'update settings', payload: data },
+    ],
+    applyItem: async (item: { payload?: Record<string, unknown> }) => {
+      if (item.payload !== undefined) currentObj = { ...item.payload };
+      return { ok: true };
+    },
+  } as unknown as ConfigAdapter<unknown>;
+  const fakeHost = {
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    platform: 'win32',
+    log: { warn: () => undefined, info: () => undefined, error: () => undefined, debug: () => undefined },
+  } as unknown as HostContext;
+
+  const restore = makeHostRestoreVersion({
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    syncDir,
+    adapters: [settingsAdapter],
+    host: fakeHost,
+    readRemoteObjectBytes: async (path, hash) =>
+      (path === 'config/settings.json' && hash === desiredHash ? desiredBytes : null),
+  });
+  const result = await restore.restoreVersion('config/settings.json', desiredHash);
+  assert.equal(result.action, 'restored');
+  assert.deepEqual(currentObj, desiredObj);
+});
+
 test('A10 removeLocalObject：hash 匹配时留安全副本并删文件；hash 变更（moved-on）直接拒删', async () => {
   const home = await makeTempDirForTest('dcm-restore-del-home-');
   const syncDir = await makeTempDirForTest('dcm-restore-del-sync-');

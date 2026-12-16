@@ -37,6 +37,14 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **`dsh.dataDirs` 协议英文版**：插件数据目录声明协议重新提供英文规范，方便国际插件作者阅读和接入。
   **English `dsh.dataDirs` specification**: The plugin data-directory declaration protocol is again available as an English specification for international plugin authors to read and adopt.
 
+### 🐛 修复 · Fixed
+
+- **未裁决冲突的「采用远端」不再被本机旧快照阻断**：本机同步目录里有损坏或读不出的旧快照时，只要远端仍保有可用版本，点「采用远端」仍能恢复；冲突记录已不存在时也会给出明确原因并刷新列表，不再只显示笼统的「裁决失败」。
+  **"Use remote" is no longer blocked by unreadable old local snapshots**: when a local sync snapshot is damaged or unreadable but the remote still has a usable version, choosing "Use remote" restores it; if the conflict record no longer exists, the panel says so and refreshes instead of a generic failure.
+
+- **从远端合并遇到对象冲突不再中途停住**：同一分区里其余可合并的对象会继续应用，所有冲突都逐条列进「未裁决冲突」面板，操作提示也改为说明有冲突待处理，不再误报为条件写冲突。
+  **Merge-from-remote no longer stops at the first object conflict**: other mergeable objects in the same section are still applied, every conflict is listed in "Unresolved conflicts", and the message now says conflicts need resolving instead of reporting a conditional-write conflict.
+
 ## [0.16.0] - 2026-12-15
 
 > **同步更稳更快，共享 Agents 目录可按需同步**：新增默认关闭的共享 Agents 目录分区；同步推送连点、升级迁移与冲突裁决的误报和失败得到修复，同步概览与推送拉取更快，页面底色与 DS Bot 设置页适配更统一。

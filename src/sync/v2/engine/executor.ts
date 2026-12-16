@@ -28,7 +28,7 @@ import type { StoredConflictRecord } from '../state/conflict-store.ts';
 import type { SectionDigest } from './landed-baseline.ts';
 import type { SectionExecution, SectionExecutionContext, SectionExecutor } from '../coordinator/sync-group.ts';
 import type { LandedObjectRecord, SectionPlanItem } from '../coordinator/types.ts';
-import { providerConflict, unsupportedCapability } from '../providers/errors.ts';
+import { contentConflict, isContentConflict, providerConflict, unsupportedCapability } from '../providers/errors.ts';
 import type { ObjectListOutcome } from '../providers/listing.ts';
 import { SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts';
 import { removeGuarded, writeGuarded } from '../providers/write-guard.ts';
@@ -636,7 +636,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             remote: { hash: sides.remoteHash ?? null, modifiedAt: null },
           });
         }
-        throw providerConflict(provider.id, key, message);
+        throw contentConflict(provider.id, key, message);
       };
 
       const emittedNotices = new Set<string>();
@@ -673,6 +673,13 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       let failure: { readonly index: number; readonly error: unknown } | undefined;
       const recordFailure = (index: number, error: unknown): void => {
         if (failure === undefined || index < failure.index) failure = { index, error };
+      };
+      // 对象级内容冲突（已登记 conflict-store，待在面板裁决）不是整段停摆的故障：
+      // 同分区其余对象都能独立处理，继续跑完并把每个冲突都登记下来；整分区仍按冲突失败记账
+      // （未落地、基线不推进）。真正的写失败/网络错误仍按原口径立即停止领新对象。
+      let objectConflict: { readonly index: number; readonly error: unknown } | undefined;
+      const recordObjectConflict = (index: number, error: unknown): void => {
+        if (objectConflict === undefined || index < objectConflict.index) objectConflict = { index, error };
       };
       let cursor = 0;
       const runWorker = async (): Promise<void> => {
@@ -1050,6 +1057,12 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             done += 1;
             const code = error instanceof SyncTransportError ? (error.code ?? error.kind) : 'write-failed';
             report(`\u2717 ${path} \u2014 ${code}`);
+            // 对象级内容冲突不阻断同分区其余对象（冲突已由 recordConflictAndThrow 登记）；
+            // 整分区最终仍会按冲突失败返回，已落地记录照常保留（C5 / DD-03）。
+            if (isContentConflict(error)) {
+              recordObjectConflict(index, error);
+              continue;
+            }
             // C5（DD-03）：用返回值而不是 `throw` 表达失败，把**已处理完**对象的落地记录带出去。
             // 否则同分区后面一个冲突就让前面已改写本机的对象永远进不了基线（BUG-10 形态）。
             recordFailure(index, error);
@@ -1069,6 +1082,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         });
       }
       if (failure !== undefined) return { status: 'failed', error: failure.error, landedObjects: landed };
+      if (objectConflict !== undefined) return { status: 'failed', error: objectConflict.error, landedObjects: landed };
       return { status: 'succeeded', landedObjects: landed };
     },
   };
