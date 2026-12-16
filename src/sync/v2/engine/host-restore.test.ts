@@ -452,3 +452,79 @@ test('恢复写后复核：JSON 写回结果 hash 不符时回滚到旧值并报
   assert.deepEqual(currentObj, { theme: 'light' }, '校验失败必须回滚到写入前的旧值');
   assert.ok(applyCalls >= 2, '至少一次回滚 apply');
 });
+
+test('BUG-17/T2 双根（生产面 host.homeFs）：@$/storages/x 走 $DSH_HOME，裸 .a/data/x 走 osHome；错根不落盘', async () => {
+  const home = await makeTempDirForTest('dcm-dual-dsh-');
+  const osHome = await makeTempDirForTest('dcm-dual-oshome-');
+  const syncDir = await makeTempDirForTest('dcm-dual-sync-');
+  const dshBytes = Buffer.from('dsh bytes\n', 'utf8');
+  const osBytes = Buffer.from('os bytes\n', 'utf8');
+  const dshHash = `sha256:${createHash('sha256').update(dshBytes).digest('hex')}` as const;
+  const osHash = `sha256:${createHash('sha256').update(osBytes).digest('hex')}` as const;
+
+  const ledger = createSyncV2Ledger({ syncDir });
+  await ledger.putBlob(dshBytes);
+  await ledger.putBlob(osBytes);
+  for (const [txId, targetPath, hash] of [
+    ['tx-dsh', '@$/storages/x', dshHash],
+    ['tx-os', '.a/data/x', osHash],
+  ] as const) {
+    await ledger.appendRecord(txId, {
+      seq: 1,
+      txId,
+      at: '2026-12-16T00:00:00.000Z',
+      path: targetPath,
+      beforeHash: `sha256:${createHash('sha256').update('old').digest('hex')}` as const,
+      afterHash: hash,
+      source: 'remote',
+    });
+    await ledger.commitTx(txId);
+  }
+
+  const realFs = (root: string): HostRestoreFs => ({
+    readFile: async (rel) => new Uint8Array(await readFile(join(root, rel))),
+    writeFile: async (rel, data) => {
+      const abs = join(root, rel);
+      await mkdir(join(abs, '..'), { recursive: true });
+      await writeFile(abs, data);
+    },
+    remove: async (rel) => { await rm(join(root, rel), { force: true }); },
+    exists: async (rel) => await stat(join(root, rel)).then(() => true, () => false),
+  });
+  const homeRootFs = realFs(home);
+  const osRootFs = realFs(osHome);
+  const host = {
+    homeDir: home,
+    osHomeDir: osHome,
+    profile: 'web',
+    fs: homeRootFs,
+    homeFs: osRootFs,
+  } as unknown as HostContext;
+  const restore = makeHostRestoreVersion({
+    fs: homeRootFs,
+    homeDir: home,
+    osHomeDir: osHome,
+    profile: 'web',
+    syncDir,
+    host,
+  });
+
+  const dshResult = await restore.restoreVersion('@$/storages/x', dshHash);
+  assert.equal(dshResult.path, '@$/storages/x');
+  assert.equal(dshResult.action, 'restored');
+  assert.deepEqual([...(await readFile(join(home, 'storages', 'x')))], [...dshBytes]);
+  assert.equal(await stat(join(home, '@$', 'storages', 'x')).then(() => true, () => false), false);
+  assert.equal(await stat(join(osHome, 'storages', 'x')).then(() => true, () => false), false);
+
+  const osResult = await restore.restoreVersion('.a/data/x', osHash);
+  assert.equal(osResult.action, 'restored');
+  assert.deepEqual([...(await readFile(join(osHome, '.a', 'data', 'x')))], [...osBytes]);
+  assert.equal(await stat(join(osHome, '@$')).then(() => true, () => false), false);
+  assert.equal(await stat(join(home, '.a', 'data', 'x')).then(() => true, () => false), false);
+
+  await restore.removeLocalObject('.a/data/x', osHash);
+  assert.equal(await stat(join(osHome, '.a', 'data', 'x')).then(() => true, () => false), false);
+  assert.deepEqual([...(await readFile(join(home, 'storages', 'x')))], [...dshBytes]);
+  await restore.removeLocalObject('@$/storages/x', dshHash);
+  assert.equal(await stat(join(home, 'storages', 'x')).then(() => true, () => false), false);
+});

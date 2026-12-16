@@ -11,17 +11,30 @@
  */
 import type { SectionId } from '../../../schema/types.ts';
 import { SECTION_IDS, SECTION_JSON_PATHS } from '../../../schema/section-registry.ts';
+import { sectionFileRoot } from '../../../core/backup.ts';
 import type { ObjectPath } from '../contracts.ts';
 import type { InvalidPathReason } from '../repair-contracts.ts';
 import { resolveHomeBase } from '../migrate/home-base.ts';
 
 export type ObjectSectionId = SectionId;
 
+/**
+ * 对象路径物理根（对应 `core/backup.ts` 的 `sectionFileRoot` 口径）：
+ * - `dshHome` = `$DSH_HOME`（宿主的 `fs` 根）；
+ * - `osHome` = 系统 home（宿主的 `homeFs` 根）。
+ */
+export type ObjectPathRoot = 'dshHome' | 'osHome';
+
 export interface ObjectPathResolution {
   readonly ok: true;
+  /** 对外仍保留输入时的编码语义（例如 `@$/storages/x` 不被改写）。 */
   readonly path: ObjectPath;
   readonly sectionId: ObjectSectionId;
+  /** 解码后、相对该分区基准目录（`resolveHomeBase`）的路径。 */
   readonly relativePath: string;
+  readonly root: ObjectPathRoot;
+  /** 解码后、相对物理根（`$DSH_HOME` 或系统 home）的磁盘相对路径。 */
+  readonly diskRelativePath: string;
   readonly storage: 'file' | 'json-section';
 }
 
@@ -71,6 +84,14 @@ function utf8ByteLength(value: string): number {
   return Buffer.byteLength(value, 'utf8');
 }
 
+function rootOf(sectionId: SectionId): ObjectPathRoot {
+  return sectionFileRoot(sectionId) === 'osHome' ? 'osHome' : 'dshHome';
+}
+
+function joinDiskPath(base: string, relativePath: string): string {
+  return base === '' ? relativePath : `${base}/${relativePath}`;
+}
+
 function reject(reason: InvalidPathReason): ObjectPathRejection {
   return { ok: false, reason };
 }
@@ -96,6 +117,26 @@ export function resolveObjectPath(path: string): ObjectPathResolution | ObjectPa
   }
 
   const firstLower = (segments[0] ?? '').toLowerCase();
+
+  // `@$/rel` 是 `$DSH_HOME` 根引用（pluginData 的 dshHome 区域）；除 `@$/rel` 外的
+  // `@$` 形状一律是畸形编码，按无效路径拒绝，绝不回退成 osHome 路径。
+  if (path.startsWith('@$')) {
+    if (!path.startsWith('@$/')) return reject('not-canonical');
+    const rel = path.slice(3);
+    if (rel === '') return reject('not-canonical');
+    const relFirstLower = (rel.split('/')[0] ?? '').toLowerCase();
+    if (RESERVED_ROOT_SEGMENTS.has(relFirstLower)) return reject('reserved');
+    return {
+      ok: true,
+      path: path as ObjectPath,
+      sectionId: GENERIC_HOME_SECTION,
+      relativePath: rel,
+      root: 'dshHome',
+      diskRelativePath: rel,
+      storage: 'file',
+    };
+  }
+
   if (RESERVED_ROOT_SEGMENTS.has(firstLower)) return reject('reserved');
 
   const jsonSection = JSON_PATH_TO_SECTION.get(path);
@@ -105,6 +146,8 @@ export function resolveObjectPath(path: string): ObjectPathResolution | ObjectPa
       path: path as ObjectPath,
       sectionId: jsonSection,
       relativePath: path,
+      root: 'dshHome',
+      diskRelativePath: path,
       storage: 'json-section',
     };
   }
@@ -118,11 +161,14 @@ export function resolveObjectPath(path: string): ObjectPathResolution | ObjectPa
   for (const entry of FILE_ROOT_ENTRIES) {
     const prefix = `${entry.base}/`;
     if (path.startsWith(prefix)) {
+      const relativePath = path.slice(prefix.length);
       return {
         ok: true,
         path: path as ObjectPath,
         sectionId: entry.sectionId,
-        relativePath: path.slice(prefix.length),
+        relativePath,
+        root: rootOf(entry.sectionId),
+        diskRelativePath: joinDiskPath(entry.base, relativePath),
         storage: 'file',
       };
     }
@@ -137,6 +183,8 @@ export function resolveObjectPath(path: string): ObjectPathResolution | ObjectPa
       path: path as ObjectPath,
       sectionId: AGENT_INSTRUCTION_SECTION,
       relativePath: path,
+      root: rootOf(AGENT_INSTRUCTION_SECTION),
+      diskRelativePath: path,
       storage: 'file',
     };
   }
@@ -161,6 +209,8 @@ export function resolveObjectPath(path: string): ObjectPathResolution | ObjectPa
     path: path as ObjectPath,
     sectionId: GENERIC_HOME_SECTION,
     relativePath: path,
+    root: rootOf(GENERIC_HOME_SECTION),
+    diskRelativePath: path,
     storage: 'file',
   };
 }

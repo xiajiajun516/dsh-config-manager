@@ -13,6 +13,7 @@ import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
 import { createBaselineStore } from './baseline-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import {
+  createUnavailableRemoteCommitTreeSource,
   createSyncV2VersionCatalog,
   type PinnedRemoteCommitTreeSource,
 } from './version-catalog.ts'
@@ -79,6 +80,12 @@ function manifestOf(path: string, hash: ContentHash): ManifestV2 {
   } as ManifestV2
 }
 
+/** 四源齐全、固定 pin 源明确「树不存在」：用于验证三态里的 absent。 */
+const remoteMissing: PinnedRemoteCommitTreeSource = {
+  sourceId: 'remote-pin-missing',
+  readTree: async () => ({ kind: 'missing' }),
+}
+
 test('local-snapshot：合法快照 proven；无匹配 absent；损坏/加密快照 undetermined', async (t) => {
   const syncDir = await withSyncDir(t)
   const content = '# foo\n'
@@ -86,7 +93,7 @@ test('local-snapshot：合法快照 proven；无匹配 absent；损坏/加密快
   const hash = sha(content)
   await writeSnapshot(syncDir, 'sync-1', { 'foo/SKILL.md': content })
 
-  const catalog = createSyncV2VersionCatalog({ syncDir })
+  const catalog = createSyncV2VersionCatalog({ syncDir, remoteCommitTree: remoteMissing })
   const proven = await catalog.resolve(path, hash)
   assert.equal(proven.kind, 'proven')
   if (proven.kind === 'proven') {
@@ -155,7 +162,7 @@ test('committed-ledger：带 .done 的 path/hash 记录 proven；无 .done 不�
     source: 'remote',
   })
 
-  const catalog = createSyncV2VersionCatalog({ syncDir })
+  const catalog = createSyncV2VersionCatalog({ syncDir, remoteCommitTree: remoteMissing })
   const proven = await catalog.resolve(pathA, hashA)
   assert.equal(proven.kind, 'proven')
   if (proven.kind === 'proven') {
@@ -186,7 +193,7 @@ test('baseline-manifest：path/hash 命中 proven；无匹配 absent；损坏基
   const store = createBaselineStore({ syncDir })
   await store.write('group-a', manifestOf(path, hash))
 
-  const catalog = createSyncV2VersionCatalog({ syncDir })
+  const catalog = createSyncV2VersionCatalog({ syncDir, remoteCommitTree: remoteMissing })
   const proven = await catalog.resolve(path, hash)
   assert.equal(proven.kind, 'proven')
   if (proven.kind === 'proven') {
@@ -274,4 +281,40 @@ test('非法路径/非法 hash 返回 undetermined；缓存复用与 clearCache 
   catalog.clearCache()
   await catalog.resolve('skills/a.md' as ObjectPath, sha('a'))
   assert.equal(calls, before + 2, 'clearCache 后重新求证据')
+})
+
+test('remote-commit-tree 未接入：默认/显式 unavailable 源计 undetermined（不得静默 absent）；有其它合法证据仍 proven', async (t) => {
+  const syncDir = await withSyncDir(t)
+  const path = 'skills/unwired.md' as ObjectPath
+  const hash = sha('unwired')
+
+  // 默认（未注入 remoteCommitTree）也必须显式计入 unavailable，不能静默跳过。
+  const catalog = createSyncV2VersionCatalog({ syncDir })
+  const result = await catalog.resolve(path, hash)
+  assert.equal(result.kind, 'undetermined')
+  if (result.kind === 'undetermined') {
+    assert.ok(result.undeterminedSources.includes('remote-commit-tree'))
+    assert.match(result.reason, /not wired/)
+  }
+
+  // 有其它合法证据（基线 manifest）时仍 proven，不被 unavailable 拖成 undetermined。
+  const store = createBaselineStore({ syncDir })
+  await store.write('group-a', manifestOf(path, hash))
+  catalog.clearCache()
+  const proven = await catalog.resolve(path, hash)
+  assert.equal(proven.kind, 'proven')
+  if (proven.kind === 'proven') {
+    assert.ok(proven.evidence.some((entry) => entry.kind === 'baseline-manifest'))
+  }
+
+  // 显式注入 unavailable 源（装配处接入前用法）同语义，sourceId 可识别。
+  const explicit = createSyncV2VersionCatalog({
+    syncDir,
+    remoteCommitTree: createUnavailableRemoteCommitTreeSource('remote-pin-unwired'),
+  })
+  const other = await explicit.resolve('skills/other.md' as ObjectPath, sha('other'))
+  assert.equal(other.kind, 'undetermined')
+  if (other.kind === 'undetermined') {
+    assert.ok(other.undeterminedSources.includes('remote-pin-unwired'))
+  }
 })

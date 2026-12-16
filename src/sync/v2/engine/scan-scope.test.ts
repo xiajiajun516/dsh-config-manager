@@ -4,7 +4,9 @@
  * 这里钉五条：
  *  ① 默认模式（`mode='default'`）只带 portable —— 可选分区（含 pluginData）不进载荷，且原因写得出来；
  *  ② pluginData 的粒度是**区域**：白名单为空 = 一个区域都不带，绝不退化成全量导出；
- *  ③ 首启播种：从备份 `includeItems.pluginData` 复制一次并落盘，之后用户清空就不再生效；
+ *  ③ **只读不播种**（S-28）：`readScanScope` 不读备份、不落盘；首启播种只发生在显式
+ *     selection 写（`POST /sync/selection`，覆盖见 `read-only-no-seed.test.ts`）与显式同步
+ *     装配的写路径里；
  *  ④ **自动同步档把 pluginData 剥掉**，且 `excluded` 里能读出原因码，载荷里也真的没有它；
  *  ⑤ pluginData 不在作用域时，载荷与「适配器里根本没有它」**逐字节一致**（时间戳源固定）。
  */
@@ -103,28 +105,35 @@ test('pluginData 勾中 + 白名单为空 ⇒ 一个区域都不带（绝不退�
   } finally { await dirs.cleanup() }
 })
 
-test('首启播种：从备份复制一次并落盘；之后备份再加区域也不复活', async () => {
+test('S-28 只读不播种：传旧备份 includeItems 也不复制、不写 sync-selection.json；显式写才播种', async () => {
   const dirs = await tmpPair()
   try {
     const sel = advanced({})
     assert.equal(sel.pluginDataInclude, undefined, '前置：夹具必须是「未播种」')
+    const before = await fs.readdir(dirs.syncDir)
     const first = await readScanScope({
       syncDir: dirs.syncDir,
       syncRootDir: dirs.syncRootDir,
       selection: () => sel,
       readBackup: async () => ({ includeItems: { pluginData: ['pluginData:.a/data', '.bad-entry'] } }),
     })
-    assert.deepEqual(first.includeItems['pluginData'], ['pluginData:.a/data'], '只复制合法键形')
-    const persisted = await readSyncSelection(dirs.syncDir, 'git')
-    assert.deepEqual(persisted.pluginDataInclude, ['pluginData:.a/data'], '播种必须落盘（重启后仍然成立）')
+    assert.deepEqual(first.includeItems['pluginData'], [], '只读扫描不得从备份播种（不得出现旧备份内容）')
+    await assert.rejects(
+      () => fs.stat(path.join(dirs.syncDir, 'sync-selection.json')),
+      (error: unknown) => (error as { code?: string }).code === 'ENOENT',
+      '只读扫描不得落盘 sync-selection.json',
+    )
 
     const second = await readScanScope({
       syncDir: dirs.syncDir,
       syncRootDir: dirs.syncRootDir,
-      selection: () => persisted,
+      selection: () => sel,
       readBackup: async () => ({ includeItems: { pluginData: ['pluginData:.b/other'] } }),
     })
-    assert.deepEqual(second.includeItems['pluginData'], ['pluginData:.a/data'], '已播种过就不再复制')
+    assert.deepEqual(second.includeItems['pluginData'], [], '第二次只读扫描同样不播种、不复活旧备份区域')
+    assert.deepEqual(await fs.readdir(dirs.syncDir), before, '只读扫描前后 syncDir 目录树不得变化')
+    const persisted = await readSyncSelection(dirs.syncDir, 'git')
+    assert.equal(persisted.pluginDataInclude, undefined, '未显式写 selection ⇒ 盘上不得有播种结果')
   } finally { await dirs.cleanup() }
 })
 

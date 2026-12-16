@@ -47,7 +47,7 @@ import { createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts
 import type { HostCredentialPort } from './host-diff.ts'
 import { readHostRemoteV2ObjectBytes } from '../timeline/remote-timeline.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
-import { createSyncV2VersionCatalog } from './version-catalog.ts'
+import { createSyncV2VersionCatalog, createUnavailableRemoteCommitTreeSource } from './version-catalog.ts'
 import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
 
 // 供宿主组合根（src/index.ts）一行内取用：index 行数有棘轮，这里 re-export 不新增 index 行。
@@ -161,7 +161,9 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     syncDir,
     readers,
     ledger,
-    ...(options.remoteCommitTree === undefined ? {} : { remoteCommitTree: options.remoteCommitTree }),
+    // 真实固定 pin 源由 T1 接入前显式注入 unavailable 源：无其它证据时返回
+    // undetermined，不得把「未接入」静默当作 absent。
+    remoteCommitTree: options.remoteCommitTree ?? createUnavailableRemoteCommitTreeSource(),
   })
   const defaultResolveVersion = async (path: ObjectPath, hash: ContentHash): Promise<boolean> => {
     versionCatalog.clearCache()

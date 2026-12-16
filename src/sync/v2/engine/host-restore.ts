@@ -39,7 +39,7 @@ import { executeRestorePlan, makeRestoreExecutor } from '../../../core/restore/e
 import { canonicalJsonBytes } from './section-scan.ts'
 import { createLocalObjectIndex } from './local-object-index.ts'
 import type { LocalObjectIndex } from './local-object-index.ts'
-import { createSyncV2VersionCatalog } from './version-catalog.ts'
+import { createSyncV2VersionCatalog, createUnavailableRemoteCommitTreeSource } from './version-catalog.ts'
 import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
 import { resolveObjectPath } from './object-path-resolver.ts'
 
@@ -64,6 +64,12 @@ export interface HostRestoreOptions {
    * 缺省 = 旧行为（一律用 `fs`），保持既有调用方不变；**新增调用方必须注入**。
    */
   readonly fsForPath?: (path: ObjectPath) => HostRestoreFs
+  /**
+   * 系统 home 根（osHome 分区）的门面覆盖；缺省优先用 `options.host.homeFs`，
+   * 再回退 `options.fsForPath`。两者都没有时对 osHome 路径显式报 `restore-write-failed`，
+   * 绝不退回 `fs`（$DSH_HOME 根）写错位置。
+   */
+  readonly homeFs?: HostRestoreFs
   /** `$DSH_HOME` 绝对路径（`makeRestoreExecutor` 的 `absPath` 与 profile 目录推导用）。 */
   readonly homeDir: string
   readonly profile: string
@@ -140,7 +146,7 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     syncDir: options.syncDir,
     readers,
     ledger,
-    ...(options.remoteCommitTree === undefined ? {} : { remoteCommitTree: options.remoteCommitTree }),
+    remoteCommitTree: options.remoteCommitTree ?? createUnavailableRemoteCommitTreeSource(),
   })
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
   for (const adapter of options.adapters ?? []) adapterById.set(adapter.id, adapter)
@@ -155,7 +161,31 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
         }).readObjectBytes
       : null)
 
-  const fsOf = options.fsForPath ?? ((): HostRestoreFs => options.fs)
+  interface ResolvedTarget {
+    readonly fs: HostRestoreFs
+    readonly rel: string
+  }
+
+  /**
+   * 从同一个 `ObjectPathResolution` 得到「目标门面 + 解码后的磁盘相对路径」：
+   * - `@$/rel` / 其余 dshHome 分区 → `options.fs`（`$DSH_HOME` 根），rel 为解码后的路径；
+   * - 裸 pluginData / pluginAssets / sharedAgents → 系统 home 门面（`homeFs`/`host.homeFs`），
+   *   绝不把 `@$/...` 或 `pluginData/...` 字面量拼进 osHome 根。
+   */
+  const targetOf = (path: ObjectPath): ResolvedTarget => {
+    const resolved = resolveObjectPath(path)
+    if (!resolved.ok) {
+      throw new SyncV2SourceError('version-record-invalid', `unsafe object path (${resolved.reason})`)
+    }
+    if (resolved.root === 'dshHome') {
+      return { fs: options.fs, rel: resolved.diskRelativePath }
+    }
+    const osFs = options.homeFs ?? options.host?.homeFs ?? options.fsForPath?.(path)
+    if (osFs === undefined) {
+      throw new SyncV2SourceError('restore-write-failed', `osHome filesystem unavailable for ${path}`)
+    }
+    return { fs: osFs, rel: resolved.diskRelativePath }
+  }
 
   // 只给 fileRestore 分支用得到的那一小块；其余字段缺失不会在该分支被读取。
   const restoreHost = {
@@ -197,13 +227,12 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     return null
   }
 
-  async function rollback(path: ObjectPath, previous: Uint8Array | null): Promise<void> {
-    const fs = fsOf(path)
+  async function rollback(target: ResolvedTarget, previous: Uint8Array | null): Promise<void> {
     if (previous === null) {
-      await fs.remove(path)
+      await target.fs.remove(target.rel)
       return
     }
-    await fs.writeFile(path, previous)
+    await target.fs.writeFile(target.rel, previous)
   }
 
   async function restoreJsonSection(
@@ -313,11 +342,11 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
       return await restoreJsonSection(jsonSection, path, hash, bytes)
     }
 
-    // BUG-17：noop 判定必须读**该分区自己的根**；读 $DSH_HOME 会在 osHome 分区上恒判「不存在」，
-    // 于是每轮都把对象重写一遍（并留下 pre-restore 安全副本），看似成功其实写错位置。
-    const targetFs = fsOf(path)
-    const existed = await targetFs.exists(path)
-    const previous = existed ? new Uint8Array(await targetFs.readFile(path)) : null
+    // BUG-17 / T2：noop 判定、写入与写后校验都必须读**该分区自己的根**与解码后的磁盘路径；
+    // 读错根会在 osHome / @$/ 分区上恒判「不存在」或写错位置，看似成功却静默丢数据。
+    const target = targetOf(path)
+    const existed = await target.fs.exists(target.rel)
+    const previous = existed ? new Uint8Array(await target.fs.readFile(target.rel)) : null
     if (previous !== null && sha256Hex(previous) === hash.slice('sha256:'.length)) {
       return { path, hash, action: 'noop', safetyCopy: null }
     }
@@ -331,14 +360,14 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     try {
       const executor = makeRestoreExecutor(
         txDir,
-        { ...restoreHost, fs: fsOf(path) } as unknown as HostContext,
+        { ...restoreHost, fs: target.fs } as unknown as HostContext,
         options.profile,
       )
       const report = await executeRestorePlan({
         snapshotId: 'sync-v2-restore',
         createdAt: new Date(now()).toISOString(),
         sourceZip: '',
-        actions: [{ kind: 'fileRestore', description: path, target: path, blobPath: blobRel }],
+        actions: [{ kind: 'fileRestore', description: path, target: target.rel, blobPath: blobRel }],
         summary: {
           hostFileRestores: 0,
           hostFileRemoves: 0,
@@ -352,17 +381,17 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
         pluginBaselineConfirmed: false,
       }, executor)
 
-      if (report.failed.length > 0 || !report.restored.includes(path)) {
-        await rollback(path, previous)
+      if (report.failed.length > 0 || !report.restored.includes(target.rel)) {
+        await rollback(target, previous)
         throw new SyncV2SourceError(
           'restore-write-failed',
           `${path}: ${report.failed.map((entry) => entry.reason).join('; ') || 'not-restored'}`,
         )
       }
 
-      const written = new Uint8Array(await targetFs.readFile(path))
+      const written = new Uint8Array(await target.fs.readFile(target.rel))
       if (sha256Hex(written) !== hash.slice('sha256:'.length)) {
-        await rollback(path, previous)
+        await rollback(target, previous)
         throw new SyncV2SourceError('restore-verify-failed', `${path}: hash mismatch after write`)
       }
 
@@ -425,8 +454,7 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
       }
       return;
     }
-    // BUG-17：删除前的存在/内容复核同样必须读该分区自己的根。
-    const targetFs = fsOf(path)
+    // BUG-17 / T2：删除前的存在/内容复核与移除同样必须读该分区自己的根与解码后的磁盘路径。
     const observation = await localIndex.query(path)
     if (observation.kind === 'invalid-path') {
       throw new SyncV2SourceError('version-record-invalid', `unsafe object path (${observation.reason})`)
@@ -449,11 +477,12 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     if (observation.hash !== expectedHash) {
       throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found ${observation.hash}`)
     }
-    const exists = await targetFs.exists(path)
+    const target = targetOf(path)
+    const exists = await target.fs.exists(target.rel)
     if (!exists) {
       throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found absent`)
     }
-    const current = new Uint8Array(await targetFs.readFile(path))
+    const current = new Uint8Array(await target.fs.readFile(target.rel))
     const currentHash: ContentHash = `sha256:${sha256Hex(current)}`
     if (currentHash !== expectedHash) {
       throw new SyncV2SourceError('version-precondition-failed', `${path} expected ${expectedHash}, found ${currentHash}`)
@@ -462,8 +491,8 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     const tokenId = `${now()}-${randomUUID()}`
     const preDir = join(options.syncDir, 'v2', 'restore-tx', tokenId, 'pre-restore')
     await mkdir(preDir, { recursive: true })
-    await writeFile(join(preDir, basename(path)), current)
-    await targetFs.remove(path)
+    await writeFile(join(preDir, basename(target.rel)), current)
+    await target.fs.remove(target.rel)
   }
 
   return {

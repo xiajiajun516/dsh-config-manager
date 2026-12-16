@@ -29,6 +29,18 @@ test('拒绝原因覆盖：empty/absolute/drive/backslash/control-char/dot-segme
     ['plugins/other.json', 'unknown-section'],
     [`skills/${'a'.repeat(256)}`, 'too-long'],
     ['a'.repeat(MAX_OBJECT_PATH_BYTES + 1), 'too-long'],
+    ['@$', 'not-canonical'],
+    ['@$foo', 'not-canonical'],
+    ['@$foo/bar', 'not-canonical'],
+    ['@$$/x', 'not-canonical'],
+    ['@$/', 'not-canonical'],
+    ['@$//x', 'not-canonical'],
+    ['@$/x/', 'not-canonical'],
+    ['@$/./x', 'dot-segment'],
+    ['@$/../x', 'dot-segment'],
+    ['@$/dsh-config-manager/x', 'reserved'],
+    ['@$/sync/snapshots/a.json', 'reserved'],
+    ['@$/Sync/x', 'reserved'],
   ]
   for (const [path, reason] of cases) {
     const resolved = resolveObjectPath(path)
@@ -82,4 +94,33 @@ test('分区注册表里的每个文件类分区都有可解析的根（至少�
   }
   const skills = resolveObjectPath('skills/a/b.md')
   assert.equal(skills.ok && skills.sectionId, 'skills')
+})
+
+test('双根解析：@$/rel 归 $DSH_HOME，裸 pluginData 归系统 home；diskRelativePath 已解码、对外 path 保留编码', () => {
+  const cases: ReadonlyArray<{
+    readonly path: string
+    readonly sectionId: string
+    readonly relativePath: string
+    readonly root: 'dshHome' | 'osHome'
+    readonly diskRelativePath: string
+  }> = [
+    { path: '@$/storages/x', sectionId: 'pluginData', relativePath: 'storages/x', root: 'dshHome', diskRelativePath: 'storages/x' },
+    { path: '@$/bot/chat-index.sqlite', sectionId: 'pluginData', relativePath: 'bot/chat-index.sqlite', root: 'dshHome', diskRelativePath: 'bot/chat-index.sqlite' },
+    { path: '.a/data/x', sectionId: 'pluginData', relativePath: '.a/data/x', root: 'osHome', diskRelativePath: '.a/data/x' },
+    { path: 'pluginData/.mnemon/data/x.db', sectionId: 'pluginData', relativePath: 'pluginData/.mnemon/data/x.db', root: 'osHome', diskRelativePath: 'pluginData/.mnemon/data/x.db' },
+    { path: 'skills/foo/SKILL.md', sectionId: 'skills', relativePath: 'foo/SKILL.md', root: 'dshHome', diskRelativePath: 'skills/foo/SKILL.md' },
+    { path: '.agents/skills/x/SKILL.md', sectionId: 'sharedAgents', relativePath: 'skills/x/SKILL.md', root: 'osHome', diskRelativePath: '.agents/skills/x/SKILL.md' },
+    { path: 'AGENTS.md', sectionId: 'agentInstructions', relativePath: 'AGENTS.md', root: 'dshHome', diskRelativePath: 'AGENTS.md' },
+    { path: 'config/settings.json', sectionId: 'settings', relativePath: 'config/settings.json', root: 'dshHome', diskRelativePath: 'config/settings.json' },
+  ]
+  for (const entry of cases) {
+    const resolved = resolveObjectPath(entry.path)
+    assert.equal(resolved.ok, true, entry.path)
+    if (!resolved.ok) continue
+    assert.equal(resolved.sectionId, entry.sectionId, entry.path)
+    assert.equal(resolved.relativePath, entry.relativePath, entry.path)
+    assert.equal(resolved.root, entry.root, entry.path)
+    assert.equal(resolved.diskRelativePath, entry.diskRelativePath, entry.path)
+    assert.equal(resolved.path, entry.path, '对外返回的 ObjectPath 保持原编码语义')
+  }
 })

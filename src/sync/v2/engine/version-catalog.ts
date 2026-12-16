@@ -9,7 +9,8 @@
  *
  * 三态结论：找到任一证据 → `proven`；所有可用证据源完整读完且未找到 → `absent`；
  * 任一证据源读不出且无 `proven` → `undetermined`。**读不出绝不折成 absent**。
- * 未注入 `remoteCommitTree` 时该源不参与本次判定（由装配方显式决定是否具备固定 pin 读面）。
+ * `remote-commit-tree` 在真实固定 pin 源接入前由装配处显式注入 unavailable 源；
+ * 即使调用方漏传，本模块也默认按显式 unavailable 计入（绝不静默跳过等同 absent）。
  */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -38,6 +39,23 @@ export interface PinnedRemoteCommitTreeSource {
     | { readonly kind: 'missing' }
     | { readonly kind: 'unavailable'; readonly reason: string }
   >;
+}
+
+export const UNWIRED_REMOTE_COMMIT_TREE_SOURCE_ID = 'remote-commit-tree';
+export const UNWIRED_REMOTE_COMMIT_TREE_REASON = 'remote-commit-tree fixed-pin source not wired';
+
+/**
+ * 真实固定 pin 源接入前的显式 unavailable 源：读到它即把该源计为 undetermined，
+ * 而不是把「未接入」当作「确认没有这一版」。
+ */
+export function createUnavailableRemoteCommitTreeSource(
+  sourceId: string = UNWIRED_REMOTE_COMMIT_TREE_SOURCE_ID,
+  reason: string = UNWIRED_REMOTE_COMMIT_TREE_REASON,
+): PinnedRemoteCommitTreeSource {
+  return {
+    sourceId,
+    readTree: async () => ({ kind: 'unavailable', reason }),
+  };
 }
 
 export interface VersionCatalogOptions {
@@ -92,6 +110,7 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
   const ledger = options.ledger ?? createSyncV2Ledger({ syncDir: options.syncDir });
   const baselineStore = options.baselineStore ?? createBaselineStore({ syncDir: options.syncDir });
   const baselineDir = join(options.syncDir, 'v2', BASELINE_DIR);
+  const remoteSource = options.remoteCommitTree ?? createUnavailableRemoteCommitTreeSource();
   const cache = new Map<string, Promise<VersionResolution>>();
 
   const collectLocalSnapshot = async (
@@ -190,8 +209,7 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
     sectionId: SectionId,
     accumulator: EvidenceAccumulator,
   ): Promise<void> => {
-    const source = options.remoteCommitTree;
-    if (source === undefined) return;
+    const source = remoteSource;
     try {
       const tree = await source.readTree();
       if (tree.kind === 'unavailable') {

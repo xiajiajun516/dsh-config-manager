@@ -15,7 +15,6 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts';
-import { sectionFileRoot } from '../../../core/backup.ts';
 import type { SectionId } from '../../../schema/types.ts';
 import type { ContentHash } from '../contracts.ts';
 import type {
@@ -26,7 +25,7 @@ import type {
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { resolveHomeBase } from '../migrate/home-base.ts';
 import { canonicalJsonBytes, extractSectionObjects } from './section-scan.ts';
-import { resolveObjectPath } from './object-path-resolver.ts';
+import { resolveObjectPath, type ObjectPathRoot } from './object-path-resolver.ts';
 
 export interface LocalObjectIndexFsStat {
   isSymbolicLink(): boolean;
@@ -150,13 +149,12 @@ export function createLocalObjectIndex(options: LocalObjectIndexOptions): LocalO
   const queryFileSection = async (
     rawPath: string,
     sectionId: SectionId,
-    relativePath: string,
+    root: ObjectPathRoot,
+    diskRelativePath: string,
   ): Promise<LocalObjectObservation> => {
-    const base = resolveHomeBase(sectionId);
-    if (typeof base !== 'string') {
-      return { kind: 'scan-failed', sectionId, reason: 'home-base-unknown' };
-    }
-    const rootRaw = sectionFileRoot(sectionId) === 'osHome'
+    // 根由解析结果决定：`@$/rel` 落 `$DSH_HOME`，裸 pluginData / pluginAssets /
+    // sharedAgents 路径落系统 home；不得对所有 pluginData 对象固定用 osHome。
+    const rootRaw = root === 'osHome'
       ? (host.osHomeDir !== undefined && host.osHomeDir !== '' ? host.osHomeDir : homedir())
       : host.homeDir;
     if (typeof rootRaw !== 'string' || rootRaw === '') {
@@ -164,12 +162,8 @@ export function createLocalObjectIndex(options: LocalObjectIndexOptions): LocalO
     }
     const rootAbs = path.resolve(rootRaw);
 
-    const normalizedBase = base.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
-    const segments = [
-      ...(normalizedBase === '' ? [] : normalizedBase.split('/')),
-      ...relativePath.split('/'),
-    ];
-    if (segments.length === 0) {
+    const segments = diskRelativePath.split('/');
+    if (diskRelativePath === '' || segments.some((segment) => segment === '')) {
       return { kind: 'scan-failed', sectionId, reason: 'empty-relative-path' };
     }
 
@@ -246,7 +240,12 @@ export function createLocalObjectIndex(options: LocalObjectIndexOptions): LocalO
     if (resolved.storage === 'json-section') {
       return await queryJsonSection(resolved.path, resolved.sectionId);
     }
-    return await queryFileSection(resolved.path, resolved.sectionId, resolved.relativePath);
+    return await queryFileSection(
+      resolved.path,
+      resolved.sectionId,
+      resolved.root,
+      resolved.diskRelativePath,
+    );
   };
 
   const inspectSection = async (sectionId: SectionId): Promise<InspectSectionResult> => {

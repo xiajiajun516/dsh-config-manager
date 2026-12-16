@@ -18,6 +18,7 @@ import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { makeSyncV2Engine } from './assemble.ts'
 import { SyncV2EngineError } from './port.ts'
+import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
 import { computeUndoPlanId } from '../view-types.ts'
 import type { ContentHash, ObjectPath } from '../contracts.ts'
 
@@ -81,7 +82,7 @@ test('devices 已接线：走生产装配路径能列出本机设备并标 isCur
   assert.equal(devices[0]?.isCurrent, true, '本机身份靠惰性取值接上，缺了它这里会变 false')
 })
 
-test('versions 已接线（resolve 面）：本机存在的版本判 true，不存在的判 not-found', async (t) => {
+test('versions 已接线（resolve 面）：本机存在的版本 proven；远端固定 pin 源未接入时无其它证据为 undetermined（不是 not-found）', async (t) => {
   const syncDir = await makeSyncDir(t)
   await seedDisk(syncDir)
   const engine = makeSyncV2Engine(syncDir)
@@ -94,9 +95,12 @@ test('versions 已接线（resolve 面）：本机存在的版本判 true，不�
   })
 
   const missing = `sha256:${'0'.repeat(64)}` as ContentHash
-  await assert.rejects(engine.restoreVersion(SKILL_PATH, missing), (error: Error) => {
-    // not-found 走的是端口自己的消息前缀（该错误类不带 `code` 字段），断言消息而不是码。
-    assert.match(error.message, /^sync-v2-engine:version-not-found: /, '本机确实没有这一版 ⇒ not-found（不是 restore-aborted）')
+  await assert.rejects(engine.restoreVersion(SKILL_PATH, missing), (error: Error & { code?: string }) => {
+    // T2：真实固定 pin 源接入前，装配处显式注入 unavailable 源；无其它证据时是
+    // undetermined（restore-source-failed），不得把「该源未接入」静默当成「这版不存在」。
+    assert.equal(error.code, 'restore-source-failed')
+    assert.match(error.message, /version-undetermined/)
+    assert.doesNotMatch(error.message, /version-not-found/)
     return true
   })
 })
@@ -227,7 +231,12 @@ test('S-02 装配面：裸 ledger blob（无 .done 记录）不再让版本判�
   const ledger = createSyncV2Ledger({ syncDir })
   const bareBytes = new TextEncoder().encode('# bare blob\n')
   const bareHash = await ledger.putBlob(bareBytes)
-  const engine = makeSyncV2Engine(syncDir)
+  // 固定 pin 源显式完整（树存在但无匹配）⇒ 四源齐全仍无归属证据才可判 absent（not-found）。
+  const completeRemote: PinnedRemoteCommitTreeSource = {
+    sourceId: 'remote-pin-complete',
+    readTree: async () => ({ kind: 'missing' }),
+  }
+  const engine = makeSyncV2Engine(syncDir, { remoteCommitTree: completeRemote })
   await assert.rejects(
     () => engine.restoreVersion(SKILL_PATH, bareHash),
     (error: unknown) => error instanceof Error && error.name === 'SyncV2NotFoundError',
