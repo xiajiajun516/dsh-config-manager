@@ -532,7 +532,7 @@ IDLE
 
 ## 13. Deferred Work
 
-原本未进第一批收口范围、后续已由 **Wave 1–5** 全部闭环的延后项（状态详见 `docs/architecture/p0-remediation-ledger.md` `E12`）：
+原本未进第一批收口范围、后续已由 **Wave 1–5** 全部闭环的延后项（状态详见 `docs/plans/2026-12-05-p0-remediation/p0-remediation-ledger.md` `E12`）：
 
 | # | 内容 | 裁定与落盘状态 | 本地提交 |
 |---|---|---|---|

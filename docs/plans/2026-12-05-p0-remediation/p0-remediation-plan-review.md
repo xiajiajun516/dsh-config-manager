@@ -2,7 +2,7 @@
 
 > **本轮只读**：未修改生产代码、测试、类型、Schema、配置；未格式化、未重构、未删除文件；未改动 Git 工作区；**未覆盖原始整改计划**。
 > **只新增本文件**（创建前已确认 `docs/architecture/p0-remediation-plan-review.md` 不存在）。
-> **审查对象**：`docs/architecture/p0-remediation-plan.md`（提交 `7aae203e`，571 行）。
+> **审查对象**：`docs/plans/2026-12-05-p0-remediation/p0-remediation-plan.md`（提交 `7aae203e`，571 行）。
 > **取证基线**：`7aae203e`（`main`，工作区干净 0 条）。
 > 所有判断均给出真实 `file:line` + 符号；`UNVERIFIED` 单列，不冒充已验。
 
@@ -32,7 +32,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 被审对象 | `docs/architecture/p0-remediation-plan.md` 全文（§1–§14） |
+| 被审对象 | `docs/plans/2026-12-05-p0-remediation/p0-remediation-plan.md` 全文（§1–§14） |
 | 交叉核对源 | 审计报告 `architecture-invariants-audit.md`（122 条 registry）、5 份成员取证回传、**当前源码** |
 | 审查维度 | 计划完整性、FS 安全、恢复状态机、收集一致性、并发、架构依赖、12 类反向推演、8 项评分 |
 | 不在范围 | 同步 2.0 的功能设计（仅判其与整改方案的交叉）、`src/client/**` 行为、性能基准 |

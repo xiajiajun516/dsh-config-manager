@@ -40,19 +40,13 @@ export const RUNTIME_DEP_ALLOWLIST = ['js-yaml'];
 export const FORBIDDEN_DEV_DEPS = ['jest', 'vitest', 'mocha', 'ava', 'tap', 'chai', 'sinon', 'jasmine'];
 
 /**
- * `docs/architecture/` 的性质是「当前实现长什么样」。审计、派工、交接、基线复核稿是**一次性快照**，
+ * `docs/architecture/` 的性质是「当前实现长什么样」。计划、评审、台账、派工、交接、审计稿是**一次性快照**，
  * 放进去会让「改这块代码该读它」的读者读到历史判定（2026-12-12 实际发生过一次）。
- * 存量清单是棘轮：只许减不许增，新文件命中即为违规。
+ * 存量 5 份已于 2026-12-16 迁入 docs/plans/，基线清空；棘轮只许减不许增，新文件命中即为违规。
  */
-export const ARCHIVE_LIKE_BASELINE = [
-  'p0-remediation-ledger.md',
-  'p0-remediation-phase1b-dispatch.md',
-  'p0-remediation-plan-review.md',
-  'p0-remediation-plan.md',
-  'data-dirs-v3-migration-plan.md',
-];
+export const ARCHIVE_LIKE_BASELINE = [];
 
-const ARCHIVE_LIKE_PATTERN = /(audit|handoff|dispatch|preflight|-plan-review|ledger|migration-plan)/i;
+const ARCHIVE_LIKE_PATTERN = /(audit|handoff|dispatch|preflight|-plan-review|ledger|migration-plan|plan\.md$)/i;
 
 export function evaluateArchitecturePurity(files, baseline = ARCHIVE_LIKE_BASELINE) {
   const base = new Set(baseline);
@@ -60,7 +54,7 @@ export function evaluateArchitecturePurity(files, baseline = ARCHIVE_LIKE_BASELI
     .filter((f) => ARCHIVE_LIKE_PATTERN.test(f) && !base.has(f))
     .map(
       (f) =>
-        `docs/architecture/${f} 是审计/派工/交接类一次性快照：放进「当前实现」分区会误导读者；改放 docs/audits/（存量清单在 scripts/repo-shape.mjs）`,
+        `docs/architecture/${f} 是计划/审计/派工/交接类一次性快照：放进「当前实现」分区会误导读者；计划/派工/交接类改放 docs/plans/，审计类改放 docs/audits/（存量清单在 scripts/repo-shape.mjs）`,
     );
 }
 

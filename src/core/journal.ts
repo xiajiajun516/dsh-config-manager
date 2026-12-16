@@ -83,7 +83,7 @@ export const TERMINAL_STATES: ReadonlySet<JournalState> = new Set<JournalState>(
 ]);
 
 /**
- * **不 pin 快照的终态集合** —— 显式枚举（台账 `docs/architecture/p0-remediation-ledger.md` §13.2 是唯一依据）。
+ * **不 pin 快照的终态集合** —— 显式枚举（台账 `docs/plans/2026-12-05-p0-remediation/p0-remediation-ledger.md` §13.2 是唯一依据）。
  *
  * 为什么必须写出来（而不是沿用「凡不等于 COMMITTED / 完整回滚就 pin」的排除式写法）：
  * 排除式下，以后新增一个终态会**自动**落进保护面，没人会发现 —— RV-02 漏掉 `RECOVERED` 正是这么来的。

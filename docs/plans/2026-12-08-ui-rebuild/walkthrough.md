@@ -205,7 +205,7 @@ for (const f of readdirSync(join(root, 'docs/evidence')).filter((f) => f.endsWit
   2. `doc-index-coverage` 的分区列表 `PARTITIONS.filter(d => d !== 'docs/archive')` ⇒ archive 豁免；
   3. `.markdownlint-cli2.jsonc` 的 `ignores` 里就有 `docs/archive/**`（注释写明「只读冻结区，正文不再改写，因此也不接受自动重排」）⇒ 那 30+ 条 MD031/032 不再计红。
 - 按 B 的要求在 `docs/evidence/README.md` 记了一行（放在「## 约定」前）：说明它已归档、以及「它对外的是 Mockup 层、0 处 `src/` 引用」这个判据。
-- **连带修一处悬空引用**：`docs/architecture/p0-remediation-ledger.md:328` 里出现了旧路径，移动后 `check-doc-paths` 立刻红（`missing=1`）。已把那一格改写为「该红已于 2026-12-09 了结 + 归档路径」，`missing` 回到 0。
+- **连带修一处悬空引用**：`docs/plans/2026-12-05-p0-remediation/p0-remediation-ledger.md:328` 里出现了旧路径，移动后 `check-doc-paths` 立刻红（`missing=1`）。已把那一格改写为「该红已于 2026-12-09 了结 + 归档路径」，`missing` 回到 0。
 
 ### 验证
 

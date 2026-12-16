@@ -568,7 +568,7 @@ test('P3-7：recovery-history 的时间键是文件名 epoch 数值，不是字�
 
 // ---------- §13.2：终态 × 快照保护语义表（表驱动；新增终态必须补行） ----------
 //
-// 台账 docs/architecture/p0-remediation-ledger.md §13.2 是**唯一依据**。
+// 台账 docs/plans/2026-12-05-p0-remediation/p0-remediation-ledger.md §13.2 是**唯一依据**。
 // 这张表就是 RV-02 的补丁：旧的排除式写法（「凡不等于 COMMITTED / 完整回滚就 pin」）
 // 会让以后新增的终态**自动**落进保护面、没人会发现；表驱动下新增 `JournalState`
 // 而不补行，下面的「覆盖全集」用例直接红。
@@ -686,4 +686,3 @@ test('Q12：NEEDS_ATTENTION pin 住 → 迁到 RECOVERED 后同一快照立刻�
     `迁到 RECOVERED 后 actual(pinned)=${after.referenced.has(snapshotId)} expected(pinned)=false`,
   );
 });
-

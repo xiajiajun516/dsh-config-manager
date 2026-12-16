@@ -23,7 +23,7 @@
 | 查恢复域那 13 条硬判据（从 `AGENTS.md` 迁出的原文） | `docs/architecture/recovery-rules.md` |
 | 查同步 / 会话导入导出 / Profile 打包 / 客户端 UI 域硬判据 | `docs/architecture/sync-rules.md`、`sessions-import-export-rules.md`、`profiles-and-packaging-rules.md`、`client-ui-rules.md` |
 | 改外部来源导入（30 个来源） | `docs/architecture/foreign-import.md` |
-| 改 React 壳、页面、状态、i18n、样式 | `docs/architecture/client-ui.md` + `docs/architecture/client-dependencies.md` + `DESIGN.md` + `docs/ui/` |
+| 改 React 壳、页面、状态、i18n、样式 | `docs/architecture/client-ui.md` + `DESIGN.md` + `docs/ui/` |
 | 改离线救急台（`dcm web`） | `docs/architecture/cli-rescue-console.md` + `DESIGN.md` + `docs/ui/pages-and-wizards.md` |
 | 照着实现一个兼容本仓格式的第三方工具 | `docs/contracts/` |
 | 知道「为什么当初这么定」 | `docs/architecture/*.md` 对应小节（裁决口径 → `core.md` §7） |
@@ -76,7 +76,7 @@
 | docs/modules/architecture.md | `docs/architecture/core.md` |
 | docs/modules/{backup-restore,sync,recovery,foreign-import}.md | `docs/architecture/` 同名 |
 | docs/components/{client-ui,cli-rescue-console}.md | `docs/architecture/` 同名 |
-| src/client/CLIENT_DEPENDENCIES.md | `docs/architecture/client-dependencies.md` |
+| src/client/CLIENT_DEPENDENCIES.md | `docs/plans/2026-11-08-client-dependencies/client-dependencies.md` |
 | docs/decisions/0N-*.md | `docs/architecture/*.md` 对应小节（原 docs/adr/ 已于 2026-12-02 退役，原文见 git 历史） |
 | docs/maintenance/{known-limits,known-gaps,tech-debt}.md | `docs/known-issues/` 同名 |
 | docs/maintenance/{doc-maintenance,versioning}.md | `docs/contributing/` 同名 |

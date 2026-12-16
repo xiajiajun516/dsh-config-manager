@@ -1,7 +1,7 @@
 # 客户端 / UI / 样式 / i18n：硬判据
 
 > 由 `AGENTS.md` 迁出（2026-12-11），判据语义原样保留。
-> 改规则 = 改这里；UI/样式唯一权威 → `DESIGN.md`；装配与模块清册 → `docs/architecture/client-ui.md`、`docs/architecture/client-dependencies.md`。
+> 改规则 = 改这里；UI/样式唯一权威 → `DESIGN.md`；装配与模块清册 → `docs/architecture/client-ui.md`。
 
 ## 代码与状态
 

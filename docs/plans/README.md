@@ -43,6 +43,8 @@
 
 历史计划不强制补齐缺失的文件；2026-12-15 起新建计划按 §2 与 §5 校验。
 
+**2026-12-16 迁移（架构区一次性计划类文档）**：`docs/architecture/p0-remediation-{plan,plan-review,ledger,phase1b-dispatch}.md` → `docs/plans/2026-12-05-p0-remediation/` 同名文件；`docs/architecture/data-dirs-v3-migration-plan.md` → `docs/plans/2026-12-05-data-dirs-v3-migration/data-dirs-v3-migration-plan.md`；`docs/architecture/client-dependencies.md` → `docs/plans/2026-11-08-client-dependencies/client-dependencies.md`。只换位置并同步引用，未改正文结论。
+
 ## 5. 校验
 
 `node scripts/check-plans.mjs`（挂在 `check:docs` → `check:all`，也进 CI 共享校验阶梯）：

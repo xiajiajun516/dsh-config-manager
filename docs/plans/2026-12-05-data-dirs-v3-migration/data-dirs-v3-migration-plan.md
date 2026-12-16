@@ -8,7 +8,7 @@
 >
 > **本轮改动面**：只改本文件。未改任何生产代码、测试、配置、Schema、契约；未 `git add` / `commit` / `push`（任务书 §2.2 明令禁止提交）。
 >
-> **增量口径（用户 2026-12-05 裁定：方案 B）**：本文件**叠加**在 `docs/audits/architecture-invariants-audit.md`（80 KB / 12 章 / ≈120 条不变量）与 `docs/architecture/p0-remediation-ledger.md`（39 KB / 393 行）之上。重叠项只引用、不复述；本文件只对 `dsh.dataDirs` 独有的事实与新发现出结论。
+> **增量口径（用户 2026-12-05 裁定：方案 B）**：本文件**叠加**在 `docs/audits/architecture-invariants-audit.md`（80 KB / 12 章 / ≈120 条不变量）与 `docs/plans/2026-12-05-p0-remediation/p0-remediation-ledger.md`（39 KB / 393 行）之上。重叠项只引用、不复述；本文件只对 `dsh.dataDirs` 独有的事实与新发现出结论。
 
 ---
 
@@ -19,7 +19,7 @@
 | 既有文档 | 它已经回答的 | 本文件不重复的 |
 |---|---|---|
 | `architecture-invariants-audit.md` | 12 个系统域的约 120 条不变量，判定口径 `SATISFIED / PARTIALLY_SATISFIED / VIOLATED / NOT_IMPLEMENTED`；`dsh.dataDirs` 在 `INV-COLLECTION-006/009` 等条目下已被覆盖 | 全仓不变量清单、判定方法论、其他 11 个系统的结论 |
-| `p0-remediation-plan.md` / `p0-remediation-ledger.md` | 4 条 P0、33 条 P1 的整改计划与执行台账；`B9`/`B10`/`B11` 三条直接落在文件收集与围栏上 | P0 的阶段划分、Q14/Q15 裁定、波次与提交链 |
+| `docs/plans/2026-12-05-p0-remediation/p0-remediation-plan.md` / `p0-remediation-ledger.md` | 4 条 P0、33 条 P1 的整改计划与执行台账；`B9`/`B10`/`B11` 三条直接落在文件收集与围栏上 | P0 的阶段划分、Q14/Q15 裁定、波次与提交链 |
 | `docs/contracts/plugin-data-declaration.md` | `dsh.dataDirs` 的**对外承诺**（32 KB，§1–§6） | 不复述字段表；只判「承诺 vs 实现」的差 |
 | `docs/contracts/plugin-data-reserved-root.md` | `$DSH_HOME/plugin-data/<pkg>/` 预留根的形状约定 | 不复述三段式目录形状 |
 
@@ -30,7 +30,7 @@
 1. 每条结论带真实 `file:line` 与符号名。不凭文件名推断实现，不凭注释推断行为。
 2. 代码与文档不一致时给**五件事**：预期行为 / 实际行为 / 影响 / 建议以哪个为准 / 有无已发布兼容风险。
 3. 无法确认标 `UNVERIFIED` 并写明缺什么；没有实现标 `PROPOSED`，不写成已实现。
-4. 数字一律取自代码或实测，不取自文档。理由：`p0-remediation-ledger.md` 的 `B9` 已记录「计划/审查的数字与代码不符」，`§10.4` 专门列了「8 / 13 / 7」三个数字的失效情况。本文件引用数字时附取证位置。
+4. 数字一律取自代码或实测，不取自文档。理由：`docs/plans/2026-12-05-p0-remediation/p0-remediation-ledger.md` 的 `B9` 已记录「计划/审查的数字与代码不符」，`§10.4` 专门列了「8 / 13 / 7」三个数字的失效情况。本文件引用数字时附取证位置。
 
 ### 0.3 增量关系表（本文件 ID ↔ P0 台账）
 

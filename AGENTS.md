@@ -50,7 +50,7 @@
 | 同步通道 / 合并 / git 传输 | `docs/architecture/sync-rules.md` | `docs/architecture/sync.md`、`docs/contracts/sync-channel-v1.md`、`docs/evidence/sync-channel.md` |
 | 会话 / 导入导出 / 外部来源 / `extras` | `docs/architecture/sessions-import-export-rules.md` | `docs/architecture/backup-restore.md`、`docs/architecture/foreign-import.md`、`docs/evidence/sessions-import-export.md` |
 | Profile / 插件数据 / 打包 / 发版 | `docs/architecture/profiles-and-packaging-rules.md` | `docs/contributing/versioning.md`、`DEVELOPERS.md`、`docs/evidence/profiles-and-instances.md` |
-| 客户端 / React / UI / 样式 / i18n | `docs/architecture/client-ui-rules.md` | `DESIGN.md`、`docs/architecture/client-ui.md`、`docs/architecture/client-dependencies.md` |
+| 客户端 / React / UI / 样式 / i18n | `docs/architecture/client-ui-rules.md` | `DESIGN.md`、`docs/architecture/client-ui.md` |
 | Agent 工具面（model tools） | `docs/architecture/agent-tools.md` | `src/core/model-tools.ts` |
 | 分层 / 路由全景 / 架构护栏 | `docs/architecture/core.md` | `docs/architecture/architecture-guardrails.md` |
 | 文档维护 / 索引 / 证据 / 限制 | `docs/contributing/doc-maintenance.md` | `docs/index.md`、`docs/evidence/README.md`、`docs/known-issues/known-limits.md`、`docs/archive/` |

@@ -1,5 +1,5 @@
 /**
- * dataDirs v3 黄金测试向量与往返一致性（`docs/architecture/data-dirs-v3-migration-plan.md` §8.9）。
+ * dataDirs v3 黄金测试向量与往返一致性（`docs/plans/2026-12-05-data-dirs-v3-migration/data-dirs-v3-migration-plan.md` §8.9）。
  *
  * 与 `tests/conformance/roundtrip.test.ts` 同口径：
  *  - 全部基线包由本仓库真实 `Exporter` + `PluginDataAdapter` / `SkillsAdapter` 生成；

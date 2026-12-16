@@ -20,7 +20,7 @@
 - `npx markdownlint-cli2 --no-globs <本任务 7 份 md> --config .markdownlint-cli2.jsonc`
   → `Summary: 0 issues in 0 files`，**exit 0**
 - `node scripts/check-doc-paths.mjs` → `[doc-paths] missing=15`，**exit 1**；
-  15 条**全部**落在 `docs/architecture/data-dirs-v3-migration-plan.md`（别人在飞的文件），
+  15 条**全部**落在 `docs/plans/2026-12-05-data-dirs-v3-migration/data-dirs-v3-migration-plan.md`（别人在飞的文件），
   本任务文件命中 **0** 条；索引两跳 `unlisted=0 partition-unlisted=0`。
 
 ## 切片 2 起要过的门（未跑的交由接入方，别在这写通过）

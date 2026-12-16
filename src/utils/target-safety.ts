@@ -15,7 +15,7 @@
  * 源文件里描述这段围栏的段落标题、设计 JSDoc（判据三条 / 为什么 home 侧也 realpath /
  * 缓存策略）与 `realpathOrNull` 的行注释一并搬来，**源文件不复留**——描述已搬走代码的
  * 注释留在原地，会把读者引向错误的说明对象，比没有注释更坏。
- * 验收证据（逐字等价 / 注释完整 / 未接入）见 `docs/architecture/p0-remediation-ledger.md`。
+ * 验收证据（逐字等价 / 注释完整 / 未接入）见 `docs/plans/2026-12-05-p0-remediation/p0-remediation-ledger.md`。
  *
  * 行为承诺：判据三条不变；`ENOTDIR` 自 `Q14` 起 fail-closed（**只有 `ENOENT`** 视为不存在），
  * 其余机器码与返回值口径不变。
@@ -116,7 +116,7 @@ export function createTargetSafetyChecker(homeDir: string): (absTarget: string) 
       //    Windows 抛 ERROR_PATH_NOT_FOUND ⇒ ENOENT（`\\?\` 长路径前缀、经文件 symlink 中转同样 ENOENT）。
       // ③ 断言怎么变：`target-safety.test.ts` 的 ENOTDIR 用例从 `null`（放行）改为
       //    `'target-unreadable'`（拒绝）；win32 真实 fs 不可达该分支，另有 C-4b 用受控 errno 注入钉住。
-      // 判据 → docs/architecture/p0-remediation-ledger.md §12.1。
+      // 判据 → docs/plans/2026-12-05-p0-remediation/p0-remediation-ledger.md §12.1。
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT') return 'target-unreadable';
     }

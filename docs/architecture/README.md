@@ -16,21 +16,14 @@
 | `client-ui-rules.md` | 客户端 / React / UI / 样式 / i18n 的硬判据（2026-12-11 从 `AGENTS.md` 迁出）；样式唯一权威仍看 `DESIGN.md` |
 | `foreign-import.md` | 30 个外部来源的读盘/解析/合成流水线、三入口同源、IR 硬形状、体积守卫、加来源清单 |
 | `client-ui.md` | client 装配、四页与加页五处、原语清单、样式/token 守卫、状态归属、i18n、测试口径 |
-| `client-dependencies.md` | client 能 / 不能 import 什么（跨端边界与零依赖模块） |
 | `cli-rescue-console.md` | 离线救急台（`dcm web`）的页面结构、样式契约与状态口径 |
 | `agent-tools.md` | Agent 工具面（9 个 model tools）、三条硬边界（禁凭据上行/密码只读槽位/预览-执行同指纹）、永久不开放清单、新增工具准入 |
 | `architecture-guardrails.md` | 分层与循环依赖的护栏本身：dependency-cruiser 规则表与来源、knip 口径、baseline 维护、加规则的流程 |
-| `architecture-invariants-audit.md` | 架构不变量清单与判定（只读审计快照）：122 条的状态与证据、P0/P1、跨模块不一致与规则冲突、整改路线 |
-| `p0-remediation-plan.md` | 四条 P0 的二次独立验证（含对审计结论的反证与修正）、依赖与回归、分阶段整改计划、待维护者决策清单 |
-| `p0-remediation-plan-review.md` | 对上述整改计划的批判性审查：12 条 finding（7 条 P1）、12 类反向推演矩阵、5 处内部矛盾、修订后实施顺序 |
-| `p0-remediation-preflight-2026-12-05.md` | Phase 0 基线复核：任务书 §3 七项 + 核-8 的逐项证据与命令、四条 P0 代码前提复核、7 条 P1 的分阶段前置表、实施阻塞项 B1–B8 |
-| `p0-remediation-ledger.md` | 整改阶段台账：方案乙裁定、阶段状态、挂起决策 Q12–Q17、阻塞项 B1–B12、提交链与回滚、1b 前对账权威清单、Q14/Q15 落地、必测清单 |
-| `p0-remediation-phase1b-dispatch.md` | Phase 1b 派工方案：按写点分三批与波次、四个员工的文件作用域、T1–T3 必测清单与基线红证、`reject` 错误码、停止条件与回滚 |
-| `data-dirs-v3-migration-plan.md` | `dsh.dataDirs` v3 计划的唯一权威：五份审计合流的 §3 findings（F1–F4 / V3-A–E）、§5 契约、§6 迁移口径（三场景身份/路径对照）、§7 Roadmap（P0-1…P0-5 / P1-1…P1-12 / P2-1…P2-11，逐条带涉及文件、测试要求、验收与回滚）、§8 测试策略 |
 
 ## 加一条
 
 - 新模块级文档：`<主题>.md`，kebab-case，一个主题一份；在本表加一行。
+- 一次性计划 / 评审 / 台账 / 派工 / 交接稿不进本区：计划类进 `docs/plans/`，审计快照进 `docs/audits/`。
 - 只想讲某个取舍为什么这么定 → 写进本文档对应小节的取舍段（裁决口径 → `core.md` §7）；只有真机证据与量化数据 → `docs/evidence/`。
 - 对外可见的格式/协议 → `docs/contracts/`，这里只链接，不复制契约正文。
 

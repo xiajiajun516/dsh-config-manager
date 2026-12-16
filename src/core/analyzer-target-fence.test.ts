@@ -1,7 +1,7 @@
 /**
  * Q15（计划期阻断）回归：`analyzeImport` / `createImportPlan` 必须在**生成计划时**就跑目标路径围栏，
  * 越界项就地标 `kind='Error'` / `severity='error'`；执行侧照 SEC-05 的先例「该项记 failed、不写目标」，
- * 包内其余项继续（A′，判据见 `docs/architecture/p0-remediation-phase1b-dispatch.md` §0.4 / 台账 §12.2）。
+ * 包内其余项继续（A′，判据见 `docs/plans/2026-12-05-p0-remediation/p0-remediation-phase1b-dispatch.md` §0.4 / 台账 §12.2）。
  *
  * 为什么必须用**真实临时目录 + 真实 junction**：围栏直读真实磁盘（`fssync.lstatSync` /
  * `realpathSync.native`），MemFs 里根本没有链接这回事 —— 在假 home 上它恒走放行分支，

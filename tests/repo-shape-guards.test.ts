@@ -39,12 +39,12 @@ test('测试零依赖守卫：引入 jest/vitest 等测试框架必红', () => {
   assert.match(errors[0]!, /零依赖/);
 });
 
-test('架构分区纯度：审计/派工/交接类稿进 docs/architecture/ 必红（棘轮只减不增）', () => {
+test('架构分区纯度：计划/审计/派工/交接类稿进 docs/architecture/ 必红（存量基线已清空）', () => {
   const errors = shape.evaluateArchitecturePurity(['sync.md', 'p0-remediation-plan.md', 'new-audit-2027.md']);
-  assert.equal(errors.length, 1, '存量在基线里不该报，新文件必须报');
-  assert.match(errors[0]!, /new-audit-2027\.md/);
-  assert.match(errors[0]!, /docs\/audits/);
-  // 基线里的文件如果被删，棘轮不应因此报错
+  assert.equal(errors.length, 2, '存量已迁出，计划/审计类新文件必须报');
+  assert.ok(errors.some((e) => e.includes('p0-remediation-plan.md') && e.includes('docs/plans/')));
+  assert.ok(errors.some((e) => e.includes('new-audit-2027.md') && e.includes('docs/audits/')));
+  assert.deepEqual(shape.ARCHIVE_LIKE_BASELINE, []);
   assert.deepEqual(shape.evaluateArchitecturePurity(['sync.md', 'core.md']), []);
 });
 

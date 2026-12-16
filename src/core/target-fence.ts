@@ -5,7 +5,7 @@
  * 为什么不是第三种阻断语义 —— 与 SEC-05（`security/unverified-file-blocks.ts`）同一形态：
  *  - 判定在计划期（adapterItems 刚产出），命中项就地 `kind='Error'` / `severity='error'`；
  *  - 执行侧 `Analyzer.applyOne` 对 `kind==='Error'` 是「如实记 failed、**不调用 applyItem**（也不写目标）」，
- *    包内其余项照写 —— 这就是 A′（判据 → `docs/architecture/p0-remediation-phase1b-dispatch.md` §0.4、
+ *    包内其余项照写 —— 这就是 A′（判据 → `docs/plans/2026-12-05-p0-remediation/p0-remediation-phase1b-dispatch.md` §0.4、
  *    台账 §12.2）。恢复侧仍是「整单拒绝」，两侧差异有意为之。
  *  - 越界判定本体复用 1a 抽出的共用围栏（`utils/target-safety.ts` 的 `createTargetSafetyChecker`），
  *    不在这里写第二份越界判据（审查 A1 点名的环）。
