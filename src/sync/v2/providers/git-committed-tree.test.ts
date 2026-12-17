@@ -637,27 +637,32 @@ test('S-03 fail-closed：非法 UTF-8 树内路径报 corrupt:git-path-encoding'
   const { root, bare, workdir } = await makeEnv('dsh-t1-utf8-');
   try {
     const okBlob = blobInBare(bare, encBuf('{"ok":1}'));
+    // 先让 connect() 落在合法树上：macOS 的 APFS 无法在检出时创建非法 UTF-8 文件名，
+    // 因此把含非法路径的提交只放进对象库，用显式 pin 验证树读取面（不依赖工作副本检出）。
+    await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/seed.json': '{"seed":1}' });
+    const provider = gitProvider(workdir, bare);
+    await provider.connect();
     const badName = Buffer.from([0x62, 0x61, 0x64, 0xff]);
-    writeTreeCommit(bare, GIT_V2_DEFAULT_BRANCH, [
+    const badCommit = writeTreeCommit(bare, GIT_V2_DEFAULT_BRANCH, [
       { mode: '100644', type: 'blob', oid: okBlob, name: Buffer.from('ok.json') },
       { mode: '100644', type: 'blob', oid: okBlob, name: badName },
     ]);
-    const provider = gitProvider(workdir, bare);
-    await provider.connect();
+    gitStdout(['fetch', '-q', bare, `refs/heads/${GIT_V2_DEFAULT_BRANCH}`], workdir);
+    const pin: ProviderReadPin = { kind: 'git-commit', oid: badCommit };
 
-    const outcome = await provider.listDetailed('');
+    const outcome = await provider.listDetailed('', pin);
     assert.equal(outcome.kind, 'corrupt');
     if (outcome.kind === 'corrupt') {
       assert.equal(outcome.reason, 'git-path-encoding');
       assert.match(outcome.detail, /git-path-encoding/);
     }
-    await assert.rejects(() => provider.list(''), (err: unknown) => {
+    await assert.rejects(() => provider.list('', pin), (err: unknown) => {
       assert.ok(isSyncTransportError(err));
       assert.equal(err.code, 'object-list-corrupt');
       return true;
     });
     // 合法 key 的精确树查找不因兄弟条目非法编码而读错
-    assert.deepEqual(Buffer.from(await provider.read({ key: 'ok.json' })), encBuf('{"ok":1}'));
+    assert.deepEqual(Buffer.from(await provider.read({ key: 'ok.json' }, pin)), encBuf('{"ok":1}'));
   } finally {
     resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
@@ -779,7 +784,9 @@ test('S-08 同一 provider 实例并发：持锁 fetch 期间另一调用按超�
       }
       return await defaultGitExec(cmd, args, opts);
     };
-    const provider = gitProvider(workdir, bare, { exec, timeoutMs: 350 });
+    // Windows CI 上 git init/rev-parse 可能偶发超过 350ms；等锁超时同时是 git 命令超时，
+    // 这里放宽到 5000ms，避免进程启动抖动把「先 fetch 再 init 等待」误判为命令超时。
+    const provider = gitProvider(workdir, bare, { exec, timeoutMs: 5000 });
     await provider.connect();
 
     armed = true;
