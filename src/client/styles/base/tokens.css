@@ -11,9 +11,9 @@
   color: var(--cm-text-1);
   /* 弹窗内容区内的滚动包容：本组件自己管理滚动，不外溢 */
   overflow: hidden;
-  /* 页面根铺宿主页面底色（而非透明）：用户要求彻底移除宿主面板的 #2c2c2e 灰底，
-     透明会让宿主面板底色从每一页后面透出来。 */
-  background: var(--cm-bg-base);
+  /* 页面根**不铺背景**（透明）：用户要求插件背景取决于 DSH 的背景色 ——
+     透明才能直接透出宿主设置面板底（暗色 = #2c2c2e），而不是另铺一档 bg-base
+     （#151517）显得比面板更暗。 */
   /* Toast 视口的定位上下文（见 §6 Overlays 的 .toastViewport）：
      通知层必须留在插件自己的层叠上下文内（宿主 overlay z-index 1000），
      故用绝对定位贴合本根节点，而非 Portal 到 body。 */
@@ -47,9 +47,10 @@ body {
   --cm-text-3: var(--dsw-alias-label-tertiary); --cm-text-dimmed: var(--dsw-alias-label-dimmed);
   --cm-text-on-accent: var(--dsw-alias-label-primary-foreground);
   --cm-surface-1: var(--dsw-alias-bg-layer-1);
-  /* 2026-12-14 用户要求：彻底移除所有页面中的 #2c2c2e 灰底（暗色 layer-2）。
-     卡片/表格/面板等表面改铺页面底色，层次只靠描边承担。 */
-  --cm-surface-2: var(--dsw-alias-bg-base); --cm-bg-base: var(--dsw-alias-bg-base);
+  /* 2026-12-16 用户要求插件背景跟随 DSH 背景：卡片/表格/面板恢复宿主 layer-2
+     （暗色设置面板 = #2c2c2e），避免与宿主面板差一档；缺 token 时回落页面底色。
+     --cm-bg-base 仍保持 bg-base，留给卡内「井」（日志/差异/报告滚动区）。 */
+  --cm-surface-2: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base)); --cm-bg-base: var(--dsw-alias-bg-base);
   --cm-surface-hover: var(--dsw-alias-interactive-bg-hover);
   --cm-line-1: var(--dsw-alias-border-l1);
   --cm-line-2: var(--dsw-alias-border-l2); --cm-line-3: var(--dsw-alias-border-l3); --cm-line-4: var(--dsw-alias-border-l4);
