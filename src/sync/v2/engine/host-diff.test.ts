@@ -16,11 +16,13 @@ import { hashBytes } from '../core/handlers/conflict.ts';
 import { wrapChunkedProvider } from '../providers/chunked-provider.ts';
 import { defaultChunkKeyDomainId } from '../security/provider-stack.ts';
 import {
+  computeSyncChannelCredentialFingerprint,
   createHostRemoteReader,
   createRemoteCiphertextProbe,
   decideChannelEncryption,
   deriveS3V2Prefix,
   deriveWebDavV2BaseUrl,
+  isHostChannelEncrypted,
   makeHostDiffDeps,
   remoteCiphertextOf,
   resolveHostChannelEncryption,
@@ -292,23 +294,124 @@ test('ISSUE-186：有密码/无密码 × 远端有密文/无密文 —— 四种
   assert.deepEqual(decideChannelEncryption({ localSlotHasPassword: true, remote: sealed }), {
     state: 'encrypted',
     evidence: 'sealed-manifest',
+    canEncrypt: true,
+    canDecrypt: true,
+    decryptOnly: false,
+    allowedDirections: ['pull', 'push', 'bidirectional'],
   });
   // ② 有密码 + 远端无密文 ⇒ 依旧加密（本地槽位优先，本轮开始把后续对象封起来）。
   assert.deepEqual(decideChannelEncryption({ localSlotHasPassword: true, remote: plain }), {
     state: 'encrypted',
     evidence: 'none',
+    canEncrypt: true,
+    canDecrypt: true,
+    decryptOnly: false,
+    allowedDirections: ['pull', 'push', 'bidirectional'],
   });
   // ③ 槽位空 + 远端已有密文 ⇒ fail-closed 拒绝，且码可判别。
   assert.deepEqual(decideChannelEncryption({ localSlotHasPassword: false, remote: sealed }), {
     state: 'refused',
     code: 'remote-ciphertext-without-password',
     evidence: 'sealed-manifest',
+    canEncrypt: false,
+    canDecrypt: false,
+    decryptOnly: false,
+    allowedDirections: [],
   });
   // ④ 槽位空 + 远端无密文 ⇒ 仍允许明文（正常场景不能被误拦）。
   assert.deepEqual(decideChannelEncryption({ localSlotHasPassword: false, remote: plain }), {
     state: 'plaintext',
     evidence: 'none',
+    canEncrypt: false,
+    canDecrypt: false,
+    decryptOnly: false,
+    allowedDirections: ['pull', 'push', 'bidirectional'],
   });
+});
+
+test('S-06：{ENCRYPT, DECRYPT} 槽位 × 远端事实 → 模式与允许方向矩阵', () => {
+  const sealed = { present: true, evidence: 'sealed-manifest' } as const;
+  const encSections = { present: true, evidence: 'encrypted-sections' } as const;
+  const none = { present: false, evidence: 'none' } as const;
+  const unknown = { present: false, evidence: 'unknown' } as const;
+
+  // ENCRYPT 有值：本地说了算，三种远端事实都走 encrypted 且三向允许（双槽位同档）。
+  for (const remote of [sealed, encSections, none, unknown]) {
+    for (const decryptSlotHasPassword of [false, true]) {
+      const decision = decideChannelEncryption({
+        encryptSlotHasPassword: true,
+        decryptSlotHasPassword,
+        remote,
+      });
+      assert.equal(decision.state, 'encrypted');
+      assert.equal(decision.canEncrypt, true);
+      assert.equal(decision.canDecrypt, true);
+      assert.equal(decision.decryptOnly, false);
+      assert.deepEqual(decision.allowedDirections, ['pull', 'push', 'bidirectional']);
+    }
+  }
+
+  // 仅 DECRYPT（decrypt-only）：只有远端确有密文时才是可解密的 encrypted；写方向恒被拒。
+  const decryptOnlySealed = decideChannelEncryption({
+    encryptSlotHasPassword: false,
+    decryptSlotHasPassword: true,
+    remote: sealed,
+  });
+  assert.equal(decryptOnlySealed.state, 'encrypted');
+  assert.equal(decryptOnlySealed.canEncrypt, false);
+  assert.equal(decryptOnlySealed.canDecrypt, true);
+  assert.equal(decryptOnlySealed.decryptOnly, true);
+  assert.deepEqual(decryptOnlySealed.allowedDirections, ['pull']);
+
+  const decryptOnlySections = decideChannelEncryption({
+    encryptSlotHasPassword: false,
+    decryptSlotHasPassword: true,
+    remote: encSections,
+  });
+  assert.equal(decryptOnlySections.state, 'encrypted');
+  assert.deepEqual(decryptOnlySections.allowedDirections, ['pull']);
+
+  for (const remote of [none, unknown]) {
+    const decision = decideChannelEncryption({
+      encryptSlotHasPassword: false,
+      decryptSlotHasPassword: true,
+      remote,
+    });
+    assert.equal(decision.state, 'undetermined', 'decrypt-only 且远端非密文/未知：不能写明文也不能重加密');
+    assert.equal(decision.canEncrypt, false);
+    assert.equal(decision.canDecrypt, true);
+    assert.equal(decision.decryptOnly, true);
+    assert.deepEqual(decision.allowedDirections, ['pull'], '只允许拉取读取/解密');
+    assert.equal(decision.code, 'encryption-mode-undetermined');
+  }
+
+  // 两槽皆空：远端密文 ⇒ refused；远端确证无密文 ⇒ plaintext；远端未知 ⇒ undetermined（写方向 fail-closed）。
+  for (const remote of [sealed, encSections]) {
+    const decision = decideChannelEncryption({
+      encryptSlotHasPassword: false,
+      decryptSlotHasPassword: false,
+      remote,
+    });
+    assert.equal(decision.state, 'refused');
+    assert.equal(decision.code, 'remote-ciphertext-without-password');
+    assert.deepEqual(decision.allowedDirections, [], '没有钥匙且远端是密文：任何方向都拒绝');
+  }
+  const plaintext = decideChannelEncryption({
+    encryptSlotHasPassword: false,
+    decryptSlotHasPassword: false,
+    remote: none,
+  });
+  assert.equal(plaintext.state, 'plaintext');
+  assert.deepEqual(plaintext.allowedDirections, ['pull', 'push', 'bidirectional']);
+
+  const undetermined = decideChannelEncryption({
+    encryptSlotHasPassword: false,
+    decryptSlotHasPassword: false,
+    remote: unknown,
+  });
+  assert.equal(undetermined.state, 'undetermined');
+  assert.equal(undetermined.code, 'encryption-mode-undetermined');
+  assert.deepEqual(undetermined.allowedDirections, ['pull'], 'undetermined 写方向 fail-closed');
 });
 
 test('ISSUE-186：resolveHostChannelEncryption 把远端事实并进判定（无密码 + 密文远端 ⇒ 拒绝）', async () => {
@@ -342,6 +445,96 @@ test('ISSUE-186：resolveHostChannelEncryption 把远端事实并进判定（无
 
     const encrypted = await resolveHostChannelEncryption({ syncDir, credentials: withPassword, readConfig });
     assert.equal(encrypted.state, 'encrypted', '有密码就是加密通道（与远端事实无关）');
+
+    const decryptOnly: HostCredentialPort = {
+      async resolve(ref) {
+        return ref.includes('DECRYPT') ? { value: 'secret-pass' } : undefined;
+      },
+    };
+    const decryptOnlyDecision = await resolveHostChannelEncryption({
+      syncDir,
+      credentials: decryptOnly,
+      readConfig,
+      remote: { status: 'corrupt', reason: 'sealed-unreadable' },
+    });
+    assert.equal(decryptOnlyDecision.state, 'encrypted', '仅 DECRYPT + 密文远端可解密拉取');
+    assert.equal(decryptOnlyDecision.canEncrypt, false);
+    assert.equal(decryptOnlyDecision.decryptOnly, true);
+    assert.deepEqual(decryptOnlyDecision.allowedDirections, ['pull']);
+    assert.equal(await isHostChannelEncrypted({ syncDir, credentials: decryptOnly, readConfig }), true);
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('H3：凭据指纹域分隔 SHA-256，含槽位名与值，仅内存摘要且不含明文', async () => {
+  const syncDir = await makeSyncDir();
+  try {
+    const readConfig = async () => ({ transport: 'git' }) as never;
+    const encRef = 'DSH_CONFIG_MANAGER_SYNC_ENCRYPT_PASSWORD_GIT';
+    const decRef = 'DSH_CONFIG_MANAGER_SYNC_DECRYPT_PASSWORD_GIT';
+    const base = await computeSyncChannelCredentialFingerprint({
+      syncDir,
+      credentials: credentials({}),
+      readConfig,
+    });
+    const same = await computeSyncChannelCredentialFingerprint({
+      syncDir,
+      credentials: credentials({}),
+      readConfig,
+    });
+    assert.equal(same, base, '同样的槽位状态必须得到同一指纹');
+    assert.match(base, /^[0-9a-f]{64}$/, '只返回 SHA-256 hex 摘要');
+
+    const encA = await computeSyncChannelCredentialFingerprint({
+      syncDir,
+      credentials: credentials({ [encRef]: 'password-A-very-secret' }),
+      readConfig,
+    });
+    const encB = await computeSyncChannelCredentialFingerprint({
+      syncDir,
+      credentials: credentials({ [encRef]: 'password-B-very-secret' }),
+      readConfig,
+    });
+    assert.notEqual(encA, base, 'ENCRYPT 槽 无→有 必须改变指纹');
+    assert.notEqual(encA, encB, '同槽位 A→B 必须改变指纹');
+    assert.equal(encA.includes('password-A-very-secret'), false, '指纹不得回显密码');
+    assert.equal(encB.includes('password-B-very-secret'), false, '指纹不得回显密码');
+
+    const decOnly = await computeSyncChannelCredentialFingerprint({
+      syncDir,
+      credentials: credentials({ [decRef]: 'password-A-very-secret' }),
+      readConfig,
+    });
+    assert.notEqual(decOnly, encA, '同一密码放在不同槽位必须得到不同指纹（槽位名参与域分隔）');
+
+    const decOnlyB = await computeSyncChannelCredentialFingerprint({
+      syncDir,
+      credentials: credentials({ [decRef]: 'password-B-very-secret' }),
+      readConfig,
+    });
+    assert.notEqual(decOnlyB, decOnly, 'DECRYPT 槽 A→B 必须改变指纹');
+
+    const both = await computeSyncChannelCredentialFingerprint({
+      syncDir,
+      credentials: credentials({
+        [encRef]: 'password-A-very-secret',
+        [decRef]: 'password-A-very-secret',
+      }),
+      readConfig,
+    });
+    assert.notEqual(both, encA, 'DECRYPT 槽 无→有 必须改变指纹');
+
+    // 配置读取抛错按未配置处理，指纹函数本身不得把异常/凭据值带出去。
+    const brokenConfig = await computeSyncChannelCredentialFingerprint({
+      syncDir,
+      credentials: credentials({ [encRef]: 'password-A-very-secret' }),
+      readConfig: async () => {
+        throw new Error('boom password-A-very-secret');
+      },
+    });
+    assert.equal(brokenConfig.includes('password-A-very-secret'), false);
+    assert.match(brokenConfig, /^[0-9a-f]{64}$/);
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }

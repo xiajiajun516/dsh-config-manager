@@ -1557,6 +1557,76 @@ test('M3：真实裸仓+真实 GitProvider batch CAS 冲突重试成功（不调
   }
 })
 
+test('T6：仅 DECRYPT 槽位时 buildRequest 放行 pull、拒绝 push/bidirectional，且零远端写入', async () => {
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: emptyRemoteManifest() })),
+    {
+      credentials: {
+        resolve: async (ref: string) => (ref.includes('DECRYPT') ? { value: 'decrypt-only-pass' } : undefined),
+      },
+    },
+  )
+  try {
+    const [pullTask] = await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    assert.ok(pullTask !== undefined)
+    const request = await runtime.buildRequestFor(pullTask)
+    assert.equal(
+      request.encrypted,
+      false,
+      '仅 DECRYPT + 远端无加密分区（undetermined，非 encrypted）：传入安全门的 encrypted 必须为 false',
+    )
+    assert.equal(request.direction, 'pull')
+
+    for (const direction of ['push', 'bidirectional'] as const) {
+      const [queued] = await runtime.enqueue({ sections: ['settings'], direction, trigger: 'manual' })
+      assert.ok(queued !== undefined)
+      await assert.rejects(
+        () => runtime.buildRequestFor(queued),
+        (error: unknown) => {
+          assert.ok(error instanceof SyncTransportError)
+          assert.equal(error.code, 'decrypt-only-write-forbidden')
+          assert.equal(error.retryable, false)
+          return true
+        },
+      )
+    }
+    assert.equal(harness.provider.writes(), 0, '拒绝发生在执行前，零远端写入')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('T6/F1：仅 DECRYPT + remoteMissing 仍拒绝写方向，pull 传 encrypted=false（不因缺远端放宽）', async () => {
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'missing' })),
+    {
+      credentials: {
+        resolve: async (ref: string) => (ref.includes('DECRYPT') ? { value: 'decrypt-only-pass' } : undefined),
+      },
+    },
+  )
+  try {
+    const [pushTask] = await runtime.enqueue({ sections: ['settings'], direction: 'push', trigger: 'manual' })
+    assert.ok(pushTask !== undefined)
+    await assert.rejects(
+      () => runtime.buildRequestFor(pushTask),
+      (error: unknown) => {
+        assert.ok(error instanceof SyncTransportError)
+        assert.equal(error.code, 'decrypt-only-write-forbidden')
+        assert.equal(error.retryable, false)
+        return true
+      },
+    )
+    const [pullTask] = await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    assert.ok(pullTask !== undefined)
+    const request = await runtime.buildRequestFor(pullTask)
+    assert.equal(request.encrypted, false, '仅 DECRYPT + 无远端事实（undetermined）pull 传 encrypted=false')
+    assert.equal(harness.provider.writes(), 0, '检查 buildRequest 阶段必须零远端写入')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
 test('M1/M3 补充：真实裸仓+真实 GitProvider 双向无变化轮零 Git 提交、远端字节不变、报告 changed:false', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-git-noop-'))
   try {

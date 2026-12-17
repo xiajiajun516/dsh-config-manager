@@ -19,6 +19,7 @@ import type { CancelDecision, RunOutcome, SyncV2LockScope, TaskControlResult } f
 import type { SyncV2RuntimeIntent, SyncV2RuntimeOptions } from './runtime.ts'
 import type { RunPendingReport } from './runner.ts'
 import { createSyncV2AutoRoundHost, createSyncV2RunCoordinator } from '../coordinator/run-coordinator.ts'
+import { computeSyncChannelCredentialFingerprint } from './host-diff.ts'
 import type {
   SyncV2AutoRoundHost,
   SyncV2CoordinatorRuntime,
@@ -87,6 +88,11 @@ function toLegacyOutcome(outcome: RunOutcome): SyncV2RunOutcome {
 export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHost {
   // 保留旧函数签名：拆开只属于宿主层的注入项后交给协调器（运行时选项仍由协调器原样下传）。
   const { runtimeFactory, onV2Active, lockScope, taskCancelPollMs, ...runtimeOptions } = options
+  const fingerprintOptions = {
+    syncDir: runtimeOptions.syncDir,
+    credentials: runtimeOptions.credentials,
+    ...(runtimeOptions.readConfig === undefined ? {} : { readConfig: runtimeOptions.readConfig }),
+  }
   // 旧测试直接注入 runtimeFactory 时，惰性/指纹沿用「成功即复用」语义（见协调器 computeFingerprint）。
   const coordinator = createSyncV2RunCoordinator({
     ...runtimeOptions,
@@ -95,13 +101,53 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
     ...(onV2Active === undefined ? {} : { onV2Active }),
     ...(taskCancelPollMs === undefined ? {} : { taskCancelPollMs }),
   })
-  const autoRoundHost = createSyncV2AutoRoundHost(coordinator)
+  /**
+   * H3：凭据值指纹（域分隔 SHA-256，只存内存）检查点。
+   *
+   * 协调器的 computeFingerprint 只含通道配置 + 加密布尔，同槽位密码 A→B 看不出来；这里在
+   * 每次进入协调器前比较凭据指纹（含 ENCRYPT/DECRYPT 槽位名与值），变化即调用
+   * `invalidateRuntime('credentials-changed')` 让协调器走同一工厂重建 runtime。指纹本身
+   * 绝不写日志/盘；顺序化检查避免并发调用互相覆盖「上一次指纹」。
+   */
+  let fingerprintSeen = false
+  let lastCredentialFingerprint: string | undefined
+  let fingerprintChain: Promise<void> = Promise.resolve()
+  const ensureFreshRuntime = (): Promise<void> => {
+    const run = async (): Promise<void> => {
+      const fingerprint = await computeSyncChannelCredentialFingerprint(fingerprintOptions)
+      if (!fingerprintSeen) {
+        fingerprintSeen = true
+        lastCredentialFingerprint = fingerprint
+        return
+      }
+      if (fingerprint === lastCredentialFingerprint) return
+      lastCredentialFingerprint = fingerprint
+      coordinator.invalidateRuntime('credentials-changed')
+    }
+    const next = fingerprintChain.then(run, run)
+    // 指纹计算失败不能把后续调用永久卡在 rejected 链上；本次按「没有变化」处理。
+    fingerprintChain = next.catch(() => undefined)
+    return next
+  }
+  const baseAutoRoundHost = createSyncV2AutoRoundHost(coordinator)
+  const autoRoundHost: SyncV2AutoRoundHost = {
+    async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
+      await ensureFreshRuntime()
+      return await baseAutoRoundHost.enqueue(intent)
+    },
+    async runOnce(runOptions = {}): Promise<Awaited<ReturnType<SyncV2AutoRoundHost['runOnce']>>> {
+      await ensureFreshRuntime()
+      return await baseAutoRoundHost.runOnce(runOptions)
+    },
+  }
   return {
     async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
       assertSections(intent)
+      await ensureFreshRuntime()
       return await coordinator.enqueue(intent)
     },
     async runOnce(runOptions = {}): Promise<SyncV2RunOutcome> {
+      await ensureFreshRuntime()
       const outcome = await coordinator.runOnce({
         ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
         ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
