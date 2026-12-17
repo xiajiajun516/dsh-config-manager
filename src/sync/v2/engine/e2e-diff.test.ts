@@ -103,8 +103,8 @@ test('diff 端到端：本机有文件、远端空 ⇒ preview 出 local-only；
       providerFactory: () => fakeProvider(null),
     });
     assert.ok(diff !== undefined);
-    await diff.observe(null);
-    const entries = await diff.preview(null);
+    const observation = await diff.observe(null);
+    const entries = await diff.preview(observation);
     assert.ok(entries.some((entry) => entry.class === 'local-only'), JSON.stringify(entries));
 
     const engine = createSyncV2Engine({
@@ -142,8 +142,8 @@ test('diff 端到端：两边同内容 ⇒ 不再产出 local-only（反向自�
       providerFactory: () => fakeProvider(remote, [{ key: first.path, hash: first.hash, size: first.size }]),
     });
     assert.ok(diff !== undefined);
-    await diff.observe(null);
-    const entries = await diff.preview(null);
+    const observation = await diff.observe(null);
+    const entries = await diff.preview(observation);
     assert.equal(entries.some((entry) => entry.class === 'local-only'), false, JSON.stringify(entries));
   } finally {
     await rm(syncDir, { recursive: true, force: true });
@@ -165,8 +165,8 @@ test('反向自检：空清单扫描器在同一远端下不产出 local-only', 
       providerFactory: () => fakeProvider(null),
     });
     assert.ok(diff !== undefined);
-    await diff.observe(null);
-    const entries = await diff.preview(null);
+    const observation = await diff.observe(null);
+    const entries = await diff.preview(observation);
     assert.equal(entries.some((entry) => entry.class === 'local-only'), false);
   } finally {
     await rm(syncDir, { recursive: true, force: true });
@@ -202,8 +202,8 @@ test('A7 remote-only：远端有、本机没有 ⇒ 判 remote-only，且不出�
       ),
     });
     assert.ok(diff !== undefined);
-    await diff.observe(null);
-    const entries = await diff.preview(null);
+    const observation = await diff.observe(null);
+    const entries = await diff.preview(observation);
     assert.deepEqual(
       entries.filter((entry) => entry.path === 'skills/remote.txt').map((entry) => entry.class),
       ['remote-only'],
@@ -243,8 +243,8 @@ test('A7 conflict：本机与远端都改过、且都与基线不同 ⇒ 判 con
       ),
     });
     assert.ok(diff !== undefined);
-    await diff.observe(null);
-    const entries = await diff.preview(null);
+    const observation = await diff.observe(null);
+    const entries = await diff.preview(observation);
     assert.deepEqual(
       entries.filter((entry) => entry.path === localEntry.path).map((entry) => entry.class),
       ['conflict'],
@@ -274,8 +274,8 @@ test('A7: preview never emits new (baseline-missing same-hash is both); classify
       ),
     });
     assert.ok(diff !== undefined);
-    await diff.observe(null);
-    const entries = await diff.preview(null);
+    const observation = await diff.observe(null);
+    const entries = await diff.preview(observation);
     // 已记录的投影差：classifyRemoteDiff 没有 new 分支，这一格落 both（见 diff-source.ts 注释）。
     assert.deepEqual(
       entries.filter((entry) => entry.path === localEntry.path).map((entry) => entry.class),
@@ -307,8 +307,8 @@ test('A7 both：两侧同 hash（基线缺失）判 both，且不出现 local-on
       ),
     });
     assert.ok(diff !== undefined);
-    await diff.observe(null);
-    const entries = await diff.preview(null);
+    const observation = await diff.observe(null);
+    const entries = await diff.preview(observation);
     assert.deepEqual(
       entries.filter((entry) => entry.path === localEntry.path).map((entry) => entry.class),
       ['both'],
@@ -333,8 +333,8 @@ test('A7 unknown：远端对象引用缺 hash ⇒ 判 unknown，且不落成 bot
       providerFactory: () => fakeProvider(manifestWith({}), [{ key: 'skills/no-hash.txt', size: 4 }]),
     });
     assert.ok(diff !== undefined);
-    await diff.observe(null);
-    const entries = await diff.preview(null);
+    const observation = await diff.observe(null);
+    const entries = await diff.preview(observation);
     assert.deepEqual(
       entries.filter((entry) => entry.path === 'skills/no-hash.txt').map((entry) => entry.class),
       ['unknown'],

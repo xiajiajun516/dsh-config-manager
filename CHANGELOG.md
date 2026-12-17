@@ -28,22 +28,59 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
-> **{{本版主题}}**：{{一句话中文主题}}
+> **{{本版主题}}**：同步 2.0 可靠性修复 —— 不丢数据、不假成功、不泄露本机信息
 >
-> **Theme**: {{one-line English theme}}
+> **Theme**: Sync 2.0 reliability fixes — no lost data, no false success, no leaked local details
 
 ### 🆕 新增 · Added
 
 - **`dsh.dataDirs` 协议英文版**：插件数据目录声明协议重新提供英文规范，方便国际插件作者阅读和接入。
   **English `dsh.dataDirs` specification**: The plugin data-directory declaration protocol is again available as an English specification for international plugin authors to read and adopt.
-
 - **插件数据目录支持 DSH 主目录根**：插件作者可以把数据目录声明在 DSH 自己的主目录（`$DSH_HOME`）下（需要把声明协议版本升到 2）；换机恢复时会按新机器的主目录自动落位，不再需要按系统主目录写死路径。
   **DSH-home-rooted plugin data directories**: Plugin authors can now declare data directories under DSH's own home (`$DSH_HOME`) (with declaration protocol version 2); restoring on another machine places them under that machine's DSH home automatically instead of hard-coding paths relative to the OS home.
+- **同步 2.0 加密通道完整性门**：加密通道在写入远端清单前校验将引用的远端对象，损坏、缺失或无法验证时拒绝提交，原有远端清单与本机基线保持不变。
+  **Integrity check for encrypted Sync 2.0**: Before writing the remote manifest, the encrypted channel verifies the remote objects it would reference and refuses to commit when an object is corrupt, missing, or unverifiable, leaving the remote manifest and local baseline untouched.
+- **残留同步锁显式恢复**：同步 2.0 新增显式回收「可证明已失效」残留队列锁的入口；活跃持有者或无法证明失效的锁不会被删除。
+  **Explicit recovery for stale sync locks**: Sync 2.0 adds an explicit way to reclaim a queue lock that is provably stale; locks held by a live owner or that cannot be proven stale are left in place.
+- **同步通道边界加固**：GitHub REST 多级目录完整列举、损坏元数据不再假成功、恶意 WebDAV 路径被拒、超长对象域不碰撞、Gist 非法 base64 拒绝、跨域重定向不再转发敏感请求头。
+  **Hardened sync channel edges**: GitHub REST lists multi-level trees completely and no longer reports corrupt metadata as success; malicious WebDAV paths are rejected, long object ids no longer collide, invalid Gist base64 is rejected, and cross-origin redirects no longer forward sensitive request headers.
+
+### 🔧 变更 · Changed
+
+- **更严格的同步 2.0 参数校验**：版本时间线数量、单轮最大任务数有明确上界，重复、空、未知或不允许同步的分区返回明确错误，不再静默忽略或猜测全部。
+  **Stricter Sync 2.0 request validation**: Version timeline size and per-run task limits are bounded, and duplicate, empty, unknown, or non-syncable sections return a clear error instead of being silently ignored or guessed.
+- **同步 2.0 自动同步统一到既有调度器**：自动同步只走一套带节流、退避与历史记录的调度入口。
+  **Unified autosync entry for Sync 2.0**: Autosync now runs through a single scheduling path with throttling, backoff, and run history.
+- **差异预览与只读查询更稳**：差异预览改一次性观测与有界缓存，并发预览不再串台，过期或伪造的预览请求会被拒绝。
+  **More robust diff preview and read-only queries**: Diff previews now use single-use observations and bounded caching, so concurrent previews no longer mix results and stale or forged preview requests are rejected.
+- **同步 2.0 错误信息不再回显本机细节**：路由错误、快照对象详情与撤销失败原因统一脱敏，保留可判别机器码，不再出现绝对路径、盘符、堆栈或凭据。
+  **Sync 2.0 errors no longer echo local details**: Route errors, snapshot object details, and undo failure reasons are sanitized consistently, keeping machine codes while removing absolute paths, drive letters, stack traces, and credentials.
+
+### 🐛 修复 · Fixed
+
+- **冲突裁决真正落地**：保留本机、采用远端、删除等裁决在失败或中断后可恢复并最终收敛，不再清除记录后下轮复现，也不会误动不属于该分区的冲突。
+  **Conflict resolutions now stick**: Keep-local, use-remote, and delete resolutions recover after failures or interruptions and converge for good, no longer reappearing on the next round or touching conflicts that belong to another section.
+- **版本恢复只写合法归属路径**：任意版本哈希都不能写入其他路径、保留路径或未选分区；字节校验失败会回滚并报错。
+  **Version restore writes only to valid owned paths**: An arbitrary version hash can no longer be written to another path, a reserved path, or an unselected section; failed byte verification rolls back and reports an error.
+- **Git 通道只认固定远端提交**：未提交的本地残留、共享工作树或 HEAD 变化不再进入远端真值；连接失败与切换仓库会明确报错或隔离。
+  **Git channel reads only a pinned remote commit**: Uncommitted local leftovers, the shared working tree, or HEAD changes no longer enter the remote truth; connection failures and repository switches report clearly or stay isolated.
+- **并发写入与取消不再互相覆盖**：同步 2.0 写入在统一全局锁与队列锁下串行，两进程只有一个写者；取消只影响目标任务，提交前后竞态不再误报或留下永久运行中的任务。
+  **Concurrent writes and cancels no longer clobber each other**: Sync 2.0 writes serialize under one global lock and queue lock so only one process writes at a time; cancels affect only the target task, and commit-window races no longer misreport or leave tasks running forever.
+- **无变化的同步轮不再产生空写**：不会写入或刷新远端清单、增长代次或刷基线；自动同步的历史、失败计数、退避与空轮成功时间口径与手动同步一致。
+  **Unchanged sync rounds no longer write in vain**: A no-change round does not write or refresh the remote manifest, bump the generation, or advance the baseline; autosync history, failure counts, backoff, and empty-round success time now match manual sync.
+- **状态文件损坏不再被当成空数据覆盖**：队列、未落地分区与冲突库损坏时保留原内容并明确报错；崩溃或中途失败后任务不丢不重、终态一致。
+  **Corrupt state files are no longer overwritten as empty**: When the queue, unlanded sections, or conflict store is corrupt, the original content is preserved and an explicit error is reported; after crashes or partial failures, tasks are neither lost nor duplicated and end states stay consistent.
+- **仅解密模式与改密后的同步行为修正**：仅有解密密码时可以正常拉取明文远端（写入方向仍被拒绝），同槽位改密、无密码与有密码切换会重建运行时；401/403 不再被误判为数据损坏。
+  **Decrypt-only mode and password changes fixed**: With only a decrypt password, plaintext remotes can be pulled normally while writes are still refused; password changes and switching between no-password and password rebuild the runtime; 401/403 responses are no longer misread as corrupt data.
+- **完整性门与加密判定接入真实同步路径**：加密态判定与完整性校验在真实运行时生效，失败会给任务可判别、不可重试的完整性错误，并在报告中留下不含敏感信息的提示。
+  **Integrity gate and encryption decision wired into real sync**: The encryption decision and integrity check now run in the real runtime, and failures mark tasks with a classifiable, non-retryable integrity error plus safe notices in the report.
 
 ### 🔐 安全 · Security
 
 - **禁止把插件数据目录声明到 DSH 控制面**：插件声明不能再认领 DSH 主目录下的配置、会话、凭据、插件档案、本插件控制面或噪声目录；这类声明会在离线校验、导出与导入时被拒绝并给出原因。
   **DSH control-plane paths can no longer be claimed as plugin data**: Plugin declarations can no longer claim DSH's profiles, sessions, credentials, settings, this plugin's control plane, or noise directories under the DSH home; such declarations are rejected with a reason during offline validation, export, and import.
+- **同步 2.0 错误出口脱敏加固**：撤销执行结果、快照对象详情与路由错误在出口统一拒绝绝对路径、盘符、控制字符、引号与凭据样式，避免内部路径和错误原文泄露到界面。
+  **Hardened sanitization of Sync 2.0 error outputs**: Undo apply results, snapshot object details, and route errors are filtered at the exit, rejecting absolute paths, drive letters, control characters, quotes, and credential-like text so internal paths and raw errors no longer leak into the UI.
 
 ## [0.16.0] - 2026-12-15
 

@@ -273,12 +273,15 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     ?? (hostDiff === undefined
       ? undefined
       : async (path: ObjectPath): Promise<ConflictRemoteObservation> => {
-          const view = await hostDiff.observe(null)
-          if (view.remote.status === 'missing') return { kind: 'absent' }
-          if (view.remote.status !== 'ok') {
-            return { kind: 'undetermined', reason: view.remote.reason ?? 'remote-observe-failed' }
+          // T7/B-16：`observe` 现在返回一次性 ObservationHandle（diff-preview）—— 句柄自身带
+          // 本轮固定的远端观测快照（`remote`），不再按 groupId 查旧形状缓存。
+          const observation = await hostDiff.observe(null)
+          const remote = observation.remote
+          if (remote.status === 'missing') return { kind: 'absent' }
+          if (remote.status !== 'ok') {
+            return { kind: 'undetermined', reason: remote.reason ?? 'remote-observe-failed' }
           }
-          const entry = view.remote.manifest.objects[path]
+          const entry = remote.manifest.objects[path]
           return entry === undefined
             ? { kind: 'absent' }
             : { kind: 'found', hash: entry.hash }

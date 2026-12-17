@@ -30,6 +30,7 @@ import {
 } from './host-diff.ts';
 import type { HostCredentialPort } from './host-diff.ts';
 import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts';
+import { SyncV2ObservationError } from './port.ts';
 
 async function makeSyncDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'dcm-host-diff-'));
@@ -583,6 +584,83 @@ test('git 通道 specOf 透传 repoUrl 与按需 token getter（避免 v2/work �
       assert.equal(spec.isolatedBranch, true);
       assert.equal(await spec.credentials?.getToken(), 'ghp_test_token_12345');
     }
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('T7：observe 返回一次性 diff-preview 句柄（元数据/身份/pin），preview 仅消费一次', async () => {
+  const syncDir = await makeSyncDir();
+  try {
+    await writeFile(
+      join(syncDir, 'sync-config.json'),
+      JSON.stringify({ schemaVersion: 2, transport: 'webdav', webdav: { url: 'https://dav.example.com/dsh', username: 'u' } }),
+      'utf8',
+    );
+    const source = await makeHostDiffDeps({
+      syncDir,
+      adapters: [],
+      credentials: credentials({ DSH_CONFIG_MANAGER_SYNC_WEBDAV_PASSWORD: 'secret-value' }),
+      scanLocal: fakeScanLocal(),
+      providerFactory: () =>
+        fakeProvider({
+          kind: 'ok',
+          objects: [],
+        }),
+    });
+    assert.ok(source !== undefined);
+    const handle = await source.observe(null);
+    assert.equal(handle.kind, 'diff-preview');
+    assert.equal(handle.singleUse, true);
+    assert.equal(handle.groupId, null);
+    assert.equal(handle.providerId, 'webdav');
+    assert.match(handle.providerIdentity, /^webdav:https:\/\/dav\.example\.com\/dsh\/v2:(plaintext|encrypted|decrypt-only)$/);
+    assert.equal(handle.pin.kind, 'provider-version');
+    assert.ok(Number.isFinite(Date.parse(handle.observedAt)));
+    assert.equal(JSON.stringify(handle).includes('secret-value'), false, '句柄不得夹带凭据值');
+
+    const entries = await source.preview(handle);
+    assert.ok(Array.isArray(entries));
+    // 一次性消费：重复使用必须明确拒绝，不得重读远端/重算。
+    await assert.rejects(
+      () => source.preview(handle),
+      (error: unknown) => error instanceof SyncV2ObservationError && error.code === 'observation-expired',
+    );
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('T7：创建句柄前保留 await provider.connect()（P1-03/B-20）', async () => {
+  const syncDir = await makeSyncDir();
+  try {
+    await writeFile(
+      join(syncDir, 'sync-config.json'),
+      JSON.stringify({ schemaVersion: 2, transport: 'webdav', webdav: { url: 'https://dav.example.com/dsh', username: 'u' } }),
+      'utf8',
+    );
+    const order: string[] = [];
+    const provider = fakeProvider({ kind: 'ok', objects: [] }) as SyncProvider & {
+      connect: () => Promise<void>;
+      listDetailed: () => Promise<unknown>;
+    };
+    provider.connect = async () => {
+      order.push('connect');
+    };
+    provider.listDetailed = async () => {
+      order.push('listDetailed');
+      return { kind: 'ok', objects: [] };
+    };
+    const source = await makeHostDiffDeps({
+      syncDir,
+      adapters: [],
+      credentials: credentials({ DSH_CONFIG_MANAGER_SYNC_WEBDAV_PASSWORD: 'secret-value' }),
+      scanLocal: fakeScanLocal(),
+      providerFactory: () => provider,
+    });
+    assert.ok(source !== undefined);
+    await source.observe(null);
+    assert.deepEqual(order, ['connect', 'listDetailed'], '必须先 await connect() 再观测远端');
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }

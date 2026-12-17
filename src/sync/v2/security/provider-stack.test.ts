@@ -181,6 +181,57 @@ test('BUG-14：只加密不分块时仍是明文域（栈对外语义不随组�
   assert.equal(await stack.provider.checkIntegrity({ key: 'config/a.json' }, hashBytes(body)), 'ok');
 });
 
+test('T11：checkObjectIntegrity 经加密+分块栈在逻辑明文域逐对象校验（ok/mismatch/missing/unsupported）', async () => {
+  const inner = memoryProvider();
+  const cipher = createPasswordSnapshotCipher('stack-integrity', 'webdav:default');
+  const stack = composeProviderStack(inner, {
+    encryption: { cipher, keyId: CHANNEL_PASSWORD_KEY_ID },
+    chunking: { chunkSizeBytes: 512 },
+  });
+
+  const small = PAYLOAD(120, 5);
+  const big = PAYLOAD(1500, 13);
+  await stack.provider.write('config/small.json', small);
+  await stack.provider.write('attachments/big.bin', big);
+  assert.ok((stack.chunkKeyPrefix ?? '').length > 0, '大对象夹具必须真正走分块域');
+
+  const checks = await stack.checkObjectIntegrity([
+    { path: 'config/small.json', expected: hashBytes(small) },
+    { path: 'attachments/big.bin', expected: hashBytes(big) },
+  ]);
+  assert.deepEqual(checks, [
+    { path: 'config/small.json', expected: hashBytes(small), verdict: 'ok' },
+    { path: 'attachments/big.bin', expected: hashBytes(big), verdict: 'ok' },
+  ]);
+
+  const bad = await stack.checkObjectIntegrity([
+    { path: 'config/small.json', expected: hashBytes(PAYLOAD(120, 6)) },
+    { path: 'attachments/missing.bin', expected: hashBytes(big) },
+  ]);
+  assert.deepEqual(
+    bad.map((entry) => [entry.path, entry.verdict]),
+    [
+      ['config/small.json', 'mismatch'],
+      ['attachments/missing.bin', 'missing'],
+    ],
+  );
+
+  const noReadBase = memoryProvider('mem:no-read');
+  const noRead = {
+    ...noReadBase,
+    capabilities: Object.freeze(new Set<ProviderCapability>(['list', 'write', 'delete'])),
+  };
+  const noReadStack = composeProviderStack(noRead, {
+    encryption: { cipher, keyId: CHANNEL_PASSWORD_KEY_ID },
+  });
+  const unsupported = await noReadStack.checkObjectIntegrity([
+    { path: 'config/small.json', expected: hashBytes(small) },
+  ]);
+  assert.deepEqual(unsupported, [
+    { path: 'config/small.json', expected: hashBytes(small), verdict: 'unsupported' },
+  ]);
+});
+
 test('BUG-14：无加密无分块时保持通道语义（hash 本来就是明文摘要，不剥掉）', async () => {
   const inner = memoryProvider();
   const stack = composeProviderStack(inner);

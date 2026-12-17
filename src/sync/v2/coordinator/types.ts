@@ -1,7 +1,7 @@
 /**
  * Sync 2.0 编排层共享类型（WS-E）。
  *
- * 为什么单独一个文件：`sync-group.ts` 与 `autosync.ts` 都要用 `TriggerSource`，
+ * 为什么单独一个文件：`sync-group.ts`、`runner.ts` 与 `run-trigger.ts` 都要用 `TriggerSource`，
  * 放在实现文件里会制造「编排 ← 触发器」的反向依赖；这里只放零运行时语义的类型与
  * 纯函数，谁 import 都不会牵出执行代码。
  *

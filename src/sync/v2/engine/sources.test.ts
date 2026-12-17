@@ -19,7 +19,7 @@ import type { RemoteObservation } from '../coordinator/safety-gate.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
 import { hashOf } from '../coordinator/test-fixtures.ts'
 import type { SyncV2TaskQueueSource } from './port.ts'
-import { SyncV2EngineError, createSyncV2Engine } from './port.ts'
+import { SyncV2EngineError, SyncV2ObservationError, createSyncV2Engine } from './port.ts'
 import { SyncV2SourceError, createSyncV2Sources } from './sources.ts'
 import type { SyncV2SourcesInput } from './sources.ts'
 import type { LocalObjectIndex } from '../repair-contracts.ts'
@@ -91,7 +91,7 @@ test('diff：真实三方清单把五类差异各给一条', async () => {
   assert.equal(view.encrypted, false, 'observe 必须直通加密标记')
   assert.equal(view.remote.status, 'ok')
 
-  const entries = await sources.diff.preview(null)
+  const entries = await sources.diff.preview(view)
   const byPath = new Map(entries.map((row) => [row.path, row.class]))
   assert.equal(byPath.get('a/same.json'), 'both', '两侧同 hash 且基线有 = both')
   assert.equal(byPath.get('a/local-only.json'), 'local-only', '只有本机有且未改 = local-only')
@@ -112,8 +112,8 @@ test('diff：单侧改动算 both（可收敛），双方都改才算 conflict',
     observeRemote: async () => ({ remote: REMOTE_OK(manifestWith(remote)), encrypted: false }),
   })
   // F4：preview 必须先 observe（cache-miss 不得自读远端绕过安全门）。
-  await sources.diff!.observe(null)
-  const entries = await sources.diff!.preview(null)
+  const observation = await sources.diff!.observe(null)
+  const entries = await sources.diff!.preview(observation)
   const byPath = new Map(entries.map((row) => [row.path, row.class]))
   assert.equal(byPath.get('x.json'), 'both', '只有远端改过：不是冲突，必须能自动收敛')
   assert.equal(byPath.get('y.json'), 'both', '只有本机改过：同上')
@@ -125,9 +125,9 @@ test('diff：远端缺失不并进「无差异」，坏 hash 与重复路径点�
     readBaseline: async () => ({ baseline: null, local }),
     observeRemote: async () => ({ remote: { status: 'missing' }, encrypted: false }),
   })
-  await missing.diff!.observe(null)
+  const missingHandle = await missing.diff!.observe(null)
   await assert.rejects(
-    () => missing.diff!.preview(null),
+    () => missing.diff!.preview(missingHandle),
     (error: unknown) => {
       expectSourceErrorCode(error, 'diff-undetermined')
       return true
@@ -142,9 +142,9 @@ test('diff：远端缺失不并进「无差异」，坏 hash 与重复路径点�
       encrypted: false,
     }),
   })
-  await badHash.diff!.observe(null)
+  const badHashHandle = await badHash.diff!.observe(null)
   await assert.rejects(
-    () => badHash.diff!.preview(null),
+    () => badHash.diff!.preview(badHashHandle),
     (error: unknown) => {
       expectSourceErrorCode(error, 'diff-undetermined')
       assert.match((error as SyncV2SourceError).message, /remote:a\.json/, '错误必须点名是哪一侧、哪个路径')
@@ -156,9 +156,9 @@ test('diff：远端缺失不并进「无差异」，坏 hash 与重复路径点�
     readBaseline: async () => ({ baseline: null, local: [entry('a.json', 1), entry('a.json', 2)] }),
     observeRemote: async () => ({ remote: REMOTE_OK(manifestWith([])), encrypted: false }),
   })
-  await duplicated.diff!.observe(null)
+  const duplicatedHandle = await duplicated.diff!.observe(null)
   await assert.rejects(
-    () => duplicated.diff!.preview(null),
+    () => duplicated.diff!.preview(duplicatedHandle),
     (error: unknown) => {
       expectSourceErrorCode(error, 'diff-duplicate-path')
       return true
@@ -178,11 +178,24 @@ test('diff（F4）：cache-miss 的 preview 必须先 observe，绝不自读远�
       return { remote: REMOTE_OK(manifestWith([])), encrypted: false }
     },
   })
+  const unknownHandle = {
+    id: 'never-observed-handle',
+    kind: 'diff-preview',
+    groupId: null,
+    providerId: 'diff',
+    providerIdentity: 'diff:sources',
+    observedAt: '2026-12-03T00:00:00.000Z',
+    pin: { kind: 'provider-version', version: 'diff-preview' },
+    remote: { status: 'ok', manifest: manifestWith([]) },
+    singleUse: true,
+    baseline: null,
+    encrypted: false,
+  } as const
   await assert.rejects(
-    () => sources.diff!.preview(null),
+    () => sources.diff!.preview(unknownHandle),
     (error: unknown) => {
-      expectSourceErrorCode(error, 'diff-undetermined')
-      assert.match((error as SyncV2SourceError).message, /before observe/, '错误必须点名「没 observe」')
+      assert.ok(error instanceof SyncV2ObservationError, '未 observe 的句柄必须被明确拒绝')
+      assert.equal(error.code, 'observation-expired')
       return true
     },
     'F4：绕过 observe 的 preview 必须拒，而不是自己读一遍远端（那会跳过安全门）',
@@ -197,9 +210,9 @@ test('diff（F8）：manifest.objects 坏形状报带码错误，不静默当成
     readBaseline: async () => ({ baseline: null, local: [entry('a.json', 1)] }),
     observeRemote: async () => ({ remote: REMOTE_OK(broken as ManifestV2), encrypted: false }),
   })
-  await sources.diff!.observe(null)
+  const handle = await sources.diff!.observe(null)
   await assert.rejects(
-    () => sources.diff!.preview(null),
+    () => sources.diff!.preview(handle),
     (error: unknown) => {
       expectSourceErrorCode(error, 'diff-undetermined')
       assert.match((error as SyncV2SourceError).message, /objects/, '错误必须说清坏的是 objects')
@@ -214,9 +227,9 @@ test('diff（F8）：manifest.objects 坏形状报带码错误，不静默当成
     readBaseline: async () => ({ baseline: null, local: [] }),
     observeRemote: async () => ({ remote: REMOTE_OK(absent), encrypted: false }),
   })
-  await missingMap.diff!.observe(null)
+  const missingMapHandle = await missingMap.diff!.observe(null)
   await assert.rejects(
-    () => missingMap.diff!.preview(null),
+    () => missingMap.diff!.preview(missingMapHandle),
     (error: unknown) => {
       expectSourceErrorCode(error, 'diff-undetermined')
       return true
@@ -229,10 +242,18 @@ test('diff：远端 corrupt 由安全门先拒，端到端不会走到差异计�
   const engine = createSyncV2Engine({
     queue,
     diff: {
-      async observe() {
+      async observe(groupId) {
         return {
+          id: 'sources-corrupt-handle',
+          kind: 'diff-preview' as const,
+          groupId,
+          providerId: 'test',
+          providerIdentity: 'test',
+          observedAt: new Date(0).toISOString(),
+          pin: { kind: 'provider-version' as const, version: 'test' },
+          remote: { status: 'corrupt' as const, reason: 'manifest-unreadable' },
+          singleUse: true,
           baseline: manifestWith([entry('a.json', 1)]),
-          remote: { status: 'corrupt', reason: 'manifest-unreadable' },
           encrypted: false,
         }
       },

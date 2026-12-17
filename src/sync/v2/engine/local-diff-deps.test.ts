@@ -30,7 +30,7 @@ test('C createLocalDiffDeps: 基线缺失 ⇒ null（首次同步），observe/p
     assert.equal(view.baseline, null);
     assert.equal(view.remote.status, 'ok');
     assert.equal(view.encrypted, false);
-    const entries = await sources.preview(null);
+    const entries = await sources.preview(view);
     assert.ok(entries.length > 0);
   } finally {
     await rm(syncDir, { recursive: true, force: true });
