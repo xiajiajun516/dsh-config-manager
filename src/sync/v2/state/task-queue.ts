@@ -45,6 +45,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { atomicWriteFile } from '../../../utils/atomic-write.ts';
+import type { AtomicIo } from '../../../utils/atomic-write.ts';
 import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts';
 import { isENOENT } from '../../../utils/guards.ts';
 import type { SyncPhase, SyncTask, TaskQueue } from '../contracts.ts';
@@ -268,6 +269,13 @@ export interface TaskQueueOptions {
   readonly withRecoveryLock?: RecoveryLockGuard;
   /** 独立跨进程 queue lock 守卫（T4A）；缺省按「调用方已持锁」直接写盘 */
   readonly withWriteLock?: RecoveryLockGuard;
+  /**
+   * 可选原子写 io 覆盖（测试故障注入用；缺省真实 fs）。
+   *
+   * 只作用于队列的两处原子写：快照 `tasks.json` 与 journal 压缩。它对应
+   * `atomicWriteFile` 既有的可注入 `io` 设计，生产不传即走真实文件系统。
+   */
+  readonly atomicIo?: AtomicIo;
 }
 
 type JournalOp =
@@ -326,6 +334,14 @@ interface DiskStamp {
   readonly journal: string;
 }
 
+/** 一次提交/进度写的回滚锚点（T10：失败时内存与盘面一起回到提交前）。 */
+interface TransactionRollback {
+  readonly previousTasks: Map<string, PersistedSyncTask | undefined>;
+  readonly seqBefore: number;
+  readonly journalLinesBefore: number;
+  readonly journalSizeBefore: number;
+}
+
 /** 持久化任务队列（§6.4 `TaskQueue` 的实现）。 */
 export class PersistentTaskQueue implements TaskQueue {
   private readonly dir: string;
@@ -334,6 +350,7 @@ export class PersistentTaskQueue implements TaskQueue {
   private readonly now: () => number;
   private readonly random: () => number;
   private readonly policy: TaskBackoffPolicy;
+  private readonly atomicIo: AtomicIo | undefined;
 
   private readonly tasks = new Map<string, PersistedSyncTask>();
   private seq = 0;
@@ -366,6 +383,7 @@ export class PersistentTaskQueue implements TaskQueue {
     this.policy = { ...DEFAULT_POLICY, ...(opts.backoff ?? {}) };
     this.withRecoveryLock = opts.withRecoveryLock;
     this.withWriteLock = opts.withWriteLock;
+    this.atomicIo = opts.atomicIo;
   }
 
   /**
@@ -699,7 +717,6 @@ export class PersistentTaskQueue implements TaskQueue {
         phase: input.phase ?? existing.phase,
         updatedAt: nowIso,
       };
-      this.tasks.set(merged.id, merged);
       await this.commit('merge', merged);
       return cloneTask(merged);
     }
@@ -712,7 +729,6 @@ export class PersistentTaskQueue implements TaskQueue {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    this.tasks.set(created.id, created);
     await this.commit('enqueue', created);
     return cloneTask(created);
   }
@@ -737,7 +753,6 @@ export class PersistentTaskQueue implements TaskQueue {
       updatedAt: toIso(nowMs),
     };
     delete claimed.nextAttemptAt;
-    this.tasks.set(claimed.id, claimed);
     await this.commit('claim', claimed);
     this.activeTaskIds.add(claimed.id);
     return cloneTask(claimed);
@@ -751,7 +766,6 @@ export class PersistentTaskQueue implements TaskQueue {
     }
     const done: PersistedSyncTask = { ...task, state: 'succeeded', updatedAt: toIso(this.now()) };
     delete done.nextAttemptAt;
-    this.tasks.set(id, done);
     await this.commit('complete', done);
     this.activeTaskIds.delete(id);
   }
@@ -763,7 +777,6 @@ export class PersistentTaskQueue implements TaskQueue {
       throw new TaskQueueError('task-state', `cannot fail task ${id} in state ${task.state}`);
     }
     const failed = this.failedTaskOf(task, error);
-    this.tasks.set(id, failed);
     await this.commit('fail', failed);
     this.activeTaskIds.delete(id);
   }
@@ -816,14 +829,26 @@ export class PersistentTaskQueue implements TaskQueue {
       const merged = [...(task.log ?? []), ...incoming];
       next.log = merged.length <= TASK_LOG_MAX_LINES ? merged : merged.slice(merged.length - TASK_LOG_MAX_LINES);
     }
-    this.tasks.set(id, next);
-
-    await this.appendJournal('progress', next);
-    this.progressWritesSinceSnapshot += 1;
-    if (this.progressWritesSinceSnapshot >= TASK_PROGRESS_SNAPSHOT_EVERY) {
-      this.progressWritesSinceSnapshot = 0;
-      await this.writeSnapshot();
+    // T10：进度写同样先落可回放账本、再写快照；任一步失败都回滚内存与该条账本行，
+    // 不让「调用方收到异常但内存已变」发生。
+    const rollback = await this.captureRollback([next]);
+    const progressBefore = this.progressWritesSinceSnapshot;
+    const shouldSnapshot = progressBefore + 1 >= TASK_PROGRESS_SNAPSHOT_EVERY;
+    try {
+      await this.appendJournal('progress', next);
+      this.tasks.set(id, next);
+      if (shouldSnapshot) {
+        this.progressWritesSinceSnapshot = 0;
+        await this.writeSnapshotFile();
+      } else {
+        this.progressWritesSinceSnapshot = progressBefore + 1;
+      }
+    } catch (error) {
+      this.progressWritesSinceSnapshot = progressBefore;
+      await this.rollbackTransaction(rollback);
+      throw error;
     }
+    if (shouldSnapshot) await this.maybeCompactJournal();
   }
 
   private async cancelLocked(id: string): Promise<void> {
@@ -834,7 +859,6 @@ export class PersistentTaskQueue implements TaskQueue {
     const cancelled: PersistedSyncTask = { ...task, state: 'cancelled', updatedAt: toIso(this.now()) };
     delete cancelled.nextAttemptAt;
     delete cancelled.claimedAt;
-    this.tasks.set(id, cancelled);
     await this.commit('cancel', cancelled);
     this.activeTaskIds.delete(id);
   }
@@ -850,7 +874,6 @@ export class PersistentTaskQueue implements TaskQueue {
       const cancelled: PersistedSyncTask = { ...task, state: 'cancelled', updatedAt: toIso(this.now()) };
       delete cancelled.nextAttemptAt;
       delete cancelled.claimedAt;
-      this.tasks.set(id, cancelled);
       await this.commit('cancel', cancelled);
       this.activeTaskIds.delete(id);
       return { kind: 'cancel-recorded', taskId: id, state: 'cancelled' };
@@ -862,7 +885,6 @@ export class PersistentTaskQueue implements TaskQueue {
         cancelRequestedAt: toIso(this.now()),
         updatedAt: toIso(this.now()),
       };
-      this.tasks.set(id, requested);
       await this.commit('cancel-request', requested);
     }
     return { kind: 'cancel-requested', taskId: id };
@@ -888,7 +910,6 @@ export class PersistentTaskQueue implements TaskQueue {
       delete next.pausedAt;
       // `resumePhase` 是锚点不是标记：保留，记录「从哪一阶段续跑」，供后续失败判定追溯。
     }
-    this.tasks.set(id, next);
     await this.commit('pause', next);
   }
 
@@ -908,7 +929,6 @@ export class PersistentTaskQueue implements TaskQueue {
       delete next.claimedAt;
       // 立即重新排队：崩溃的不是「失败」，不该继承失败退避；attempts 保留，重复崩溃仍会触顶。
       delete next.nextAttemptAt;
-      this.tasks.set(next.id, next);
       revived.push(next);
     }
     await this.commitAll('recover', revived);
@@ -1072,30 +1092,96 @@ export class PersistentTaskQueue implements TaskQueue {
     for (const item of pending) await this.appendWarning(item.task, item.note);
   }
 
+  /**
+   * 一次原子提交（T10 / S-25）。
+   *
+   * 顺序与失败语义固定为：
+   * 1. 捕获回滚锚点（受影响任务的原值、seq/journalLines、账本字节长度）；
+   * 2. 账本先行：逐条追加可回放事件并 fsync；
+   * 3. 快照落盘（完整状态镜像，提交点）；
+   * 4. 快照成功后按阈值压缩账本；压缩失败**降级重试**，不改变已成功的提交结论。
+   *
+   * 第 2/3 步任一失败：内存任务表、seq/journalLines 与账本文件一起回滚到提交前，
+   * 再把原错误抛给调用方 —— 「调用方收到失败」与「盘面/重开没有这次变更」一致；
+   * 不存在「报错但状态已生效」或「只活在内存里的状态」。
+   */
   private async commit(op: JournalOp, task: PersistedSyncTask): Promise<void> {
-    await this.appendJournal(op, task);
-    await this.writeSnapshot();
+    await this.commitAll(op, [task]);
   }
 
   private async commitAll(op: JournalOp, tasks: readonly PersistedSyncTask[]): Promise<void> {
-    for (const task of tasks) await this.appendJournal(op, task);
-    await this.writeSnapshot();
+    if (tasks.length === 0) return;
+    const rollback = await this.captureRollback(tasks);
+    try {
+      for (const task of tasks) await this.appendJournal(op, task);
+      for (const task of tasks) this.tasks.set(task.id, task);
+      await this.writeSnapshotFile();
+    } catch (error) {
+      await this.rollbackTransaction(rollback);
+      throw error;
+    }
+    await this.maybeCompactJournal();
+  }
+
+  /** 记录提交前可回滚的事实；读账本大小失败（非 ENOENT）时不写入任何东西直接抛。 */
+  private async captureRollback(tasks: readonly PersistedSyncTask[]): Promise<TransactionRollback> {
+    const previousTasks = new Map<string, PersistedSyncTask | undefined>();
+    for (const task of tasks) {
+      if (!previousTasks.has(task.id)) previousTasks.set(task.id, this.tasks.get(task.id));
+    }
+    let journalSizeBefore = 0;
+    try {
+      journalSizeBefore = (await fs.stat(this.journalPath)).size;
+    } catch (error) {
+      if (!isENOENT(error)) throw error;
+    }
+    return {
+      previousTasks,
+      seqBefore: this.seq,
+      journalLinesBefore: this.journalLines,
+      journalSizeBefore,
+    };
+  }
+
+  /** 提交失败补偿：内存回滚 + 账本截断回原长度 + 计数复位。补偿自身失败只留日志。 */
+  private async rollbackTransaction(rollback: TransactionRollback): Promise<void> {
+    for (const [id, previous] of rollback.previousTasks) {
+      if (previous === undefined) this.tasks.delete(id);
+      else this.tasks.set(id, previous);
+    }
+    this.seq = rollback.seqBefore;
+    this.journalLines = rollback.journalLinesBefore;
+    try {
+      await fs.truncate(this.journalPath, rollback.journalSizeBefore);
+    } catch (error) {
+      if (!isENOENT(error)) {
+        // 补偿失败无法再撤回：原错误照常上抛，但绝不静默（残留事件可经重开回放，见报告残余风险）。
+        console.warn('task-queue rollback truncate failed:', error);
+      }
+    }
+    try {
+      await this.refreshStamp();
+    } catch {
+      // 指纹刷新失败不影响本次回滚；下一次写会按盘面变化重读。
+    }
   }
 
   /** 账本先行：先落可回放的事件，再写压缩快照（顺序反了会让「快照写了、账本没写」的崩溃丢事件）。 */
   private async appendJournal(op: JournalOp, task: PersistedSyncTask): Promise<void> {
-    this.seq += 1;
-    await this.appendLine({ seq: this.seq, at: toIso(this.now()), op, task: cloneTask(task) });
+    const seq = this.seq + 1;
+    await this.appendLine({ seq, at: toIso(this.now()), op, task: cloneTask(task) });
+    this.seq = seq;
   }
 
   /** 只追加一条 `warn` 行（不动快照：告警不是状态，写快照等于把读侧变成写路径）。 */
   private async appendWarning(task: PersistedSyncTask, note: string): Promise<void> {
-    this.seq += 1;
+    const seq = this.seq + 1;
     // 嵌入的任务记录必须**剥掉 payload**：告警行若带着旧 payload，就等于把违规内容
     // （可能正是分区字节）又抄进账本一遍 —— 告警只该说明「哪条任务、什么键」，不该复制数据。
     // 回放时 warn 行本就跳过（不应用 task），所以剥掉不影响状态重建。
     const stripped: PersistedSyncTask = { ...cloneTask(task), payload: undefined };
-    await this.appendLine({ seq: this.seq, at: toIso(this.now()), op: 'warn', task: stripped, note });
+    await this.appendLine({ seq, at: toIso(this.now()), op: 'warn', task: stripped, note });
+    this.seq = seq;
   }
 
   private async appendLine(entry: JournalEntry): Promise<void> {
@@ -1110,7 +1196,7 @@ export class PersistentTaskQueue implements TaskQueue {
     this.journalLines += 1;
   }
 
-  private async writeSnapshot(): Promise<void> {
+  private async writeSnapshotFile(): Promise<void> {
     const snapshot: SnapshotFile = {
       schema: TASK_SNAPSHOT_SCHEMA,
       schemaVersion: TASK_SNAPSHOT_VERSION,
@@ -1118,12 +1204,31 @@ export class PersistentTaskQueue implements TaskQueue {
       updatedAt: toIso(this.now()),
       tasks: [...this.tasks.values()].sort(compareTasks).map(cloneTask),
     };
-    await atomicWriteFile(this.snapshotPath, `${JSON.stringify(snapshot)}\n`, { mode: 0o600 });
+    await this.writeAtomic(this.snapshotPath, `${JSON.stringify(snapshot)}\n`);
+  }
 
-    if (this.journalLines > TASK_JOURNAL_COMPACT_LINES) {
-      await atomicWriteFile(this.journalPath, '', { mode: 0o600 });
+  /**
+   * 账本压缩（T10 / S-25）：只在快照成功落盘之后调用，且失败**不**改变提交结论。
+   *
+   * 快照是完整状态镜像；账本里 `seq <= 快照 seq` 的行在下次加载时本就会被跳过，所以清账本
+   * 失败只是「暂时没回收空间」：保留 `journalLines`，下一次快照写后重试。调用方已收到成功且
+   * 盘面上快照确实是新状态 —— 不再出现「报错但状态已生效」。
+   */
+  private async maybeCompactJournal(): Promise<void> {
+    if (this.journalLines <= TASK_JOURNAL_COMPACT_LINES) return;
+    try {
+      await this.writeAtomic(this.journalPath, '');
       this.journalLines = 0;
+    } catch (error) {
+      console.warn('task-queue journal compaction failed (will retry on next snapshot):', error);
     }
+  }
+
+  private async writeAtomic(target: string, data: string): Promise<void> {
+    await atomicWriteFile(target, data, {
+      mode: 0o600,
+      ...(this.atomicIo === undefined ? {} : { io: this.atomicIo }),
+    });
   }
 
   // ── 内部工具 ──────────────────────────────────────────────

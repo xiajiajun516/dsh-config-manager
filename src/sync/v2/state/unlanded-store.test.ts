@@ -175,3 +175,23 @@ test('createV2UnlandedStore: serializes recordRound through the injected write l
     assert.deepEqual(events, ['lock-enter', 'lock-exit']);
   });
 });
+
+test('createV2UnlandedStore: 新实例从已落盘文件续算轮数（正常回放不回归）', async () => {
+  await withDir(async (syncDir) => {
+    const first = createV2UnlandedStore({ syncDir, now: () => 10 });
+    await first.recordRound([{ sectionId: 'plugins', landed: false }]);
+
+    // 新实例（重启视角）必须读到上一轮轮数并 +1，而不是从空台账重来。
+    const second = createV2UnlandedStore({ syncDir, now: () => 20 });
+    const next = await second.recordRound([{ sectionId: 'plugins', landed: false }]);
+    assert.deepEqual(next.unlandedSections, ['plugins']);
+    assert.deepEqual(next.unlandedRounds, { plugins: 2 });
+    assert.equal(next.updatedAt, 20);
+
+    const reread = await second.read();
+    assert.equal(reread.kind, 'ok');
+    if (reread.kind === 'ok') {
+      assert.deepEqual(reread.snapshot, next);
+    }
+  });
+});
