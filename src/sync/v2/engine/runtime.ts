@@ -804,6 +804,11 @@ const groups = makeSyncV2Groups({
         { kind: 'config', retryable: false, code },
       )
     }
+    // F1：传给安全门的加密态必须与本次加密判定一致 —— 只有判定为 encrypted
+    // （ENCRYPT 槽有值，或仅 DECRYPT 且远端确需加密读取）才为 true；仅 DECRYPT + 确认明文远端
+    // 走只读明文回退栈（encrypted=false，不被 R-02 误拒）。写方向已在上面按 allowedDirections 拒绝，
+    // 因此这里放宽 encrypted 不会放开任何写入口。
+    const requestEncrypted = encryptionDecision.state === 'encrypted'
     // BUG-04：把**执行前**这份已提交远端清单的墓碑事实绑给执行器（DD-05）。
     // 观测不是 ok（missing / corrupt）就不给事实 —— 执行器按「无法证明删除」保守拒绝。
     activeRemoteTombstones = handle.tombstones
@@ -815,9 +820,9 @@ const groups = makeSyncV2Groups({
       direction,
       baseline,
       remote,
-      // BUG-12：加密通道必须原样透传给编排层（`evaluateRemoteSafety` 的 R-02 sections
-      // 空集检查靠它生效），绝不缺省成 false 让密文通道按明文规则放行。
-      encrypted,
+      // BUG-12：加密判定为 encrypted 时必须透传给编排层（`evaluateRemoteSafety` 的 R-02
+      // sections 空集检查靠它生效），绝不缺省成 false 让密文通道按明文规则放行。
+      encrypted: requestEncrypted,
       plan: [{ sectionId, providerId: task.providerId ?? provider.id }],
     }
   }
@@ -1075,6 +1080,11 @@ const groups = makeSyncV2Groups({
               }),
           isTaskCancelled: isPersistentlyCancelled,
           onTaskResult: (task, result) => {
+            // 诊断：安全门 CONFLICT 的 refusal code/risk 进报告 notices（不含路径/凭据/底层 message），
+            // 避免只看到 `sync run finished with CONFLICT` 无从排查。任务错误口径仍由 runner 决定。
+            if (result.verdict === 'CONFLICT' && result.refusal !== undefined) {
+              runNotices.add(`safety-refusal:${result.refusal.risk}:${result.refusal.code}`)
+            }
             if (result.verdict === 'PASS' && result.baselineComplete) return
             if (result.verdict === 'CANCELLED' || runOptions.signal?.aborted === true) return
             const sid = sectionOfTask(task)

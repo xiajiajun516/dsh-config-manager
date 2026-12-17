@@ -1570,7 +1570,11 @@ test('T6：仅 DECRYPT 槽位时 buildRequest 放行 pull、拒绝 push/bidirect
     const [pullTask] = await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
     assert.ok(pullTask !== undefined)
     const request = await runtime.buildRequestFor(pullTask)
-    assert.equal(request.encrypted, true, '仅 DECRYPT 也必须是加密通道（解密切片栈已装配）')
+    assert.equal(
+      request.encrypted,
+      false,
+      '仅 DECRYPT + 远端无加密分区（undetermined，非 encrypted）：传入安全门的 encrypted 必须为 false',
+    )
     assert.equal(request.direction, 'pull')
 
     for (const direction of ['push', 'bidirectional'] as const) {
@@ -1587,6 +1591,37 @@ test('T6：仅 DECRYPT 槽位时 buildRequest 放行 pull、拒绝 push/bidirect
       )
     }
     assert.equal(harness.provider.writes(), 0, '拒绝发生在执行前，零远端写入')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('T6/F1：仅 DECRYPT + remoteMissing 仍拒绝写方向，pull 传 encrypted=false（不因缺远端放宽）', async () => {
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'missing' })),
+    {
+      credentials: {
+        resolve: async (ref: string) => (ref.includes('DECRYPT') ? { value: 'decrypt-only-pass' } : undefined),
+      },
+    },
+  )
+  try {
+    const [pushTask] = await runtime.enqueue({ sections: ['settings'], direction: 'push', trigger: 'manual' })
+    assert.ok(pushTask !== undefined)
+    await assert.rejects(
+      () => runtime.buildRequestFor(pushTask),
+      (error: unknown) => {
+        assert.ok(error instanceof SyncTransportError)
+        assert.equal(error.code, 'decrypt-only-write-forbidden')
+        assert.equal(error.retryable, false)
+        return true
+      },
+    )
+    const [pullTask] = await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
+    assert.ok(pullTask !== undefined)
+    const request = await runtime.buildRequestFor(pullTask)
+    assert.equal(request.encrypted, false, '仅 DECRYPT + 无远端事实（undetermined）pull 传 encrypted=false')
+    assert.equal(harness.provider.writes(), 0, '检查 buildRequest 阶段必须零远端写入')
   } finally {
     await rm(harness.dir, { recursive: true, force: true })
   }
