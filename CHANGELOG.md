@@ -76,6 +76,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **"Use remote" is no longer blocked by unreadable old local snapshots**: when a local sync snapshot is damaged or unreadable but the remote still has a usable version, choosing "Use remote" restores it; if the conflict record no longer exists, the panel says so and refreshes instead of a generic failure.
 - **从远端合并遇到对象冲突不再中途停住**：同一分区里其余可合并的对象会继续应用，所有冲突都逐条列进「未裁决冲突」面板，操作提示也改为说明有冲突待处理，不再误报为条件写冲突。
   **Merge-from-remote no longer stops at the first object conflict**: other mergeable objects in the same section are still applied, every conflict is listed in "Unresolved conflicts", and the message now says conflicts need resolving instead of reporting a conditional-write conflict.
+- **非默认档案同步凭据读取修正**：在 `desktop` 等非默认档案下，同步 v2 的差异、推送、拉取与自动同步现在会读取该档案自己的凭据，不再报缺少凭据或误用默认档案的凭据。（[#207](https://github.com/xiajiajun516/dsh-config-manager/issues/207)）
+  **Use each profile's own sync credentials**: In non-default profiles such as `desktop`, Sync v2 diff, push, pull and auto-sync now use that profile's own credentials instead of reporting missing credentials or using the default profile's credentials.
 
 ### 🔐 安全 · Security
 
