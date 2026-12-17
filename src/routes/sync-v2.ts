@@ -869,7 +869,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           writeJson(gatedRes, 200, available(result))
         } catch (error) {
           if (error instanceof SyncV2NotFoundError) {
-            const out = failure('not-found')
+            const out = failure('not-found', undefined, 'conflict-not-found')
             writeJson(gatedRes, out.status, out.body)
             return
           }

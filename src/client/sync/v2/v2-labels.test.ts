@@ -19,6 +19,8 @@ import {
   STATE_UNREADABLE_TIER_KEYS,
   UNAVAILABLE_REASON_KEYS,
   conflictFailureKey,
+  conflictResolveFailureKey,
+  conflictResolveFailureText,
   phaseLabelKey,
   phaseTone,
   stateUnreadableTier,
@@ -233,6 +235,7 @@ test('conflictFailureKey：复合 detail 命中最具体的内层失败码', () 
   assert.equal(conflictFailureKey(undefined), 'v2Conflict.failed')
   assertKeysExist(
     [
+      'v2Conflict.reason.notFound',
       'v2Conflict.reason.writeFailed',
       'v2Conflict.reason.versionUnreadable',
       'v2Conflict.reason.sourceFailed',
@@ -241,5 +244,33 @@ test('conflictFailureKey：复合 detail 命中最具体的内层失败码', () 
       'v2Conflict.reason.unknown',
     ],
     '冲突裁决失败原因键',
+  )
+})
+
+test('conflictResolveFailureKey/Text：旧宿主 404 无 detail 也给出明确原因，不落回笼统「裁决失败」', () => {
+  const fakeT = (key: string, params?: Record<string, string>): string =>
+    params?.['code'] === undefined ? key : key + '#' + params['code']
+  assert.equal(conflictResolveFailureKey({ reason: 'not-found' }), 'v2Conflict.reason.notFound')
+  assert.equal(
+    conflictResolveFailureKey({ reason: 'not-found', detail: 'conflict-not-found' }),
+    'v2Conflict.reason.notFound',
+  )
+  assert.equal(
+    conflictResolveFailureKey({ reason: 'state-unreadable', detail: 'conflict-source-failed: resolve: restore-write-failed' }),
+    'v2Conflict.reason.writeFailed',
+  )
+  assert.equal(conflictResolveFailureText({ reason: 'not-found' }, fakeT), 'v2Conflict.reason.notFound')
+  assert.equal(
+    conflictResolveFailureText({ reason: 'state-unreadable' }, fakeT),
+    'v2.unavailable.reason.stateUnreadable',
+    '没有 detail 时按 reason 说明，不留笼统失败文案',
+  )
+  assert.equal(
+    conflictResolveFailureText({ reason: 'state-unreadable', detail: 'conflict-not-found' }, fakeT),
+    'v2Conflict.reason.notFound',
+  )
+  assert.equal(
+    conflictResolveFailureText({ reason: 'state-unreadable', detail: 'conflict-source-failed' }, fakeT),
+    'v2Conflict.reason.sourceFailed#conflict-source-failed',
   )
 })

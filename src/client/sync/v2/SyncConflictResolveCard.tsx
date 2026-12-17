@@ -10,7 +10,7 @@ import { Button } from '../../common/primitives/ui.tsx'
 import { ErrorBanner } from '../../common/feedback/ErrorBanner.tsx'
 import { RowList, SectionCard } from '../../common/layout/index.ts'
 import { redact } from '../../../security/redaction.ts'
-import { conflictFailureKey, unavailableReasonText } from './v2-labels.ts'
+import { conflictResolveFailureKey, conflictResolveFailureText, unavailableReasonText } from './v2-labels.ts'
 import type {
   SyncApi,
   SyncV2ConflictResolutionChoice,
@@ -70,18 +70,18 @@ export function SyncConflictResolveCard({
           onAfterResolve()
           return
         }
-        if (answer.detail === 'plan-changed') {
-          setErrorText(t('v2Conflict.planChanged'))
-          await reload()
-          return
-        }
-        const key = conflictFailureKey(answer.detail)
+        const key = conflictResolveFailureKey(answer)
         if (key === 'v2Conflict.planChanged') {
           setErrorText(t(key))
           await reload()
           return
         }
-        setErrorText(redact(answer.detail === undefined ? t(key) : t(key, { code: answer.detail })))
+        if (key === 'v2Conflict.reason.notFound') {
+          setErrorText(conflictResolveFailureText(answer, t))
+          await reload()
+          return
+        }
+        setErrorText(redact(conflictResolveFailureText(answer, t)))
       } catch (err) {
         const msg = err instanceof SyncV2UnavailableError
           ? unavailableReasonText(err.unavailableReason, err.detail, t)
