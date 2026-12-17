@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import type { HostContext } from '../src/core/types.ts';
+import type { MutationLockPort, MutationLockToken } from '../src/utils/env-lock.ts';
+import { createSyncV2LockScope } from '../src/sync/v2/coordinator/lock-scope.ts';
 import { parseSyncBody } from '../src/routes/route-support.ts';
 import type { SyncConfig } from '../src/sync/sync-config.ts';
 import { writeSyncConfig } from '../src/sync/sync-config.ts';
@@ -457,7 +459,11 @@ test('Issue #207：desktop 加密槽位仍按档案识别，裸槽位不冒充',
 
     const bareCreds = credentialPort(new Map([[BARE_WEBDAV_ENCRYPT, 'bare-encrypt-pass']]));
     const bareDecision = await resolveHostChannelEncryption({ syncDir, credentials: bareCreds });
-    assert.equal(bareDecision.state, 'plaintext');
+    // T6：无本地密码槽位且尚未观测远端密文事实时按 fail-closed 判 undetermined（不再是
+    // 旧二态的 plaintext）；关键断言是裸槽位不能被当作本档案密码 —— 不可解密、不可加密。
+    assert.equal(bareDecision.state, 'undetermined');
+    assert.equal(bareDecision.canDecrypt, false);
+    assert.equal(bareDecision.canEncrypt, false);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
@@ -520,6 +526,35 @@ test('Issue #207：desktop runtime 的 provider spec 读取 __DESKTOP，可入�
   }
 });
 
+function testLockScope(): ReturnType<typeof createSyncV2LockScope> {
+  let active: MutationLockToken | null = null;
+  let seq = 0;
+  const tokens = new Set<MutationLockToken>();
+  const port: MutationLockPort = {
+    async acquire() {
+      if (active !== null) return { state: 'LOCKED', token: null };
+      seq += 1;
+      const token: MutationLockToken = {
+        tokenId: `tok-${seq}`,
+        managerId: 'test-manager',
+        instanceId: 'test-instance',
+        acquiredAt: Date.now(),
+      };
+      active = token;
+      tokens.add(token);
+      return { state: 'ACQUIRED', token };
+    },
+    async release(token) {
+      tokens.delete(token);
+      if (active === token) active = null;
+    },
+    validate(value): value is MutationLockToken {
+      return tokens.has(value as MutationLockToken) && active === value;
+    },
+  };
+  return createSyncV2LockScope(port);
+}
+
 test('Issue #207：desktop auto-sync 入口读取 __DESKTOP，不因默认槽位报缺凭据', async () => {
   const dataDir = await makeDataDir();
   try {
@@ -532,6 +567,8 @@ test('Issue #207：desktop auto-sync 入口读取 __DESKTOP，不因默认槽位
       adapters: [],
       host: {} as HostContext,
       credentials,
+      // T4A/T4B：协调器的 enqueue/runOnce 需要注入 GLOBAL 锁作用域。
+      lockScope: testLockScope(),
       local: localSource(),
       observerFactory: () => missingObserver(),
       providerFactory: (spec) => {
