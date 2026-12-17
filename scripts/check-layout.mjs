@@ -58,9 +58,9 @@ const LEGACY_FLAT = new Map([
   // 平铺只剩 plan-text-redaction.test.ts 一个 —— 登记行随之删除（棘轮只许降）。
   // R1 收口（2026-12-13）：45 → 46，依据 F 块（BUG-06 / BUG-17）落地后的真实文件数
   // —— `landed-baseline.ts` 与 `landed-baseline.test.ts` 是本分支在 `engine/` 下的净增。
-  // Sync V2 修复批次 1（T1/T2/T8/T9）：受管模块与专项测试新增，登记实测值。
-  ['sync/v2/engine', 54],
-  ['sync/v2/providers', 42],
+  // Sync V2 修复批次 1–2（T1–T6/T8–T10/B-12）：受管模块与专项测试新增，登记实测值。
+  ['sync/v2/engine', 71],
+  ['sync/v2/providers', 43],
 ])
 
 /**
