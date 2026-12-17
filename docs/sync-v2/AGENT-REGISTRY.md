@@ -27,7 +27,9 @@
 | `Sync-T3冲突` | T3 冲突状态机 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t3-conflict` | `sync-v2-t3-conflict` | `sync-v2/t3-conflict` | W2 T3（#W106，基于集成 `ad869de1`）：S-01/S-17/S-24/H4 durable intent/reconcile；白名单见计划 T3 节；与 T4A 文件集互斥 | T2 已合入 | `IN_PROGRESS` | 交付后由总控安排架构复审与 QA |
 | `Sync-T4A锁` | T4A 锁协议 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t4a-lock` | `sync-v2-t4a-lock` | `sync-v2/t4a-lock` | T4A 交付 `b82b8f6e` + M1 修订 `b9009606` 已合入集成 `cbe89979`（架构 #W114 PASS、QA #W115 QA_PASS_WITH_NOTES）；残余见 B-17 | — | `PENDING` | 无进行中任务 |
 | `Sync-T4B协调` | T4B 协调器 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t4b-coordinator` | `sync-v2-t4b-coordinator` | `sync-v2/t4b-coordinator` | T4B 交付 `53e4d0e7`+`b82d0b15`+#W130 `ab6cc683` 已合入集成 `ae2b021c`（架构 #W131 PASS、QA #W132 QA_PASS_WITH_NOTES）；残余见 B-18 | — | `PENDING` | 无进行中任务 |
-| `Sync-T5生命周期` | T5 生命周期 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t5-lifecycle` | `sync-v2-t5-lifecycle` | `sync-v2/t5-lifecycle` | W4 T5（#W133，基线 `fe3168c8`）：S-07/S-14/S-15/S-16/S-18 幂等 settle/RemoteMutationSet/摘要投影/noop 轮/单 ObservationHandle/v2 自动轮；B-12(b) 待 B-12(a) 接口就绪后接线 | T3、T4B 已合入 | `IN_PROGRESS` | 交付后由总控安排架构复审与 QA |
+| `Sync-T5生命周期` | T5 生命周期 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t5-lifecycle` | `sync-v2-t5-lifecycle` | `sync-v2/t5-lifecycle` | T5 交付 `91532ce6`+`0ee018ec`+`0c056f76`+#W143 `ce33d393` 已合入集成 `21830893`（架构 #W144 PASS、QA #W145 QA_PASS_WITH_NOTES）；B-12/S-02/W1 关闭 | — | `PENDING` | 无进行中任务 |
+| `Sync-T6加密` | T6 加密判定 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t6-encryption` | `sync-v2-t6-encryption` | `sync-v2/t6-encryption` | W5 T6（#W146，基线 `47ef1f9f`）：S-06/S-11/H3 加密判定、凭据指纹失效重建、观测错误分类、消除第二 runtime 缓存；保持 T3 observeConflictRemote 兼容 | T5、T4B 已合入 | `IN_PROGRESS` | 交付后由总控安排架构复审与 QA |
+| `Sync-T10状态` | T10 状态存储 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t10-state-store` | `sync-v2-t10-state-store` | `sync-v2/t10-state-store` | W5 T10（#W147，基线 `47ef1f9f`）：S-23/S-25 unlanded 损坏语义与队列快照/journal 顺序、半写崩溃恢复 | T5 已合入 | `IN_PROGRESS` | 交付后由总控安排架构复审与 QA |
 
 ### 2.1 已创建成员的文件边界与权限
 
