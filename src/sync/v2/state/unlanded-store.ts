@@ -4,6 +4,8 @@
  * 落盘路径：`<syncDir>/v2/unlanded.json`。
  * - 与 v1 `sync-state.json` 零耦合（不读不写）；
  * - `ENOENT` 才算 `missing`，解析/结构损坏一律报 `corrupt`（绝不把损坏伪装成「新鲜」）；
+ * - 损坏台账**不得当空台账重写覆盖**（T10 / S-23）：`recordRound` 读到 corrupt 直接抛
+ *   `SyncV2UnlandedStoreError('unlanded-corrupt')`，保留原文件字节与可诊断原因；
  * - 写入经 `atomicWriteFile` 与可选跨进程状态写锁。
  */
 import { mkdir, readFile } from 'node:fs/promises';
@@ -34,6 +36,29 @@ export type V2UnlandedReadResult =
   | { readonly kind: 'ok'; readonly snapshot: V2UnlandedSnapshot }
   | { readonly kind: 'missing' }
   | { readonly kind: 'corrupt' };
+
+/** `SyncV2UnlandedStoreError.code`：损坏台账（沿用 state store 的 `<domain>-corrupt` 语义族）。 */
+export type V2UnlandedStoreErrorCode = 'unlanded-corrupt';
+
+/** 未落地台账的显式失败：带机器可读 code，绝不静默把损坏文件当空台账重写。 */
+export class SyncV2UnlandedStoreError extends Error {
+  readonly code: V2UnlandedStoreErrorCode;
+  readonly filePath: string;
+
+  constructor(
+    code: V2UnlandedStoreErrorCode,
+    detail: string,
+    options: { readonly filePath: string; readonly cause?: unknown },
+  ) {
+    super(
+      `sync-v2-unlanded:${code}: ${detail}`,
+      options.cause === undefined ? undefined : { cause: options.cause },
+    );
+    this.name = 'SyncV2UnlandedStoreError';
+    this.code = code;
+    this.filePath = options.filePath;
+  }
+}
 
 export interface V2UnlandedStoreOptions {
   readonly syncDir: string;
@@ -91,49 +116,98 @@ export function advanceV2UnlandedLedger(
   };
 }
 
-function parseSnapshot(raw: string): V2UnlandedSnapshot | null {
+type SnapshotParseResult =
+  | { readonly ok: true; readonly snapshot: V2UnlandedSnapshot }
+  | { readonly ok: false; readonly reason: string };
+
+type DetailedReadResult =
+  | { readonly kind: 'ok'; readonly snapshot: V2UnlandedSnapshot }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'corrupt'; readonly reason: string; readonly cause?: unknown };
+
+function parseSnapshot(raw: string): SnapshotParseResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return null;
+    return { ok: false, reason: `${V2_UNLANDED_FILE} is not valid JSON` };
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, reason: `${V2_UNLANDED_FILE} must be a JSON object` };
+  }
   const record = parsed as Record<string, unknown>;
-  if (record['schema'] !== V2_UNLANDED_SCHEMA) return null;
-  if (!Array.isArray(record['unlandedSections'])) return null;
+  if (record['schema'] !== V2_UNLANDED_SCHEMA) {
+    return { ok: false, reason: `unexpected schema (expected ${V2_UNLANDED_SCHEMA})` };
+  }
+  const rawSections = record['unlandedSections'];
+  if (!Array.isArray(rawSections)) {
+    return { ok: false, reason: 'unlandedSections must be an array' };
+  }
+  for (let index = 0; index < rawSections.length; index += 1) {
+    const item = rawSections[index];
+    if (typeof item !== 'string' || item === '') {
+      return { ok: false, reason: `unlandedSections[${index}] must be a non-empty string` };
+    }
+  }
   const rawRounds = record['unlandedRounds'];
-  if (rawRounds === null || typeof rawRounds !== 'object' || Array.isArray(rawRounds)) return null;
+  if (rawRounds === null || typeof rawRounds !== 'object' || Array.isArray(rawRounds)) {
+    return { ok: false, reason: 'unlandedRounds must be an object' };
+  }
 
-  const sections = normalizeUnlandedSections(record['unlandedSections']);
+  const sections = normalizeUnlandedSections(rawSections);
   const rounds: Partial<Record<SectionId, number>> = {};
   for (const [key, value] of Object.entries(rawRounds as Record<string, unknown>)) {
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) return null;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+      return { ok: false, reason: `unlandedRounds[${JSON.stringify(key)}] must be a positive integer` };
+    }
     rounds[key as SectionId] = value;
   }
-  const updatedAt = typeof record['updatedAt'] === 'number' && Number.isFinite(record['updatedAt'])
-    ? record['updatedAt']
-    : 0;
+  const rawUpdatedAt = record['updatedAt'];
+  if (rawUpdatedAt !== undefined && (typeof rawUpdatedAt !== 'number' || !Number.isFinite(rawUpdatedAt))) {
+    return { ok: false, reason: 'updatedAt must be a finite number' };
+  }
   return {
-    schema: V2_UNLANDED_SCHEMA,
-    updatedAt,
-    unlandedSections: sections,
-    unlandedRounds: rounds,
+    ok: true,
+    snapshot: {
+      schema: V2_UNLANDED_SCHEMA,
+      updatedAt: rawUpdatedAt ?? 0,
+      unlandedSections: sections,
+      unlandedRounds: rounds,
+    },
   };
 }
 
-/** 只读探测 `<syncDir>/v2/unlanded.json`（供状态路由使用）。 */
-export async function readV2UnlandedLedger(syncDir: string): Promise<V2UnlandedReadResult> {
+function describeReadError(error: unknown): string {
+  if (error instanceof Error) {
+    const code = (error as { code?: unknown }).code;
+    return typeof code === 'string' && code !== '' ? `${code}: ${error.message}` : error.message;
+  }
+  return String(error);
+}
+
+/** 内部细化读取：给 `recordRound` 提供可诊断原因，公开结果形状保持不变。 */
+async function readV2UnlandedLedgerDetailed(syncDir: string): Promise<DetailedReadResult> {
   const filePath = join(syncDir, 'v2', V2_UNLANDED_FILE);
   let raw: string;
   try {
     raw = await readFile(filePath, 'utf8');
   } catch (error) {
     if (isENOENT(error)) return { kind: 'missing' };
-    return { kind: 'corrupt' };
+    return {
+      kind: 'corrupt',
+      reason: `cannot read ${V2_UNLANDED_FILE}: ${describeReadError(error)}`,
+      cause: error,
+    };
   }
-  const snapshot = parseSnapshot(raw);
-  return snapshot === null ? { kind: 'corrupt' } : { kind: 'ok', snapshot };
+  const parsed = parseSnapshot(raw);
+  return parsed.ok ? { kind: 'ok', snapshot: parsed.snapshot } : { kind: 'corrupt', reason: parsed.reason };
+}
+
+/** 只读探测 `<syncDir>/v2/unlanded.json`（供状态路由使用）。 */
+export async function readV2UnlandedLedger(syncDir: string): Promise<V2UnlandedReadResult> {
+  const result = await readV2UnlandedLedgerDetailed(syncDir);
+  if (result.kind === 'corrupt') return { kind: 'corrupt' };
+  return result;
 }
 
 export function createV2UnlandedStore(options: V2UnlandedStoreOptions): V2UnlandedStore {
@@ -153,7 +227,18 @@ export function createV2UnlandedStore(options: V2UnlandedStoreOptions): V2Unland
 
     async recordRound(outcomes: readonly V2SectionLandingOutcome[]): Promise<V2UnlandedSnapshot> {
       const run = async (): Promise<V2UnlandedSnapshot> => {
-        const prevRead = await readV2UnlandedLedger(options.syncDir);
+        const prevRead = await readV2UnlandedLedgerDetailed(options.syncDir);
+        if (prevRead.kind === 'corrupt') {
+          // S-23：损坏台账不是空台账。抛带码错误并保留原文件字节（不写入、不重建）。
+          throw new SyncV2UnlandedStoreError(
+            'unlanded-corrupt',
+            `${V2_UNLANDED_FILE}: ${prevRead.reason} (corrupt ledger preserved, not overwritten)`,
+            {
+              filePath,
+              ...(prevRead.cause === undefined ? {} : { cause: prevRead.cause }),
+            },
+          );
+        }
         const prev = prevRead.kind === 'ok' ? prevRead.snapshot : null;
         const next = advanceV2UnlandedLedger(prev, outcomes, now());
         await writeSnapshot(next);

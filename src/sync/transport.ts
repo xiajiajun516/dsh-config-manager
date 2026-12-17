@@ -166,6 +166,7 @@ export interface SyncTransport {
  *  - timeout：命令 / 请求超时 —— 瞬时，可重试；
  *  - server：5xx 与 429（限流）—— 瞬时，可重试；
  *  - auth：认证 / 授权失败 —— 重试无意义；
+ *  - permission：已认证但权限不足（403 等）—— 重试无意义；与 auth 分开，便于上层给出不同处置；
  *  - notfound：远端实体不存在 —— 重试无意义；
  *  - conflict：并发 / 非快进 / 锁冲突 —— 需人工决策；
  *  - config：**本机配置缺失**（如 git 没配 user.name/user.email 导致 commit exit 128）——
@@ -179,6 +180,7 @@ export type SyncTransportErrorKind =
   | 'timeout'
   | 'server'
   | 'auth'
+  | 'permission'
   | 'config'
   | 'notfound'
   | 'conflict'
@@ -237,6 +239,160 @@ export class SyncTransportError extends Error {
 /** 是否为同步传输层错误（跨通道统一判定） */
 export function isSyncTransportError(err: unknown): err is SyncTransportError {
   return err instanceof SyncTransportError;
+}
+
+/* ---------------- 观测错误结构化分类（§3.8 / ADR-007） ---------------- */
+
+/**
+ * §3.8 `ObservationError` 的传输层等价形状（成员与冻结契约 `repair-contracts.ts` 逐字一致）。
+ *
+ * 为什么不直接 import repair-contracts：该模块按 ADR-001 对 engine/runtime.ts 做 type-only 引用，
+ * transport.ts 一旦反向引用就会形成运行时循环依赖图（arch:check no-circular）。这里保持结构兼容，
+ * 调用方仍可把本类型赋给冻结的 `ObservationError`。
+ */
+export type ObservationErrorClass =
+  | 'auth'
+  | 'permission'
+  | 'network'
+  | 'timeout'
+  | 'notfound'
+  | 'corrupt'
+  | 'protocol'
+  | 'config'
+  | 'unknown';
+
+export interface ObservationError {
+  readonly kind: ObservationErrorClass;
+  readonly code: string;
+  readonly retryable: boolean;
+  readonly detail?: string;
+}
+
+/**
+ * provider 级内部协议码（T9）：这些码是「载荷不符合契约」，不是鉴权失败，也不是可重试网络故障。
+ * 按 ADR-007 必须原样保留为 `protocol` + 不可重试，绝不折成 `network` / `auth` / `corrupt`。
+ */
+export const OBSERVATION_PROTOCOL_CODES: readonly string[] = [
+  'xml-entity-invalid',
+  'base64-invalid',
+  'webdav-path-rejected',
+  'chunk-pointer-invalid',
+] as const;
+
+const OBSERVATION_PROTOCOL_CODE_SET: ReadonlySet<string> = new Set(OBSERVATION_PROTOCOL_CODES);
+const SAFE_OBSERVATION_CODE = /^[a-z0-9][a-z0-9_-]*$/;
+
+function safeObservationCode(value: string | undefined, fallback: string): string {
+  return value !== undefined && value !== '' && SAFE_OBSERVATION_CODE.test(value) ? value : fallback;
+}
+
+const TRANSPORT_KIND_OF_OBSERVATION: Readonly<Record<ObservationErrorClass, SyncTransportErrorKind>> = {
+  auth: 'auth',
+  permission: 'permission',
+  network: 'network',
+  timeout: 'timeout',
+  notfound: 'notfound',
+  corrupt: 'protocol',
+  protocol: 'protocol',
+  config: 'config',
+  unknown: 'unknown',
+};
+
+/**
+ * 观测失败的结构化错误：`observation` 是 §3.8 的 `ObservationError`，`kind/status/retryable/code`
+ * 同时保持 `SyncTransportError` 兼容面（调用方仍可用 `instanceof` 与既有分类字段）。
+ *
+ * 消息只含 `kind` 与安全 code，不拼接底层 message / 路径 / 凭据；也不挂 `cause`（底层错误可能夹带
+ * token）。`permission` 没有对应 status 时补 403，使 `classifyError` 能落到 auth 类而不是 permanent。
+ */
+export class SyncObservationError extends SyncTransportError {
+  readonly observation: ObservationError;
+
+  constructor(
+    observation: ObservationError,
+    options: { readonly status?: number } = {},
+  ) {
+    const status = options.status ?? (observation.kind === 'permission' ? 403 : undefined);
+    super(`remote observation failed: ${observation.kind} (${observation.code})`, {
+      kind: TRANSPORT_KIND_OF_OBSERVATION[observation.kind],
+      retryable: observation.retryable,
+      ...(status === undefined ? {} : { status }),
+      code: observation.code,
+    });
+    this.name = 'SyncObservationError';
+    this.observation = observation;
+    // 403 permission 与 401 auth 一样属于「外部凭据/权限」而非本机盘面损坏，别让 phase3 误升 SAFE MODE。
+    if (observation.kind === 'permission') markRetryableExternalFailure(this, 'auth');
+  }
+}
+
+export function isSyncObservationError(err: unknown): err is SyncObservationError {
+  return err instanceof SyncObservationError;
+}
+
+/**
+ * 任意错误 → §3.8 `ObservationError`（纯分类，不含原始 message/detail）。
+ *
+ * 顺序：ADR-007 协议码优先 → HTTP 401/403 → 传输 kind → 其它。`retryable` 保留原错误属性
+ * （仅对可重试类别给 true），协议类与鉴权/权限类恒为 false。
+ */
+export function toObservationError(error: unknown): ObservationError {
+  if (error instanceof SyncObservationError) return error.observation;
+  const record = typeof error === 'object' && error !== null ? (error as Record<string, unknown>) : null;
+  const codeRaw = record !== null && typeof record['code'] === 'string' ? record['code'] : undefined;
+  const kindRaw = record !== null && typeof record['kind'] === 'string' ? record['kind'] : '';
+  const kind = kindRaw.toLowerCase();
+  const status = record !== null && typeof record['status'] === 'number' ? record['status'] : undefined;
+  const retryableRaw = record !== null && typeof record['retryable'] === 'boolean' ? record['retryable'] : undefined;
+  const message = record !== null && typeof record['message'] === 'string'
+    ? record['message'].toLowerCase()
+    : (typeof error === 'string' ? error.toLowerCase() : '');
+  const codeText = codeRaw?.toLowerCase() ?? '';
+
+  if (codeRaw !== undefined && OBSERVATION_PROTOCOL_CODE_SET.has(codeRaw)) {
+    return { kind: 'protocol', code: codeRaw, retryable: false };
+  }
+  if (status === 401) {
+    return { kind: 'auth', code: safeObservationCode(codeRaw, 'http-401'), retryable: false };
+  }
+  if (status === 403) {
+    return { kind: 'permission', code: safeObservationCode(codeRaw, 'http-403'), retryable: false };
+  }
+  if (kind === 'auth') {
+    const looksPermission = /forbidden|permission|insufficient|403/.test(message)
+      || /forbidden|permission/.test(codeText);
+    return looksPermission
+      ? { kind: 'permission', code: safeObservationCode(codeRaw, 'permission-denied'), retryable: false }
+      : { kind: 'auth', code: safeObservationCode(codeRaw, 'auth-failed'), retryable: false };
+  }
+  switch (kind) {
+    case 'network':
+      return { kind: 'network', code: safeObservationCode(codeRaw, 'network'), retryable: retryableRaw ?? true };
+    case 'timeout':
+      return { kind: 'timeout', code: safeObservationCode(codeRaw, 'timeout'), retryable: retryableRaw ?? true };
+    case 'server':
+      return { kind: 'network', code: safeObservationCode(codeRaw, 'server'), retryable: retryableRaw ?? true };
+    case 'notfound':
+      return { kind: 'notfound', code: safeObservationCode(codeRaw, 'notfound'), retryable: retryableRaw ?? false };
+    case 'config':
+      return { kind: 'config', code: safeObservationCode(codeRaw, 'config'), retryable: retryableRaw ?? false };
+    case 'protocol':
+      return { kind: 'protocol', code: safeObservationCode(codeRaw, 'protocol'), retryable: retryableRaw ?? false };
+    case 'conflict':
+    case 'client':
+      // 观测读路径上的 4xx/条件失败不是可重试网络错误，也不该被说成 auth；保留为非重试协议类。
+      return { kind: 'protocol', code: safeObservationCode(codeRaw, kind), retryable: false };
+    default:
+      break;
+  }
+  if (status !== undefined) {
+    if (status === 404) return { kind: 'notfound', code: safeObservationCode(codeRaw, 'http-404'), retryable: false };
+    if (status === 429 || status >= 500) {
+      return { kind: 'network', code: safeObservationCode(codeRaw, `http-${status}`), retryable: true };
+    }
+    if (status >= 400) return { kind: 'protocol', code: safeObservationCode(codeRaw, `http-${status}`), retryable: false };
+  }
+  return { kind: 'unknown', code: safeObservationCode(codeRaw, 'unknown'), retryable: retryableRaw ?? false };
 }
 
 /** 该通道**不提供**连通性自检（能力边界，不是故障）：路由/UI 据此改用中性提示。 */

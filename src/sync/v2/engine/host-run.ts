@@ -1,53 +1,48 @@
 /**
- * v2 的**宿主运行入口**（D3）：把「入队」与「跑一轮」变成宿主可调用的两个动作。
+ * v2 的**宿主运行入口**（D3 / T4B）：统一委托唯一 `RunCoordinator`。
  *
- * 为什么需要这一层（而不是直接让路由拿 `makeSyncV2Runtime`）：
- * 1. **惰性**：`makeSyncV2Runtime` 会读 `sync-config.json` 与凭据槽位，装配期不该做（宿主启动
- *    不该因为同步通道没配就变慢或报错）。首用才建、之后复用同一实例，口径与
- *    `makeLazySyncV2Groups` 一致 —— 同一个队列实例才谈得上「一条任务只被跑一次」。
- * 2. **并发防重**：`runOnce` 一轮会真读写用户配置。两条并发请求各跑一轮 = 同一分区被两轮
- *    同时写，条件写断言基于同一份旧观测 ⇒ 后到的那轮必然写出「基于过期前提」的结果。
- *    所以同一时刻只许一轮，第二次调用**如实返回 busy**，不排队、不改语义。
- * 3. **错误口径**：通道未配置就抛 `channel-unconfigured`，且在**入队之前**抛（`makeSyncV2Runtime`
- *    里 `resolveHostProviderSpec` 先跑）—— 队列里不会留下一条「注定失败」的任务。
+ * 本文件保留既有宿主端口形状（手动路由 / 自动调度均从这里进入）：
+ * 1. **唯一入口**：`enqueue` / `runOnce` / `requestCancel` / `setPaused` 全部落到
+ *    `coordinator/run-coordinator.ts`；single-flight、GLOBAL、精准取消、commit boundary 都在协调器；
+ * 2. **自动轮单锁**：`autoRoundHost` 适配 `host-autosync` 的「先 enqueue 后 runOnce」两调用协议，
+ *    把入队与执行收进同一次 GLOBAL（外层锁忙时零队列写入、映射 skipped/mutation-locked）；
+ * 3. **兼容旧宿主端口**：`SyncV2RunOutcome` 仍只暴露 ran/busy；锁忙以既有
+ *    `EnvironmentLockUnavailableError` 抛出（`host-autosync` 既有映射与 `/run` 错误出口不变）。
  *
- * 本文件不碰 v1（`src/sync/*.ts`）、不改同步主按钮走向：它只多出一个可显式调用的入口。
+ * 本文件不碰 v1（`src/sync/*.ts`）、不改同步主按钮走向。
  */
 import type { SyncTask } from '../contracts.ts'
-import { readSyncConfig } from '../../sync-config.ts'
 import { SyncTransportError } from '../../transport.ts'
-import { isHostChannelEncrypted } from './host-diff.ts'
-import { makeSyncV2Runtime } from './runtime.ts'
+import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts'
+import type { LockBlockReason } from '../../../utils/env-lock.ts'
+import type { CancelDecision, RunOutcome, SyncV2LockScope, TaskControlResult } from '../repair-contracts.ts'
 import type { SyncV2RuntimeIntent, SyncV2RuntimeOptions } from './runtime.ts'
 import type { RunPendingReport } from './runner.ts'
+import { createSyncV2AutoRoundHost, createSyncV2RunCoordinator } from '../coordinator/run-coordinator.ts'
+import { computeSyncChannelCredentialFingerprint } from './host-diff.ts'
+import type {
+  SyncV2AutoRoundHost,
+  SyncV2CoordinatorRuntime,
+  SyncV2CoordinatorRuntimeFactory,
+} from '../coordinator/run-coordinator.ts'
 
-/**
- * 宿主真正需要运行时提供的两件事。
- *
- * 收窄成这两个方法（而不是要求整个 `SyncV2Runtime`）的目的是让测试不必造出 engine /
- * baseline / observer 一整套：本层只负责「惰性 + 防重 + 错误透传」，那些能力由运行时自己保证。
- */
-export interface SyncV2RunRuntime {
-  enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]>
-  runOnce(options?: { readonly maxTasks?: number; readonly signal?: AbortSignal }): Promise<RunPendingReport>
-}
-
+/** 宿主层只需要运行时提供入队与单轮执行（测试可注入假实现）。 */
+export type SyncV2RunRuntime = SyncV2CoordinatorRuntime
 /** 运行时工厂；生产缺省 `makeSyncV2Runtime`，测试可注入假实现。 */
-export type SyncV2RuntimeFactory = (options: SyncV2RuntimeOptions) => Promise<SyncV2RunRuntime>
+export type SyncV2RuntimeFactory = SyncV2CoordinatorRuntimeFactory
 
 export interface SyncV2RunHostOptions extends SyncV2RuntimeOptions {
+  /** T4A/T4B：GLOBAL mutation lock 作用域；入队与整轮 runOnce 在它之内执行（同链已持则复用）。 */
+  readonly lockScope?: SyncV2LockScope
   /** 测试注入：替代 `makeSyncV2Runtime`（用于断言惰性次数与并发行为）。 */
   readonly runtimeFactory?: SyncV2RuntimeFactory
   /** BUG-13：v2 首轮激活时通知宿主停用 v1 `AutoSyncScheduler`，避免双调度器抢同一仓库/分支。 */
   readonly onV2Active?: () => void
+  /** 跨进程取消请求轮询间隔（毫秒；缺省 25ms）。 */
+  readonly taskCancelPollMs?: number
 }
 
-/**
- * 一轮的结果。
- *
- * `busy` 是**返回值**不是异常：并发不是错误，调用方需要的是「这一轮没跑到」这个事实；
- * 用抛错表达会让调用方把「有轮在跑」当成故障去重试，从而把并发问题放大。
- */
+/** 一轮的结果（历史形状）：busy 是返回值不是异常；锁忙仍按既有错误抛出。 */
 export type SyncV2RunOutcome =
   | { readonly kind: 'ran'; readonly report: RunPendingReport }
   | { readonly kind: 'busy' }
@@ -57,12 +52,18 @@ export interface SyncV2RunHost {
   enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]>
   /** 消费一轮；已有轮在跑时回 `busy`。 */
   runOnce(options?: { readonly maxTasks?: number; readonly signal?: AbortSignal }): Promise<SyncV2RunOutcome>
-  /** 中止当前活跃轮次（无阻塞；不在跑时 no-op，解决 P1-11 取消被写锁阻塞问题）。 */
+  /** 精准取消指定任务；不存在等语义见 `CancelDecision`（绝不无差别 abort 整轮）。 */
+  requestCancel(taskId: string): Promise<CancelDecision>
+  /** 暂停/恢复指定 queued 任务（非 queued 回 invalid-state，不 abort）。 */
+  setPaused(taskId: string, paused: boolean): Promise<TaskControlResult>
+  /** 兼容旧宿主端口：整轮中止（仅遗留调用；/tasks 已改为 requestCancel）。 */
   abort(): void
   /** 诊断用：当前是否有轮在跑。 */
   readonly isRunning: () => boolean
   /** 等待当前在跑的轮次结束（没在跑立即返回）；供手动入口先让后台自动轮次跑完再启动。 */
   waitForIdle(): Promise<void>
+  /** 自动轮两调用协议的适配对象：enqueue 暂存 + runOnce 单次 GLOBAL 内入队并执行。 */
+  readonly autoRoundHost: SyncV2AutoRoundHost
 }
 
 /** 入队至少要一个分区：缺省猜「全部」就是替用户决定动哪些分区。 */
@@ -76,103 +77,89 @@ function assertSections(intent: SyncV2RuntimeIntent): void {
   }
 }
 
+function toLegacyOutcome(outcome: RunOutcome): SyncV2RunOutcome {
+  if (outcome.kind === 'ran' || outcome.kind === 'busy') return outcome
+  if (outcome.kind === 'locked') {
+    throw new EnvironmentLockUnavailableError('sync-v2-run', outcome.reason as LockBlockReason)
+  }
+  throw new EnvironmentLockUnavailableError('sync-v2-run', 'unavailable', outcome.reason)
+}
+
 export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHost {
-  // 拆开注入项：`runtimeFactory` 与 `onV2Active` 只属于本层，不该被当运行时配置往下传。
-  const { runtimeFactory, onV2Active, ...runtimeOptions } = options
-  const factory: SyncV2RuntimeFactory = runtimeFactory ?? ((runtimeOptions) => makeSyncV2Runtime(runtimeOptions))
-
-  let initialised: Promise<SyncV2RunRuntime> | undefined
-  let cachedFingerprint: string | undefined
-  let running = false
-  let activeController: AbortController | null = null
-  let idleWaiters: Array<() => void> = []
-  const notifyIdle = (): void => {
-    const waiters = idleWaiters
-    idleWaiters = []
-    for (const resolve of waiters) resolve()
+  // 保留旧函数签名：拆开只属于宿主层的注入项后交给协调器（运行时选项仍由协调器原样下传）。
+  const { runtimeFactory, onV2Active, lockScope, taskCancelPollMs, ...runtimeOptions } = options
+  const fingerprintOptions = {
+    syncDir: runtimeOptions.syncDir,
+    credentials: runtimeOptions.credentials,
+    ...(runtimeOptions.readConfig === undefined ? {} : { readConfig: runtimeOptions.readConfig }),
   }
-
-  const computeFingerprint = async (): Promise<string | undefined> => {
-    // 测试注入了自定义 runtimeFactory 时，沿用原先「成功即复用」语义，避免破坏纯桩测试。
-    if (runtimeFactory !== undefined) return undefined
-    const readConfig = runtimeOptions.readConfig ?? ((dir: string) => readSyncConfig(dir))
-    const cfg = await readConfig(runtimeOptions.syncDir).catch(() => null)
-    const encrypted = await isHostChannelEncrypted({
-      syncDir: runtimeOptions.syncDir,
-      credentials: runtimeOptions.credentials,
-      ...(runtimeOptions.readConfig === undefined ? {} : { readConfig: runtimeOptions.readConfig }),
-    }).catch(() => false)
-    return JSON.stringify({ cfg, encrypted })
-  }
-
-  const runtime = async (): Promise<SyncV2RunRuntime> => {
-    const fingerprint = await computeFingerprint()
-    if (initialised !== undefined && (fingerprint === undefined || fingerprint === cachedFingerprint)) {
-      return initialised
-    }
-    cachedFingerprint = fingerprint
-    const pending = factory(runtimeOptions)
-    initialised = pending
-    // 失败不缓存：`channel-unconfigured` / `encrypted-channel-unsupported` 是用户改配置就能修好的状态，
-    // 缓存住它等于要求用户重启宿主；重置后下一次调用会重新读配置。
-    void pending.catch(() => {
-      if (initialised === pending) {
-        initialised = undefined
-        cachedFingerprint = undefined
+  // 旧测试直接注入 runtimeFactory 时，惰性/指纹沿用「成功即复用」语义（见协调器 computeFingerprint）。
+  const coordinator = createSyncV2RunCoordinator({
+    ...runtimeOptions,
+    ...(lockScope === undefined ? {} : { lockScope }),
+    ...(runtimeFactory === undefined ? {} : { runtimeFactory }),
+    ...(onV2Active === undefined ? {} : { onV2Active }),
+    ...(taskCancelPollMs === undefined ? {} : { taskCancelPollMs }),
+  })
+  /**
+   * H3：凭据值指纹（域分隔 SHA-256，只存内存）检查点。
+   *
+   * 协调器的 computeFingerprint 只含通道配置 + 加密布尔，同槽位密码 A→B 看不出来；这里在
+   * 每次进入协调器前比较凭据指纹（含 ENCRYPT/DECRYPT 槽位名与值），变化即调用
+   * `invalidateRuntime('credentials-changed')` 让协调器走同一工厂重建 runtime。指纹本身
+   * 绝不写日志/盘；顺序化检查避免并发调用互相覆盖「上一次指纹」。
+   */
+  let fingerprintSeen = false
+  let lastCredentialFingerprint: string | undefined
+  let fingerprintChain: Promise<void> = Promise.resolve()
+  const ensureFreshRuntime = (): Promise<void> => {
+    const run = async (): Promise<void> => {
+      const fingerprint = await computeSyncChannelCredentialFingerprint(fingerprintOptions)
+      if (!fingerprintSeen) {
+        fingerprintSeen = true
+        lastCredentialFingerprint = fingerprint
+        return
       }
-    })
-    return pending
+      if (fingerprint === lastCredentialFingerprint) return
+      lastCredentialFingerprint = fingerprint
+      coordinator.invalidateRuntime('credentials-changed')
+    }
+    const next = fingerprintChain.then(run, run)
+    // 指纹计算失败不能把后续调用永久卡在 rejected 链上；本次按「没有变化」处理。
+    fingerprintChain = next.catch(() => undefined)
+    return next
   }
-
+  const baseAutoRoundHost = createSyncV2AutoRoundHost(coordinator)
+  const autoRoundHost: SyncV2AutoRoundHost = {
+    async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
+      await ensureFreshRuntime()
+      return await baseAutoRoundHost.enqueue(intent)
+    },
+    async runOnce(runOptions = {}): Promise<Awaited<ReturnType<SyncV2AutoRoundHost['runOnce']>>> {
+      await ensureFreshRuntime()
+      return await baseAutoRoundHost.runOnce(runOptions)
+    },
+  }
   return {
     async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
       assertSections(intent)
-      const resolved = await runtime()
-      return await resolved.enqueue(intent)
+      await ensureFreshRuntime()
+      return await coordinator.enqueue(intent)
     },
-
     async runOnce(runOptions = {}): Promise<SyncV2RunOutcome> {
-      // 先进位再 await：并发的第二次调用必须在**初始化期间**就看到「有轮在跑」。
-      if (running) return { kind: 'busy' }
-      running = true
-      const controller = new AbortController()
-      activeController = controller
-      const externalSignal = runOptions.signal
-      const onExternalAbort = (): void => {
-        controller.abort()
-      }
-      if (externalSignal !== undefined) {
-        if (externalSignal.aborted) controller.abort()
-        else externalSignal.addEventListener('abort', onExternalAbort, { once: true })
-      }
-      try {
-        onV2Active?.()
-        const resolved = await runtime()
-        const report = await resolved.runOnce({
-          ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
-          signal: controller.signal,
-        })
-        return { kind: 'ran', report }
-      } finally {
-        if (externalSignal !== undefined) {
-          externalSignal.removeEventListener('abort', onExternalAbort)
-        }
-        if (activeController === controller) activeController = null
-        running = false
-        notifyIdle()
-      }
+      await ensureFreshRuntime()
+      const outcome = await coordinator.runOnce({
+        ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
+        ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
+        trigger: 'manual',
+      })
+      return toLegacyOutcome(outcome)
     },
-
-    abort(): void {
-      activeController?.abort()
-    },
-
-    isRunning: () => running,
-
-    async waitForIdle(): Promise<void> {
-      while (running) {
-        await new Promise<void>((resolve) => { idleWaiters.push(resolve) })
-      }
-    },
+    requestCancel: (taskId: string) => coordinator.requestCancel(taskId),
+    setPaused: (taskId: string, paused: boolean) => coordinator.setPaused(taskId, paused),
+    abort: () => coordinator.abort(),
+    isRunning: () => coordinator.isRunning(),
+    waitForIdle: () => coordinator.waitForIdle(),
+    autoRoundHost,
   }
 }

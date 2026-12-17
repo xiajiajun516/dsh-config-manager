@@ -9,6 +9,7 @@ import test from 'node:test';
 import { RunRegistry } from '../../../core/run-registry.ts';
 import { AutoSyncScheduler } from '../../autosync-scheduler.ts';
 import type { AutosyncConfig } from '../../autosync-config.ts';
+import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts';
 import { makeHostV2AutosyncRunner, selectAutoSyncV2Sections } from './host-autosync.ts';
 
 test('sync-rules #1：selectAutoSyncV2Sections 严格剥离手动专属与禁用分区', () => {
@@ -93,7 +94,8 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
       },
       msg: (key) => key,
       runs: new RunRegistry(),
-      readConfig: async () => cfg,
+      // 只让 git 通道参与启动轮，避免 webdav 启动轮与手动 runOnce 穿插造成时序噪声。
+      readConfig: async (channel) => (channel === 'git' ? cfg : { ...cfg, enabled: false }),
       writeConfig: async (_ch, next) => { cfg = next; },
       isBlocked: () => blocked,
       setTimer: () => {
@@ -108,7 +110,18 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
     });
 
     scheduler.start();
-    await new Promise((r) => setTimeout(r, 20));
+    const waitUntil = async (predicate: () => boolean, message: string): Promise<void> => {
+      const deadline = Date.now() + 5000;
+      while (!predicate() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+      assert.ok(predicate(), message);
+    };
+    await waitUntil(() => timersCreated >= 1, '启动后应排定时器');
+    // start() 会异步触发 startupRuns；等它完整收尾（含 v2 统一 scheduler 收尾写历史/配置），
+    // 否则随后的手动 runOnce 会与启动轮竞争并得到 skipped/running（负载下的时序竞态）。
+    await waitUntil(
+      () => v2Called >= 1 && (scheduler as unknown as { running?: boolean }).running !== true,
+      '启动轮（startupRuns）应在手动 runOnce 之前完成',
+    );
     assert.ok(timersCreated >= 1, '注入 runV2Round 后存在 v2 基线时调度器必须正常启动排定时器');
 
     const beforeManual = v2Called;
@@ -131,4 +144,73 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }
+});
+
+test('T4A：GLOBAL 忙（EnvironmentLockUnavailableError）映射 skipped/mutation-locked，不记失败', async () => {
+  const runner = makeHostV2AutosyncRunner({
+    syncDir: '/tmp/unused',
+    readConfig: async () => ({
+      schemaVersion: 2,
+      transport: 'git',
+      git: { repoUrl: 'https://github.com/acme/sync.git' },
+    }),
+    selectedSections: () => ['settings'],
+    runHost: {
+      async enqueue() {
+        return [];
+      },
+      async runOnce() {
+        throw new EnvironmentLockUnavailableError('sync-v2-run', 'locked');
+      },
+    },
+  });
+  const outcome = await runner('git', { reason: 'timer' });
+  assert.deepEqual(outcome, { status: 'skipped', skipReason: 'mutation-locked', idle: true });
+});
+
+test('B-17/B-18 交接：并发自动轮调用在 host-autosync 侧串行化，不依赖单个 staged 槽', async () => {
+  const events: string[] = [];
+  let active = 0;
+  let maxActive = 0;
+  let staged: { readonly sections: readonly string[] } | null = null;
+  const observedSections: Array<readonly string[]> = [];
+  const runner = makeHostV2AutosyncRunner({
+    syncDir: '/tmp/unused',
+    readConfig: async () => ({
+      schemaVersion: 2,
+      transport: 'git',
+      git: { repoUrl: 'https://github.com/acme/sync.git' },
+    }),
+    selectedSections: () => ['settings'],
+    runHost: {
+      async enqueue(intent) {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        events.push('enqueue');
+        staged = { sections: intent.sections };
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return [];
+      },
+      async runOnce() {
+        events.push('runOnce');
+        if (staged === null) throw new Error('staged intent was overwritten by a concurrent round');
+        observedSections.push(staged.sections);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active -= 1;
+        return {
+          kind: 'ran',
+          report: { claimed: 1, succeeded: 1, failed: 0, retried: 0, stopped: 'idle' },
+        };
+      },
+    },
+  });
+  const [first, second] = await Promise.all([
+    runner('git', { reason: 'timer' }),
+    runner('git', { reason: 'local-change' }),
+  ]);
+  assert.equal(first.status, 'success');
+  assert.equal(second.status, 'success');
+  assert.equal(maxActive, 1, '同一时刻至多一轮 enqueue→runOnce 在飞');
+  assert.deepEqual(events, ['enqueue', 'runOnce', 'enqueue', 'runOnce'], '两调用协议配对不交错');
+  assert.deepEqual(observedSections, [['settings'], ['settings']]);
 });

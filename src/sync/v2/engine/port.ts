@@ -19,6 +19,8 @@ import type { ContentHash, ManifestV2, ObjectPath, SyncTask, UndoPlan } from '..
 import type { SyncGroup, SyncRunInput, SyncRunResult } from '../coordinator/sync-group.ts';
 import { evaluateRemoteSafety } from '../coordinator/safety-gate.ts';
 import type { RemoteObservation } from '../coordinator/safety-gate.ts';
+import { isSyncObservationError } from '../../transport.ts';
+import type { ObservationError } from '../../transport.ts';
 import { SyncV2NotFoundError, computeUndoPlanId } from '../view-types.ts';
 import type {
   SyncV2ConflictResolutionChoice,
@@ -121,13 +123,20 @@ export type SyncV2EngineErrorCode =
 export class SyncV2EngineError extends Error {
   readonly code: string;
   readonly detail: string | null;
+  /** T6/S-11：观测错误保留 §3.8 结构化分类（auth/permission/protocol 等），不再只剩笼统文本。 */
+  readonly observationError?: ObservationError;
 
-  constructor(code: string, detail: string | null = null, options?: { cause?: unknown }) {
+  constructor(
+    code: string,
+    detail: string | null = null,
+    options?: { cause?: unknown; observationError?: ObservationError },
+  ) {
     super(`sync-v2-engine:${code}${detail === null ? '' : `: ${detail}`}`);
     this.name = 'SyncV2EngineError';
     this.code = code;
     this.detail = detail;
     if (options?.cause !== undefined) this.cause = options.cause;
+    if (options?.observationError !== undefined) this.observationError = options.observationError;
   }
 }
 
@@ -279,7 +288,10 @@ function wrapSourceError(error: unknown, code: SyncV2EngineErrorCode, source: st
   const detail = causeCode !== null && SAFE_CAUSE_CODE.test(causeCode)
     ? `${source}: ${causeCode}`
     : `${source}: ${describeError(error)}`;
-  throw new SyncV2EngineError(code, detail, { cause: error });
+  throw new SyncV2EngineError(code, detail, {
+    cause: error,
+    ...(isSyncObservationError(error) ? { observationError: error.observation } : {}),
+  });
 }
 
 function requireSource<T>(value: T | undefined, name: string): T {

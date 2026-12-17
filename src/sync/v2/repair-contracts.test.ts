@@ -391,6 +391,8 @@ const contractShapeChecks: readonly true[] = [
     }
   >,
   true satisfies Equal<StoredConflictRecordV2['schemaVersion'], 2>,
+  // ADR-014：可选属主分区（旧记录无该字段；类型级向后兼容）。
+  true satisfies Equal<StoredConflictRecordV2['sectionId'], SectionId | undefined>,
   true satisfies Equal<
     NonNullable<StoredConflictRecordV2['superseded']>,
     {
@@ -590,7 +592,7 @@ accepts<DeriveRemoteMutationSet>(() => {})
 accepts<DeriveRemoteMutationSet>((_input: { readonly baseline: string }) => deriveContract({ groupId: 'g', sectionId: 'settings', landed: [], observed: null, baseline: null }))
 
 test('全部 33 个类型导出与 3 个常量数组的形状断言均成立', () => {
-  assert.equal(contractShapeChecks.length, 72)
+  assert.equal(contractShapeChecks.length, 73)
   assert.equal(
     contractShapeChecks.every((check) => check === true),
     true,

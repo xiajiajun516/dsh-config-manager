@@ -46,9 +46,25 @@ export interface SyncIntent {
   readonly priority?: 0 | 1 | 2;
 }
 
-/** 队列判据里「这次同步」的幂等键：同通道同分区一轮只排一条。 */
-function idempotencyKeyOf(groupId: string, providerId: string, sectionId: SectionId): string {
-  return `sync:${groupId}:${providerId}:${sectionId}`;
+/** 触发档（T5）：manual 是用户显式点击；timer/startup/realtime/retry 一律归 auto。 */
+function triggerClassOf(trigger: TriggerSource): 'manual' | 'auto' {
+  return trigger === 'manual' ? 'manual' : 'auto';
+}
+
+/**
+ * 意图级幂等键（T5 / §2.6）：`sync:group:provider:section:triggerClass:direction`。
+ *
+ * 不同意图（手动 vs 自动、方向不同）永不合并；旧队列里 `sync:group:provider:section`
+ * 形态的任务加载时保留并照常消费，新任务一律新格式。
+ */
+function idempotencyKeyOf(
+  groupId: string,
+  providerId: string,
+  sectionId: SectionId,
+  triggerClass: 'manual' | 'auto',
+  direction: SyncDirection,
+): string {
+  return `sync:${groupId}:${providerId}:${sectionId}:${triggerClass}:${direction}`;
 }
 
 /**
@@ -62,13 +78,20 @@ export async function enqueueSyncTask(queue: TaskQueue, intent: SyncIntent): Pro
   const priority = intent.priority ?? 1;
   const created: SyncTask[] = [];
   for (const sectionId of intent.sections) {
+    const direction: SyncDirection = intent.direction ?? 'push';
     created.push(
       await queue.enqueue({
         kind: 'sync',
         groupId: intent.groupId,
         providerId: intent.providerId,
         priority,
-        idempotencyKey: idempotencyKeyOf(intent.groupId, intent.providerId, sectionId),
+        idempotencyKey: idempotencyKeyOf(
+          intent.groupId,
+          intent.providerId,
+          sectionId,
+          triggerClassOf(trigger),
+          direction,
+        ),
         payload: {
           sectionId,
           trigger,
@@ -146,6 +169,15 @@ export interface RunPendingOptions {
   readonly progressFlushIntervalMs?: number;
   /** 可注入时钟（测试控制节流窗口，缺省 `Date.now`）。 */
   readonly now?: () => number;
+  /**
+   * T4B：任务刚被 claim、执行前通知协调器绑定 active task，并返回本任务专属取消信号。
+   * 该信号只中止当前任务（不是整轮）；runner 会与轮级 signal 合并后交给执行器。
+   */
+  readonly onTaskStart?: (task: SyncTask) => AbortSignal | undefined;
+  /** T4B：任务结束（成功/失败/取消）时清理 active task 绑定；在 finally 中调用。 */
+  readonly onTaskEnd?: (task: SyncTask) => void;
+  /** T4B：提交/执行前检查持久取消请求（跨进程 `cancelRequestedAt`）。 */
+  readonly isTaskCancelled?: (taskId: string) => Promise<boolean>;
 }
 
 export interface RunPendingReport {
@@ -156,6 +188,12 @@ export interface RunPendingReport {
   /** 交回队列等退避的条数（可重试）。 */
   readonly retried: number;
   readonly stopped: 'idle' | 'limit' | 'aborted';
+  /**
+   * 本轮是否产生真实收敛变化（远端对象/清单提交、或本地收敛/基线推进）。
+   * 无变化轮为 false（T5 §2.7：`manifestRequired=false` 且本地基线也未推进）；任务 PASS
+   * 不等于有变化 —— 自动轮据此把空轮映射成 v1 等价的 success/upToDate。
+   */
+  readonly changed?: boolean;
   /** 仅当本轮为 pull 且远端尚未初始化 v2 清单（`remote.status === 'missing'`）时置 true，供前端平滑回退到 v1 合并向导。 */
   readonly remoteMissing?: boolean;
   /**
@@ -186,6 +224,53 @@ function isTaskStateRace(error: unknown): boolean {
     && (error as { code?: unknown }).code === 'task-state';
 }
 
+type RunnerTaskOutcome =
+  | { readonly kind: 'succeeded' }
+  | { readonly kind: 'failed'; readonly error: SyncTask['error'] }
+  | { readonly kind: 'cancelled' };
+
+interface RunnerTaskSettlement {
+  readonly taskId: string;
+  readonly changed: boolean;
+  readonly state: SyncTask['state'] | 'missing';
+}
+
+/**
+ * 落定一条任务（T5）：优先走队列的幂等 `settle`；旧实现/结构替身没有 `settle` 时退回
+ * 旧的 complete/fail/cancel，并把 `task-state` 竞态视为「已被别处落定」不抛。
+ */
+async function settleTask(
+  queue: TaskQueue,
+  taskId: string,
+  outcome: RunnerTaskOutcome,
+): Promise<RunnerTaskSettlement> {
+  const candidate = queue as TaskQueue & {
+    settle?: (id: string, result: RunnerTaskOutcome) => Promise<RunnerTaskSettlement>;
+  };
+  if (typeof candidate.settle === 'function') {
+    return await candidate.settle(taskId, outcome);
+  }
+  try {
+    if (outcome.kind === 'succeeded') {
+      await queue.complete(taskId);
+      return { taskId, changed: true, state: 'succeeded' };
+    }
+    if (outcome.kind === 'cancelled') {
+      await queue.cancel(taskId);
+      return { taskId, changed: true, state: 'cancelled' };
+    }
+    await queue.fail(taskId, outcome.error);
+    return { taskId, changed: true, state: outcome.error?.retryable === true ? 'queued' : 'failed' };
+  } catch (error) {
+    if (isTaskStateRace(error)) {
+      const latest = typeof queue.list === 'function' ? await queue.list() : [];
+      const state = latest.find((task) => task.id === taskId)?.state ?? 'missing';
+      return { taskId, changed: false, state };
+    }
+    throw error;
+  }
+}
+
 /**
  * 本轮是否已被中止。
  *
@@ -195,6 +280,36 @@ function isTaskStateRace(error: unknown): boolean {
  */
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal !== undefined && signal.aborted === true;
+}
+
+/** 轮级信号 × 任务级信号合并：任一触发即中止，dispose 时移除监听避免长轮泄漏。 */
+function linkAbortSignals(
+  roundSignal: AbortSignal | undefined,
+  taskSignal: AbortSignal | undefined,
+): { readonly signal?: AbortSignal; readonly dispose: () => void } {
+  if (roundSignal === undefined && taskSignal === undefined) {
+    return { dispose: () => undefined };
+  }
+  if (roundSignal === undefined) return { signal: taskSignal, dispose: () => undefined };
+  if (taskSignal === undefined || taskSignal === roundSignal) return { signal: roundSignal, dispose: () => undefined };
+
+  const controller = new AbortController();
+  const onAbort = (): void => {
+    controller.abort();
+  };
+  if (roundSignal.aborted || taskSignal.aborted) {
+    controller.abort();
+  } else {
+    roundSignal.addEventListener('abort', onAbort, { once: true });
+    taskSignal.addEventListener('abort', onAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      roundSignal.removeEventListener('abort', onAbort);
+      taskSignal.removeEventListener('abort', onAbort);
+    },
+  };
 }
 
 /**
@@ -261,20 +376,12 @@ export async function runPending(
    * 修前那一版让这个异常穿出去：`runOnce` 整轮 reject → 宿主 500、「取消」看起来像
    * 同步失败，而且剩余分区再也不会被跑。
    */
-  const settle = async (run: () => Promise<void>): Promise<boolean> => {
-    try {
-      await run();
-      return true;
-    } catch (error) {
-      if (isTaskStateRace(error)) return false;
-      throw error;
-    }
-  };
-
   const record = async (task: SyncTask, failure: NonNullable<SyncTask['error']>): Promise<boolean> => {
-    const settled = await settle(() => queue.fail(task.id, failure));
-    if (!settled) return false;
-    if (failure.retryable) retried += 1;
+    const settled = await settleTask(queue, task.id, { kind: 'failed', error: failure });
+    if (!settled.changed) return false;
+    if (settled.state === 'queued') retried += 1;
+    else if (settled.state === 'failed' || settled.state === 'dead') failed += 1;
+    else if (failure.retryable) retried += 1;
     else failed += 1;
     options.onTaskFailure?.(task, failure);
     return true;
@@ -356,25 +463,56 @@ export async function runPending(
       }
     });
 
+    const taskSignal = options.onTaskStart?.(task);
+    const linked = linkAbortSignals(options.signal, taskSignal);
+    const taskAborted = (): boolean => isAborted(linked.signal);
+    const cancelTask = async (): Promise<void> => {
+      await settleTask(queue, task.id, { kind: 'cancelled' });
+    };
     try {
+      // 取消请求可能在任务刚 claim、执行前就到达（本地 active 信号或跨进程持久标记）。
+      const preCancelled = taskAborted() || (await options.isTaskCancelled?.(task.id)) === true;
+      if (preCancelled) {
+        await cancelTask();
+        return { claimed, succeeded, failed, retried, stopped: 'aborted' };
+      }
       // 触发档跟着**这一条任务**走：自动档下扫描作用域必须按 'auto' 求值（可选分区只放行 auto 档），
       // 手动任务按 'manual'。用 ALS 而不是改签名，是因为扫描在 diff 下面好几层（见 run-trigger.ts）。
       const triggerMode = scanTriggerOf(triggerOfTask(task));
-      const result = await withScanTriggerAsync(triggerMode, async () => await engine.runSync(await options.buildRequest(task)));
+      const baseRequest = await options.buildRequest(task);
+      const request = linked.signal === undefined ? baseRequest : { ...baseRequest, signal: linked.signal };
+      const result = await withScanTriggerAsync(triggerMode, async () => await engine.runSync(request));
       options.onTaskResult?.(task, result);
       await drainFlush();
+      // 结果回来后才到达的取消同样属于「提交前」：不把这一条记成功/推迟提交。
+      const postRunCancelled = taskAborted() || (await options.isTaskCancelled?.(task.id)) === true;
+      if (postRunCancelled) {
+        await cancelTask();
+        return { claimed, succeeded, failed, retried, stopped: 'aborted' };
+      }
       const failure = verdictFailure(result);
       if (failure === null) {
         await options.onTaskSuccess?.(task, result);
+        // 窗口 A：onTaskSuccess 内含 reportProgress(verifying)/baseline 计算等异步收尾，
+        // 期间 active 取消必须在这里收口，不能把已收到取消的任务继续 deferred 记成功。
+        const cancelledAfterSuccess = taskAborted() || (await options.isTaskCancelled?.(task.id)) === true;
+        if (cancelledAfterSuccess) {
+          await cancelTask();
+          return { claimed, succeeded, failed, retried, stopped: 'aborted' };
+        }
         // 被取消的任务不记成功：队列已是 `cancelled`，这里只是不把异常抛出去。
         if (options.deferCompletion !== undefined) {
           options.deferCompletion(task.id);
           succeeded += 1;
-        } else if (await settle(() => queue.complete(task.id))) succeeded += 1;
-      } else if (isAborted(options.signal)) {
+        } else {
+          const completed = await settleTask(queue, task.id, { kind: 'succeeded' });
+          if (completed.changed) succeeded += 1;
+        }
+      } else if (taskAborted() || (await options.isTaskCancelled?.(task.id)) === true) {
         // 中止被报成 verdict 失败（执行器把剩下的对象记成 failed 而不是抛）：同样是取消，
         // 不能记进 failed —— 否则界面先弹「同步失败」再弹「已取消」。
-        await settle(async () => { await queue.cancel(task.id); });
+        await cancelTask();
+        return { claimed, succeeded, failed, retried, stopped: 'aborted' };
       } else {
         await record(task, failure);
       }
@@ -383,13 +521,16 @@ export async function runPending(
       // **中止不是失败**：用户按了取消（或宿主正在收摊），这一条剩下的对象不再跑。
       // 队列里把它落成 `cancelled`（客户端若已先落，`settle` 认它的 `task-state`），
       // 绝不记成 failed —— 那会先弹「同步失败」再弹「已取消」，两句话互相打脸。
-      if (isAborted(options.signal)) {
-        await settle(async () => { await queue.cancel(task.id); });
+      if (taskAborted() || (await options.isTaskCancelled?.(task.id)) === true) {
+        await cancelTask();
+        return { claimed, succeeded, failed, retried, stopped: 'aborted' };
       } else {
         await record(task, toTaskError(classifyError(error)));
       }
     } finally {
       detach?.();
+      linked.dispose();
+      options.onTaskEnd?.(task);
     }
   }
 }

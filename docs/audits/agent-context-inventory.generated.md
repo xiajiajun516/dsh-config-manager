@@ -11,8 +11,8 @@
 | 技能（按需加载） | 7 | 33413 | 9820 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
 | 根指令里提到过（按需打开） | 19 | 697359 | 201888 |
-| 无人点名（只有主动搜索才会打开） | 78 | 2699875 | 767684 |
-| **合计** | 118 | — | 1041831 |
+| 无人点名（只有主动搜索才会打开） | 78 | 2717150 | 772643 |
+| **合计** | 118 | — | 1046790 |
 
 根指令 `AGENTS.md`：7818 B ≈ 2224 token（占无条件上下文 100%）。
 
@@ -73,6 +73,7 @@
 | `docs/evidence/sync-v2-audit-engine.md` | 无人点名（只有主动搜索才会打开） | 68146 | 19204 | 521 | 11 | 76 |
 | `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 65178 | 19394 | 651 | 8 | 63 |
 | `docs/contracts/plugin-data-declaration.en.md` | 无人点名（只有主动搜索才会打开） | 62322 | 15538 | 643 | 8 | 61 |
+| `docs/sync-v2/EXECUTION-TRACKER.md` | 无人点名（只有主动搜索才会打开） | 60618 | 17586 | 171 | 8 | 0 |
 | `docs/archive/2026-10-02-ui-rebuild-v2-skeleton.md` | 无人点名（只有主动搜索才会打开） | 60432 | 17253 | 754 | 14 | 51 |
 | `docs/evidence/sync-v2-audit-ui.md` | 无人点名（只有主动搜索才会打开） | 59448 | 16727 | 479 | 12 | 37 |
 | `docs/ui/primitives-and-shell.md` | 无人点名（只有主动搜索才会打开） | 50056 | 14674 | 459 | 4 | 38 |
@@ -80,7 +81,6 @@
 | `docs/archive/2026-10-04-foreign-import-v1.md` | 无人点名（只有主动搜索才会打开） | 47549 | 13419 | 437 | 8 | 23 |
 | `docs/sync-v2/SYNC-V2-REPAIR-PLAN-ROUND1.md` | 无人点名（只有主动搜索才会打开） | 46587 | 13742 | 429 | 10 | 165 |
 | `docs/contracts/compat-matrix.md` | 无人点名（只有主动搜索才会打开） | 45059 | 12750 | 421 | 9 | 11 |
-| `docs/sync-v2/EXECUTION-TRACKER.md` | 无人点名（只有主动搜索才会打开） | 45039 | 13086 | 162 | 8 | 0 |
 | `docs/archive/reference-raycast-design.md` | 无人点名（只有主动搜索才会打开） | 41449 | 10284 | 672 | 11 | 131 |
 | `docs/evidence/environment-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 41028 | 11547 | 350 | 10 | 133 |
 | `docs/ui/pages-and-wizards.md` | 无人点名（只有主动搜索才会打开） | 39760 | 11732 | 332 | 1 | 17 |
@@ -93,8 +93,8 @@
 | `docs/archive/reference-ibm-design.md` | 无人点名（只有主动搜索才会打开） | 26655 | 6634 | 553 | 11 | 98 |
 | `docs/ui/rollback-and-chat.md` | 无人点名（只有主动搜索才会打开） | 26617 | 7728 | 154 | 3 | 16 |
 | `docs/archive/2026-08-20-my-configs-design.md` | 无人点名（只有主动搜索才会打开） | 26607 | 7692 | 324 | 5 | 43 |
+| `docs/sync-v2/AGENT-REGISTRY.md` | 无人点名（只有主动搜索才会打开） | 26379 | 7390 | 70 | 4 | 10 |
 | `docs/evidence/ui-design-system.md` | 无人点名（只有主动搜索才会打开） | 26347 | 7644 | 188 | 6 | 19 |
-| `docs/sync-v2/AGENT-REGISTRY.md` | 无人点名（只有主动搜索才会打开） | 24683 | 6931 | 64 | 4 | 10 |
 | `docs/evidence/sync-v2-sources-review.md` | 无人点名（只有主动搜索才会打开） | 24187 | 6975 | 238 | 6 | 46 |
 | `docs/evidence/home-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 22364 | 6466 | 239 | 10 | 5 |
 | `docs/evidence/about-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 21397 | 5951 | 336 | 8 | 6 |

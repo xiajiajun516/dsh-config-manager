@@ -1240,3 +1240,39 @@ test('SYNC-FAST-15 resolveObjectConcurrency：夹到 [1, total]，非法值退�
   assert.equal(resolveObjectConcurrency(Number.NaN, 10), 1)
   assert.equal(resolveObjectConcurrency(3, 0), 1)
 })
+
+test('T3/S-17：双方都不存在分支调用 onPathConverged 并带收敛证据，不产生任何写入', async () => {
+  const provider = stubProvider()
+  const converged: Array<{ path: string; localHash: string | null; remoteHash: string | null; reason?: string }> = []
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: localOf({}),
+    getBaseline: async () => manifestFor({ 'skills/gone.md': 'base' }),
+    onPathConverged: async (path, evidence) => {
+      converged.push({
+        path,
+        localHash: evidence?.localHash ?? null,
+        remoteHash: evidence?.remoteHash ?? null,
+        ...(evidence?.reason === undefined ? {} : { reason: evidence.reason }),
+      })
+    },
+  })
+  const result = await executor.execute(
+    { sectionId: 'skills', providerId: 'provider-a' },
+    { groupId: 'group-a', mode: 'independent', direction: 'push', trigger: 'manual' },
+  )
+  assert.equal(result.status, 'succeeded')
+  assert.deepEqual(converged, [
+    { path: 'skills/gone.md', localHash: null, remoteHash: null, reason: 'both-absent' },
+  ])
+  assert.equal(provider.writeCalls(), 0, '双方都不存在不得触发远端写')
+  assert.deepEqual(result.landedObjects, [
+    {
+      path: 'skills/gone.md',
+      action: 'in-sync',
+      localHash: null,
+      remoteHash: null,
+      sectionId: 'skills',
+    },
+  ])
+})

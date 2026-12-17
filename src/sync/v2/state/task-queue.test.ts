@@ -22,6 +22,7 @@ import {
 import type { TaskBackoffPolicy, TaskQueueOptions, RecoveryLockGuard } from './task-queue.ts';
 import type { SyncTask } from '../contracts.ts';
 import { SYNC_V2_QUEUE_RECOVER_OP, getSyncV2Queue } from '../engine/queue-registry.ts';
+import { createSyncV2LockScope } from '../coordinator/lock-scope.ts';
 import { EnvironmentLockUnavailableError, runWithMutationLock } from '../../../utils/env-lock.ts';
 import type { MutationLockPort } from '../../../utils/env-lock.ts';
 
@@ -893,11 +894,10 @@ function fakeLockPort(options: { readonly holding?: boolean } = {}) {
   let held = false;
   const token = { tokenId: 'tok-registry', managerId: 'test-manager', instanceId: 'test-instance', acquiredAt: 1 };
   const port: MutationLockPort & { readonly isHolding?: boolean } = {
-    // `isHolding = true` 模拟「本进程已经在 sync-v2-run 的写入门内」：
-    // registry 必须直通执行，不许再 acquire（再 acquire 会被自己挡成 LOCKED）。
+    // `isHolding = true` 只模拟进程级属性；实现不得据此跳过 acquire（必须按 ALS 同链复用）。
     ...(options.holding === true ? { isHolding: true } : {}),
     async acquire(opts) {
-      assert.equal(held, false, '不得重复 acquire（自愈不许在锁内再抢一次锁）');
+      assert.equal(held, false, '不得重复 acquire（同链应经 ALS 复用，而不是二次抢锁）');
       held = true;
       ops.push(opts.op);
       return { state: 'ACQUIRED', token };
@@ -1012,7 +1012,7 @@ test('SYNC-PERF-02 写锁路径只跳过无变化的读盘：另一实例写入�
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-test('BUG-09 queue-registry：本进程已持锁（isHolding）时直通执行、不再 acquire —— 否则 sync-v2-run 门内自锁', async () => {
+test('BUG-09/T4A queue-registry：isHolding=true 不绕过 GLOBAL；未绑 ALS 必须真取锁', async () => {
   const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-queue-registry-held-'));
   const queueDir = path.join(syncDir, 'v2');
 
@@ -1026,7 +1026,449 @@ test('BUG-09 queue-registry：本进程已持锁（isHolding）时直通执行�
 
   assert.equal(tasks[0]?.id, enqueued.id);
   assert.equal(tasks[0]?.state, 'queued', '已经在写入门内时也必须回收（门内的写仍在锁内）');
-  assert.deepEqual(ops, [], '已在锁内不许再 acquire：再抢会把自己挡成 LOCKED，僵尸永久回收不了');
+  assert.deepEqual(ops, [SYNC_V2_QUEUE_RECOVER_OP], '进程级 isHolding 不是同链持有证据，必须真取锁');
 
   await fs.rm(syncDir, { recursive: true, force: true });
+});
+
+test('BUG-09/T4A queue-registry：同链已持 GLOBAL（ALS 绑定）时回收复用、不二次 acquire', async () => {
+  const syncDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-queue-registry-als-'));
+  const queueDir = path.join(syncDir, 'v2');
+
+  const crashed = new PersistentTaskQueue({ dir: queueDir, now: () => BASE_MS });
+  const enqueued = await crashed.enqueue(taskInput('registry-als'));
+  await crashed.claim();
+
+  const { port, ops } = fakeLockPort();
+  const scope = createSyncV2LockScope(port);
+  const queue = getSyncV2Queue(syncDir, { lockScope: scope });
+  const tasks = await scope.runExclusive('sync-v2-run', async () => await queue.list());
+
+  assert.equal(tasks[0]?.id, enqueued.id);
+  assert.equal(tasks[0]?.state, 'queued', '同链已持 GLOBAL 时回收在锁内执行');
+  assert.deepEqual(ops, ['sync-v2-run'], '同链复用 GLOBAL：不得再 acquire 一次');
+
+  await fs.rm(syncDir, { recursive: true, force: true });
+});
+
+test('S-09 invalidateLoaded 复位 recoverySettled：跨实例 reload 后再次回收残留 running', async () => {
+  const { open, dir } = await makeQueue();
+  const { guard, ops } = recoveryGuard();
+  const reloadable = open({
+    withWriteLock: async (run) => await run(),
+    withRecoveryLock: guard,
+  });
+
+  assert.deepEqual(await reloadable.list(), []);
+  assert.equal(ops.length, 0, '空队列加载不取 GLOBAL 回收锁');
+
+  // 另一个实例写出一条崩溃残留 running（模拟另一进程崩溃），reloadable 的内存快照过期。
+  const other = open();
+  const zombie = await other.enqueue(taskInput('k-reload-zombie'));
+  assert.equal((await other.claim())?.id, zombie.id);
+
+  // 触发 diskChangedSinceLoad → invalidateLoaded（必须同时复位 recoverySettled）。
+  await reloadable.enqueue(taskInput('k-trigger-reload'));
+  assert.equal(ops.length, 0, 'enqueue 仅做队列锁写，不取 GLOBAL');
+
+  const rows = await reloadable.list();
+  const revived = rows.find((task) => task.id === zombie.id);
+  assert.equal(revived?.state, 'queued', 'reload 后 recoverySettled 已复位，残留 running 必须再次被回收');
+  assert.ok(ops.includes(SYNC_V2_QUEUE_RECOVER_OP), '复位后的回收必须重新走 GLOBAL 锁守卫');
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+const M1_TERMINALS: ReadonlyArray<{
+  readonly name: string;
+  readonly expected: 'succeeded' | 'cancelled';
+  readonly finish: (queue: PersistentTaskQueue, id: string) => Promise<void>;
+}> = [
+  {
+    name: 'succeeded',
+    expected: 'succeeded',
+    finish: async (queue, id) => {
+      await queue.complete(id);
+    },
+  },
+  {
+    name: 'cancelled',
+    expected: 'cancelled',
+    finish: async (queue, id) => {
+      await queue.cancel(id);
+    },
+  },
+];
+
+for (const scenario of M1_TERMINALS) {
+  for (const retry of ['list', 'claim', 'recover'] as const) {
+    test(`M1：GLOBAL 忙 deferred 期间任务已 ${scenario.name}，${retry}() 重试不得回退 queued/追加 recover`, async () => {
+      const { open, dir } = await makeQueue();
+      try {
+        const seed = open();
+        const task = await seed.enqueue(taskInput(`m1-${scenario.name}-${retry}`));
+        assert.equal((await seed.claim())?.id, task.id);
+
+        const { guard, ops } = recoveryGuard();
+        let locked = true;
+        const gated: RecoveryLockGuard = async (run) => {
+          if (locked) throw new EnvironmentLockUnavailableError('sync-v2-queue-recover', 'locked');
+          return await guard(run);
+        };
+        const a = open({
+          withWriteLock: async (run) => await run(),
+          withRecoveryLock: gated,
+        });
+        assert.equal((await a.list()).find((row) => row.id === task.id)?.state, 'running');
+        assert.equal(a.lastRecoveryDeferral, 'locked');
+
+        const other = open();
+        await scenario.finish(other, task.id);
+        const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+        const before = await fs.readFile(journalPath, 'utf8');
+        assert.ok(!before.includes('"op":"recover"'), '终态写入本身不得产生 recover 账本行');
+
+        locked = false;
+        if (retry === 'list') await a.list();
+        else if (retry === 'claim') await a.claim();
+        else await a.recover();
+
+        const after = await fs.readFile(journalPath, 'utf8');
+        assert.equal(after, before, '重试不得改写账本（不追加 recover/warn）');
+        assert.ok(!after.includes('"op":"recover"'));
+        const rows = await a.list();
+        assert.equal(rows.find((row) => row.id === task.id)?.state, scenario.expected);
+        assert.equal(a.lastRecoveryDeferral, null);
+        assert.equal(ops.length, 0, '盘面已无 running：重读后直接 settled，无需取得 GLOBAL 回收锁');
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  test(`M1：等待 GLOBAL 期间盘面任务已 ${scenario.name}，持锁后重读不得复活`, async () => {
+    const { open, dir } = await makeQueue();
+    try {
+      const seed = open();
+      const task = await seed.enqueue(taskInput(`m1-race-${scenario.name}`));
+      assert.equal((await seed.claim())?.id, task.id);
+      const other = open();
+      const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+      const { guard, ops } = recoveryGuard();
+      let phase: 'deferred' | 'armed' | 'done' = 'deferred';
+      let journalAfterFinish = '';
+      const gated: RecoveryLockGuard = async (run) => {
+        if (phase === 'deferred') throw new EnvironmentLockUnavailableError('sync-v2-queue-recover', 'locked');
+        if (phase === 'armed') {
+          phase = 'done';
+          // 模拟 A 已判定「内存有 running」但实际取得 GLOBAL 前，另一进程把任务落成终态。
+          await scenario.finish(other, task.id);
+          journalAfterFinish = await fs.readFile(journalPath, 'utf8');
+        }
+        return await guard(run);
+      };
+      const a = open({
+        withWriteLock: async (run) => await run(),
+        withRecoveryLock: gated,
+      });
+      assert.equal((await a.list()).find((row) => row.id === task.id)?.state, 'running');
+      assert.equal(a.lastRecoveryDeferral, 'locked');
+
+      phase = 'armed';
+      const rows = await a.list();
+      assert.ok(ops.includes(SYNC_V2_QUEUE_RECOVER_OP), '确实取得 GLOBAL 后才做终态盘面复核');
+      assert.ok(journalAfterFinish.length > 0);
+      assert.equal(await fs.readFile(journalPath, 'utf8'), journalAfterFinish, '持锁后重读发现终态，不得追加 recover/warn');
+      assert.equal(rows.find((row) => row.id === task.id)?.state, scenario.expected);
+      assert.equal(a.lastRecoveryDeferral, null);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('M1：磁盘新出现残留 running 时，旧空快照 recoverySettled=true 也不得永久跳过', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const { guard, ops } = recoveryGuard();
+    const a = open({
+      withWriteLock: async (run) => await run(),
+      withRecoveryLock: guard,
+    });
+    assert.deepEqual(await a.list(), []);
+    assert.equal(ops.length, 0, '空队列首次加载不取 GLOBAL');
+
+    const other = open();
+    const zombie = await other.enqueue(taskInput('m1-new-running'));
+    assert.equal((await other.claim())?.id, zombie.id);
+
+    const rows = await a.list();
+    const revived = rows.find((row) => row.id === zombie.id);
+    assert.equal(revived?.state, 'queued', '同一次 list 内必须重读盘面并回收新 running');
+    assert.equal(revived?.attempts, 1);
+    assert.ok(ops.includes(SYNC_V2_QUEUE_RECOVER_OP), '新 running 必须经 GLOBAL 回收');
+    assert.equal(a.lastRecoveryDeferral, null);
+
+    const acquired = ops.length;
+    await a.list();
+    assert.equal(ops.length, acquired, '回收完成并刷新指纹后，第二次 list 不再 acquire GLOBAL');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+/* ------------------------------------------------- T4B cancelRequestedAt / reload */
+
+test('T4B requestCancel：running 只写 cancelRequestedAt（不越权落终态），跨实例可见且幂等', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const owner = open();
+    const created = await owner.enqueue(taskInput('cancel-running'));
+    assert.equal((await owner.claim())?.id, created.id);
+    const before = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8')
+
+    assert.deepEqual(await owner.requestCancel(created.id), {
+      kind: 'cancel-requested',
+      taskId: created.id,
+    })
+    assert.equal((await owner.peek(created.id))?.state, 'running', '别进程取消不得直接把 running 改终态')
+    assert.equal(typeof (await owner.peek(created.id))?.cancelRequestedAt, 'string')
+    const journalAfter = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8')
+    assert.ok(journalAfter.includes('"op":"cancel-request"'))
+    assert.equal(
+      journalAfter.split('\n').filter((line) => line.includes('"op":"cancel-request"')).length,
+      1,
+    )
+    assert.ok(journalAfter.length > before.length)
+
+    // 第二次请求不刷新/不追加第二条账本。
+    assert.deepEqual(await owner.requestCancel(created.id), {
+      kind: 'cancel-requested',
+      taskId: created.id,
+    })
+    assert.equal(
+      (await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8'))
+        .split('\n')
+        .filter((line) => line.includes('"op":"cancel-request"')).length,
+      1,
+      '重复取消请求必须幂等（不重复写账本）',
+    )
+
+    // 另一实例（模拟 owner 进程）从盘面刷新后能看到取消请求。
+    const ownerReloaded = open();
+    assert.equal(await ownerReloaded.isCancelRequested(created.id), true)
+    const persisted = await ownerReloaded.peek(created.id)
+    assert.equal(typeof persisted?.cancelRequestedAt, 'string', 'cancelRequestedAt 必须跨重启保留')
+    assert.equal(persisted?.state, 'running')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('T4B requestCancel：queued 直接 cancelled；not-found 零写盘；终态幂等', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const queue = open();
+    const queued = await queue.enqueue(taskInput('cancel-queued'))
+    const before = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8')
+    assert.deepEqual(await queue.requestCancel('missing-id'), { kind: 'not-found', taskId: 'missing-id' })
+    assert.equal(await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8'), before, 'not-found 绝不写队列')
+
+    assert.deepEqual(await queue.requestCancel(queued.id), {
+      kind: 'cancel-recorded',
+      taskId: queued.id,
+      state: 'cancelled',
+    })
+    assert.equal((await queue.peek(queued.id))?.state, 'cancelled')
+    assert.equal(await queue.claim(), null, '已取消的 queued 任务不再被 claim')
+
+    const terminalBefore = await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8')
+    assert.deepEqual(await queue.requestCancel(queued.id), {
+      kind: 'terminal',
+      taskId: queued.id,
+      state: 'cancelled',
+    })
+    assert.equal(await fs.readFile(path.join(dir, TASK_JOURNAL_FILE), 'utf8'), terminalBefore, '终态取消幂等零写')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('T4B reload：长驻实例 reload 后重新评估并回收新出现的残留 running（含取消请求直接 cancelled）', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const { guard, ops } = recoveryGuard();
+    const longLived = open({ withWriteLock: async (run) => await run(), withRecoveryLock: guard });
+    assert.deepEqual(await longLived.list(), [])
+
+    const crashed = open();
+    const zombie = await crashed.enqueue(taskInput('reload-zombie'))
+    assert.equal((await crashed.claim())?.id, zombie.id)
+    const cancelPending = await crashed.enqueue(taskInput('reload-cancelled'))
+    const claimedCancelled = await crashed.claim()
+    assert.equal(claimedCancelled?.id, cancelPending.id)
+    await crashed.requestCancel(cancelPending.id)
+
+    await longLived.reload()
+    const revived = await longLived.peek(zombie.id)
+    assert.equal(revived?.state, 'queued')
+    assert.equal(revived?.attempts, 1)
+    const cancelled = await longLived.peek(cancelPending.id)
+    assert.equal(cancelled?.state, 'cancelled', '崩溃前已有取消请求的 running 不得恢复执行')
+    assert.ok(ops.includes(SYNC_V2_QUEUE_RECOVER_OP))
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+})
+
+test('B-17 口径：读侧加载期尾行修复仅需 queue lock，GLOBAL 忙时仍自愈且绝不回收 running', async () => {
+  const { open, dir } = await makeQueue();
+  try {
+    const crashed = open();
+    const running = await crashed.enqueue(taskInput('b17-running'));
+    assert.equal((await crashed.claim())?.id, running.id);
+    const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+    // 崩溃残留的末尾半行（读取时可在 queue lock 内修复；不是 running 回收）。
+    await fs.appendFile(journalPath, '{"seq":999,"op":"claim","task":', 'utf8');
+
+    let recoveryAttempts = 0;
+    const booted = open({
+      withWriteLock: async (run) => await run(),
+      withRecoveryLock: async () => {
+        recoveryAttempts += 1;
+        throw new EnvironmentLockUnavailableError('sync-v2-queue-recover', 'locked');
+      },
+    });
+    const rows = await booted.list();
+    assert.ok(recoveryAttempts >= 1, '确实尝试过 GLOBAL 回收');
+    assert.equal(rows.find((row) => row.id === running.id)?.state, 'running', 'GLOBAL 忙时不得回收 running');
+    assert.equal(booted.lastRecoveryDeferral, 'locked');
+    const repaired = await fs.readFile(journalPath, 'utf8');
+    assert.equal(repaired.endsWith('"task":'), false, '尾行半截必须在 queue lock 内修掉，避免下次追加粘行');
+    assert.equal(repaired.includes('"op":"recover"'), false, 'GLOBAL 忙时不得写 recover');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+async function journalCount(file: string): Promise<number> {
+  const text = await fs.readFile(file, 'utf8').catch(() => '');
+  return text.split('\n').filter((line) => line !== '').length;
+}
+
+test('T5 settle 幂等：未知任务不抛、重复终态不写第二条 journal、不抛 task-state', async () => {
+  const { open, dir } = await makeQueue();
+  const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+  try {
+    const queue = open();
+    const unknown = await queue.settle('no-such-task', { kind: 'succeeded' });
+    assert.deepEqual(unknown, { taskId: 'no-such-task', changed: false, state: 'missing' });
+
+    // 1) succeeded：running 落定一次；重复 succeed / 换 fail / 换 cancel 都是 no-op。
+    const doneTask = await queue.enqueue(taskInput('settle-done'));
+    await queue.claim();
+    const linesBeforeDone = await journalCount(journalPath);
+    const done = await queue.settle(doneTask.id, { kind: 'succeeded' });
+    assert.deepEqual(done, { taskId: doneTask.id, changed: true, state: 'succeeded' });
+    const linesAfterDone = await journalCount(journalPath);
+    assert.equal(linesAfterDone, linesBeforeDone + 1);
+    assert.deepEqual(await queue.settle(doneTask.id, { kind: 'succeeded' }), {
+      taskId: doneTask.id,
+      changed: false,
+      state: 'succeeded',
+    });
+    assert.deepEqual(await queue.settle(doneTask.id, { kind: 'cancelled' }), {
+      taskId: doneTask.id,
+      changed: false,
+      state: 'succeeded',
+    });
+    assert.deepEqual(
+      await queue.settle(doneTask.id, {
+        kind: 'failed',
+        error: { kind: 'transport', message: 'late', retryable: false },
+      }),
+      { taskId: doneTask.id, changed: false, state: 'succeeded' },
+    );
+    assert.equal(await journalCount(journalPath), linesAfterDone, '终态重复结算不写第二条 journal');
+
+    // 2) failed（非可重试）：落 failed；重复 fail / 改为 succeed 都 no-op。
+    const failedTask = await queue.enqueue(taskInput('settle-fail'));
+    await queue.claim();
+    const failOutcome = {
+      kind: 'failed' as const,
+      error: { kind: 'auth' as const, message: 'denied', retryable: false },
+    };
+    const failed = await queue.settle(failedTask.id, failOutcome);
+    assert.equal(failed.changed, true);
+    assert.equal(failed.state, 'failed');
+    const linesAfterFail = await journalCount(journalPath);
+    assert.deepEqual(await queue.settle(failedTask.id, failOutcome), {
+      taskId: failedTask.id,
+      changed: false,
+      state: 'failed',
+    });
+    assert.deepEqual(await queue.settle(failedTask.id, { kind: 'succeeded' }), {
+      taskId: failedTask.id,
+      changed: false,
+      state: 'failed',
+    });
+    assert.equal(await journalCount(journalPath), linesAfterFail, 'failed 重复结算不写第二条 journal');
+
+    // 3) cancelled：queued 直接取消；重复 cancel 不写 journal。
+    const queuedTask = await queue.enqueue(taskInput('settle-cancel'));
+    const cancelled = await queue.settle(queuedTask.id, { kind: 'cancelled' });
+    assert.deepEqual(cancelled, { taskId: queuedTask.id, changed: true, state: 'cancelled' });
+    const linesAfterCancel = await journalCount(journalPath);
+    assert.deepEqual(await queue.settle(queuedTask.id, { kind: 'cancelled' }), {
+      taskId: queuedTask.id,
+      changed: false,
+      state: 'cancelled',
+    });
+    assert.equal(await journalCount(journalPath), linesAfterCancel, 'cancelled 重复结算不写第二条 journal');
+
+    // 4) 与旧方法一致：旧 complete 未知 id 仍抛 task-not-found（兼容既有调用）。
+    await assert.rejects(
+      () => queue.complete('no-such-task'),
+      (err: unknown) => err instanceof TaskQueueError && err.code === 'task-not-found',
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('T10 提交顺序：快照 seq 覆盖账本最后事件，重开不回放重复事件、不产生重复终态', async () => {
+  const { dir, open } = await makeQueue();
+  try {
+    const queue = open();
+    const task = await queue.enqueue(taskInput('t10-order'));
+    await queue.claim();
+    await queue.complete(task.id);
+
+    const snapshotPath = path.join(dir, TASK_SNAPSHOT_FILE);
+    const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+    const snapshot = JSON.parse(await fs.readFile(snapshotPath, 'utf8')) as {
+      seq: number;
+      tasks: Array<{ id: string; state: string; attempts: number }>;
+    };
+    const journalRaw = await fs.readFile(journalPath, 'utf8');
+    const seqs = journalRaw
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => (JSON.parse(line) as { seq: number }).seq);
+    assert.ok(seqs.length >= 3, 'enqueue/claim/complete 三次提交都应落账本');
+    assert.equal(snapshot.seq, Math.max(...seqs), '快照 seq 必须覆盖账本最后一条事件');
+    assert.equal(snapshot.tasks.length, 1, '同一任务只留一条记录，不得出现重复终态');
+    assert.equal(snapshot.tasks[0]?.state, 'succeeded');
+    assert.equal(snapshot.tasks[0]?.attempts, 1);
+
+    // 重开只读：快照已覆盖账本，旧事件不重放、也不追加 recover/warn。
+    const reopened = open();
+    const rows = await reopened.list();
+    assert.deepEqual(
+      rows.map((row) => ({ id: row.id, state: row.state, attempts: row.attempts })),
+      [{ id: task.id, state: 'succeeded', attempts: 1 }],
+    );
+    assert.equal(await fs.readFile(journalPath, 'utf8'), journalRaw, '重开只读不得改写账本');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

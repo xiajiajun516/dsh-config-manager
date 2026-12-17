@@ -13,7 +13,7 @@ import test from 'node:test';
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
 import type { ManifestV2, ObjectEntry } from '../contracts.ts';
 import type { LandedObjectRecord } from '../coordinator/types.ts';
-import { advanceLocalBaseline } from './landed-baseline.ts';
+import { advanceLocalBaseline, hasLocalBaselineChange, projectSectionDigest } from './landed-baseline.ts';
 
 /** 合法摘要：`sha256:<64 hex>`（种子必须是十六进制字符，否则 validateManifestV2 直接拒）。 */
 const H = (seed: string): string => `sha256:${seed.repeat(64).slice(0, 64)}`;
@@ -229,5 +229,62 @@ test('已收敛但缺清单形状（size/kind）时 fail-closed，不写半合�
         at: '2026-12-13T01:00:00.000Z',
       }),
     /carries no manifest shape/,
+  );
+});
+
+test('T5：无变化轮 hasLocalBaselineChange=false；摘要/收敛变化才 true（无变化轮零写盘）', () => {
+  const digest = projectSectionDigest(
+    { 'settings/a.json': entry('settings/a.json', H('a'), 10) } as never,
+    [],
+    false,
+  );
+  const previous = manifest({
+    objects: { 'settings/a.json': entry('settings/a.json', H('a'), 10) },
+    sections: { settings: digest } as ManifestV2['sections'],
+  });
+  const unchanged = [landed({
+    path: 'settings/a.json',
+    action: 'in-sync',
+    localHash: H('a'),
+    remoteHash: H('a'),
+    size: 10,
+    kind: 'file',
+  })];
+  assert.equal(
+    hasLocalBaselineChange({
+      previous,
+      sectionId: 'settings',
+      digest,
+      landed: unchanged,
+    }),
+    false,
+    '对象与摘要都没变 ⇒ 不推进基线（不写盘）',
+  );
+  assert.equal(
+    hasLocalBaselineChange({
+      previous: null,
+      sectionId: 'settings',
+      digest: projectSectionDigest({} as never, [], false),
+      landed: [landed({ path: 'settings/a.json', action: 'skipped', localHash: H('a'), remoteHash: null })],
+    }),
+    false,
+    '首次配对全是 skipped ⇒ 不建假基线',
+  );
+  assert.equal(
+    hasLocalBaselineChange({
+      previous,
+      sectionId: 'settings',
+      digest,
+      landed: [landed({
+        path: 'settings/a.json',
+        action: 'pulled',
+        localHash: H('b'),
+        remoteHash: H('b'),
+        size: 10,
+        kind: 'file',
+      })],
+    }),
+    true,
+    '收敛值变化 ⇒ 必须推进基线',
   );
 });

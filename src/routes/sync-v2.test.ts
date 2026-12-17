@@ -374,12 +374,17 @@ test('POST /tasks：cancel 落端口；没有引擎时 501，两种情况都不�
  * `/sync/v2/run` 在整个一轮期间持有 GLOBAL 环境锁，而写门取锁是**非阻塞**的 ——
  * 取消一旦过门就必然 423，「取消」被它自己要取消的那一轮挡死。
  */
-test('POST /tasks：写门被占（423 场景）时取消仍然成功、且中止在飞那一轮', async () => {
+test('POST /tasks：写门被占（423 场景）时取消仍然成功，且走精准 requestCancel 不无条件 abort 整轮', async () => {
   const cancelled: string[] = []
+  const requested: string[] = []
   let aborted = false
   const run = {
     enqueue: async () => [],
     runOnce: async () => ({ kind: 'busy' as const }),
+    requestCancel: async (id: string) => {
+      requested.push(id)
+      return { kind: 'abort-signalled' as const, taskId: id }
+    },
     abort: () => { aborted = true },
     isRunning: () => true,
   }
@@ -388,9 +393,80 @@ test('POST /tasks：写门被占（423 场景）时取消仍然成功、且中�
     const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
     const answer = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'cancel', id: 't-7' }) }))
     assert.equal(answer.status, 200, '门被占不该把取消挡回去')
-    assert.deepEqual(cancelled, ['t-7'], '队列里那条任务必须真的被取消')
-    assert.equal(aborted, true, '在飞的那一轮要先无阻塞中止')
+    assert.deepEqual(requested, ['t-7'], '取消必须交给协调器的精准 requestCancel')
+    assert.deepEqual(cancelled, [], '有协调器时不得回退到无区别的 engine.cancelTask')
+    assert.equal(aborted, false, '取消不得无条件 abort 整轮')
+    const data = answer.body['data'] as { decision?: { kind?: string }; action?: string }
+    assert.equal(data.action, 'cancel')
+    assert.equal(data.decision?.kind, 'abort-signalled')
     assert.deepEqual(harness.gates, [])
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /tasks（T4B）：协调器 requestCancel not-found → 404 且不 abort/不落 engine；决策字段兼容透出', async () => {
+  const cancelled: string[] = []
+  let aborted = false
+  const requested: string[] = []
+  const run = {
+    enqueue: async () => [],
+    runOnce: async () => ({ kind: 'busy' as const }),
+    requestCancel: async (id: string) => {
+      requested.push(id)
+      return id === 'missing' ? { kind: 'not-found' as const, taskId: id } : { kind: 'abort-signalled' as const, taskId: id }
+    },
+    abort: () => { aborted = true },
+  }
+  const harness = await makeHarness(fakeEngine({ cancelTask: async (id) => { cancelled.push(id) } }), run)
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
+    const missing = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'cancel', id: 'missing' }) }))
+    assert.equal(missing.status, 404)
+    assert.equal(missing.body['reason'], 'not-found')
+    assert.equal(aborted, false, 'not-found 不得 abort 当前轮')
+    assert.equal(cancelled.length, 0)
+
+    const hit = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'cancel', id: 't-3' }) }))
+    assert.equal(hit.status, 200)
+    assert.deepEqual(requested, ['missing', 't-3'])
+    assert.deepEqual({ ...(hit.body['data'] as Record<string, unknown>) }, {
+      id: 't-3',
+      action: 'cancel',
+      decision: { kind: 'abort-signalled', taskId: 't-3' },
+    })
+    assert.equal(aborted, false)
+    assert.deepEqual(harness.gates, [])
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /tasks（T4B）：协调器 setPaused 非 queued → 409 task-state；queued 成功返回 ok', async () => {
+  let enginePausedCalls = 0
+  const run = {
+    enqueue: async () => [],
+    runOnce: async () => ({ kind: 'busy' as const }),
+    setPaused: async (id: string, paused: boolean) => id === 't-running'
+      ? { kind: 'invalid-state' as const, taskId: id, state: 'running' as const }
+      : { kind: 'ok' as const, taskId: id, state: 'queued' as const, paused },
+  }
+  const harness = await makeHarness(fakeEngine({ setPaused: async () => { enginePausedCalls += 1 } }), run)
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_TASKS)
+    const invalid = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'pause', id: 't-running' }) }))
+    assert.equal(invalid.status, 409)
+    assert.equal(invalid.body['reason'], 'invalid-request')
+    assert.equal(invalid.body['detail'], 'task-state')
+    const ok = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'pause', id: 't-queued' }) }))
+    assert.equal(ok.status, 200)
+    assert.deepEqual((ok.body['data'] as Record<string, unknown>)['control'], {
+      kind: 'ok',
+      taskId: 't-queued',
+      state: 'queued',
+      paused: true,
+    })
+    assert.equal(enginePausedCalls, 0, '有协调器时不得回退 engine.setPaused')
   } finally {
     await harness.cleanup()
   }
