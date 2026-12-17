@@ -51,11 +51,14 @@ import { writeGuarded } from '../providers/write-guard.ts'
 import type { ExpectedCurrent } from '../providers/write-guard.ts'
 import { invalidateV2WorkdirInspectCache } from '../../workdir/v2-workdir.ts'
 import {
+  DECRYPT_ONLY_WRITE_FORBIDDEN,
+  ENCRYPTION_MODE_UNDETERMINED,
   createRemoteCiphertextProbe,
   decideChannelEncryption,
   resolveHostChannelCipher,
   resolveHostChannelEncryption,
   resolveHostProviderSpec,
+  withDecryptOnlyPlaintextReadFallback,
 } from './host-diff.ts'
 import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
@@ -343,12 +346,17 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   // ISSUE #186：这里**只问本地槽位**（装配期还没有远端观测）。完整判定 =
   // `decideChannelEncryption(本地槽位 ∪ 远端事实)`，在每轮的 `buildRequest` 里做 ——
   // 因为远端事实只有观测到手之后才存在。
+  // T6：判定输入是 `{ENCRYPT, DECRYPT}` 两个槽位；装配期还没有远端观测，只取本地能力。
   const assemblyDecision = await resolveHostChannelEncryption({
     syncDir: options.syncDir,
     credentials: options.credentials,
     ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
   })
-  const encrypted = assemblyDecision.state === 'encrypted'
+  const canEncrypt = assemblyDecision.canEncrypt
+  const canDecrypt = assemblyDecision.canDecrypt
+  const decryptOnly = assemblyDecision.decryptOnly
+  // 栈是否叠加密层：只要可解密（ENCRYPT 或 DECRYPT 槽有值）就必须叠，否则密文清单读不开。
+  const encrypted = canDecrypt
   /**
    * 远端密文事实探针（ISSUE #186）：同一份观测只判定一次，且**没有任何 I/O**。
    * 逐轮复用同一份观测即可，不必（也不许）为判定额外读一趟远端。
@@ -437,7 +445,17 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     ...(encryption === undefined ? {} : { encryption }),
     chunking: true,
   })
-  const provider = stack.provider
+  // 仅 DECRYPT 槽位（decrypt-only）时，密文走加密栈；远端若是明文对象则回退同参数明文栈只读。
+  // 写方向已在 buildRequest 拒绝，因此回退不会造成明文写回明文/密文堆。
+  const plaintextStack = decryptOnly && !canEncrypt
+    ? composeProviderStack(pinnedInner, {
+        ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
+        chunking: true,
+      })
+    : undefined
+  const provider = plaintextStack === undefined
+    ? stack.provider
+    : withDecryptOnlyPlaintextReadFallback(stack.provider, plaintextStack.provider)
   /** 本轮/本运行时共享的 provider 连接闸：同一轮内只 connect 一次（pin 也只建立一次）。 */
   let providerConnectedEpoch = -1
   const ensureProviderConnected = async (): Promise<void> => {
@@ -761,30 +779,35 @@ const groups = makeSyncV2Groups({
     // 观测先于基线：观测失败就别去读基线，避免「观测不可用」被后续步骤掩盖。
     const handle = await getRoundHandle(task.groupId)
     const remote = handle.remote
-    // ISSUE #186：加密判定的输入 = 本地槽位 ∪ **本次观测**的远端事实。
-    // 「远端早就是密文、本地密码被清空（或换机没迁凭据）」这一档，任何写入都是往密文堆里掺
-    // 明文，且不可逆 —— 必须在执行前拒绝，绝不许压成「未配置加密」后照常明文同步。
-    // 抛在 `buildRequest` 里 = 该任务失败、零远端写入（执行器还没拿到这一条请求）。
+    // T6 / ISSUE #186：加密判定的输入 = `{ENCRYPT, DECRYPT}` 槽位 ∪ **本次观测**的远端事实。
+    // - 无密码 + 远端密文 ⇒ refused（任何方向都拒绝，绝不往密文堆里掺明文）；
+    // - 仅 DECRYPT（decrypt-only）⇒ 只允许 pull，push/bidirectional 进入执行前拒绝；
+    // - undetermined（无法确认远端是明文、或只有解密能力却要写）⇒ 写方向 fail-closed；
+    // 抛在 `buildRequest` 里 = 该任务失败、零远端写入、零本机写入（执行器还没拿到这一条请求）。
     const encryptionDecision = decideChannelEncryption({
-      localSlotHasPassword: encrypted,
+      encryptSlotHasPassword: canEncrypt,
+      decryptSlotHasPassword: decryptOnly,
       remote: encryptionProbe.factOf(remote),
     })
-    if (encryptionDecision.state === 'refused') {
+    // 触发档的解析**只有一处**（`runner.ts` 的 `triggerOfTask`）：队列 payload 的形状由那个文件
+    // 定义（写入方 `enqueueSyncTask` 也在这里），在运行时再写一份就等于两份口径，缺省值迟早漂。
+    // 缺省语义：payload 没有 trigger = `timer`（自动档，fail-closed）；没有任务上下文 = manual。
+    const trigger = triggerOfTask(task)
+    const direction = directionOfTask(task)
+    if (!encryptionDecision.allowedDirections.includes(direction)) {
+      const code = decryptOnly && direction !== 'pull'
+        ? DECRYPT_ONLY_WRITE_FORBIDDEN
+        : (encryptionDecision.code ?? ENCRYPTION_MODE_UNDETERMINED)
       // 只带固定 token：不含密码、不含路径，也不夹带底层 message。
       throw new SyncTransportError(
-        `sync-v2:${encryptionDecision.code}: channel=${spec.kind} evidence=${encryptionDecision.evidence}`,
-        { kind: 'config', retryable: false, code: encryptionDecision.code },
+        `sync-v2:${code}: channel=${spec.kind} evidence=${encryptionDecision.evidence}`,
+        { kind: 'config', retryable: false, code },
       )
     }
     // BUG-04：把**执行前**这份已提交远端清单的墓碑事实绑给执行器（DD-05）。
     // 观测不是 ok（missing / corrupt）就不给事实 —— 执行器按「无法证明删除」保守拒绝。
     activeRemoteTombstones = handle.tombstones
     const baseline = await readRoundBaseline(task.groupId)
-    // 触发档的解析**只有一处**（`runner.ts` 的 `triggerOfTask`）：队列 payload 的形状由那个文件
-    // 定义（写入方 `enqueueSyncTask` 也在这里），在运行时再写一份就等于两份口径，缺省值迟早漂。
-    // 缺省语义：payload 没有 trigger = `timer`（自动档，fail-closed）；没有任务上下文 = manual。
-    const trigger = triggerOfTask(task)
-    const direction = directionOfTask(task)
     return {
       groupId: task.groupId,
       runKey: task.id,
@@ -1484,14 +1507,14 @@ const groups = makeSyncV2Groups({
 }
 
 /**
- * 给 `src/index.ts` 用的**同步** groups 工厂（index 那一行不能 await）。
+ * **仅供测试显式注入**的同步 groups 工厂（T6 已从生产接线 `index.ts` / `assemble.ts` 移除）。
  *
  * 构造期不读配置、不解析凭据：第一次 `run()` 才 `await makeSyncV2Runtime(options)`，
  * 之后把真正的 SyncGroup 换进缓存，后续 `runSync` 直接命中同一个实例（在飞去重才成立）。
  *
- * 代价（必须知道）：通道未配置时，错误发生在**第一轮同步**而不是装配期；表现为该轮任务失败
- * （`channel-unconfigured`，非可重试），不是「静默不干活」。要装配期就报错，用异步版
- * `makeSyncV2Runtime(...)`。
+ * 为什么不再用于生产：它是一套没有凭据指纹/失效策略的 runtime 缓存（第二套缓存）；生产
+ * 运行接入唯一入口是协调器（`createSyncV2RunHost` → `RunCoordinator` → `makeSyncV2Runtime`）。
+ * 保留导出只为既有显式注入测试；不得再把它接回 `src/index.ts` 或 `assemble.ts`。
  */
 export function makeLazySyncV2Groups(options: SyncV2RuntimeOptions): (groupId: string) => SyncGroup | undefined {
   const resolved = new Map<string, SyncGroup>()

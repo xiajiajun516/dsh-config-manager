@@ -6,7 +6,8 @@
  * 只能靠抛异常 —— 于是「解不开密文清单」被折叠成「看起来像没有清单」，进而重建、进而覆盖。
  *
  * 本模块把观测固定成**三态数据**（`ok` / `corrupt` / `missing` + 原因码），并守住三条边界：
- * 1. 只有网络 / 认证 / 限流这类**可重试**故障才 `throw`（沿用 v1 `SyncTransportError` 的口径）；
+ * 1. 只有网络 / 超时 / 限流这类**可重试**故障才以原错误 `throw`；401/403（auth/permission）、
+ *    协议类等**不可重试的结构化错误**按 §3.8 抛 `SyncObservationError`（不得折成 corrupt）；
  * 2. 远端没有清单 = `missing` + `not-found`；有清单但解不开 = `corrupt` + `unparsable`；
  *    有清单但是密文、密钥解不开 = `corrupt` + `sealed-unreadable` —— 这一档就是 ADV-15；
  * 3. 对象清单与清单可得性**解耦**：密文清单解不开时，`objects` 仍然是可信的真实清单
@@ -30,10 +31,13 @@ import { readManifestV2 } from '../model/manifest.ts';
 import type { ObjectListOutcome } from './listing.ts';
 import {
   DEFAULT_SYNC_TIMEOUT_MS,
+  SyncObservationError,
   SyncTransportError,
   isRetryableTransportError,
   isSyncTransportError,
+  toObservationError,
 } from '../../transport.ts';
+import { isSealedBlobError } from '../security/errors.ts';
 
 /* ------------------------------------------------------------ 冻结契约（Wave 7） */
 
@@ -218,12 +222,43 @@ function withObjects(
   return objects === undefined ? observation : { ...observation, objects };
 }
 
-/** 非可重试故障收敛成三态；可重试故障继续往上抛。 */
+/**
+ * 非可重试故障 → 三态或结构化错误。
+ *
+ * S-11 / §3.8：只有「载荷确实读不懂/缺能力」才收口成 `corrupt`；401/403（auth/permission）、
+ * 协议类（ADR-007 的 provider 内部码）、配置类等结构化错误必须原样上抛，否则下游只会看到
+ * 一个假的 `corrupt/unparsable`，认证问题永远得不到正确处置。可重试故障（network/timeout/
+ * server）保持原错误上抛，`retryable` 属性不变。
+ *
+ * 注意：抛出的 `SyncObservationError` 不挂原始错误为 `cause` —— 底层 message 可能夹带 token/路径，
+ * 只保留 §3.8 的 kind/code/retryable。
+ */
 function converge(error: unknown, objects: readonly RemoteObjectRef[] | undefined): RemoteObservation {
-  if (isRetryableTransportError(error)) throw error;
-  const reason: RemoteObservationReason =
-    isSyncTransportError(error) && error.code === 'provider-unsupported' ? 'unsupported' : 'unparsable';
-  return withObjects({ status: 'corrupt', reason }, objects);
+  // 密封层解不开（错密钥 / 密文被改）是真实的「读不出」，不是传输层分类问题。
+  if (isSealedBlobError(error)) {
+    return withObjects({ status: 'corrupt', reason: 'sealed-unreadable' }, objects);
+  }
+  if (isSyncTransportError(error)) {
+    const observation = toObservationError(error);
+    // ADR-007：协议类错误（含 T9 的 xml-entity-invalid / base64-invalid / webdav-path-rejected /
+    // chunk-pointer-invalid）恒为 protocol + 不可重试，优先于 retryable/其它 kind 判定。
+    if (observation.kind === 'protocol') {
+      // 能力边界：目录/清单本身可读，只是通道没有该能力 —— 沿用既有 corrupt/unsupported 三态。
+      if (error.code === 'provider-unsupported') {
+        return withObjects({ status: 'corrupt', reason: 'unsupported' }, objects);
+      }
+      throw new SyncObservationError(observation, error.status === undefined ? {} : { status: error.status });
+    }
+    // 可重试故障（network/timeout/server）保持原错误上抛，`retryable` 属性不变。
+    if (isRetryableTransportError(error)) throw error;
+    if (observation.kind === 'corrupt') {
+      return withObjects({ status: 'corrupt', reason: 'unparsable' }, objects);
+    }
+    throw new SyncObservationError(observation, error.status === undefined ? {} : { status: error.status });
+  }
+  // 非 SyncTransportError 的未知错误：保持既有口径（载荷读不懂 ⇒ corrupt/unparsable），
+  // 这类错误不是本层能判定为 auth/network 的结构化故障。
+  return withObjects({ status: 'corrupt', reason: 'unparsable' }, objects);
 }
 
 /** 一次观测：三态收口，远端故障不逃逸成异常（除非可重试）。 */

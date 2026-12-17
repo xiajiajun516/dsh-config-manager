@@ -24,17 +24,28 @@ import { GIST_PROVIDER, cloudSecretRef, readSyncConfig } from '../../sync-config
 import { SYNC_SCOPES_DIR_NAME, SYNC_DEFAULT_PROFILE, syncPasswordRef, syncScopeOrDefault } from '../../sync-scope.ts'
 import type { RemoteObservation } from '../providers/observe.ts'
 import { observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
+import type { SyncDirection } from '../coordinator/types.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts'
-import type { ContentHash, ManifestV2, ObjectPath, SealedBlob, SnapshotCipher, SyncProvider } from '../contracts.ts'
+import type {
+  ContentHash,
+  ManifestV2,
+  ObjectPath,
+  RemoteObjectRef,
+  SealedBlob,
+  SnapshotCipher,
+  SyncProvider,
+} from '../contracts.ts'
 import { CHANNEL_PASSWORD_KEY_ID, createPasswordSnapshotCipher } from '../security/encrypted-provider.ts'
+import { isSealedBlobError } from '../security/errors.ts'
 import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { SyncV2SourceError } from './sources.ts'
 import { createLocalDiffDeps } from './local-diff-deps.ts'
 import type { SyncV2DiffSource } from './port.ts'
 import type { LocalScanResult } from './scan.ts'
+import { SyncObservationError, isSyncTransportError, toObservationError } from '../../transport.ts'
 
 /** 凭据端口的最小面（宿主 `CredentialProvider` 的结构子集）。 */
 export interface HostCredentialPort {
@@ -209,14 +220,19 @@ async function specOf(
   }
 }
 
-/** 通道是否加密：只看该通道加密密码槽位是否有值（同时供 runtime.ts 复用）。 */
+/**
+ * 通道是否具有解密能力（ENCRYPT 或 DECRYPT 任槽有值）。
+ *
+ * run-coordinator 只把它作为配置指纹的一部分；用 `canDecrypt` 而非单看 ENCRYPT，
+ * 使只配 DECRYPT 的运行时与纯明文运行时在配置指纹上也能区分。
+ */
 export async function isHostChannelEncrypted(options: {
   readonly syncDir: string
   readonly credentials: HostCredentialPort
   readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
 }): Promise<boolean> {
   const decision = await resolveHostChannelEncryption(options)
-  return decision.state === 'encrypted'
+  return decision.canDecrypt
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -285,30 +301,116 @@ export function remoteCiphertextOf(remote: RemoteCiphertextSource | null | undef
  */
 export const REMOTE_CIPHERTEXT_WITHOUT_PASSWORD = 'remote-ciphertext-without-password' as const
 
-/** 一次通道加密判定。`refused` 是唯一允许拦下同步的结论。 */
-export type ChannelEncryptionDecision =
-  | { readonly state: 'encrypted'; readonly evidence: RemoteCiphertextEvidence }
-  | { readonly state: 'plaintext'; readonly evidence: 'none' }
-  | {
-      readonly state: 'refused'
-      readonly code: typeof REMOTE_CIPHERTEXT_WITHOUT_PASSWORD
-      readonly evidence: 'sealed-manifest' | 'encrypted-sections'
-    }
+/** 无密码 + 远端观测事实不足以证明「远端没有密文」时，写方向 fail-closed 的稳定码。 */
+export const ENCRYPTION_MODE_UNDETERMINED = 'encryption-mode-undetermined' as const
+/** 仅 DECRYPT 槽有值时，需要重加密的写方向（push / bidirectional）被拒绝的稳定码。 */
+export const DECRYPT_ONLY_WRITE_FORBIDDEN = 'decrypt-only-write-forbidden' as const
 
-/** 四组合判定本体（纯函数）：本地槽位优先，其次才看远端事实。 */
+export type ChannelEncryptionState = 'encrypted' | 'plaintext' | 'refused' | 'undetermined'
+
+const ALL_DIRECTIONS: readonly SyncDirection[] = ['pull', 'push', 'bidirectional']
+const PULL_ONLY: readonly SyncDirection[] = ['pull']
+const NO_DIRECTIONS: readonly SyncDirection[] = []
+
+/**
+ * 一次通道加密判定。
+ *
+ * 判定输入 = `{ENCRYPT, DECRYPT}` 两个槽位是否有值 + 已捕获观测得到的远端密文事实：
+ * - ENCRYPT 有值（可加密，可解密）⇒ `encrypted`，三个方向都允许（既有行为不变）；双槽位也走这一档；
+ * - 仅 DECRYPT 有值（decrypt-only，只能解密不能重加密）：
+ *     - 远端已有密文 ⇒ `encrypted`，但仅允许 `pull`；
+ *     - 远端无密文 / 无法判定 ⇒ `undetermined`，写方向 fail-closed，仅允许 `pull`；
+ * - 两槽皆空：
+ *     - 远端有密文 ⇒ `refused`（`remote-ciphertext-without-password`），任何方向都拒绝；
+ *     - 远端确证无密文（missing 或 ok 且无加密分区）⇒ `plaintext`，三个方向允许；
+ *     - 远端事实未知（corrupt 其它原因 / 没有观测）⇒ `undetermined`，写方向 fail-closed，仅 `pull`。
+ */
+export interface ChannelEncryptionDecision {
+  readonly state: ChannelEncryptionState
+  readonly evidence: RemoteCiphertextEvidence
+  readonly canEncrypt: boolean
+  readonly canDecrypt: boolean
+  readonly decryptOnly: boolean
+  readonly allowedDirections: readonly SyncDirection[]
+  readonly code?: string
+}
+
 export function decideChannelEncryption(input: {
-  readonly localSlotHasPassword: boolean
+  /** 新口径：ENCRYPT 槽是否有值。 */
+  readonly encryptSlotHasPassword?: boolean
+  /** 新口径：DECRYPT 槽是否有值。 */
+  readonly decryptSlotHasPassword?: boolean
+  /** 旧调用兼容：等价于 ENCRYPT 槽。 */
+  readonly localSlotHasPassword?: boolean
   readonly remote: RemoteCiphertextFact
 }): ChannelEncryptionDecision {
-  if (input.localSlotHasPassword) return { state: 'encrypted', evidence: input.remote.evidence }
+  const encryptPresent = input.encryptSlotHasPassword ?? input.localSlotHasPassword ?? false
+  const decryptPresent = input.decryptSlotHasPassword ?? false
+  const canEncrypt = encryptPresent
+  const canDecrypt = encryptPresent || decryptPresent
+  const evidence = input.remote.evidence
+  if (canEncrypt) {
+    return {
+      state: 'encrypted',
+      evidence,
+      canEncrypt: true,
+      canDecrypt: true,
+      decryptOnly: false,
+      allowedDirections: ALL_DIRECTIONS,
+    }
+  }
   if (input.remote.present) {
+    if (canDecrypt) {
+      return {
+        state: 'encrypted',
+        evidence,
+        canEncrypt: false,
+        canDecrypt: true,
+        decryptOnly: true,
+        allowedDirections: PULL_ONLY,
+      }
+    }
     return {
       state: 'refused',
       code: REMOTE_CIPHERTEXT_WITHOUT_PASSWORD,
-      evidence: input.remote.evidence === 'sealed-manifest' ? 'sealed-manifest' : 'encrypted-sections',
+      evidence: evidence === 'sealed-manifest' ? 'sealed-manifest' : 'encrypted-sections',
+      canEncrypt: false,
+      canDecrypt: false,
+      decryptOnly: false,
+      allowedDirections: NO_DIRECTIONS,
     }
   }
-  return { state: 'plaintext', evidence: 'none' }
+  if (canDecrypt) {
+    // decrypt-only 且远端此刻不是密文（或无法确认）：不能写明文覆盖，也不能重加密 —— 只允许拉取。
+    return {
+      state: 'undetermined',
+      code: ENCRYPTION_MODE_UNDETERMINED,
+      evidence,
+      canEncrypt: false,
+      canDecrypt: true,
+      decryptOnly: true,
+      allowedDirections: PULL_ONLY,
+    }
+  }
+  if (evidence !== 'unknown') {
+    return {
+      state: 'plaintext',
+      evidence: 'none',
+      canEncrypt: false,
+      canDecrypt: false,
+      decryptOnly: false,
+      allowedDirections: ALL_DIRECTIONS,
+    }
+  }
+  return {
+    state: 'undetermined',
+    code: ENCRYPTION_MODE_UNDETERMINED,
+    evidence,
+    canEncrypt: false,
+    canDecrypt: false,
+    decryptOnly: false,
+    allowedDirections: PULL_ONLY,
+  }
 }
 
 /** 同一份观测只判定一次（探针）；**没有任何 I/O**，所以「多问一次」不会多打一次远端。 */
@@ -351,11 +453,121 @@ export async function resolveHostChannelEncryption(options: {
   const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
   const fact = remoteCiphertextOf(options.remote)
   const config = await readConfig(options.syncDir)
-  if (config === null) return decideChannelEncryption({ localSlotHasPassword: false, remote: fact })
+  if (config === null) {
+    return decideChannelEncryption({
+      encryptSlotHasPassword: false,
+      decryptSlotHasPassword: false,
+      remote: fact,
+    })
+  }
+  const slots = await localEncryptionSlots(config, options.credentials, options.syncDir)
   return decideChannelEncryption({
-    localSlotHasPassword: await localSlotHasPassword(config, options.credentials, options.syncDir),
+    encryptSlotHasPassword: slots.encryptPresent,
+    decryptSlotHasPassword: slots.decryptPresent,
     remote: fact,
   })
+}
+
+/**
+ * 凭据指纹：域分隔 SHA-256，包含槽位名与值，只返回不可逆摘要（仅内存比较）。
+ *
+ * 任何密码值/指纹都不得进入日志、配置、错误、响应或落盘文件；本函数只返回 hex 摘要，
+ * 调用方也只把它保存在内存变量里。`ENCRYPT`/`DECRYPT` 的存在性与值变化都会改变指纹。
+ */
+export const SYNC_CREDENTIAL_FINGERPRINT_DOMAIN = 'dcm-sync-v2-credential-fingerprint-v1' as const
+
+export interface SyncChannelCredentialFingerprintOptions {
+  readonly syncDir: string
+  readonly credentials: HostCredentialPort
+  readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
+}
+
+export async function computeSyncChannelCredentialFingerprint(
+  options: SyncChannelCredentialFingerprintOptions,
+): Promise<string> {
+  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const config = await readConfig(options.syncDir).catch(() => null)
+  const profile = profileOfSyncDir(options.syncDir)
+  const transport = config === null ? '<unconfigured>' : config.transport
+  const encryptValue = config === null
+    ? ''
+    : await readSecretValue(options.credentials, syncPasswordRef('ENCRYPT', config.transport, profile))
+  const decryptValue = config === null
+    ? ''
+    : await readSecretValue(options.credentials, syncPasswordRef('DECRYPT', config.transport, profile))
+  const hash = createHash('sha256')
+  const put = (field: string, value: string): void => {
+    const bytes = Buffer.from(value, 'utf8')
+    hash.update(`${field}:${bytes.byteLength}:`, 'utf8')
+    hash.update(bytes)
+    hash.update('\n')
+  }
+  put('domain', SYNC_CREDENTIAL_FINGERPRINT_DOMAIN)
+  put('channel', transport)
+  put('profile', profile)
+  put('slot', 'ENCRYPT')
+  put('state', encryptValue === '' ? 'absent' : 'present')
+  put('value', encryptValue)
+  put('slot', 'DECRYPT')
+  put('state', decryptValue === '' ? 'absent' : 'present')
+  put('value', decryptValue)
+  return hash.digest('hex')
+}
+
+/**
+ * decrypt-only 的只读回退：密文对象走正常解密栈；遇到非 SealedBlob 的明文对象（`malformed`）
+ * 时改由同参数的明文栈读取。
+ *
+ * 为什么需要：仅配 DECRYPT 槽位的用户仍应能对「远端本来是明文」的现场做读取/差异观测
+ * （写方向在 runtime 一律被拒，不会把明文写回去）。密封层校验失败（`auth-failed` 等）绝不走回退，
+ * 仍然是 `corrupt/sealed-unreadable`。
+ */
+export function withDecryptOnlyPlaintextReadFallback<T extends SyncProvider>(
+  primary: T,
+  plaintextFallback: SyncProvider,
+): T {
+  return new Proxy(primary, {
+    get(target, prop) {
+      if (prop === 'read') {
+        return async (ref: RemoteObjectRef): Promise<Uint8Array> => {
+          try {
+            return await target.read(ref)
+          } catch (error) {
+            if (!(isSealedBlobError(error) && (error.code === 'malformed' || error.code === 'unsupported-format'))) {
+              throw error
+            }
+            return await plaintextFallback.read(ref)
+          }
+        }
+      }
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value
+    },
+  }) as T
+}
+
+async function readSecretValue(credentials: HostCredentialPort, ref: string): Promise<string> {
+  try {
+    const resolved = await credentials.resolve(ref)
+    return typeof resolved?.value === 'string' ? resolved.value : ''
+  } catch {
+    return ''
+  }
+}
+
+async function localEncryptionSlots(
+  config: SyncConfig,
+  credentials: HostCredentialPort,
+  syncDir: string,
+): Promise<{ readonly encryptPresent: boolean; readonly decryptPresent: boolean }> {
+  const profile = profileOfSyncDir(syncDir)
+  const encryptRef = syncPasswordRef('ENCRYPT', config.transport, profile)
+  const decryptRef = syncPasswordRef('DECRYPT', config.transport, profile)
+  const [encryptPresent, decryptPresent] = await Promise.all([
+    hasSecret(credentials, encryptRef),
+    hasSecret(credentials, decryptRef),
+  ])
+  return { encryptPresent, decryptPresent }
 }
 
 /**
@@ -388,23 +600,6 @@ export async function resolveHostChannelCipher(options: {
     CHANNEL_PASSWORD_KEY_ID,
   )
   return { cipher, keyId: CHANNEL_PASSWORD_KEY_ID }
-}
-
-/**
- * 本地槽位问题：该通道的加密密码槽位是否有值（**只回答本地**，不看远端）。
- *
- * 为什么保留这个名字：栈装配只能看本地槽位 —— 没有密码就解不开远端密文，
- * 「远端有密文」并不能让一个没有钥匙的通道变成加密通道。最终判定见
- * `decideChannelEncryption`（它把远端事实并进来，并可能给出 `refused`）。
- */
-async function localSlotHasPassword(
-  config: SyncConfig,
-  credentials: HostCredentialPort,
-  syncDir: string,
-): Promise<boolean> {
-  const profile = profileOfSyncDir(syncDir)
-  const ref = syncPasswordRef('ENCRYPT', config.transport, profile)
-  return await hasSecret(credentials, ref)
 }
 
 /**
@@ -468,7 +663,9 @@ export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRe
   async function openProvider(): Promise<SyncProvider | null> {
     const config = await readConfig(options.syncDir)
     if (config === null) return null
-    const encrypted = await localSlotHasPassword(config, options.credentials, options.syncDir)
+    const slots = await localEncryptionSlots(config, options.credentials, options.syncDir)
+    const encrypted = slots.encryptPresent || slots.decryptPresent
+    const decryptOnly = !slots.encryptPresent && slots.decryptPresent
     const spec = await specOf(config, options.credentials, options)
     // BUG-14：与运行时同一套栈（`chunked → encrypted → inner`）。这里少叠分块层，
     // >16 MiB 的对象就永远读不回来；层序叠反则密文摘要与明文摘要互换，`hasObject` 恒判 false。
@@ -478,11 +675,17 @@ export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRe
       // 配了加密槽位却取不到密码 ⇒ 如实「读不了」，绝不用明文通道去猜。
       if (encryption === undefined) return null
     }
-    const stack = composeProviderStack(factory(spec), {
+    const inner = factory(spec)
+    const stack = composeProviderStack(inner, {
       ...(encryption === undefined ? {} : { encryption }),
       chunking: true,
     })
-    const provider = stack.provider
+    const provider = encryption !== undefined && decryptOnly
+      ? withDecryptOnlyPlaintextReadFallback(
+          stack.provider,
+          composeProviderStack(inner, { chunking: true }).provider,
+        )
+      : stack.provider
     if (typeof provider.connect === 'function') {
       await provider.connect()
     }
@@ -530,7 +733,10 @@ export async function makeHostDiffDeps(
   if (config === null) return undefined
 
   const factory = options.providerFactory ?? createProvider
-  const encrypted = await localSlotHasPassword(config, options.credentials, options.syncDir)
+  const slots = await localEncryptionSlots(config, options.credentials, options.syncDir)
+  // 只配 DECRYPT 的通道也能解密观测（pull/diff 只读）；写方向由 runtime 在进入执行前拒绝。
+  const encrypted = slots.encryptPresent || slots.decryptPresent
+  const decryptOnly = !slots.encryptPresent && slots.decryptPresent
 
   const observeRemoteFacts = async (): Promise<RemoteObservation> => {
     const spec = await specOf(config, options.credentials, options)
@@ -544,7 +750,12 @@ export async function makeHostDiffDeps(
       ...(encryption === undefined ? {} : { encryption }),
       chunking: true,
     })
-    const provider = stack.provider
+    const provider = encryption !== undefined && decryptOnly
+      ? withDecryptOnlyPlaintextReadFallback(
+          stack.provider,
+          composeProviderStack(inner, { chunking: true }).provider,
+        )
+      : stack.provider
     const openSealed: ((blob: SealedBlob) => Promise<Uint8Array>) | undefined =
       encryption === undefined ? undefined : (blob) => encryption.cipher.open(blob)
     let remote: RemoteObservation
@@ -557,6 +768,15 @@ export async function makeHostDiffDeps(
         ...(openSealed === undefined ? {} : { openSealed }),
       })
     } catch (error) {
+      // S-11：结构化观测错误（auth/permission/protocol 等）原样保留分类，绝不折成笼统失败。
+      // 只对非 SyncTransportError 的底层异常走既有 `remote-observe-failed` 包装。
+      if (error instanceof SyncObservationError) throw error
+      if (isSyncTransportError(error)) {
+        throw new SyncObservationError(
+          toObservationError(error),
+          error.status === undefined ? {} : { status: error.status },
+        )
+      }
       // 绝不透传底层 message（可能夹带 URL/token）：只给 channel 与错误类别。
       const code = typeof (error as { code?: unknown }).code === 'string'
         ? (error as { code: string }).code

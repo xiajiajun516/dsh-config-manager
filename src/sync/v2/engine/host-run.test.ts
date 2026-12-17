@@ -420,3 +420,43 @@ test('T4B autoRoundHost：GLOBAL 忙时 enqueue 零写入、映射 EnvironmentLo
   leave?.()
   await holder
 })
+
+test('T6/H3：凭据指纹变化经协调器失效重建（runtimeFactory 注入路径），不变则复用', async () => {
+  const credentials = new Map<string, string>()
+  const lock = testLock()
+  let builds = 0
+  const host = createSyncV2RunHost({
+    syncDir: path.join(os.tmpdir(), 'dsh-v2-host-cred-fingerprint-unused'),
+    adapters: [],
+    host: STUB_HOST,
+    credentials: {
+      async resolve(ref: string) {
+        const value = credentials.get(ref)
+        return value === undefined ? undefined : { value }
+      },
+    },
+    readConfig: async () => ({ transport: 'git' }) as never,
+    lockScope: lock.scope,
+    runtimeFactory: async () => {
+      builds += 1
+      return fakeRuntime()
+    },
+  })
+  const encRef = 'DSH_CONFIG_MANAGER_SYNC_ENCRYPT_PASSWORD_GIT'
+  await host.runOnce()
+  assert.equal(builds, 1, '首次使用经协调器创建 runtime')
+
+  credentials.set(encRef, 'password-A')
+  await host.runOnce()
+  assert.equal(builds, 2, '同槽位 无→有 必须失效重建')
+  await host.runOnce()
+  assert.equal(builds, 2, '凭据未变必须复用')
+
+  credentials.set(encRef, 'password-B')
+  await host.runOnce()
+  assert.equal(builds, 3, '同槽位 A→B 必须失效重建')
+
+  credentials.delete(encRef)
+  await host.runOnce()
+  assert.equal(builds, 4, '同槽位 有→无 必须失效重建')
+})
