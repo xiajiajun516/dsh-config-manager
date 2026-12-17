@@ -849,6 +849,9 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
       assert.equal(recovered.guard, 'recheck');
       assert.equal(recovered.degraded, true);
 
+      // 固定 pin 契约：写/flush 不移动 defaultPin（原依赖 old defaultPin 自动推进的断言已不适用）；
+      // 这里显式推进读 pin，生产由 T5 / ObservationHandle 显式 pin 管理。
+      await provider.openRemotePin();
       const integrity = await provider.checkIntegrity(
         { key: KEY_SETTINGS, hash: hashOf(BODY_SETTINGS_REMOTE) },
         hashOf(BODY_SETTINGS_REMOTE),

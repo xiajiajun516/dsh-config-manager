@@ -12,7 +12,13 @@ import test from 'node:test';
 import { isSyncTransportError } from '../../transport.ts';
 import { RestProvider } from './rest-provider.ts';
 import type { RestProviderOptions } from './rest-provider.ts';
-import type { ProviderHttpFn, ProviderHttpRequest, ProviderHttpResponse } from './http.ts';
+import { createProviderHttp } from './http.ts';
+import type {
+  ProviderHttpFn,
+  ProviderHttpRequest,
+  ProviderHttpResponse,
+  ProviderHttpTransport,
+} from './http.ts';
 
 function scripted(handler: (req: ProviderHttpRequest) => Partial<ProviderHttpResponse>): {
   request: ProviderHttpFn;
@@ -158,4 +164,85 @@ test('版本与端到端复核：HEAD 的 ETag 去引号；checkIntegrity 三分
   const gone = provider(scripted(() => ({ status: 404 })).request);
   assert.equal(await gone.getVersion('a.json'), undefined);
   assert.equal(await gone.checkIntegrity({ key: 'a.json' }, expected), 'missing');
+});
+
+/** 构造底层 requestOnce 返回形状（供 createProviderHttp 注入）。 */
+function transportResponse(
+  status: number,
+  headers: Record<string, string> = {},
+  body = '',
+): Awaited<ReturnType<ProviderHttpTransport>> {
+  return {
+    status,
+    statusText: '',
+    headers: new Headers(headers),
+    body: Buffer.from(body, 'utf8'),
+  };
+}
+
+test('S-27：REST extraHeaders 自定义认证头跨域重定向被剥离，同源保留，最终请求 URL 正确', async () => {
+  const crossCalls: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
+  const crossTransport: ProviderHttpTransport = async (opts) => {
+    crossCalls.push({
+      url: opts.url,
+      method: opts.method ?? 'GET',
+      headers: { ...(opts.headers ?? {}) },
+    });
+    if (crossCalls.length === 1) {
+      return transportResponse(302, { Location: 'https://cdn.example.net/list' });
+    }
+    return transportResponse(200, {}, JSON.stringify({ objects: [{ key: 'a.json' }] }));
+  };
+  const cross = new RestProvider({
+    baseUrl: BASE,
+    listUrl: LIST_URL,
+    request: createProviderHttp(crossTransport),
+    id: 'rest:test',
+    headers: {
+      'X-Auth': 'custom-auth-secret',
+      'X-API-Key': 'api-key-secret',
+      Cookie: 'sid=rest-secret',
+    },
+    credentials: { getToken: async () => 'ghp_secret' },
+  });
+  await cross.connect();
+  const crossOutcome = await cross.listDetailed('');
+  assert.equal(crossOutcome.kind, 'ok');
+  assert.equal(crossCalls.length, 2);
+  assert.equal(crossCalls[0]?.headers['X-Auth'], 'custom-auth-secret', '首跳确实带自定义认证头');
+  assert.equal(crossCalls[0]?.headers['Authorization'], 'Bearer ghp_secret');
+  assert.equal(crossCalls[1]?.url, 'https://cdn.example.net/list', '跨域目标请求 URL 正确');
+  const crossLower = Object.fromEntries(
+    Object.entries(crossCalls[1]?.headers ?? {}).map(([key, value]) => [key.toLowerCase(), value]),
+  );
+  for (const name of ['authorization', 'cookie', 'x-auth', 'x-api-key']) {
+    assert.equal(crossLower[name], undefined, `跨域 REST 请求不得带 ${name}`);
+  }
+  assert.equal(JSON.stringify(crossLower).includes('secret'), false);
+  assert.equal(crossLower['accept'], 'application/json', '非敏感请求头仍可透传');
+
+  const sameCalls: Array<{ url: string; headers: Record<string, string> }> = [];
+  const sameTransport: ProviderHttpTransport = async (opts) => {
+    sameCalls.push({ url: opts.url, headers: { ...(opts.headers ?? {}) } });
+    if (sameCalls.length === 1) {
+      return transportResponse(302, { Location: 'https://rest.example.com/list-v2' });
+    }
+    return transportResponse(200, {}, JSON.stringify({ objects: [] }));
+  };
+  const same = new RestProvider({
+    baseUrl: BASE,
+    listUrl: LIST_URL,
+    request: createProviderHttp(sameTransport),
+    id: 'rest:test',
+    headers: { 'X-Auth': 'custom-auth-secret', 'X-API-Key': 'api-key-secret' },
+    credentials: { getToken: async () => 'ghp_secret' },
+  });
+  await same.connect();
+  const sameOutcome = await same.listDetailed('');
+  assert.equal(sameOutcome.kind, 'ok');
+  assert.equal(sameCalls.length, 2);
+  assert.equal(sameCalls[1]?.url, 'https://rest.example.com/list-v2');
+  assert.equal(sameCalls[1]?.headers['X-Auth'], 'custom-auth-secret');
+  assert.equal(sameCalls[1]?.headers['X-API-Key'], 'api-key-secret');
+  assert.equal(sameCalls[1]?.headers['Authorization'], 'Bearer ghp_secret');
 });

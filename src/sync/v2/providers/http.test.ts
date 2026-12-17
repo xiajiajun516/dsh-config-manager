@@ -134,3 +134,130 @@ test('BUG-26：httpFailure 识别 HTTP 429 与 GitHub 403 限流（可重试 + R
   const now = Date.parse('2026-12-13T00:00:00.000Z');
   assert.equal(parseRetryAfterMs({ 'retry-after': 'Sun, 13 Dec 2026 00:01:00 GMT' }, now), 60_000);
 });
+
+const CROSS_ORIGIN_FORWARD_ALLOWLIST = new Set([
+  'accept',
+  'accept-language',
+  'accept-encoding',
+  'range',
+  'if-none-match',
+  'if-modified-since',
+  'if-range',
+  'cache-control',
+  'pragma',
+]);
+
+test('S-27：跨域 301/302/303/307/308 只转发白名单头，authorization/cookie/proxy-authorization 与自定义 X-Auth 等全部剥离', async () => {
+  const target = 'https://cdn.example.net/blob/1';
+  for (const status of [301, 302, 303, 307, 308]) {
+    const seen: Array<{ headers: Record<string, string> }> = [];
+    const http = createProviderHttp(async (opts) => {
+      seen.push({ headers: { ...(opts.headers ?? {}) } });
+      if (seen.length === 1) return fakeRes(status, { Location: target });
+      return fakeRes(200, {}, 'ok');
+    });
+    const res = await http({
+      method: 'GET',
+      url: 'https://api.example.com/raw/1',
+      headers: {
+        Authorization: 'Bearer top-secret',
+        Cookie: 'sid=123',
+        'Proxy-Authorization': 'Basic proxy-secret',
+        'X-Auth': 'custom-auth-secret',
+        'X-API-Key': 'api-key-secret',
+        'X-Custom': 'should-not-leak',
+        Accept: '*/*',
+        'Accept-Language': 'zh-CN',
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.url, target, `HTTP ${status}: 最终 URL 必须为重定向目标`);
+    assert.equal(seen.length, 2);
+    assert.equal(seen[0]?.headers.Authorization, 'Bearer top-secret', '首跳确实携带原鉴权头');
+
+    const secondLower = Object.fromEntries(
+      Object.entries(seen[1]?.headers ?? {}).map(([key, value]) => [key.toLowerCase(), value]),
+    );
+    for (const name of [
+      'authorization',
+      'cookie',
+      'proxy-authorization',
+      'x-auth',
+      'x-api-key',
+      'x-custom',
+    ]) {
+      assert.equal(secondLower[name], undefined, `HTTP ${status}: 跨域目标请求不得带 ${name}`);
+    }
+    assert.equal(
+      JSON.stringify(secondLower).includes('secret'),
+      false,
+      `HTTP ${status}: 目标请求头不得含任何凭据片段`,
+    );
+    assert.equal(secondLower['accept'], '*/*');
+    assert.equal(secondLower['accept-language'], 'zh-CN');
+    for (const key of Object.keys(secondLower)) {
+      assert.equal(
+        CROSS_ORIGIN_FORWARD_ALLOWLIST.has(key),
+        true,
+        `HTTP ${status}: 非白名单头 ${key} 不得跨域转发`,
+      );
+    }
+  }
+});
+
+test('S-27：同源重定向保留合法鉴权头与自定义头，并跟随到最终 URL', async () => {
+  const seen: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
+  const http = createProviderHttp(async (opts) => {
+    seen.push({
+      url: opts.url,
+      method: opts.method ?? 'GET',
+      headers: { ...(opts.headers ?? {}) },
+    });
+    if (seen.length === 1) return fakeRes(302, { Location: '/raw/2' });
+    return fakeRes(200, {}, 'ok');
+  });
+  const res = await http({
+    method: 'GET',
+    url: 'https://api.example.com/raw/1',
+    headers: {
+      Authorization: 'Bearer same-origin',
+      'X-Auth': 'custom-same-origin',
+      Accept: '*/*',
+    },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.url, 'https://api.example.com/raw/2');
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1]?.url, 'https://api.example.com/raw/2');
+  assert.equal(seen[1]?.headers.Authorization, 'Bearer same-origin');
+  assert.equal(seen[1]?.headers['X-Auth'], 'custom-same-origin');
+  assert.equal(seen[1]?.headers.Accept, '*/*');
+});
+
+test('S-27：重定向次数有上限（超过 3 次报协议错误，不无限跟随/循环）', async () => {
+  const seenUrls: string[] = [];
+  const http = createProviderHttp(async (opts) => {
+    seenUrls.push(opts.url);
+    return fakeRes(302, { Location: `/next-${seenUrls.length}` });
+  });
+  await assert.rejects(
+    () =>
+      http({
+        method: 'GET',
+        url: 'https://api.example.com/start',
+        headers: { Authorization: 'Bearer secret' },
+      }),
+    (err: unknown) => {
+      assert.ok(isSyncTransportError(err));
+      assert.equal(err.kind, 'protocol');
+      assert.match(err.message, /exceeded 3 redirects/u);
+      return true;
+    },
+  );
+  assert.deepEqual(seenUrls, [
+    'https://api.example.com/start',
+    'https://api.example.com/next-1',
+    'https://api.example.com/next-2',
+    'https://api.example.com/next-3',
+  ]);
+});

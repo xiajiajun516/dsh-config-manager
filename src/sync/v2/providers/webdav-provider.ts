@@ -204,7 +204,8 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
 
       const selfPath = pathOfUrl(current.url);
       for (const entry of entries) {
-        const entryPath = pathOfHref(entry.href);
+        const hrefUrl = this.resolveHref(entry.href);
+        const entryPath = hrefUrl.pathname;
         // 同目录自身（有些服务端把集合也标成非 collection）不应出现在结果里。
         if (entryPath === selfPath || `${entryPath}/` === selfPath) continue;
         const key = this.keyOfHref(entry.href);
@@ -343,15 +344,18 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
 
   /** 对象 URL。 */
   private objectUrl(key: string): string {
+    assertSafeWebDavKey(this.id, key);
     const path = encodeKeyPath(key);
-    return path === '' ? this.baseUrl : `${this.baseUrl}${path}`;
+    const url = path === '' ? this.baseUrl : `${this.baseUrl}${path}`;
+    return this.assertUnderBase(url, 'object URL');
   }
 
   /** 集合 URL（始终带尾斜杠，否则部分服务端 301）。 */
   private collectionUrl(prefix: string): string {
+    assertSafeWebDavKey(this.id, prefix);
     const path = encodeKeyPath(prefix);
     if (path === '') return this.baseUrl;
-    return `${this.baseUrl}${path}/`;
+    return this.assertUnderBase(`${this.baseUrl}${path}/`, 'collection URL');
   }
 
   /** 逐级 MKCOL（已存在时服务端回 405/301，忽略）。 */
@@ -361,7 +365,7 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
     let prefix = '';
     for (const segment of segments.slice(0, -1)) {
       prefix = prefix === '' ? segment : `${prefix}/${segment}`;
-      const res = await this.req('MKCOL', `${this.baseUrl}${encodeKeyPath(prefix)}/`, {
+      const res = await this.req('MKCOL', this.collectionUrl(prefix), {
         headers: this.authHeaders(),
       });
       if (isSuccessStatus(res.status)) continue;
@@ -371,39 +375,119 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
     }
   }
 
-  /** href → 逻辑 key：必须是本 provider 基地址之下的路径，否则不属于本命名空间。 */
-  private keyOfHref(href: string): string | undefined {
-    const path = pathOfHref(href);
-    if (path === undefined) return undefined;
-    const basePath = pathOfUrl(this.baseUrl);
-    if (!path.startsWith(basePath)) return undefined;
-    const rest = path.slice(basePath.length);
-    if (rest === '') return undefined;
+  /**
+   * 解析 href：只允许 http(s) 且与基地址同源（同源绝对 URL 兼容；跨域 / `file:` 拒绝）。
+   *
+   * S-21：旧实现只看 `pathname`，于是 `https://evil.example/dsh/a` 这种跨域绝对
+   * href 会被当成基地址下的对象。
+   */
+  private resolveHref(href: string): URL {
+    let parsed: URL;
     try {
-      return rest
-        .split('/')
-        .filter((seg) => seg !== '')
-        .map((seg) => decodeURIComponent(seg))
-        .join('/');
+      parsed = new URL(href, this.baseUrl);
     } catch {
-      // 百分号编码坏掉：交给上层当 corrupt 处理更安全，这里返回 undefined 会静默丢对象。
-      throw objectListCorrupt(this.id, basePath, `href percent-encoding cannot be decoded: ${href}`);
+      throw objectListCorrupt(this.id, this.baseUrl, `href is not a valid URL: ${href}`);
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw objectListCorrupt(this.id, this.baseUrl, `href uses unsupported scheme: ${parsed.protocol}`);
+    }
+    if (parsed.origin !== new URL(this.baseUrl).origin) {
+      throw objectListCorrupt(this.id, this.baseUrl, `href points outside this provider origin: ${parsed.origin}`);
+    }
+    return parsed;
+  }
+
+  /** href → 逻辑 key：必须位于基地址之下，且解码后的每一段都是安全路径段。 */
+  private keyOfHref(href: string): string | undefined {
+    const parsed = this.resolveHref(href);
+    const basePath = new URL(this.baseUrl).pathname;
+    if (!parsed.pathname.startsWith(basePath)) {
+      throw objectListCorrupt(
+        this.id,
+        this.baseUrl,
+        `href escapes the base collection path: ${href}`,
+      );
+    }
+    const rest = parsed.pathname.slice(basePath.length);
+    if (rest === '') return undefined;
+    const decoded: string[] = [];
+    for (const segment of rest.split('/').filter((seg) => seg !== '')) {
+      let value: string;
+      try {
+        value = decodeURIComponent(segment);
+      } catch {
+        // 百分号编码坏掉：交给上层当 corrupt 处理更安全，这里返回 undefined 会静默丢对象。
+        throw objectListCorrupt(this.id, this.baseUrl, `href percent-encoding cannot be decoded: ${href}`);
+      }
+      // 解码后的 `.`/`..`/含分隔符/控制字符段可拼出逃出基地址的请求 URL，直接拒绝。
+      if (!isSafeDecodedSegment(value)) {
+        throw objectListCorrupt(this.id, this.baseUrl, `href contains an unsafe path segment: ${href}`);
+      }
+      decoded.push(value);
+    }
+    if (decoded.length === 0) return undefined;
+    const key = decoded.join('/');
+    // 最终 URL 前缀检查：按 key 重新编码后的对象 URL 必须仍在基地址下。
+    if (!isUrlUnderBase(this.baseUrl, `${this.baseUrl}${encodeKeyPath(key)}`)) {
+      throw objectListCorrupt(this.id, this.baseUrl, `href resolves outside the base collection: ${href}`);
+    }
+    return key;
+  }
+
+  /** 最终请求 URL 前缀检查：origin 相同且 pathname 在基地址路径之下。 */
+  private assertUnderBase(url: string, what: string): string {
+    if (!isUrlUnderBase(this.baseUrl, url)) {
+      throw webdavPathRejected(this.id, `${what} escapes the configured base URL`);
+    }
+    return url;
+  }
+}
+
+/** 已构造的 provider URL → 仅路径（去 query / fragment）。 */
+function pathOfUrl(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return '';
+  }
+}
+
+/** 解码后的逻辑路径段是否安全：不得为 `.`/`..`、不得含路径分隔符或 NUL。 */
+function isSafeDecodedSegment(segment: string): boolean {
+  if (segment === '' || segment === '.' || segment === '..') return false;
+  if (segment.includes('/') || segment.includes('\\') || segment.includes('\u0000')) return false;
+  return true;
+}
+
+/** 逻辑 key 的每段都必须是安全路径段（空段沿用旧行为折叠）。 */
+function assertSafeWebDavKey(providerId: string, key: string): void {
+  for (const segment of key.split('/')) {
+    if (segment === '') continue;
+    if (!isSafeDecodedSegment(segment)) {
+      throw webdavPathRejected(providerId, 'key contains an unsafe path segment');
     }
   }
 }
 
-/** href / url → 仅路径（去 query / fragment）。 */
-function pathOfHref(href: string): string {
+/** 最终 URL 是否仍位于基地址（同源且 pathname 前缀匹配）。 */
+function isUrlUnderBase(baseUrl: string, url: string): boolean {
+  const base = new URL(baseUrl);
+  let parsed: URL;
   try {
-    return new URL(href, 'http://placeholder.invalid').pathname;
+    parsed = new URL(url);
   } catch {
-    return href.split('?')[0]?.split('#')[0] ?? '';
+    return false;
   }
+  return parsed.origin === base.origin && parsed.pathname.startsWith(base.pathname);
 }
 
-/** 绝对 URL → 路径。 */
-function pathOfUrl(url: string): string {
-  return pathOfHref(url);
+/** WebDAV 路径逃逸（S-21）：结构化协议错误，拒绝前不得发出任何请求。 */
+function webdavPathRejected(providerId: string, detail: string): SyncTransportError {
+  return new SyncTransportError(`provider ${providerId}  WebDAV path rejected: ${detail}`, {
+    kind: 'protocol',
+    retryable: false,
+    code: 'webdav-path-rejected',
+  });
 }
 
 /** 基地址归一：必须 http(s)、必须以 '/' 结尾、去掉 query/fragment。 */

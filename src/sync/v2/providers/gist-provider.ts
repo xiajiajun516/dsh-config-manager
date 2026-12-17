@@ -32,6 +32,7 @@ import { BaseHttpProvider } from './base-http-provider.ts';
 import type { BaseHttpProviderOptions } from './base-http-provider.ts';
 import { objectListCorrupt, objectListMissing, unsupportedCapability } from './errors.ts';
 import {
+  BASE64_INVALID_CODE,
   decodeText,
   encodeText,
   fromBase64,
@@ -210,6 +211,7 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
       throw new SyncTransportError(`gist file content is not valid base64: ${fileName}`, {
         kind: 'protocol',
         retryable: false,
+        code: BASE64_INVALID_CODE,
         cause: err,
       });
     }
