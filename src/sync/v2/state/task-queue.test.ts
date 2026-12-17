@@ -1434,3 +1434,41 @@ test('T5 settle 幂等：未知任务不抛、重复终态不写第二条 journa
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('T10 提交顺序：快照 seq 覆盖账本最后事件，重开不回放重复事件、不产生重复终态', async () => {
+  const { dir, open } = await makeQueue();
+  try {
+    const queue = open();
+    const task = await queue.enqueue(taskInput('t10-order'));
+    await queue.claim();
+    await queue.complete(task.id);
+
+    const snapshotPath = path.join(dir, TASK_SNAPSHOT_FILE);
+    const journalPath = path.join(dir, TASK_JOURNAL_FILE);
+    const snapshot = JSON.parse(await fs.readFile(snapshotPath, 'utf8')) as {
+      seq: number;
+      tasks: Array<{ id: string; state: string; attempts: number }>;
+    };
+    const journalRaw = await fs.readFile(journalPath, 'utf8');
+    const seqs = journalRaw
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => (JSON.parse(line) as { seq: number }).seq);
+    assert.ok(seqs.length >= 3, 'enqueue/claim/complete 三次提交都应落账本');
+    assert.equal(snapshot.seq, Math.max(...seqs), '快照 seq 必须覆盖账本最后一条事件');
+    assert.equal(snapshot.tasks.length, 1, '同一任务只留一条记录，不得出现重复终态');
+    assert.equal(snapshot.tasks[0]?.state, 'succeeded');
+    assert.equal(snapshot.tasks[0]?.attempts, 1);
+
+    // 重开只读：快照已覆盖账本，旧事件不重放、也不追加 recover/warn。
+    const reopened = open();
+    const rows = await reopened.list();
+    assert.deepEqual(
+      rows.map((row) => ({ id: row.id, state: row.state, attempts: row.attempts })),
+      [{ id: task.id, state: 'succeeded', attempts: 1 }],
+    );
+    assert.equal(await fs.readFile(journalPath, 'utf8'), journalRaw, '重开只读不得改写账本');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
