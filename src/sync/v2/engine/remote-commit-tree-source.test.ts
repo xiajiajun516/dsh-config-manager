@@ -272,6 +272,17 @@ test('host 工厂：未配置通道 → unavailable（不猜通道、不伪造�
 /* B-12(b) 真实 stack（临时裸远端 + 真实 GitProvider + composeProviderStack） */
 /* ------------------------------------------------------------------ */
 
+// CI 运行器无全局 git 身份：所有 plumbing 子进程显式带测试身份（含 commit-tree）。
+const GIT_TEST_ENV = {
+  ...process.env,
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_ASKPASS: '',
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@t',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@t',
+}
+
 function gitAsync(args: string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
@@ -281,7 +292,7 @@ function gitAsync(args: string[], cwd: string): Promise<string> {
         cwd,
         encoding: 'utf8',
         maxBuffer: 32 * 1024 * 1024,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+        env: GIT_TEST_ENV,
       },
       (err, stdout, stderr) => {
         if (err !== null) {
@@ -299,7 +310,7 @@ function gitStdout(args: string[], cwd: string): string {
     cwd,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+    env: GIT_TEST_ENV,
   }).trim()
 }
 
@@ -307,7 +318,7 @@ function gitBuffer(args: string[], cwd: string): Buffer {
   return execFileSync('git', args, {
     cwd,
     maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+    env: GIT_TEST_ENV,
   }) as Buffer
 }
 
@@ -317,7 +328,7 @@ function gitInput(args: string[], cwd: string, input: Buffer): string {
     input,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+    env: GIT_TEST_ENV,
   }).trim()
 }
 

@@ -23,6 +23,16 @@ import { resetWorkdirLockChainsForTest, withWorkdirLock } from '../../../utils/w
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
 const encBuf = (text: string): Buffer => Buffer.from(text, 'utf8');
+// CI 运行器无全局 git 身份：所有 plumbing 子进程显式带测试身份（含 commit-tree）。
+const GIT_TEST_ENV = {
+  ...process.env,
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_ASKPASS: '',
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@t',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@t',
+}
 
 function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -47,7 +57,7 @@ function gitInput(args: string[], cwd: string, input: Buffer): string {
     input,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+    env: GIT_TEST_ENV,
   }).trim();
 }
 
@@ -56,7 +66,7 @@ function gitStdout(args: string[], cwd: string): string {
     cwd,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+    env: GIT_TEST_ENV,
   }).trim();
 }
 
