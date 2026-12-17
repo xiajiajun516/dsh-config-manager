@@ -3,7 +3,7 @@
 > 由 `AGENTS.md` 迁出（2026-12-11），判据语义与证据指针原样保留。
 > 改规则 = 改这里；实现形状与状态机 → `docs/architecture/sync.md`；对外协议 → `docs/contracts/sync-channel-v1.md`；实测证据 → `docs/evidence/sync-channel.md`。
 
-## 13 条
+## 14 条
 
 - **分区放行逐分区、不是布尔**：`syncSectionCatalog` 由注册表派生；放行只看构造期 `optInSections`；自动同步与 model-tools 只传 `'auto'` 档。
 - **索引条件写**：远端改过即中止、绝不覆盖别人；gist 例外 = 不做条件头（PATCH 回 400），改写后复核、冲突报 `index-conflict`。
@@ -18,3 +18,4 @@
 - **git 网络命令有界**：稳态靠 `ls-remote` 短路（远端 sha 与本地跟踪引用相同**且** HEAD 已合并才跳过）；网络子命令恒带低速上限；超时 kill 整棵进程树、宽限到点强制收尾（证据 → `docs/evidence/sync-channel.md`）。
 - **一键同步差异确认**：批量按钮覆盖「全部确认项」、只排除 Error（`sync-view.isBulkDecidable`）。
 - **同步快照 JSON 与密码内存态**：同步快照 JSON 读写同口径（512 MiB）；客户端 `runStore.patch()` 后须 `patchSyncPasswords()`。
+- **Sync 2.0 加密通道完整性门与队列锁**：加密通道每次清单 CAS 前校验新清单引用且提交前可读的远端对象，仅 `ok` 可提交（`mismatch`/`missing`/`unsupported` 拒绝、零清单写、基线不推进）；队列锁只在显式调用 `reclaimProvableStaleLock()` 时回收可证明失效的锁，常规路径永不自动删锁。

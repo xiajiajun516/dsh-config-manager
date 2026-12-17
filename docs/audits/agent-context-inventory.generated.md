@@ -7,12 +7,12 @@
 | 类别 | 文件数 | 字节 | 估算 token |
 |---|---:|---:|---:|
 | 无条件注入（每会话必付） | 1 | 7056 | 2005 |
-| 路由表「必读」列点名（一开工就要求读） | 10 | 74630 | 21695 |
+| 路由表「必读」列点名（一开工就要求读） | 10 | 74998 | 21807 |
 | 技能（按需加载） | 1 | 7352 | 2157 |
 | 根目录长文（按需打开） | 2 | 122775 | 35385 |
-| 根指令里提到过（按需打开） | 19 | 694185 | 200864 |
-| 无人点名（只有主动搜索才会打开） | 82 | 2992118 | 852539 |
-| **合计** | 115 | — | 1114645 |
+| 根指令里提到过（按需打开） | 19 | 698565 | 202166 |
+| 无人点名（只有主动搜索才会打开） | 82 | 2999183 | 854545 |
+| **合计** | 115 | — | 1118065 |
 
 根指令 `AGENTS.md`：7056 B ≈ 2005 token（占无条件上下文 100%）。
 
@@ -27,9 +27,9 @@
 | `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 7553 | 2131 | 125 | 23 | 32 |
 | `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 5931 | 1754 | 30 | 1 | 22 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 路由表「必读」列点名（一开工就要求读） | 4621 | 1319 | 34 | 3 | 20 |
+| `docs/architecture/sync-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3901 | 1144 | 22 | 1 | 14 |
 | `docs/architecture/client-ui-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3765 | 1084 | 32 | 3 | 18 |
 | `docs/architecture/recovery-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3628 | 1076 | 22 | 1 | 13 |
-| `docs/architecture/sync-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3533 | 1032 | 21 | 1 | 13 |
 | `docs/agents/triage-labels.md` | 路由表「必读」列点名（一开工就要求读） | 2435 | 716 | 47 | 7 | 2 |
 | `.dsh/skills/changelog-writing/SKILL.md` | 技能（按需加载） | 7352 | 2157 | 122 | 6 | 19 |
 | `DESIGN.md` | 根目录长文（按需打开） | 68037 | 19824 | 688 | 10 | 75 |
@@ -38,7 +38,7 @@
 | `docs/evidence/sync-channel.md` | 根指令里提到过（按需打开） | 137245 | 39754 | 1082 | 33 | 156 |
 | `docs/evidence/sessions-import-export.md` | 根指令里提到过（按需打开） | 70233 | 20314 | 318 | 29 | 98 |
 | `docs/contracts/sync-channel-v1.md` | 根指令里提到过（按需打开） | 67161 | 19775 | 664 | 8 | 46 |
-| `docs/known-issues/known-limits.md` | 根指令里提到过（按需打开） | 47759 | 14064 | 303 | 35 | 95 |
+| `docs/known-issues/known-limits.md` | 根指令里提到过（按需打开） | 52139 | 15366 | 330 | 38 | 107 |
 | `docs/evidence/profiles-and-instances.md` | 根指令里提到过（按需打开） | 38765 | 11059 | 132 | 16 | 72 |
 | `docs/architecture/sync.md` | 根指令里提到过（按需打开） | 28670 | 8188 | 192 | 13 | 63 |
 | `docs/architecture/recovery.md` | 根指令里提到过（按需打开） | 22367 | 6359 | 192 | 8 | 32 |
@@ -62,9 +62,9 @@
 | `docs/known-issues/known-gaps.md` | 无人点名（只有主动搜索才会打开） | 84790 | 24840 | 431 | 6 | 5 |
 | `docs/audits/architecture-invariants-audit.md` | 无人点名（只有主动搜索才会打开） | 81460 | 22961 | 635 | 12 | 31 |
 | `docs/archive/2026-10-05-ui-redesign-v3.md` | 无人点名（只有主动搜索才会打开） | 78919 | 21506 | 817 | 15 | 24 |
+| `docs/sync-v2/EXECUTION-TRACKER.md` | 无人点名（只有主动搜索才会打开） | 74704 | 21628 | 181 | 8 | 0 |
 | `docs/archive/2026-10-08-i18n-en-hardcoding.md` | 无人点名（只有主动搜索才会打开） | 74079 | 20837 | 974 | 11 | 48 |
 | `docs/archive/2026-11-28-sync-attachments.md` | 无人点名（只有主动搜索才会打开） | 73938 | 21220 | 427 | 12 | 56 |
-| `docs/sync-v2/EXECUTION-TRACKER.md` | 无人点名（只有主动搜索才会打开） | 70611 | 20483 | 180 | 8 | 0 |
 | `docs/evidence/sync-v2-audit-engine.md` | 无人点名（只有主动搜索才会打开） | 68125 | 19198 | 521 | 11 | 76 |
 | `docs/architecture/p0-remediation-ledger.md` | 无人点名（只有主动搜索才会打开） | 64469 | 18462 | 616 | 15 | 29 |
 | `docs/archive/2026-10-02-ui-rebuild-v2-skeleton.md` | 无人点名（只有主动搜索才会打开） | 60432 | 17253 | 754 | 14 | 51 |
@@ -97,14 +97,15 @@
 | `docs/archive/2026-12-03-plugin-data-declaration-v1.md` | 无人点名（只有主动搜索才会打开） | 20600 | 6094 | 231 | 7 | 28 |
 | `docs/evidence/activity-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 20018 | 5650 | 282 | 8 | 9 |
 | `docs/archive/2026-10-info-hint-migration.md` | 无人点名（只有主动搜索才会打开） | 19555 | 5559 | 184 | 6 | 4 |
+| `docs/contracts/sync-v2-error-map.md` | 无人点名（只有主动搜索才会打开） | 19312 | 5538 | 260 | 13 | 11 |
 | `docs/ui/content-picker.md` | 无人点名（只有主动搜索才会打开） | 18932 | 5605 | 164 | 1 | 2 |
-| `docs/contracts/sync-v2-error-map.md` | 无人点名（只有主动搜索才会打开） | 18883 | 5420 | 256 | 12 | 11 |
 | `docs/audits/agent-context-audit-2026-12-12.md` | 无人点名（只有主动搜索才会打开） | 18621 | 5375 | 206 | 9 | 10 |
 | `docs/contracts/headless-consumption.md` | 无人点名（只有主动搜索才会打开） | 18024 | 5137 | 314 | 8 | 15 |
 | `docs/evidence/history-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 17684 | 5000 | 261 | 8 | 11 |
 | `docs/archive/2026-10-18-claude-code-migration-v1-1.md` | 无人点名（只有主动搜索才会打开） | 16737 | 4855 | 151 | 10 | 13 |
 | `docs/contracts/market-index-v1.md` | 无人点名（只有主动搜索才会打开） | 16662 | 4850 | 252 | 10 | 26 |
 | `docs/evidence/sync-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 15143 | 4238 | 205 | 7 | 0 |
+| `docs/contracts/sync-v2-api-v1.md` | 无人点名（只有主动搜索才会打开） | 14521 | 4149 | 126 | 8 | 34 |
 | `docs/evidence/dsh-go-native-plugin.md` | 无人点名（只有主动搜索才会打开） | 14520 | 4189 | 132 | 6 | 26 |
 | `docs/architecture/cli-rescue-console.md` | 无人点名（只有主动搜索才会打开） | 13818 | 4008 | 162 | 9 | 19 |
 | `docs/archive/2026-08-19-market-publish-design.md` | 无人点名（只有主动搜索才会打开） | 13791 | 4045 | 207 | 6 | 25 |
@@ -113,7 +114,6 @@
 | `docs/evidence/three-pages-cross-flow.md` | 无人点名（只有主动搜索才会打开） | 12474 | 3588 | 167 | 9 | 0 |
 | `docs/archive/2026-08-21-market-star-filter-sort-design.md` | 无人点名（只有主动搜索才会打开） | 12381 | 3546 | 211 | 6 | 38 |
 | `docs/sync-v2/SYNC-V2-EXECUTION-BASELINE.md` | 无人点名（只有主动搜索才会打开） | 12317 | 3540 | 109 | 7 | 22 |
-| `docs/contracts/sync-v2-api-v1.md` | 无人点名（只有主动搜索才会打开） | 11978 | 3406 | 117 | 7 | 28 |
 | `docs/archive/2026-08-19-about-tab-design.md` | 无人点名（只有主动搜索才会打开） | 11615 | 3265 | 194 | 9 | 41 |
 | `docs/evidence/plugin-data-migration.md` | 无人点名（只有主动搜索才会打开） | 11298 | 3327 | 116 | 6 | 10 |
 | `docs/ui/sync-and-merge.md` | 无人点名（只有主动搜索才会打开） | 10912 | 3228 | 103 | 2 | 11 |

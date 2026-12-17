@@ -114,3 +114,12 @@
 - `SyncRunInput.encrypted` 由运行时按「该通道的加密密码槽位是否有值」填，**不得缺省成 `false`**（赋值点：`runtime.ts:295`）。
 - 它一路透传到分区扫描（`src/sync/v2/engine/section-scan.ts`），决定 `manifest.sections[id].encrypted`。这个字段是**读侧判据**，不是装饰：撤销账本 `activeLocalChange` 的 `event.encrypted` 就取自它（`activeLocalChange` 的加密分支：`runtime.ts:522`）；说成 `false` 会让加密通道的撤销按明文分区记账。
 - 对照：同一分区在明文通道上必须 `encrypted: false`，且远端字节逐字节等于明文；加密通道上远端**任何**对象（含清单）都不得出现明文。这两条已作为正面证据钉在 `tests/sync-v2-redteam-fixes.test.ts`（P0-04 含无密码对照组）。
+
+## 8. 2026-12 Sync V2 修复后的行为边界
+
+- **路由参数上界**：`GET /versions` 的 `limit` 须为 1–100 整数（非法 400），`fetch` 仅 `0|1`；`POST /run` 的 `maxTasks` 须为 1–64 整数，`sections` 须为非空数组且每项合法、去重、允许同步（重复、空、未知或不允许分区 400，不猜「全部」）；`POST /migration` 的 `planId` 非空且 ≤256 字符，`sections` 重复、未知或不允许分区 400（显式空数组 `[]` 仍按「不迁移任何分区」处理）。
+- **撤销 apply 失败原因**：`failed[].reason` 与路由错误 `detail` 统一过严格失败摘要门；含绝对路径、盘符、控制字符、引号、`..`、`=`、URL 样式等不安全文本一律回落 `error`，合法机器码与 `sqlite: disk I/O error`、`EACCES` 等保持原样。
+- **diff 一次性观测句柄**：`/diff`、`/conflict` 等观测返回的 `ObservationHandle` 仅可 preview 一次；句柄表有界（64 条、TTL 60s），并发同 `groupId` 不串台；伪造、过期、已用或 `groupId` 不匹配的句柄分别报 `observation-invalid`/`observation-expired`（引擎级机器码，经错误 `detail` 暴露）。`POST /diff` 成功 fresh 仍写文档化的 `v2/diff-overview-cache.json`，其余只读路径（GET 与失败/非法请求）零写盘。
+- **加密通道完整性门**：加密通道在每次远端清单 CAS 尝试前（`next` 清单构建后、条件写之前）校验新清单引用、提交前可读的远端对象（跨分区沿用对象与 CAS 重试后的新鲜观测对象均纳入）；`mismatch`/`missing`/`unsupported` 分别以 `integrity-mismatch`/`integrity-missing`/`integrity-unverified` 拒绝提交（任务错误 `kind='integrity'`、不可重试，错误文本仅 `integrity gate refused (R-02 <code>)`，不含路径/摘要/凭据），失败时零清单写入、基线不推进、deferred 任务按错误结算；明文通道不触发。Git batch 新写/改写对象由写后复核覆盖，CAS 重试时竞争提交引入的新对象等边界见 `docs/known-issues/known-limits.md` §36。
+- **队列锁显式恢复**：`SyncV2QueueLock.reclaimProvableStaleLock()` 只接受可证明失效（死进程/OS 身份不符）的残留锁；活跃 owner、`UNKNOWN_STATE`/损坏、仅时间过期启发式的锁均保留，常规 `acquire/guard/runExclusive` 绝不自动删锁。
+- **自动同步唯一入口**：生产只走宿主 `AutoSyncScheduler`（`makeHostV2AutosyncRunner`）；未接线的 `createAutosyncController` 已删除。

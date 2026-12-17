@@ -59,7 +59,11 @@ const LEGACY_FLAT = new Map([
   // R1 收口（2026-12-13）：45 → 46，依据 F 块（BUG-06 / BUG-17）落地后的真实文件数
   // —— `landed-baseline.ts` 与 `landed-baseline.test.ts` 是本分支在 `engine/` 下的净增。
   // core 232 / ui 121 已定死，不再变动。
-  ['sync/v2/engine', 46],
+  // Sync V2 修复（2026-12-17，W7）：T1–T11 在 engine/ 新增受管模块与专项测试，
+  // 实测 75（T7 +3 计划测试、T11 integrity-gate.test.ts）；providers 43（T9/T8 白名单模块与测试）。
+  // 只登记当前真实值，不虚构切割；后续若按职责拆分，逐条划掉登记行。
+  ['sync/v2/engine', 75],
+  ['sync/v2/providers', 43],
 ])
 
 /**
