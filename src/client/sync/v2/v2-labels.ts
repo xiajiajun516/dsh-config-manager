@@ -135,6 +135,7 @@ export function unavailableReasonText(
 /* -------------------------------------------------------------- 冲突裁决失败码 */
 
 const CONFLICT_FAILURE_PATTERNS: ReadonlyArray<{ readonly key: SyncKey; readonly pattern: RegExp }> = [
+  { key: 'v2Conflict.reason.notFound', pattern: /(?:^|[:\s])conflict-not-found(?=$|[:\s])/ },
   { key: 'v2Conflict.planChanged', pattern: /(?:^|[:\s])(?:plan-changed|conflict-plan-changed|conflict-precondition-failed)(?=$|[:\s])/ },
   { key: 'v2Conflict.reason.writeFailed', pattern: /(?:^|[:\s])(?:restore-write-failed|restore-verify-failed)(?=$|[:\s])/ },
   { key: 'v2Conflict.reason.versionUnreadable', pattern: /(?:^|[:\s])(?:object-bytes-undetermined|object-bytes-unusable|version-undetermined|current-hashes-undetermined)(?=$|[:\s])/ },
@@ -153,6 +154,41 @@ export function conflictFailureKey(detail: string | undefined): SyncKey {
     if (entry.pattern.test(detail)) return entry.key
   }
   return 'v2Conflict.reason.unknown'
+}
+
+/**
+ * 冲突裁决应答（`SyncV2Unavailable` 形状的 `{ reason, detail? }`）→ 文案键。
+ *
+ * 旧宿主 404 `not-found` 不带 detail 时也必须识别为「冲突记录已不存在」，
+ * 不能落回笼统的 `裁决失败`。
+ */
+export function conflictResolveFailureKey(answer: {
+  readonly reason?: string
+  readonly detail?: string
+}): SyncKey {
+  if (answer.reason === 'not-found' && (answer.detail === undefined || answer.detail.trim() === '')) {
+    return 'v2Conflict.reason.notFound'
+  }
+  return conflictFailureKey(answer.detail)
+}
+
+/**
+ * 冲突裁决失败 → 本地化文案。detail 缺失时按 reason 给出原因（不再只剩「裁决失败」）。
+ */
+export function conflictResolveFailureText(
+  answer: { readonly reason?: string; readonly detail?: string },
+  t: (key: SyncKey, params?: Record<string, string>) => string,
+): string {
+  const detail = answer.detail !== undefined && answer.detail.trim() !== '' ? answer.detail : undefined
+  const key = conflictResolveFailureKey(answer)
+  if (key === 'v2Conflict.reason.notFound') return t(key)
+  if (detail === undefined) {
+    if (typeof answer.reason === 'string' && answer.reason !== '') {
+      return unavailableReasonText(answer.reason, undefined, t)
+    }
+    return t(key)
+  }
+  return t(key, { code: detail })
 }
 /* -------------------------------------------------------------- state-unreadable 的 detail 分档 */
 

@@ -33,6 +33,13 @@ export const INTEGRITY_MISMATCH_CODE = 'integrity-mismatch';
 /** 条件写失败：调用方给的 expectedCurrentHash 与远端当前内容不符。 */
 export const PROVIDER_CONFLICT_CODE = 'provider-conflict';
 
+/**
+ * 对象级内容冲突（两侧都改了、无幽灵祖先字节 / 合并冲突）：
+ * 不是远端 CAS 写失败 —— 它表示该对象需要人裁决（已登记 conflict-store），
+ * 一笔写都没发生，也不该冒充「条件写冲突」。
+ */
+export const CONTENT_CONFLICT_CODE = 'content-conflict';
+
 /** 通道没有对象级版本语义，因此无法执行条件删。 */
 export const PROVIDER_VERSION_UNAVAILABLE_CODE = 'provider-version-unavailable';
 
@@ -120,6 +127,25 @@ export function providerConflict(
   });
 }
 
+/** 构造对象级内容冲突错误（需人工裁决；已登记 conflict-store，不是条件写失败）。 */
+export function contentConflict(
+  providerId: string,
+  key: string,
+  detail: string,
+): SyncTransportError {
+  return new SyncTransportError(`provider ${providerId}  content conflict: ${key} —— ${detail}`, {
+    kind: 'conflict',
+    retryable: false,
+    code: CONTENT_CONFLICT_CODE,
+    status: 412,
+  });
+}
+
+/** 是否为对象级内容冲突（区别于条件写失败）。 */
+export function isContentConflict(err: unknown): boolean {
+  return isSyncTransportError(err) && err.code === CONTENT_CONFLICT_CODE;
+}
+
 /** 构造「通道无对象级版本，条件操作无法执行」错误。 */
 export function versionUnavailable(providerId: string, key: string): SyncTransportError {
   return new SyncTransportError(
@@ -154,6 +180,7 @@ export function classifyProviderFailure(err: unknown): ProviderFailure {
   if (err.code === OBJECT_LIST_CORRUPT_CODE) return 'corrupt';
   if (err.code === OBJECT_LIST_MISSING_CODE) return 'not-found';
   if (err.code === PROVIDER_CONFLICT_CODE) return 'conflict';
+  if (err.code === CONTENT_CONFLICT_CODE) return 'conflict';
   if (err.code === INTEGRITY_MISMATCH_CODE) return 'conflict';
   if (err.code === PROVIDER_VERSION_UNAVAILABLE_CODE) return 'unsupported';
 

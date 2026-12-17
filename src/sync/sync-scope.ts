@@ -24,8 +24,8 @@
  * - `config.dataDir` 可配置 ≠ 隔离手段：那会拆掉全局锁 / SAFE MODE / 事务日志，
  *   因此本模块**不**按 dataDir 分档。
  */
-import { copyFile, mkdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { CLOUD_SECRET_REFS, CLOUD_SYNC_PROVIDERS, SYNC_CHANNELS } from '../utils/shared-constants.ts'
 import { isENOENT } from '../utils/guards.ts'
 // 导入即注册本域追加目录（zh/en 两本）；宿主日志文案不走字面量
@@ -169,6 +169,24 @@ export function syncScopeOrDefault(syncDir: string, scope?: SyncScope): SyncScop
 }
 
 /**
+ * 从同步作用域目录还原该目录所属的档案作用域。
+ *
+ * 只给仅有 `syncDir` 的装配面使用（v2 host-diff / timeline 等）：
+ * - `<dataDir>/sync-profiles/<profile>` → 与写入端 `syncScopeFor(dataDir, profile)` 完全一致；
+ * - 默认目录 `<dataDir>/sync` 与测试/历史用的顶层临时目录 → `syncScopeOrDefault(syncDir)`，
+ *   保持默认档案无后缀槽位与历史行为逐字不变。
+ *
+ * 不提供跨档案回退：非默认目录只返回它自己的 scope，槽位缺失就是缺失。
+ */
+export function syncScopeFromDir(syncDir: string): SyncScope {
+  const parent = dirname(syncDir)
+  if (basename(parent) === SYNC_SCOPES_DIR_NAME) {
+    return syncScopeFor(dirname(parent), basename(syncDir))
+  }
+  return syncScopeOrDefault(syncDir)
+}
+
+/**
  * 首次启用某档案的作用域时，从历史根继承的文件。
  *
  * 继承哪些：同步目标与「怎么同步」的配置（sync-config / cloud / selection / autosync / ui-prefs）
@@ -185,6 +203,15 @@ export const SYNC_SCOPE_ADOPT_FILES = [
   'sync-autosync.json',
   'ui-prefs.json',
 ] as const
+
+/**
+ * 采纳已处理标记（放在作用域目录内）。
+ *
+ * 为什么不能用「目录存在」当已采纳：`apply()` 启动时会先 `mkdirSync(syncDir)` 保证目录存在，
+ * 这样任何非默认档案在启动瞬间就“已采纳”，历史配置与凭据永远搬不过来。
+ * 判据改成独立标记：空目录（刚 mkdir 出来）仍算首次；有内容的目录不再复制、不覆盖。
+ */
+export const SYNC_SCOPE_ADOPT_MARKER = '.sync-scope-adopted'
 
 /** 历史槽位名 → 新档案槽位名（采纳时按「值只在进程内搬一次」复制，绝不落盘）。 */
 export function syncScopeLegacyCredentialRefs(scope: SyncScope): Array<{ from: string; to: string }> {
@@ -220,8 +247,11 @@ async function pathExists(target: string): Promise<boolean> {
 /**
  * 采纳历史根：非默认档案首次启动、自己的作用域目录还不存在时，把历史配置复制一份过来。
  *
- * 幂等：目录一存在就跳过（采纳前先 `mkdir`，因此「空目录」也是已采纳的标记，
- * 不需要额外的 marker 文件）。任何单个文件复制失败都只记日志、不影响其它文件 ——
+ * 幂等由作用域目录内的 `SYNC_SCOPE_ADOPT_MARKER` 决定：标记存在即跳过。
+ * 首次判断不看「目录存在与否」—— `apply()` 会在调用前先建出空目录：
+ *  - 目录不存在或为空：首次采纳，只复制白名单里仍不存在的文件（绝不覆盖）；
+ *  - 目录已存在且有内容、但没有标记（旧版本或用户自建）：视为已在使用，不复制也不覆盖，只补标记。
+ * 任何单个文件复制或标记写入失败都只记日志、不影响其它文件 ——
  * 采纳是尽力而为的兼容动作，绝不能让插件启动失败。
  *
  * @returns 实际复制过来的文件名（未采纳 / 已采纳时为空数组）
@@ -231,26 +261,45 @@ export async function adoptLegacySyncScope(
   log?: (message: string) => void,
 ): Promise<string[]> {
   if (scope.isDefault) return []
-  if (await pathExists(scope.dir)) return []
   const copied: string[] = []
+  const markerPath = join(scope.dir, SYNC_SCOPE_ADOPT_MARKER)
   try {
-    await mkdir(scope.dir, { recursive: true })
-  } catch (error) {
-    log?.(engineMsg('sync.scopeDirCreateFailed', { dir: scope.dir, reason: String(error) }))
-    return copied
-  }
-  for (const name of SYNC_SCOPE_ADOPT_FILES) {
-    const from = join(scope.rootDir, name)
-    if (!(await pathExists(from))) continue
-    try {
-      await copyFile(from, join(scope.dir, name))
-      copied.push(name)
-    } catch (error) {
-      log?.(engineMsg('sync.scopeAdoptFailed', { file: name, reason: String(error) }))
+    if (await pathExists(markerPath)) return copied
+    let populated = false
+    if (await pathExists(scope.dir)) {
+      populated = (await readdir(scope.dir)).length > 0
+    } else {
+      try {
+        await mkdir(scope.dir, { recursive: true })
+      } catch (error) {
+        log?.(engineMsg('sync.scopeDirCreateFailed', { dir: scope.dir, reason: String(error) }))
+        return copied
+      }
     }
-  }
-  if (copied.length > 0) {
-    log?.(engineMsg('sync.scopeAdopted', { profile: scope.profile, files: copied.join(', ') }))
+    if (!populated) {
+      for (const name of SYNC_SCOPE_ADOPT_FILES) {
+        const from = join(scope.rootDir, name)
+        if (!(await pathExists(from))) continue
+        const to = join(scope.dir, name)
+        if (await pathExists(to)) continue
+        try {
+          await copyFile(from, to)
+          copied.push(name)
+        } catch (error) {
+          log?.(engineMsg('sync.scopeAdoptFailed', { file: name, reason: String(error) }))
+        }
+      }
+    }
+    try {
+      await writeFile(markerPath, `${scope.profile}\n`, 'utf8')
+    } catch (error) {
+      log?.(engineMsg('sync.scopeAdoptFailed', { file: SYNC_SCOPE_ADOPT_MARKER, reason: String(error) }))
+    }
+    if (copied.length > 0) {
+      log?.(engineMsg('sync.scopeAdopted', { profile: scope.profile, files: copied.join(', ') }))
+    }
+  } catch (error) {
+    log?.(engineMsg('sync.scopeBootFailed', { reason: String(error) }))
   }
   return copied
 }
