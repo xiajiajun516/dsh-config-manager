@@ -25,12 +25,15 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
-    "dataDirsVersion": 1,
+    "dataDirsVersion": 2,
     "dataDirs": [
       {
         "path": ".dsh-data-dirs-probe/main",
         "id": "main",
-        "label": "探针主配置",
+        "label": {
+          "zh": "探针主配置",
+          "en": "Probe main config"
+        },
         "role": "config",
         "required": true,
         "exclude": [
@@ -128,6 +131,42 @@
           "key": "mediaDir"
         },
         "allowOutsideHome": true
+      },
+      {
+        "path": "dsh-data-dirs-probe/home-config",
+        "root": "dshHome",
+        "id": "dsh-home-main",
+        "label": {
+          "zh": "探针 DSH 家目录配置",
+          "en": "Probe dshHome config"
+        },
+        "role": "config",
+        "children": [
+          {
+            "path": "inherited",
+            "label": "继承 dshHome 的子区域",
+            "role": "assets"
+          },
+          {
+            "path": "explicit-dsh",
+            "root": "dshHome",
+            "label": "显式 dshHome 子区域",
+            "role": "config"
+          },
+          {
+            "path": ".dsh-data-dirs-probe/detached-os-child",
+            "root": "osHome",
+            "label": "跨根脱离子区域",
+            "role": "assets"
+          }
+        ]
+      },
+      {
+        "path": ".dsh-data-dirs-probe/explicit-os",
+        "root": "osHome",
+        "id": "explicit-os",
+        "label": "显式 osHome 根",
+        "role": "config"
       }
     ]
   }

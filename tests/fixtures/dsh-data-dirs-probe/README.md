@@ -10,7 +10,9 @@
 node scripts/check-plugin-data-declaration.mjs tests/fixtures/dsh-data-dirs-probe/package.json
 ```
 
-预期退出码为 `0`，输出 `OK ...: 12 valid area(s)`，零错误、零告警。
+预期退出码为 `0`，输出 `OK ...: 17 valid area(s)`，零错误、零告警。
+
+本插件使用 `dsh.dataDirsVersion: 2`，声明覆盖 `dsh.dataDirs` 当前协议的全部字段：`path`、`root`（`osHome` / `dshHome` / 子区域继承 / 跨根脱离）、`role`、`label`（字符串与多语言对象）、`id`、`children`、`env`、`resolve`、`exclude`、`include`、`required`、`backup`、`allowOutsideHome`。
 
 ## 2. 安装到 DeepSeek Harness
 
@@ -23,13 +25,13 @@ dsh plugin --profile <你的档案名> add link:d:/Projects/personal/dsh-config-
 ## 3. 生成与清理测试数据
 
 ```bash
-# 在当前用户主目录 ~/.dsh-data-dirs-probe/ 下生成全套探针文件
+# 在 ~/.dsh-data-dirs-probe/ 与 $DSH_HOME/dsh-data-dirs-probe/（默认 ~/.dsh/dsh-data-dirs-probe/）下生成全套探针文件
 node tests/fixtures/dsh-data-dirs-probe/scripts/seed-test-data.mjs seed
 
 # 如需顺便测试 allowOutsideHome（主目录外绝对路径）：
 node tests/fixtures/dsh-data-dirs-probe/scripts/seed-test-data.mjs seed --outside D:/dsh-probe-outside-media
 
-# 测试完成后清理主目录下的探针数据
+# 测试完成后清理上述探针数据
 node tests/fixtures/dsh-data-dirs-probe/scripts/seed-test-data.mjs clean
 ```
 
@@ -51,3 +53,8 @@ node tests/fixtures/dsh-data-dirs-probe/scripts/seed-test-data.mjs clean
 | `whitelist/child-free/banner.bin` | 子区域不受父 `include` 限制 | 进入 `pluginAssets` |
 | `env-container` (`parent-ignored.txt` vs `profiles/default.json`) | `backup: "skip"` 父容器 + `env` (`DSH_PROBE_ENV_HOME`) 随父搬家 | 父文件跳过，`profiles/default.json` 进 `pluginData` |
 | `external-media` (`resolved-media` / `--outside` / `DSH_PROBE_MEDIA_DIR`) | `env` > `resolve` > `path` + `allowOutsideHome: true` + `id` | 进入 `pluginAssets` |
+| `dsh-home-main` (`home-config/config.json`) | v2 `root: "dshHome"` + 多语言 `label` 对象 + 显式 `id` | 进入 `pluginData`，包内 ref 以 `@$/` 开头 |
+| `dsh-home-main/inherited/inherited-asset.bin` | 子区域省略 `root` 继承父 `dshHome` | 进入 `pluginAssets` |
+| `dsh-home-main/explicit-dsh/note.json` | 子区域显式写与父相同的 `root: "dshHome"` | 进入 `pluginData` |
+| `.dsh-data-dirs-probe/detached-os-child/detached.bin` | 子区域显式写与父不同的 `root: "osHome"` 脱离父目录 | 进入 `pluginAssets`（不挂在 `dsh-home-main` 下） |
+| `.dsh-data-dirs-probe/explicit-os/os-only.json` | 顶层显式 `root: "osHome"` | 进入 `pluginData` |
