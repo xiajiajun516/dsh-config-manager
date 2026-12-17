@@ -21,6 +21,9 @@ import {
 /** 调用方主动取消（AbortSignal 触发）。与「超时」分开，因为不该自动重试。 */
 export const PROVIDER_ABORTED_CODE = 'provider-aborted';
 
+/** base64 文本非法（S-26）：严格校验失败，绝不返回部分解码结果。 */
+export const BASE64_INVALID_CODE = 'base64-invalid';
+
 /** 单次请求句柄。 */
 export interface ProviderHttpRequest {
   method: string;
@@ -61,11 +64,29 @@ function isSafeReadMethod(method: string): boolean {
   return method === 'GET' || method === 'HEAD';
 }
 
-const SENSITIVE_REDIRECT_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization']);
+/**
+ * 跨域重定向时允许原样转发的请求头白名单（S-27）。
+ *
+ * 只列与认证无关、且对只读请求有意义的头：`Authorization` / `Cookie` /
+ * `Proxy-Authorization` 以及调用方自定义的 `X-Auth` / `X-API-Key` 等全部不在白名单内，
+ * 一律剔除——黑名单永远漏掉下一个自定义鉴权头。
+ */
+const CROSS_ORIGIN_FORWARD_HEADERS = new Set([
+  'accept',
+  'accept-language',
+  'accept-encoding',
+  'range',
+  'if-none-match',
+  'if-modified-since',
+  'if-range',
+  'cache-control',
+  'pragma',
+]);
 
-function stripSensitiveHeaders(headers: Record<string, string>): void {
+/** 跨域重定向：仅保留白名单头，其余（含所有敏感鉴权头）全部删除。 */
+function retainOnlyCrossOriginSafeHeaders(headers: Record<string, string>): void {
   for (const key of Object.keys(headers)) {
-    if (SENSITIVE_REDIRECT_HEADERS.has(key.toLowerCase())) {
+    if (!CROSS_ORIGIN_FORWARD_HEADERS.has(key.toLowerCase())) {
       delete headers[key];
     }
   }
@@ -120,7 +141,8 @@ function toTransportError(err: unknown, url: string, signal?: AbortSignal): Sync
  * 构造 provider HTTP 函数（BUG-24）：
  *
  * - 只读请求（GET / HEAD）：允许跟随 301/302/303/307/308（最多 `MAX_REDIRECTS` 跳）；
- *   若跨域（origin 变化），剥离 `Authorization` / `Cookie` / `Proxy-Authorization`，防止令牌泄露到 CDN。
+ *   若跨域（origin 变化），只保留白名单头（剔除 `Authorization` / `Cookie` /
+ *   `Proxy-Authorization` 及调用方自定义敏感鉴权头），防止令牌泄露到 CDN。
  * - 写/非幂等请求（PUT / POST / PATCH / DELETE / MKCOL 等）：
  *   - 301/302/303：**绝不静默降级成 GET**（降级成 GET 返回 200 会造出「零写入的假成功」），直接报 `write-redirect-refused`；
  *   - 307/308：仅允许**同源**跟随并原样保留 method / body / headers；跨域一律报 `write-redirect-cross-origin`。
@@ -186,7 +208,7 @@ export function createProviderHttp(transport: ProviderHttpTransport = requestOnc
             );
           }
         } else if (!sameOrigin) {
-          stripSensitiveHeaders(headers);
+          retainOnlyCrossOriginSafeHeaders(headers);
         }
 
         url = nextUrl.toString();
@@ -271,8 +293,23 @@ export function toBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64');
 }
 
-/** base64 解码。 */
+/** 标准 base64 形状：长度 4 的倍数，仅 `A-Za-z0-9+/`，pad 只能出现在结尾且最多两个。 */
+const BASE64_STANDARD_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/**
+ * 严格 base64 解码（S-26）。
+ *
+ * `Buffer.from(text, 'base64')` 默认宽容：忽略空白与非法字符、容忍缺 pad，遇到坏数据会
+ * 静默解出部分字节。这里先按标准字母表与 pad 形状校验，失败立即抛结构化协议错误。
+ */
 export function fromBase64(text: string): Uint8Array {
+  if (text.length % 4 !== 0 || !BASE64_STANDARD_PATTERN.test(text)) {
+    throw new SyncTransportError('base64 content is not canonical standard base64', {
+      kind: 'protocol',
+      retryable: false,
+      code: BASE64_INVALID_CODE,
+    });
+  }
   return new Uint8Array(Buffer.from(text, 'base64'));
 }
 

@@ -97,6 +97,7 @@ import {
   readHostRemoteV2VersionObjects,
 } from '../sync/v2/timeline/remote-timeline.ts'
 import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
+import { resolveObjectPath } from '../sync/v2/engine/object-path-resolver.ts'
 import { probeAutoMigration, resetAutoMigration, runAutoMigration } from '../sync/v2/migrate/auto-migrate.ts'
 import { MigrationError } from '../sync/v2/migrate/types.ts'
 
@@ -668,7 +669,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         const body = await requireJsonObject(gatedReq)
         const targetPath = body['path']
         const hash = body['hash']
-        if (!isObjectPath(targetPath)) {
+        if (!isObjectPath(targetPath) || !resolveObjectPath(targetPath).ok) {
           rejectInvalid(gatedRes, 'path must be a normalized path relative to DSH_HOME')
           return
         }
@@ -1237,4 +1238,3 @@ export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
   '/api/dsh-config-manager/sync/v2/migration',
   '/api/dsh-config-manager/sync/v2/versions',
 ]
-

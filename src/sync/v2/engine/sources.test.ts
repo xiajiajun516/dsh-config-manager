@@ -22,6 +22,7 @@ import type { SyncV2TaskQueueSource } from './port.ts'
 import { SyncV2EngineError, createSyncV2Engine } from './port.ts'
 import { SyncV2SourceError, createSyncV2Sources } from './sources.ts'
 import type { SyncV2SourcesInput } from './sources.ts'
+import type { LocalObjectIndex } from '../repair-contracts.ts'
 
 /* -------------------------------------------------------------- 夹具 */
 
@@ -631,4 +632,114 @@ test('装配：五个源齐全时 bundle 键与端口要求一致（不多不少
     readObjectBytes: async () => null,
   }
   assert.deepEqual(Object.keys(createSyncV2Sources(input)).sort(), ['conflicts', 'devices', 'diff', 'undo', 'versions'])
+})
+
+test('versions（H1）：写前条件走 localObjectIndex canonical 事实，不再相信被 selection 收窄的 readCurrentHashes', async () => {
+  const queries: string[] = []
+  const index: LocalObjectIndex = {
+    async query(path) {
+      queries.push(path)
+      if (path === 'a.json') {
+        return {
+          kind: 'found',
+          path: path as never,
+          sectionId: 'pluginData',
+          storage: 'file',
+          hash: hashOf(2),
+          size: 3,
+        }
+      }
+      return { kind: 'not-found', path: path as never, sectionId: 'pluginData' }
+    },
+  }
+  const writes: string[] = []
+  const sources = createSyncV2Sources({
+    resolveVersion: async () => true,
+    restoreVersion: async (path, hash) => {
+      writes.push(path + '@' + hash)
+      return { path, hash, action: 'restored', safetyCopy: null }
+    },
+    withMutationGate: async (_op, run) => await run(),
+    // 模拟被收窄扫描：把真实存在的 a.json 报成不存在。
+    readCurrentHashes: async () => ({}),
+    localObjectIndex: index,
+  })
+  const ok = await sources.versions!.restore('a.json', hashOf(1), { current: hashOf(2) })
+  assert.equal(ok.action, 'restored')
+  await assert.rejects(
+    () => sources.versions!.restore('a.json', hashOf(1), { current: null }),
+    (error: unknown) => {
+      expectSourceErrorCode(error, 'version-precondition-failed')
+      return true
+    },
+    'canonical 事实是 found(hash2)，要求不存在即拒绝',
+  )
+  assert.deepEqual(writes, ['a.json@' + hashOf(1)])
+
+  const unreadable = createSyncV2Sources({
+    resolveVersion: async () => true,
+    restoreVersion: async (path, hash) => ({ path, hash, action: 'restored', safetyCopy: null }),
+    withMutationGate: async (_op, run) => await run(),
+    localObjectIndex: {
+      async query(path) {
+        return {
+          kind: 'inaccessible',
+          path: path as never,
+          sectionId: 'skills',
+          reason: 'permission',
+          code: 'EACCES',
+        }
+      },
+    },
+  })
+  await assert.rejects(
+    () => unreadable.versions!.restore('a.json', hashOf(1), { current: null }),
+    (error: unknown) => {
+      expectSourceErrorCode(error, 'version-precondition-failed')
+      return true
+    },
+    '读不出绝不能当作不存在而通过 if-none-exists',
+  )
+  assert.ok(queries.includes('a.json'))
+})
+
+test('undo（H1）：当前 hash 从 localObjectIndex 读取；读不出时整份计划 fail-closed', async () => {
+  const deleted = record(1, 'a/removed.json', 4, null)
+  const fromIndex = createSyncV2Sources({
+    readChangeRecords: async () => [deleted],
+    localObjectIndex: {
+      async query(path) {
+        return {
+          kind: 'found',
+          path: path as never,
+          sectionId: 'pluginData',
+          storage: 'file',
+          hash: hashOf(99),
+          size: 3,
+        }
+      },
+    },
+    readObjectBytes: async () => bytesOf(4),
+  })
+  const plan = await fromIndex.undo!.plan('tx-1')
+  assert.deepEqual(plan!.restores, [])
+  assert.deepEqual(plan!.skipped, [{ path: 'a/removed.json', reason: 'moved-on' }])
+
+  const unreadable = createSyncV2Sources({
+    readChangeRecords: async () => [deleted],
+    localObjectIndex: {
+      async query(path) {
+        return { kind: 'scan-failed', sectionId: 'pluginData', reason: 'adapter-down' }
+      },
+    },
+    readObjectBytes: async () => bytesOf(4),
+  })
+  await assert.rejects(
+    () => unreadable.undo!.plan('tx-1'),
+    (error: unknown) => {
+      expectSourceErrorCode(error, 'version-undetermined')
+      return true
+    },
+    '读不出不得进入 moved-on/recreate',
+  )
 })

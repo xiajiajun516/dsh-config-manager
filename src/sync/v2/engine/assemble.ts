@@ -35,10 +35,11 @@ import { join } from 'node:path'
 
 import { createSyncV2LocalReaders, type SyncV2LocalReaders } from './local-readers.ts'
 import { createSyncV2Engine, type SyncV2Engine } from './port.ts'
-import { createSyncV2Sources } from './sources.ts'
+import { createSyncV2Sources, SyncV2SourceError } from './sources.ts'
 import type { SyncV2DiffSource } from './port.ts'
 import type { SyncV2ConflictFacts } from './sources.ts'
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
+import type { LocalObjectIndex as FrozenLocalObjectIndex } from '../repair-contracts.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
@@ -46,6 +47,8 @@ import { createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts
 import type { HostCredentialPort } from './host-diff.ts'
 import { readHostRemoteV2ObjectBytes } from '../timeline/remote-timeline.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
+import { createSyncV2VersionCatalog, createUnavailableRemoteCommitTreeSource } from './version-catalog.ts'
+import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
 
 // 供宿主组合根（src/index.ts）一行内取用：index 行数有棘轮，这里 re-export 不新增 index 行。
 export { makeHostRestoreVersion } from './host-restore.ts'
@@ -68,6 +71,10 @@ export { getSyncV2Queue } from './queue-registry.ts'
 export interface SyncV2AssembleOptions {
   readonly readers?: SyncV2LocalReaders
   readonly now?: () => number
+  /** T2/H1：canonical 本机事实源（不受 selection 收窄影响），用于写前条件与撤销计划。 */
+  readonly localObjectIndex?: FrozenLocalObjectIndex
+  /** T2 VersionCatalog 的远端固定 pin 树证据源（T1 接线时注入）。 */
+  readonly remoteCommitTree?: PinnedRemoteCommitTreeSource
   /** 差异源（本机扫描器 + 远端观测器 + 基线存储的成品）；缺省时用 host diff 懒源。 */
   readonly diff?: SyncV2DiffSource
   /** 凭据端口（host 传）：给 provider 用；缺省时不构造差异源。 */
@@ -150,31 +157,20 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
         gitWorkdir: options.gitWorkdir ?? join(syncDir, 'v2', 'work'),
       })
     : null
+  const versionCatalog = createSyncV2VersionCatalog({
+    syncDir,
+    readers,
+    ledger,
+    // 真实固定 pin 源由 T1 接入前显式注入 unavailable 源：无其它证据时返回
+    // undetermined，不得把「未接入」静默当作 absent。
+    remoteCommitTree: options.remoteCommitTree ?? createUnavailableRemoteCommitTreeSource(),
+  })
   const defaultResolveVersion = async (path: ObjectPath, hash: ContentHash): Promise<boolean> => {
-    if (await readers.resolveVersion(path, hash)) return true
-    if ((await ledger.readBlob(hash)) !== null) return true
-    if (remoteReader !== null) {
-      try {
-        if (await remoteReader.hasObject(path, hash)) return true
-      } catch {
-        // 远端不可达时不覆盖本机已确认的 false，避免断网导致本机快照恢复不可用。
-      }
-    }
-    if (options.credentials !== undefined) {
-      try {
-        const fromHistory = await readHostRemoteV2ObjectBytes({
-          syncDir,
-          credentials: options.credentials,
-          gitWorkdir: options.gitWorkdir ?? join(syncDir, 'v2', 'work'),
-          objectPath: path,
-          expectedHash: hash,
-        })
-        if (fromHistory !== null) return true
-      } catch {
-        // 历史回退不可读时保持保守 false
-      }
-    }
-    return false
+    versionCatalog.clearCache()
+    const resolution = await versionCatalog.resolve(path, hash)
+    if (resolution.kind === 'proven') return true
+    if (resolution.kind === 'absent') return false
+    throw new SyncV2SourceError('version-undetermined', resolution.reason)
   }
   const defaultReadObjectBytes = async (path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> => {
     const fromLedger = await ledger.readBlob(hash)
@@ -251,6 +247,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     // 字节优先读 ledger 对象库，回退快照副本与远端 provider.read。
     readConflict: options.readConflict ?? defaultReadConflict,
     readCurrentHashes: options.readCurrentHashes ?? liveCurrentHashes ?? readers.readCurrentHashes,
+    ...(options.localObjectIndex === undefined ? {} : { localObjectIndex: options.localObjectIndex }),
     readObjectBytes: options.readObjectBytes ?? defaultReadObjectBytes,
     readChangeRecords: options.readChangeRecords ?? defaultReadChangeRecords,
     ...(hostDiff === undefined ? {} : { diffSource: hostDiff }),
@@ -284,6 +281,8 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
  * 集合点本来就是装配层，转出与 `makeSyncV2Engine` 同源的工厂不算多一层抽象。
  */
 export { makeSectionScanLocal } from './section-scan.ts'
+export { createLocalObjectIndex as makeLocalObjectIndex } from './local-object-index.ts'
+export type { LocalObjectIndex, LocalObjectIndexOptions } from './local-object-index.ts'
 // 扫描作用域（勾选面 → 扫描面）与扫描器同源转出：组合根那一行里两个参数必须一起出现，
 // 分开 import 会多占 index.ts 的一行棘轮预算。
 export { makeScanScope } from './scan-scope.ts'
