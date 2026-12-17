@@ -1258,6 +1258,35 @@ test('BUG-11：POST /conflict 支持 list（只读不过门）与 resolve（三�
   }
 })
 
+test('POST /conflict resolve：冲突记录已不存在 → 404 not-found + detail conflict-not-found（可刷新列表，不裸 404）', async () => {
+  const harness = await makeHarness(fakeEngine({
+    resolveConflict: async (input) => {
+      throw new SyncV2NotFoundError(`sync-v2-conflict:not-found: ${input.path}`)
+    },
+  }))
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_CONFLICT)
+    const answer = await call(
+      route,
+      fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'resolve',
+          path: 'settings/a.md',
+          choice: 'use-remote',
+          planId: 'conflict-1',
+        }),
+      }),
+    )
+    assert.equal(answer.status, 404)
+    assert.equal(answer.body['available'], false)
+    assert.equal(answer.body['reason'], 'not-found')
+    assert.equal(answer.body['detail'], 'conflict-not-found')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
 test('POST /conflict resolve：底层安全失败码沿 detail 链回传，路径不进响应', async () => {
   const harness = await makeHarness(fakeEngine({
     resolveConflict: async () => {

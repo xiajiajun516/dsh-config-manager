@@ -72,6 +72,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Decrypt-only mode and password changes fixed**: With only a decrypt password, plaintext remotes can be pulled normally while writes are still refused; password changes and switching between no-password and password rebuild the runtime; 401/403 responses are no longer misread as corrupt data.
 - **完整性门与加密判定接入真实同步路径**：加密态判定与完整性校验在真实运行时生效，失败会给任务可判别、不可重试的完整性错误，并在报告中留下不含敏感信息的提示。
   **Integrity gate and encryption decision wired into real sync**: The encryption decision and integrity check now run in the real runtime, and failures mark tasks with a classifiable, non-retryable integrity error plus safe notices in the report.
+- **未裁决冲突的「采用远端」不再被本机旧快照阻断**：本机同步目录里有损坏或读不出的旧快照时，只要远端仍保有可用版本，点「采用远端」仍能恢复；冲突记录已不存在时也会给出明确原因并刷新列表，不再只显示笼统的「裁决失败」。
+  **"Use remote" is no longer blocked by unreadable old local snapshots**: when a local sync snapshot is damaged or unreadable but the remote still has a usable version, choosing "Use remote" restores it; if the conflict record no longer exists, the panel says so and refreshes instead of a generic failure.
+- **从远端合并遇到对象冲突不再中途停住**：同一分区里其余可合并的对象会继续应用，所有冲突都逐条列进「未裁决冲突」面板，操作提示也改为说明有冲突待处理，不再误报为条件写冲突。
+  **Merge-from-remote no longer stops at the first object conflict**: other mergeable objects in the same section are still applied, every conflict is listed in "Unresolved conflicts", and the message now says conflicts need resolving instead of reporting a conditional-write conflict.
 
 ### 🔐 安全 · Security
 
