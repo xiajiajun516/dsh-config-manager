@@ -186,7 +186,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       <SyncConflictResolveCard
         api={api}
         t={t}
-        refreshKey={state.statusInfo?.lastSyncAt ?? ''}
+        refreshKey={`${state.statusInfo?.lastSyncAt ?? ''}|${syncPhase ?? ''}`}
         busy={state.busy !== null || workdirWaiting}
         onAfterResolve={() => { void loadStatus(); pageTop.reload() }}
       />

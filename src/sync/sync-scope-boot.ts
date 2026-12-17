@@ -30,18 +30,20 @@ export interface SyncPasswordViews {
  * 启动期继承（**异步 + best-effort**）：失败只记日志，绝不影响插件挂载 ——
  * 最坏结果只是该档案「同步未配置」，用户重填一次即恢复。
  *
- * 幂等由作用域目录本身决定（见 `adoptLegacySyncScope`）：目录已存在就不再继承。
+ * 配置文件继承的幂等由作用域目录内的采纳标记决定（见 `adoptLegacySyncScope`）；
+ * 凭据迁移独立于文件继承：历史根可能没有可复制的配置文件、只有凭据槽位，
+ * 只要历史槽位有值且新槽位未配置就迁移（新槽位已配置绝不覆盖）。
  */
 export function bootSyncScope(
   scope: SyncScope,
   credentials: SyncScopeCredentialPort,
   warn: (line: string) => void,
-): void {
-  if (scope.isDefault) return
-  void (async (): Promise<void> => {
+): Promise<void> {
+  if (scope.isDefault) return Promise.resolve()
+  return (async (): Promise<void> => {
     try {
-      const adopted = await adoptLegacySyncScope(scope, warn)
-      if (adopted.length === 0) return
+      await adoptLegacySyncScope(scope, warn)
+      // 凭据迁移不以 adopted.length > 0 为前提：配置文件为空时凭据仍要搬
       for (const pair of syncScopeLegacyCredentialRefs(scope)) {
         // 先看新槽位是否已配置：用户自己填过的值绝不覆盖
         if ((await credentials.describe(pair.to)).configured) continue

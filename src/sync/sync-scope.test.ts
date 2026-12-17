@@ -5,7 +5,7 @@
  *  1. 默认档案（web）路径与槽位名**逐字不变** —— 这是「老用户零迁移」的全部依据；
  *  2. 其它档案的目录与槽位后缀互相一致（同一份档案名只有一个作用域）；
  *  3. 非法档案名回落默认档案 —— 绝不拼出 \`..\` 之类的越界目录段；
- *  4. 采纳（adopt）只搬「怎么同步」的配置，且幂等（目录一存在就跳过）。
+ *  4. 采纳（adopt）只搬「怎么同步」的配置，且幂等（完成标记为准；apply 先建的空目录仍算首次）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,12 +17,14 @@ import { CLOUD_SECRET_REFS, CLOUD_SYNC_PROVIDERS, SYNC_CHANNELS } from '../utils
 import {
   SYNC_CREDENTIAL_REF,
   SYNC_DEFAULT_PROFILE,
+  SYNC_SCOPE_ADOPT_MARKER,
   SYNC_SCOPE_ADOPT_FILES,
   SYNC_WEBDAV_CREDENTIAL_REF,
   adoptLegacySyncScope,
   normalizeSyncProfile,
   scopedSyncRef,
   syncPasswordRef,
+  syncScopeFromDir,
   syncScopeFor,
   syncScopeLegacyCredentialRefs,
   syncScopeSuffix,
@@ -63,6 +65,34 @@ test('其它档案：目录 = sync-profiles/<name>，槽位追加 __<PROFILE>', 
   for (const ref of [scope.tokenRef, scope.webdavPasswordRef, scope.passwordRef('ENCRYPT', 's3')]) {
     assert.match(ref, /^[A-Z_][A-Z0-9_]*$/)
   }
+})
+
+test('从作用域目录还原 scope：非默认目录反查档案，默认与临时目录保持历史槽位', () => {
+  const dataDir = join(tmpdir(), 'home', 'dsh-config-manager')
+  const desktop = syncScopeFromDir(join(dataDir, 'sync-profiles', 'desktop'))
+  assert.equal(desktop.profile, 'desktop')
+  assert.equal(desktop.isDefault, false)
+  assert.equal(desktop.dir, join(dataDir, 'sync-profiles', 'desktop'))
+  assert.equal(desktop.tokenRef, SYNC_CREDENTIAL_REF + '__DESKTOP')
+  assert.equal(desktop.webdavPasswordRef, SYNC_WEBDAV_CREDENTIAL_REF + '__DESKTOP')
+  assert.equal(desktop.passwordRef('ENCRYPT', 'webdav'), syncPasswordRef('ENCRYPT', 'webdav', 'desktop'))
+
+  const mixed = syncScopeFromDir(join(dataDir, 'sync-profiles', 'Test-1'))
+  assert.equal(mixed.profile, 'Test-1')
+  assert.equal(mixed.webdavPasswordRef, SYNC_WEBDAV_CREDENTIAL_REF + '__TEST_1')
+
+  const web = syncScopeFromDir(join(dataDir, 'sync'))
+  assert.equal(web.profile, SYNC_DEFAULT_PROFILE)
+  assert.equal(web.isDefault, true)
+  assert.equal(web.tokenRef, SYNC_CREDENTIAL_REF)
+  assert.equal(web.dir, join(dataDir, 'sync'))
+
+  // 测试夹具仍可把顶层临时目录当作默认作用域：目录不改写，槽位仍为历史裸名
+  const fixture = join(tmpdir(), 'dcm-fixture-only')
+  const fromFixture = syncScopeFromDir(fixture)
+  assert.equal(fromFixture.profile, SYNC_DEFAULT_PROFILE)
+  assert.equal(fromFixture.dir, fixture)
+  assert.equal(fromFixture.webdavPasswordRef, SYNC_WEBDAV_CREDENTIAL_REF)
 })
 
 test('档案名归一：非法名 / 空名 / 带路径分隔符一律回落默认档案', () => {
@@ -148,6 +178,50 @@ test('采纳历史根：历史根不存在时建目录但不搬文件（不因�
     // 白名单常量与实现同源：每个名字都应被尝试（此处只校验表本身非空且全是 basename）
     assert.ok(SYNC_SCOPE_ADOPT_FILES.length > 0)
     for (const name of SYNC_SCOPE_ADOPT_FILES) assert.ok(!name.includes('/'))
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('采纳历史根：apply 先建好的空作用域目录仍会继承配置（空目录 ≠ 已采纳）', async () => {
+  const dataDir = await tempDataDir()
+  try {
+    const scope = syncScopeFor(dataDir, 'desktop')
+    await mkdir(scope.rootDir, { recursive: true })
+    await writeFile(join(scope.rootDir, 'sync-config.json'), '{"transport":"git"}', 'utf8')
+    // 模拟生产 apply()：启动时先 mkdirSync(syncDir) 建出空目录，随后才走采纳
+    await mkdir(scope.dir, { recursive: true })
+
+    const copied = await adoptLegacySyncScope(scope)
+    assert.deepEqual(copied, ['sync-config.json'])
+    assert.equal(await readFile(join(scope.dir, 'sync-config.json'), 'utf8'), '{"transport":"git"}')
+    assert.equal(existsSync(join(scope.dir, SYNC_SCOPE_ADOPT_MARKER)), true)
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('采纳历史根：已有内容的目录不复制、不覆盖，并补上完成标记', async () => {
+  const dataDir = await tempDataDir()
+  try {
+    const scope = syncScopeFor(dataDir, 'desktop')
+    await mkdir(scope.rootDir, { recursive: true })
+    await writeFile(join(scope.rootDir, 'sync-config.json'), '{"transport":"git"}', 'utf8')
+    await writeFile(join(scope.rootDir, 'sync-selection.json'), '{"git":["settings"]}', 'utf8')
+    // 旧版本 / 用户自建的作用域目录：没有标记但有内容
+    await mkdir(scope.dir, { recursive: true })
+    await writeFile(join(scope.dir, 'sync-config.json'), '{"transport":"webdav"}', 'utf8')
+
+    const copied = await adoptLegacySyncScope(scope)
+    assert.deepEqual(copied, [])
+    assert.equal(await readFile(join(scope.dir, 'sync-config.json'), 'utf8'), '{"transport":"webdav"}')
+    assert.equal(existsSync(join(scope.dir, 'sync-selection.json')), false)
+    assert.equal(existsSync(join(scope.dir, SYNC_SCOPE_ADOPT_MARKER)), true)
+
+    // 再次调用：标记命中，来源变化也不再搬
+    await writeFile(join(scope.rootDir, 'sync-config.json'), '{"transport":"s3"}', 'utf8')
+    assert.deepEqual(await adoptLegacySyncScope(scope), [])
+    assert.equal(await readFile(join(scope.dir, 'sync-config.json'), 'utf8'), '{"transport":"webdav"}')
   } finally {
     await rm(dataDir, { recursive: true, force: true })
   }

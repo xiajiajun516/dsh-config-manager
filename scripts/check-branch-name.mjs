@@ -8,8 +8,11 @@ import { pathToFileURL } from 'node:url'
 /** 允许的分支 type（与 PR 标题 / 提交信息的 type 同风格，不含 scope）。 */
 export const BRANCH_TYPES = ['feat', 'fix', 'chore', 'refactor', 'perf', 'docs', 'test']
 
-/** 存量不合规且仍开放的 PR 分支；对应 PR 关闭或合并后请删除条目（临时债）。 */
-export const LEGACY_EXEMPT = ['fix-sync-v2-conflict', 'dsh-a2569207-17a6']
+/**
+ * 存量不合规且仍开放的 PR 分支；对应 PR 关闭或合并后请删除条目（临时债）。
+ * 2026-12-17：#208/#209 已并入 #217 并关闭，豁免清空。
+ */
+export const LEGACY_EXEMPT = []
 
 const AUTOMATION_EXEMPT = /^dependabot\/.+$/
 const TOPIC = /^[a-z0-9][a-z0-9._-]*$/

@@ -12,16 +12,15 @@
  *
  * `scanLocal` 必须由宿主注入：`ConfigAdapter.export()` 需要 `HostContext`，`listRelPaths` 是
  * protected；拿不到 host 就不构造差异源（宁可 503，也不用第二套 walker 伪造本机清单）。
- * `encrypted` 由「该通道的加密密码槽位是否有值」判断（槽位名走 `syncPasswordRef`，按 syncDir
- * 推导 profile）；只做布尔判定，不取密码值本身。
+ * `encrypted` 由「该通道的加密密码槽位是否有值」判断（槽位名走 `syncScopeFromDir(syncDir)`
+ * 的 `passwordRef`）；只做布尔判定，不取密码值本身。
  */
 import { createHash } from 'node:crypto'
-import { basename, dirname } from 'node:path'
 
 import type { ConfigAdapter } from '../../../core/types.ts'
 import type { SyncConfig } from '../../sync-config.ts'
 import { GIST_PROVIDER, cloudSecretRef, readSyncConfig } from '../../sync-config.ts'
-import { SYNC_SCOPES_DIR_NAME, SYNC_DEFAULT_PROFILE, syncPasswordRef, syncScopeOrDefault } from '../../sync-scope.ts'
+import { syncScopeFromDir } from '../../sync-scope.ts'
 import type { RemoteObservation } from '../providers/observe.ts'
 import { observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
 import type { SyncDirection } from '../coordinator/types.ts'
@@ -72,11 +71,6 @@ export interface SyncV2HostDiffOptions {
   readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
   /** 句柄表上界与时钟（测试注入）；缺省 64 条 / 60 s / `Date.now`。 */
   readonly observationBounds?: ObservationHandleBounds
-}
-
-/** profile 推导：`<root>/sync-profiles/<profile>` → profile；否则默认档案。 */
-function profileOfSyncDir(syncDir: string): string {
-  return basename(dirname(syncDir)) === SYNC_SCOPES_DIR_NAME ? basename(syncDir) : SYNC_DEFAULT_PROFILE
 }
 
 /** 槽位是否有值（只判布尔，不返回值）。 */
@@ -141,7 +135,7 @@ async function specOf(
   credentials: HostCredentialPort,
   options: SyncV2HostDiffOptions,
 ): Promise<ProviderSpec> {
-  const scope = syncScopeOrDefault(options.syncDir)
+  const scope = syncScopeFromDir(options.syncDir)
   switch (config.transport) {
     case 'webdav': {
       const webdav = config.webdav
@@ -495,14 +489,15 @@ export async function computeSyncChannelCredentialFingerprint(
 ): Promise<string> {
   const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
   const config = await readConfig(options.syncDir).catch(() => null)
-  const profile = profileOfSyncDir(options.syncDir)
+  const scope = syncScopeFromDir(options.syncDir)
+  const profile = scope.profile
   const transport = config === null ? '<unconfigured>' : config.transport
   const encryptValue = config === null
     ? ''
-    : await readSecretValue(options.credentials, syncPasswordRef('ENCRYPT', config.transport, profile))
+    : await readSecretValue(options.credentials, scope.passwordRef('ENCRYPT', config.transport))
   const decryptValue = config === null
     ? ''
-    : await readSecretValue(options.credentials, syncPasswordRef('DECRYPT', config.transport, profile))
+    : await readSecretValue(options.credentials, scope.passwordRef('DECRYPT', config.transport))
   const hash = createHash('sha256')
   const put = (field: string, value: string): void => {
     const bytes = Buffer.from(value, 'utf8')
@@ -568,9 +563,9 @@ async function localEncryptionSlots(
   credentials: HostCredentialPort,
   syncDir: string,
 ): Promise<{ readonly encryptPresent: boolean; readonly decryptPresent: boolean }> {
-  const profile = profileOfSyncDir(syncDir)
-  const encryptRef = syncPasswordRef('ENCRYPT', config.transport, profile)
-  const decryptRef = syncPasswordRef('DECRYPT', config.transport, profile)
+  const scope = syncScopeFromDir(syncDir)
+  const encryptRef = scope.passwordRef('ENCRYPT', config.transport)
+  const decryptRef = scope.passwordRef('DECRYPT', config.transport)
   const [encryptPresent, decryptPresent] = await Promise.all([
     hasSecret(credentials, encryptRef),
     hasSecret(credentials, decryptRef),
@@ -590,9 +585,9 @@ export async function resolveHostChannelCipher(options: {
   const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
   const config = await readConfig(options.syncDir)
   if (config === null) return null
-  const profile = profileOfSyncDir(options.syncDir)
-  const encryptRef = syncPasswordRef('ENCRYPT', config.transport, profile)
-  const decryptRef = syncPasswordRef('DECRYPT', config.transport, profile)
+  const scope = syncScopeFromDir(options.syncDir)
+  const encryptRef = scope.passwordRef('ENCRYPT', config.transport)
+  const decryptRef = scope.passwordRef('DECRYPT', config.transport)
   const encVal = (await options.credentials.resolve(encryptRef).catch(() => undefined))?.value
   const decVal = (await options.credentials.resolve(decryptRef).catch(() => undefined))?.value
   const password =
@@ -604,7 +599,7 @@ export async function resolveHostChannelCipher(options: {
   if (password === undefined) return null
   const cipher = createPasswordSnapshotCipher(
     password,
-    `${config.transport}:${profile}`,
+    `${config.transport}:${scope.profile}`,
     CHANNEL_PASSWORD_KEY_ID,
   )
   return { cipher, keyId: CHANNEL_PASSWORD_KEY_ID }
