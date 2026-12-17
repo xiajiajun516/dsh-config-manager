@@ -97,3 +97,26 @@ test('写点守卫：写点文件名只在 task-queue.ts 里以字符串字面�
   assert.match(writer, /export const TASK_SNAPSHOT_FILE = 'tasks\.json'/, '快照文件名有唯一定义处')
   assert.match(writer, /export const TASK_JOURNAL_FILE = 'tasks\.journal\.jsonl'/, '账本文件名有唯一定义处')
 })
+
+test('写点守卫：T10 顺序契约——快照先落盘再压缩账本，回滚截断仍在唯一写入者内', () => {
+  const writer = readFileSync(path.join(REPO_ROOT, WRITER), 'utf8')
+  // 两处原子写（快照 / 账本压缩）与失败回滚的 truncate 都只在 task-queue.ts 内。
+  assert.match(writer, /writeAtomic\(this\.snapshotPath/, '快照写点必须在唯一写入者内')
+  assert.match(writer, /writeAtomic\(this\.journalPath, ''\)/, '账本压缩写点必须在唯一写入者内')
+  assert.match(writer, /fs\.truncate\(this\.journalPath/, '失败回滚的账本截断写点必须在唯一写入者内')
+
+  // 提交体内部顺序：完成提交的入口只允许在快照成功之后调用 maybeCompactJournal。
+  const commitStart = writer.indexOf('private async commit(op: JournalOp, task: PersistedSyncTask)')
+  const captureStart = writer.indexOf('private async captureRollback(')
+  assert.ok(commitStart >= 0 && captureStart > commitStart, '找不到提交区块')
+  const commitBlock = writer.slice(commitStart, captureStart)
+  const snapshotWrite = commitBlock.indexOf('await this.writeSnapshotFile()')
+  const compactCall = commitBlock.indexOf('await this.maybeCompactJournal()')
+  assert.ok(snapshotWrite >= 0, '提交体必须写快照')
+  assert.ok(compactCall > snapshotWrite, 'T10 契约：必须先成功写快照，再压缩账本（失败可降级重试）')
+  assert.match(
+    commitBlock,
+    /catch \(error\)[\s\S]*?await this\.rollbackTransaction\(rollback\)[\s\S]*?throw error/,
+    '提交失败必须先回滚内存/盘面再抛错（错误语义与盘面一致）',
+  )
+})

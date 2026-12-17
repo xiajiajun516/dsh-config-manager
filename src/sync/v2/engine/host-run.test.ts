@@ -16,6 +16,10 @@ import test from 'node:test'
 import type { HostContext } from '../../../core/types.ts'
 import type { SyncTask } from '../contracts.ts'
 import { SyncTransportError } from '../../transport.ts'
+import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts'
+import type { MutationLockPort, MutationLockToken } from '../../../utils/env-lock.ts'
+import type { SyncV2LockScope } from '../repair-contracts.ts'
+import { createSyncV2LockScope } from '../coordinator/lock-scope.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
 import { createSyncV2RunHost } from './host-run.ts'
 import { resolveHostProviderSpec } from './host-diff.ts'
@@ -45,12 +49,62 @@ function fakeRuntime(over: Partial<SyncV2RunRuntime> = {}): SyncV2RunRuntime {
   }
 }
 
+function testLock() {
+  let active: MutationLockToken | null = null
+  let busy = false
+  let seq = 0
+  let acquires = 0
+  let releases = 0
+  const tokens = new Set<MutationLockToken>()
+  const ops: string[] = []
+  const port: MutationLockPort & { readonly isHolding: boolean } = {
+    get isHolding() {
+      return active !== null
+    },
+    async acquire(opts) {
+      acquires += 1
+      if (busy || active !== null) return { state: 'LOCKED', token: null }
+      seq += 1
+      const token: MutationLockToken = {
+        tokenId: `tok-${seq}`,
+        managerId: 'test-manager',
+        instanceId: 'test-instance',
+        acquiredAt: Date.now(),
+      }
+      active = token
+      tokens.add(token)
+      ops.push(opts.op)
+      return { state: 'ACQUIRED', token }
+    },
+    async release(token) {
+      releases += 1
+      tokens.delete(token)
+      if (active === token) active = null
+    },
+    validate(value): value is MutationLockToken {
+      return tokens.has(value as MutationLockToken) && active === value
+    },
+  }
+  return {
+    port,
+    ops,
+    scope: createSyncV2LockScope(port),
+    held: () => active !== null,
+    counts: () => ({ acquires, releases }),
+    setBusy: (value: boolean) => {
+      busy = value
+    },
+  }
+}
+
 function baseOptions(syncDir: string) {
+  const lock = testLock()
   return {
     syncDir,
     adapters: [],
     host: STUB_HOST,
     credentials: { resolve: async () => undefined },
+    lockScope: lock.scope,
   }
 }
 
@@ -217,4 +271,192 @@ test('BUG-13：v2 激活时触发 onV2Active 停用 v1 调度器，git spec 带 
   } finally {
     await fs.rm(syncDir, { recursive: true, force: true })
   }
+})
+
+test('T4A：runOnce 整轮持有 GLOBAL，结束后 finally 释放；外层同链已持则复用不二次 acquire', async () => {
+  const lock = testLock()
+  let heldDuringRun = false
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-lock-unused')),
+    lockScope: lock.scope,
+    runtimeFactory: async () =>
+      fakeRuntime({
+        async runOnce(): Promise<RunPendingReport> {
+          heldDuringRun = lock.held()
+          return REPORT
+        },
+      }),
+  })
+
+  assert.deepEqual(await host.runOnce(), { kind: 'ran', report: REPORT })
+  assert.equal(heldDuringRun, true, 'runOnce 执行期间必须持有 GLOBAL')
+  assert.deepEqual(lock.ops, ['sync-v2-run'])
+  assert.deepEqual(lock.counts(), { acquires: 1, releases: 1 })
+
+  // 同链外层（模拟路由 withMutationGate 已持 GLOBAL）绑定后复用，不再 acquire
+  const outer = testLock()
+  const nestedHost = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-lock-nested-unused')),
+    lockScope: outer.scope,
+    runtimeFactory: async () => fakeRuntime(),
+  })
+  const nested = await outer.scope.runExclusive('sync-v2-manual-route', async () => await nestedHost.runOnce())
+  assert.equal(nested.kind, 'ran')
+  assert.deepEqual(outer.ops, ['sync-v2-manual-route'], '外层已持 GLOBAL 时整轮复用同一 token')
+  assert.deepEqual(outer.counts(), { acquires: 1, releases: 1 })
+})
+
+test('T4A：GLOBAL 忙时 runOnce 抛出 EnvironmentLockUnavailableError（不伪装 busy），running 复位后可重跑', async () => {
+  const lock = testLock()
+  const scope: SyncV2LockScope = lock.scope
+  let builds = 0
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-lock-busy-unused')),
+    lockScope: scope,
+    runtimeFactory: async () => {
+      builds += 1
+      return fakeRuntime()
+    },
+  })
+
+  let entered: (() => void) | undefined
+  const started = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  let leave: (() => void) | undefined
+  const gate = new Promise<void>((resolve) => {
+    leave = resolve
+  })
+  const holder = scope.runExclusive('other-global-holder', async () => {
+    entered?.()
+    await gate
+  })
+  await started
+  await assert.rejects(
+    () => host.runOnce(),
+    (error: unknown) => error instanceof EnvironmentLockUnavailableError && error.reason === 'locked',
+    'GLOBAL 被占用必须按锁忙错误抛出，交给 host-autosync 映射 skipped/mutation-locked',
+  )
+  assert.equal(builds, 0, '拿不到 GLOBAL 不得创建运行时/写队列或配置')
+  assert.equal(host.isRunning(), false, '锁忙失败也必须 finally 复位 single-flight')
+
+  leave?.()
+  await holder
+  assert.equal((await host.runOnce()).kind, 'ran')
+  assert.equal(builds, 1)
+})
+
+test('T4B autoRoundHost：自动轮 enqueue+runOnce 收进同一次 GLOBAL 作用域，消除两次取锁窗口', async () => {
+  const lock = testLock()
+  const events: string[] = []
+  let enqueueHeld = false
+  let runHeld = false
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-authoround-unused')),
+    lockScope: lock.scope,
+    runtimeFactory: async () =>
+      fakeRuntime({
+        async enqueue(): Promise<SyncTask[]> {
+          enqueueHeld = lock.held()
+          events.push('enqueue')
+          return []
+        },
+        async runOnce(): Promise<RunPendingReport> {
+          runHeld = lock.held()
+          events.push('run')
+          return REPORT
+        },
+      }),
+  })
+  assert.deepEqual(await host.autoRoundHost.enqueue({ sections: ['settings'], trigger: 'timer' }), [], '自动轮入队暂存到同一次 GLOBAL 内执行')
+  const outcome = await host.autoRoundHost.runOnce({ maxTasks: 2 })
+  assert.deepEqual(outcome, { kind: 'ran', report: REPORT })
+  assert.deepEqual(events, ['enqueue', 'run'])
+  assert.equal(enqueueHeld, true, 'enqueue 必须在 GLOBAL 内')
+  assert.equal(runHeld, true, 'runOnce 在同一个 GLOBAL 内')
+  assert.deepEqual(lock.ops, ['sync-v2-run'], '整个自动轮只取一次 GLOBAL')
+  assert.deepEqual(lock.counts(), { acquires: 1, releases: 1 })
+})
+
+test('T4B autoRoundHost：GLOBAL 忙时 enqueue 零写入、映射 EnvironmentLockUnavailableError 交 host-autosync 跳过', async () => {
+  const lock = testLock()
+  let entered: (() => void) | undefined
+  const started = new Promise<void>((resolve) => { entered = resolve })
+  let leave: (() => void) | undefined
+  const gate = new Promise<void>((resolve) => { leave = resolve })
+  let builds = 0
+  let enqueued = 0
+  let ran = 0
+  const host = createSyncV2RunHost({
+    ...baseOptions(path.join(os.tmpdir(), 'dsh-v2-host-authoround-locked-unused')),
+    lockScope: lock.scope,
+    runtimeFactory: async () => {
+      builds += 1
+      return fakeRuntime({
+        async enqueue(): Promise<SyncTask[]> {
+          enqueued += 1
+          return []
+        },
+        async runOnce(): Promise<RunPendingReport> {
+          ran += 1
+          return REPORT
+        },
+      })
+    },
+  })
+  const holder = lock.scope.runExclusive('other-holder', async () => {
+    entered?.()
+    await gate
+  })
+  await started
+  await host.autoRoundHost.enqueue({ sections: ['settings'], trigger: 'timer' })
+  await assert.rejects(
+    () => host.autoRoundHost.runOnce({ maxTasks: 2 }),
+    (error: unknown) => error instanceof EnvironmentLockUnavailableError && error.reason === 'locked',
+  )
+  assert.equal(enqueued, 0, 'GLOBAL 忙时自动轮不得入队/写队列')
+  assert.equal(ran, 0)
+  assert.equal(builds, 0, '拿不到 GLOBAL 不得创建运行时')
+  leave?.()
+  await holder
+})
+
+test('T6/H3：凭据指纹变化经协调器失效重建（runtimeFactory 注入路径），不变则复用', async () => {
+  const credentials = new Map<string, string>()
+  const lock = testLock()
+  let builds = 0
+  const host = createSyncV2RunHost({
+    syncDir: path.join(os.tmpdir(), 'dsh-v2-host-cred-fingerprint-unused'),
+    adapters: [],
+    host: STUB_HOST,
+    credentials: {
+      async resolve(ref: string) {
+        const value = credentials.get(ref)
+        return value === undefined ? undefined : { value }
+      },
+    },
+    readConfig: async () => ({ transport: 'git' }) as never,
+    lockScope: lock.scope,
+    runtimeFactory: async () => {
+      builds += 1
+      return fakeRuntime()
+    },
+  })
+  const encRef = 'DSH_CONFIG_MANAGER_SYNC_ENCRYPT_PASSWORD_GIT'
+  await host.runOnce()
+  assert.equal(builds, 1, '首次使用经协调器创建 runtime')
+
+  credentials.set(encRef, 'password-A')
+  await host.runOnce()
+  assert.equal(builds, 2, '同槽位 无→有 必须失效重建')
+  await host.runOnce()
+  assert.equal(builds, 2, '凭据未变必须复用')
+
+  credentials.set(encRef, 'password-B')
+  await host.runOnce()
+  assert.equal(builds, 3, '同槽位 A→B 必须失效重建')
+
+  credentials.delete(encRef)
+  await host.runOnce()
+  assert.equal(builds, 4, '同槽位 有→无 必须失效重建')
 })

@@ -10,6 +10,7 @@ import { detectSealedBlob, observerCapabilitiesOf, observeRemote } from './obser
 import type { ObjectListOutcome } from './listing.ts';
 import { encodeText } from './http.ts';
 import type { ProviderCapability } from '../contracts.ts';
+import { SyncObservationError, SyncTransportError } from '../../transport.ts';
 
 test('detectSealedBlob：完整形状才算密文，版本不认识就不算', () => {
   const good = {
@@ -88,4 +89,59 @@ test('Phase 1.2：v2 空仓但同通道存在 v1 活跃快照 ⇒ 返回 v1-remo
     },
   });
   assert.deepEqual(fallbackObs, { status: 'missing', reason: 'not-found', objects: [] });
+});
+
+test('S-11：观测 401/403 抛结构化 auth/permission 错误，不折成 corrupt/unparsable', async () => {
+  const throwingSource = (error: unknown) => ({
+    id: 'fake:auth-error',
+    async listDetailed(): Promise<ObjectListOutcome> {
+      throw error;
+    },
+    async read(): Promise<Uint8Array> {
+      return new Uint8Array();
+    },
+  });
+  for (const [status, expected] of [[401, 'auth'], [403, 'permission']] as const) {
+    const error = new SyncTransportError(`http ${status}`, { kind: 'auth', retryable: false, status });
+    await assert.rejects(
+      () => observeRemote({ source: throwingSource(error), capabilities: ['list', 'read'] }),
+      (thrown: unknown) => {
+        assert.ok(thrown instanceof SyncObservationError);
+        assert.equal(thrown.observation.kind, expected);
+        assert.equal(thrown.observation.retryable, false);
+        assert.equal(/corrupt|unparsable/i.test(thrown.message), false);
+        return true;
+      },
+    );
+  }
+});
+
+test('ADR-007：协议类观测错误保持 protocol + 不可重试', async () => {
+  const error = new SyncTransportError('chunk pointer bad', {
+    kind: 'protocol',
+    retryable: false,
+    code: 'chunk-pointer-invalid',
+  });
+  await assert.rejects(
+    () =>
+      observeRemote({
+        source: {
+          id: 'fake:protocol-error',
+          async listDetailed(): Promise<ObjectListOutcome> {
+            throw error;
+          },
+          async read(): Promise<Uint8Array> {
+            return new Uint8Array();
+          },
+        },
+        capabilities: ['list', 'read'],
+      }),
+    (thrown: unknown) => {
+      assert.ok(thrown instanceof SyncObservationError);
+      assert.equal(thrown.observation.kind, 'protocol');
+      assert.equal(thrown.observation.code, 'chunk-pointer-invalid');
+      assert.equal(thrown.observation.retryable, false);
+      return true;
+    },
+  );
 });

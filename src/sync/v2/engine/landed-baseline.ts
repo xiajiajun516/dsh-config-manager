@@ -23,7 +23,9 @@
  * 空壳在接通前不得被任何生产路径调用。
  */
 import type { SectionId } from '../../../schema/types.ts';
+import { createHash } from 'node:crypto';
 import { SyncTransportError } from '../../transport.ts';
+import { asContentHash } from '../migrate/manifest-build.ts';
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
 import type {
   ContentHash,
@@ -41,6 +43,125 @@ export interface SectionDigest {
   readonly hash: ContentHash;
   readonly objectCount: number;
   readonly encrypted: boolean;
+}
+
+/**
+ * 分区摘要的**投影**（T5 / S-18）：写前扫描条目 + 本轮 landed 记录 ⇒ 收尾摘要。
+ *
+ * 写前缓存的摘要（`cachedSectionDigest`）只代表扫描那一刻；pull / merge / remove 写完之后
+ * 本机文件已变，若直接拿旧摘要当最终值，manifest.sections 就会与最终文件不一致（S-18）。
+ * 投影规则与分类表一致：被 landed 改写的路径按最终 `localHash` 替换（`null` = 删除），
+ * `skipped` 保持扫描条目不变。分区 hash 算法与 `scan.ts` 的 `sectionHashOf` 逐字一致
+ * （`sync-v2-section:v1\0` + 按 path 排序的 `path\0hash` 对）。
+ */
+export function projectSectionDigest(
+  scanEntries: Readonly<Record<ObjectPath, ObjectEntry>>,
+  landed: readonly LandedObjectRecord[],
+  encrypted = false,
+): SectionDigest {
+  const entries = new Map<ObjectPath, ObjectEntry>();
+  for (const [path, entry] of Object.entries(scanEntries)) entries.set(path, entry);
+
+  for (const record of landed) {
+    if (record.action === 'skipped') continue;
+    if (record.localHash === null) {
+      entries.delete(record.path);
+      continue;
+    }
+    const existing = entries.get(record.path);
+    const next: ObjectEntry = {
+      path: record.path,
+      hash: record.localHash,
+      size: record.size ?? existing?.size ?? 0,
+      kind: record.kind ?? existing?.kind ?? 'file',
+      ...(record.mode === undefined
+        ? existing?.mode === undefined ? {} : { mode: existing.mode }
+        : { mode: record.mode }),
+      ...(record.mtimeMs === undefined
+        ? existing?.mtimeMs === undefined ? {} : { mtimeMs: existing.mtimeMs }
+        : { mtimeMs: record.mtimeMs }),
+      ...(record.sectionId === undefined
+        ? existing?.sectionId === undefined ? {} : { sectionId: existing.sectionId }
+        : { sectionId: record.sectionId }),
+    };
+    entries.set(record.path, next);
+  }
+
+  const ordered = [...entries.values()].sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+  );
+  const body = ordered
+    .map((entry) => `${entry.path}\u0000${entry.hash}`)
+    .sort()
+    .join('\u0001');
+  const digest = createHash('sha256')
+    .update(new TextEncoder().encode(`sync-v2-section:v1\u0000${body}`))
+    .digest('hex');
+  const hash = asContentHash(digest);
+  if (hash === null) {
+    throw new SyncTransportError('projected section digest did not normalize to a content hash', {
+      kind: 'protocol',
+      retryable: false,
+      code: 'manifest-invalid',
+    });
+  }
+  return {
+    hash,
+    objectCount: ordered.length,
+    encrypted,
+  };
+}
+
+/**
+ * 本机基线是否需要推进（T5 / S-07）：只有「本轮确有收敛变化」或「分区摘要变化」才写盘。
+ *
+ * 无变化轮（全部 in-sync / skipped 且摘要一致）返回 false，调用方不得调用
+ * `advanceLocalBaseline` —— 后者每次都 `generation + 1`，写盘会让无变化轮产生字节变化。
+ */
+export function hasLocalBaselineChange(input: {
+  readonly previous: ManifestV2 | null;
+  readonly sectionId: SectionId;
+  readonly digest?: SectionDigest;
+  readonly landed: readonly LandedObjectRecord[];
+}): boolean {
+  const { previous, sectionId, digest, landed } = input;
+  if (previous === null) {
+    if (digest !== undefined && digest.objectCount > 0) return true;
+    return landed.some(
+      (record) =>
+        record.action !== 'skipped'
+        && (record.localHash === record.remoteHash || record.localHash === null || record.remoteHash === null),
+    );
+  }
+
+  const previousDigest = previous.sections[sectionId];
+  if (digest !== undefined) {
+    if (
+      previousDigest === undefined
+      || previousDigest.hash !== digest.hash
+      || previousDigest.objectCount !== digest.objectCount
+      || previousDigest.encrypted !== digest.encrypted
+    ) {
+      return true;
+    }
+  }
+
+  for (const record of landed) {
+    if (record.action === 'skipped') continue;
+    const path = record.path;
+    if (record.localHash === null && record.remoteHash === null) {
+      if (previous.objects[path] !== undefined || previous.tombstones[path] === undefined) return true;
+      continue;
+    }
+    const converged =
+      record.localHash !== null && record.remoteHash !== null && record.localHash === record.remoteHash;
+    if (!converged) continue;
+    const prior = previous.objects[path];
+    if (prior === undefined || prior.hash !== record.localHash || previous.tombstones[path] !== undefined) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

@@ -36,7 +36,11 @@ import type {
   SyncProvider,
 } from '../contracts.ts';
 import type { DetailedListing, ObjectListOutcome } from '../providers/listing.ts';
-import type { BatchWritableProvider } from '../providers/git-provider.ts';
+import type {
+  BatchWritableProvider,
+  RemoteCommitTreeViewProvider,
+} from '../providers/git-provider.ts';
+import type { RemoteCommitTreeView } from '../providers/git-remote-view.ts';
 import type { PostWriteVerifyView } from '../providers/write-guard.ts';
 import { objectListCorrupt, objectListMissing } from '../providers/errors.ts';
 import {
@@ -124,6 +128,24 @@ function asPreWriteVerifier(candidate: unknown): PreWriteVerifier | undefined {
   return candidate as PreWriteVerifier;
 }
 
+function asRemoteCommitTreeViewProvider(candidate: unknown): RemoteCommitTreeViewProvider | undefined {
+  if (typeof candidate !== 'object' || candidate === null) return undefined;
+  const rec = candidate as Record<string, unknown>;
+  if (typeof rec['openRemoteCommitTreeView'] !== 'function') return undefined;
+  return candidate as RemoteCommitTreeViewProvider;
+}
+
+/** 列表前缀归一（与 GitProvider 的 normalizeListPrefix 同口径：非法前缀返回 null，不误判为根）。 */
+function normalizePinnedTreePrefix(prefix: string): string | null {
+  if (prefix.includes('\\') || prefix.includes('\u0000')) return null;
+  const segments = prefix.split('/').filter((s) => s !== '');
+  for (const seg of segments) {
+    if (seg === '.' || seg === '..') return null;
+    if (/[\u0000-\u001f]/.test(seg)) return null;
+  }
+  return segments.join('/');
+}
+
 /** 用固定 pin 的物理读取视图重建「同参数、同一逻辑域」的读取栈（加密/分块与正常写入一致）。 */
 function logicalOverlay(
   inner: SyncProvider,
@@ -132,11 +154,23 @@ function logicalOverlay(
   chunked: boolean,
   chunking: ProviderStackChunking,
   keyDomainId: string,
+  pinnedList?: (prefix: string) => Promise<ObjectListOutcome>,
 ): SyncProvider {
   const pinnedRaw = new Proxy(inner, {
     get(target, prop) {
       if (prop === 'read') {
         return async (ref: RemoteObjectRef): Promise<Uint8Array> => await pinnedRead(ref);
+      }
+      if (pinnedList !== undefined && prop === 'listDetailed') {
+        return async (prefix: string): Promise<ObjectListOutcome> => await pinnedList(prefix);
+      }
+      if (pinnedList !== undefined && prop === 'list') {
+        return async (prefix: string): Promise<RemoteObjectRef[]> => {
+          const outcome = await pinnedList(prefix);
+          if (outcome.kind === 'ok') return outcome.objects;
+          if (outcome.kind === 'missing') throw objectListMissing(inner.id, prefix);
+          throw objectListCorrupt(inner.id, prefix, `${outcome.reason}: ${outcome.detail}`);
+        };
       }
       const value = Reflect.get(target, prop, target);
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
@@ -319,6 +353,58 @@ export function composeProviderStack(
     ).openWritePreVerify = async (): Promise<PostWriteVerifyView> => {
       const innerView = await preWriteVerifier.openWritePreVerify();
       return wrapPinnedView(innerView);
+    };
+  }
+
+  // 固定 pin 逻辑树视图（B-12(a)）：仅当内层 provider 支持时暴露，无钩子的 provider 不伪造能力。
+  // 内层视图的 list/read 只读固定 commit 的 committed-tree；这里用同一组加密/分块参数重建
+  // 逻辑明文域读取栈（chunks/* 由分块层过滤，read 解密/去分块），不移动任何 pin。
+  const wrapPinnedTreeView = (innerView: RemoteCommitTreeView): RemoteCommitTreeView => {
+    const reader = logicalOverlay(
+      inner,
+      (ref: RemoteObjectRef) => innerView.read(ref),
+      options,
+      chunked,
+      chunking,
+      keyDomainId,
+      (prefix: string) => innerView.listDetailed(prefix),
+    ) as SyncProvider & DetailedListing;
+    // 逻辑域（分块过滤/加密透传后）根级为空一律归一为 missing，不返回 ok([]) 假阴性；
+    // 子前缀无对象保持 ok([])，非法前缀不按根处理（由下层返回 corrupt）。
+    const listDetailed = async (prefix = ''): Promise<ObjectListOutcome> => {
+      const outcome = await reader.listDetailed(prefix);
+      if (
+        outcome.kind === 'ok'
+        && outcome.objects.length === 0
+        && normalizePinnedTreePrefix(prefix) === ''
+      ) {
+        return { kind: 'missing' };
+      }
+      return outcome;
+    };
+    return {
+      kind: 'pinned',
+      pin: innerView.pin,
+      listDetailed,
+      list: async (prefix = '') => {
+        const outcome = await listDetailed(prefix);
+        if (outcome.kind === 'ok') return outcome.objects;
+        if (outcome.kind === 'missing') throw objectListMissing(inner.id, prefix);
+        throw objectListCorrupt(inner.id, prefix, `${outcome.reason}: ${outcome.detail}`);
+      },
+      read: async (ref: RemoteObjectRef | string): Promise<Uint8Array> => {
+        const target: RemoteObjectRef = typeof ref === 'string' ? { key: ref } : ref;
+        return await reader.read(target);
+      },
+    };
+  };
+
+  const treeViewProvider = asRemoteCommitTreeViewProvider(inner);
+  if (treeViewProvider !== undefined) {
+    const exposed = stackProvider as SyncProvider & DetailedListing & Partial<RemoteCommitTreeViewProvider>;
+    exposed.openRemoteCommitTreeView = async (pin): Promise<RemoteCommitTreeView> => {
+      const innerView = await treeViewProvider.openRemoteCommitTreeView(pin);
+      return wrapPinnedTreeView(innerView);
     };
   }
 

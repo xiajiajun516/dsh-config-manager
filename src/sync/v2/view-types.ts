@@ -97,6 +97,10 @@ export interface SyncV2ConflictSummary {
   ancestorHash: ContentHash | null
   localHash: ContentHash | null
   remoteHash: ContentHash | null
+  /** T3：本机归一冲突标识（与 planId 同构；仅本机，不是跨设备分布式键）。 */
+  conflictId?: string
+  /** T3：open / resolved-pending（旧响应兼容：可选字段）。 */
+  state?: 'open' | 'resolved-pending'
 }
 
 /** 冲突裁决执行结果（`POST /sync/v2/conflict { action: 'resolve', path, choice, planId }`）。 */
@@ -106,6 +110,10 @@ export interface SyncV2ConflictResolveResult {
   planId: string
   resolvedAt: string
   restore?: SyncV2RestoreResult
+  /** T3：resolve 只持久化裁决意图，不做用户文件/远端写入 ⇒ 恒为 pending。 */
+  state?: 'pending' | 'converged'
+  /** T3：本机归一冲突标识（与 planId 同构）。 */
+  conflictId?: string
 }
 
 /**

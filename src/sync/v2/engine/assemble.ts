@@ -39,9 +39,10 @@ import { createSyncV2Sources, SyncV2SourceError } from './sources.ts'
 import type { SyncV2DiffSource } from './port.ts'
 import type { SyncV2ConflictFacts } from './sources.ts'
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
-import type { LocalObjectIndex as FrozenLocalObjectIndex } from '../repair-contracts.ts'
+import type { LocalObjectIndex as FrozenLocalObjectIndex, SyncV2LockScope } from '../repair-contracts.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
+import type { ConflictRemoteObservation } from '../state/conflict-resolution.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
@@ -75,6 +76,13 @@ export interface SyncV2AssembleOptions {
   readonly localObjectIndex?: FrozenLocalObjectIndex
   /** T2 VersionCatalog 的远端固定 pin 树证据源（T1 接线时注入）。 */
   readonly remoteCommitTree?: PinnedRemoteCommitTreeSource
+  /** T4B / B-16：GLOBAL 锁作用域；冲突 resolver 与 conflict-store 写路径统一经它互斥。 */
+  readonly lockScope?: SyncV2LockScope
+  /**
+   * T3：resolve 写门内的远端事实复核（缺省由 hostDiff 观测构造；显式给值可覆盖/测试）。
+   * 返回 undetermined 时 resolve 以 conflict-resolve-unavailable fail-closed。
+   */
+  readonly observeConflictRemote?: (path: ObjectPath) => Promise<ConflictRemoteObservation>
   /** 差异源（本机扫描器 + 远端观测器 + 基线存储的成品）；缺省时用 host diff 懒源。 */
   readonly diff?: SyncV2DiffSource
   /** 凭据端口（host 传）：给 provider 用；缺省时不构造差异源。 */
@@ -115,6 +123,12 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
   const conflictStore = createSyncV2ConflictStore({
     syncDir,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.lockScope === undefined
+      ? {}
+      : {
+          writeLock: <T>(run: () => Promise<T>): Promise<T> =>
+            options.lockScope!.stateGuard('sync-v2-conflict-write', run),
+        }),
   })
   const hostDiff: SyncV2DiffSource | undefined = options.diff ?? (
     options.credentials !== undefined && options.scanLocal !== undefined
@@ -254,10 +268,31 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     ...(options.restoreVersion === undefined ? {} : { restoreVersion: options.restoreVersion }),
     ...(options.withMutationGate === undefined ? {} : { withMutationGate: options.withMutationGate }),
   })
+  const observeConflictRemote: ((path: ObjectPath) => Promise<ConflictRemoteObservation>) | undefined =
+    options.observeConflictRemote
+    ?? (hostDiff === undefined
+      ? undefined
+      : async (path: ObjectPath): Promise<ConflictRemoteObservation> => {
+          const view = await hostDiff.observe(null)
+          if (view.remote.status === 'missing') return { kind: 'absent' }
+          if (view.remote.status !== 'ok') {
+            return { kind: 'undetermined', reason: view.remote.reason ?? 'remote-observe-failed' }
+          }
+          const entry = view.remote.manifest.objects[path]
+          return entry === undefined
+            ? { kind: 'absent' }
+            : { kind: 'found', hash: entry.hash }
+        })
   const conflictResolver = createSyncV2ConflictResolver({
     conflictStore,
-    ...(sources.versions === undefined ? {} : { restoreVersion: sources.versions.restore }),
-    ...(options.removeLocalObject === undefined ? {} : { removeLocalObject: options.removeLocalObject }),
+    ...(options.localObjectIndex === undefined ? {} : { localObjectIndex: options.localObjectIndex }),
+    ...(observeConflictRemote === undefined ? {} : { observeRemote: observeConflictRemote }),
+    ...(options.lockScope === undefined
+      ? {}
+      : {
+          withLock: <T>(operation: string, run: () => Promise<T>): Promise<T> =>
+            options.lockScope!.runExclusive(operation, async () => await run()),
+        }),
     ...(options.now === undefined ? {} : { now: options.now }),
   })
   const engine = createSyncV2Engine({
@@ -300,8 +335,6 @@ export type { RunPendingOptions, RunPendingReport, SyncIntent, SyncRunnerEngine 
 // 宿主运行时（D3）：index 侧一行 `await makeSyncV2Runtime({...})` 即可拿到 engine/queue/enqueue/runOnce。
 export { makeSyncV2Runtime } from './runtime.ts'
 export type { SyncV2Runtime, SyncV2RuntimeIntent, SyncV2RuntimeOptions } from './runtime.ts'
-// 同步版 groups（index 那一行不能 await）：首轮 run 才读配置/凭据，之后复用同一组实例。
-export { makeLazySyncV2Groups } from './runtime.ts'
 // 宿主运行入口（D3 接线）：enqueue / runOnce 两个动作 + 惰性单例 + 并发防重。
 export { createSyncV2RunHost } from './host-run.ts'
 export type { SyncV2RunHost, SyncV2RunHostOptions, SyncV2RunOutcome, SyncV2RunRuntime } from './host-run.ts'

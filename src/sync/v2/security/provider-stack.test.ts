@@ -319,3 +319,65 @@ test('ADR-010：无钩子 provider 经 stack 不暴露写后验证；有钩子�
     );
   }
 });
+
+test('B-12(a)：无钩子 provider 不暴露固定 pin 树视图；有钩子时转发显式 pin 并按同参数重建逻辑明文域', async () => {
+  const noHook = composeProviderStack(memoryProvider(), { chunking: true });
+  assert.equal(
+    (noHook.provider as unknown as { openRemoteCommitTreeView?: unknown }).openRemoteCommitTreeView,
+    undefined,
+    '内层不支持固定 pin 树视图时 stack 不得伪造该能力',
+  );
+
+  const inner = memoryProvider('mem:tree');
+  let capturedPin: unknown;
+  const innerView = {
+    kind: 'pinned' as const,
+    pin: { kind: 'git-commit' as const, oid: 'fake-pin' },
+    listDetailed: async (prefix = ''): Promise<ObjectListOutcome> => {
+      const objects = [...inner.store.entries()]
+        .map(([key, buf]) => ({ key, size: buf.byteLength }))
+        .filter((o) => prefix === '' || o.key.startsWith(prefix));
+      return { kind: 'ok', objects };
+    },
+    list: async (prefix = ''): Promise<RemoteObjectRef[]> => {
+      const outcome = await innerView.listDetailed(prefix);
+      if (outcome.kind === 'ok') return outcome.objects;
+      throw new Error('unexpected list outcome');
+    },
+    read: async (ref: RemoteObjectRef | string): Promise<Uint8Array> =>
+      await inner.read(typeof ref === 'string' ? { key: ref } : ref),
+  };
+  Object.assign(inner, {
+    async openRemoteCommitTreeView(pin?: unknown): Promise<typeof innerView> {
+      capturedPin = pin;
+      return innerView;
+    },
+  });
+
+  const cipher = createPasswordSnapshotCipher('stack-tree', 'webdav:default');
+  const stack = composeProviderStack(inner, {
+    encryption: { cipher, keyId: CHANNEL_PASSWORD_KEY_ID },
+    chunking: { chunkSizeBytes: 64 },
+  });
+  const hook = stack.provider as unknown as {
+    openRemoteCommitTreeView?: (pin?: { kind: 'git-commit'; oid: string }) => Promise<{
+      readonly kind: string;
+      readonly pin: unknown;
+      list(prefix?: string): Promise<RemoteObjectRef[]>;
+      read(ref: RemoteObjectRef | string): Promise<Uint8Array>;
+    }>;
+  };
+  assert.equal(typeof hook.openRemoteCommitTreeView, 'function');
+
+  const body = PAYLOAD(300, 5);
+  await stack.provider.write('config/big.bin', body);
+  const pin = { kind: 'git-commit' as const, oid: 'explicit-pin' };
+  const view = await hook.openRemoteCommitTreeView!(pin);
+  assert.equal(view.kind, 'pinned');
+  assert.deepEqual(view.pin, { kind: 'git-commit', oid: 'fake-pin' });
+  assert.deepEqual(capturedPin, pin, 'stack 必须把显式 pin 原样转发给内层');
+  const listed = await view.list();
+  assert.deepEqual(listed.map((o) => o.key), ['config/big.bin'], 'chunks/* 必须被分块层过滤，只留逻辑对象键');
+  assert.deepEqual(await view.read('config/big.bin'), body, '固定 pin 视图读取必须回到逻辑明文域');
+  assert.deepEqual(await view.read({ key: 'config/big.bin' }), body);
+});
