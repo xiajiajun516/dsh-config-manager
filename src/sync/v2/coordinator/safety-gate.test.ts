@@ -164,3 +164,35 @@ test('R-02: 全部对象校验通过才放行', () => {
   );
   assert.match(verdict.reason, /integrity/);
 });
+
+test('R-02: 任意位置出现非 ok 都拒绝（前序 ok 不得掩盖后续 mismatch/unsupported）', () => {
+  const ok = { path: 'a.json', expected: hashOf(1), verdict: 'ok' } as const;
+  expectRefuse(
+    evaluateIntegrityGate([ok, { path: 'b.json', expected: hashOf(2), verdict: 'mismatch' }]),
+    'R-02',
+    'integrity-mismatch',
+  );
+  expectRefuse(
+    evaluateIntegrityGate([
+      ok,
+      { path: 'b.json', expected: hashOf(2), verdict: 'ok' },
+      { path: 'c.json', expected: hashOf(3), verdict: 'unsupported' },
+    ]),
+    'R-02',
+    'integrity-unverified',
+  );
+  expectRefuse(
+    evaluateIntegrityGate([
+      { path: 'a.json', expected: hashOf(1), verdict: 'missing' },
+      { path: 'b.json', expected: hashOf(2), verdict: 'ok' },
+    ]),
+    'R-02',
+    'integrity-missing',
+  );
+});
+
+test('R-02: 零个待校验对象放行（无新增/沿用对象时不误伤，且不算作已校验过对象）', () => {
+  const verdict = expectAllow(evaluateIntegrityGate([]));
+  assert.match(verdict.reason, /integrity-all-ok: 0 objects verified/);
+  assert.equal(verdict.detail?.objects, 0);
+});

@@ -11,7 +11,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { EnvironmentLockManager, EnvironmentLockUnavailableError, runWithMutationLock } from '../../../utils/env-lock.ts'
-import type { EnvLockHandle, EnvLockIo, MutationLockPort, MutationLockToken, ProcessIdentityProbe } from '../../../utils/env-lock.ts'
+import type { EnvLockHandle, EnvLockIo, LockState, MutationLockPort, MutationLockToken, ProcessIdentityProbe } from '../../../utils/env-lock.ts'
 
 /** 队列锁在 env-lock 里登记的默认操作名（诊断用）。 */
 export const SYNC_V2_QUEUE_LOCK_OP = 'sync-v2-queue-write'
@@ -104,6 +104,32 @@ export interface SyncV2QueueLock {
   readonly port: MutationLockPort
   readonly guard: <T>(fn: () => Promise<T>) => Promise<T>
   runExclusive<T>(op: string, fn: () => Promise<T>): Promise<T>
+  /**
+   * B-17 / ADR-018：显式回收「可证明已失效」的队列锁（死进程 / OS identity 不符的 PID 复用）。
+   *
+   * 只允许显式调用：常规 `acquire` / `guard` / `runExclusive` 永不经此、绝不自动删锁。
+   * 保持 fail-closed：`UNKNOWN_STATE`（含损坏 ownership）、活跃 owner、以及只靠长过期
+   * 启发式「像残留」的锁一律拒绝回收并返回明确状态；可证 stale 才移除。
+   */
+  reclaimProvableStaleLock(): Promise<SyncV2QueueLockRecoveryResult>
+}
+
+/** 显式恢复的结论原因（机器可判定；详细人读原因在 `detail`）。 */
+export type SyncV2QueueLockRecoveryReason =
+  | 'reclaimed'
+  | 'not-reclaimable'
+  | 'not-provable'
+  | 'reclaim-failed'
+
+/** 显式恢复的结构化结果。 */
+export interface SyncV2QueueLockRecoveryResult {
+  /** 是否实际移除了盘上的队列锁（stale ownership 已被原子捕获并 unlink）。 */
+  readonly reclaimed: boolean
+  /** 判定/回收后的锁状态；拒绝时如实给出当前状态（LOCKED / UNKNOWN_STATE / …）。 */
+  readonly state: LockState
+  readonly reason: SyncV2QueueLockRecoveryReason
+  readonly detail?: string
+  readonly removedOwner?: { readonly op: string; readonly pid: number }
 }
 
 const held = new AsyncLocalStorage<{ readonly port: MutationLockPort; readonly token: MutationLockToken }>()
@@ -158,6 +184,38 @@ export function createSyncV2QueueLock(syncDir: string, options: SyncV2QueueLockO
         }
         return await held.run({ port, token: ctx.token }, fn)
       })
+    },
+    async reclaimProvableStaleLock(): Promise<SyncV2QueueLockRecoveryResult> {
+      // 先只读判定：非「确定为 stale」直接如实返回，绝不对 LOCKED/FREE/UNKNOWN_STATE 动手。
+      const before = await manager.inspectLockState()
+      if (before.state !== 'STALE_LOCK_DETECTED') {
+        return {
+          reclaimed: false,
+          state: before.state,
+          reason: 'not-reclaimable',
+          ...(before.detail === undefined ? {} : { detail: before.detail }),
+        }
+      }
+      // env-lock 的自动回收入口只承认结构性可证 stale（死进程 / PID 复用），不承认长过期启发式；
+      // 返回 null 表示不可证（或锁已在此期间被释放）。绝不降级成无条件删除。
+      const recovered = await manager.reclaimProvableStaleLock()
+      if (recovered === null) {
+        const after = await manager.inspectLockState()
+        const detail = after.detail ?? before.detail
+        return {
+          reclaimed: false,
+          state: after.state,
+          reason: after.state === 'STALE_LOCK_DETECTED' ? 'not-provable' : 'not-reclaimable',
+          ...(detail === undefined ? {} : { detail }),
+        }
+      }
+      return {
+        reclaimed: recovered.removed,
+        state: recovered.state,
+        reason: recovered.removed ? 'reclaimed' : 'reclaim-failed',
+        ...(recovered.detail === undefined ? {} : { detail: recovered.detail }),
+        ...(recovered.removedOwner === undefined ? {} : { removedOwner: recovered.removedOwner }),
+      }
     },
   }
   return lock
