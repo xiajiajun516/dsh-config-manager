@@ -43,17 +43,41 @@ function allowView(overrides: Partial<SyncV2RemoteView> = {}): SyncV2RemoteView 
 function diffSource(
   view: SyncV2RemoteView,
   entries: readonly SyncV2DiffEntry[],
-): { calls: { observe: number; preview: number }; source: SyncV2DiffSource } {
+): {
+  calls: { observe: number; preview: number };
+  handles: { observed: unknown[]; previewed: unknown[] };
+  source: SyncV2DiffSource;
+} {
   const calls = { observe: 0, preview: 0 };
+  const handles = { observed: [] as unknown[], previewed: [] as unknown[] };
+  let seq = 0;
   return {
     calls,
+    handles,
     source: {
-      async observe() {
+      async observe(groupId) {
         calls.observe += 1;
-        return view;
+        seq += 1;
+        const observation = {
+          id: `port-test-handle-${seq}`,
+          kind: 'diff-preview' as const,
+          groupId,
+          providerId: 'test',
+          providerIdentity: 'test',
+          observedAt: new Date(0).toISOString(),
+          pin: { kind: 'provider-version' as const, version: 'test' },
+          remote: view.remote,
+          singleUse: true,
+          baseline: view.baseline,
+          encrypted: view.encrypted,
+          ...(view.maxDropRatio === undefined ? {} : { maxDropRatio: view.maxDropRatio }),
+        };
+        handles.observed.push(observation);
+        return observation;
       },
-      async preview() {
+      async preview(handle) {
         calls.preview += 1;
+        handles.previewed.push(handle);
         return entries;
       },
     },
@@ -263,6 +287,18 @@ test('previewDiff passes allowed entries through unchanged', async () => {
   const { source } = diffSource(allowView(), entries);
   const engine = createSyncV2Engine({ queue: { list: async () => [], cancel: async () => undefined }, diff: source });
   assert.deepEqual(await engine.previewDiff(null), entries);
+});
+
+test('previewDiff hands the same observation handle the safety gate saw to preview', async () => {
+  const { source, handles } = diffSource(allowView(), [{ path: 'a.txt', class: 'local-only' }]);
+  const engine = createSyncV2Engine({
+    queue: { list: async () => [], cancel: async () => undefined },
+    diff: source,
+  });
+  await engine.previewDiff('group-handle');
+  assert.equal(handles.observed.length, 1);
+  assert.equal(handles.previewed.length, 1);
+  assert.equal(handles.previewed[0], handles.observed[0], '安全门与 preview 必须消费同一 handle');
 });
 
 test('previewDiff refuses an object collapse above the 30% threshold without computing a diff', async () => {

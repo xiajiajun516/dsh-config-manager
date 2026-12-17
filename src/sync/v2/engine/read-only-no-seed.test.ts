@@ -216,11 +216,19 @@ test('S-28：只读路由 GET /dashboard 与 POST /diff 触发的扫描不写 sy
   const queue = { list: async () => [], cancel: async () => undefined }
   const devices = { list: async () => [], activeCount: async () => 0 }
   const successDiff: SyncV2DiffSource = {
-    async observe() {
+    async observe(groupId) {
       await scanLocal(null)
       return {
-        baseline: null,
+        id: 'read-only-no-seed-handle',
+        kind: 'diff-preview',
+        groupId,
+        providerId: 'test',
+        providerIdentity: 'test',
+        observedAt: new Date(0).toISOString(),
+        pin: { kind: 'provider-version', version: 'test' },
         remote: { status: 'ok', manifest: EMPTY_MANIFEST },
+        singleUse: true,
+        baseline: null,
         encrypted: false,
       }
     },

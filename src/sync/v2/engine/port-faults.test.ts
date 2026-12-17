@@ -20,13 +20,27 @@ import type { SyncV2DiffEntry } from '../../../ui/sync-v2/read-models.ts';
 import { createSyncV2Engine } from './port.ts';
 import type { SyncV2DiffSource, SyncV2RunRequest } from './port.ts';
 
+let diffHandleSeq = 0;
+
 function emptyDiffSource(view: {
   baseline: ManifestV2 | null;
   remote: RemoteObservation;
   encrypted: boolean;
 }): SyncV2DiffSource {
   return {
-    observe: async () => view,
+    observe: async (groupId) => ({
+      id: `port-fault-handle-${(diffHandleSeq += 1)}`,
+      kind: 'diff-preview',
+      groupId,
+      providerId: 'test',
+      providerIdentity: 'test',
+      observedAt: new Date(0).toISOString(),
+      pin: { kind: 'provider-version', version: 'test' },
+      remote: view.remote,
+      singleUse: true,
+      baseline: view.baseline,
+      encrypted: view.encrypted,
+    }),
     preview: async () => [],
   };
 }
@@ -247,8 +261,21 @@ test('performance: previewDiff keeps 10k entries linear and bounded', async (t) 
     entries.push({ path: `dir/f${index}.txt`, class: index % 3 === 0 ? 'local-only' : 'both' });
   }
   const empty = makeManifest({ objects: 0, sections: 0 });
+  const perfHandle = {
+    id: 'port-fault-perf-handle',
+    kind: 'diff-preview' as const,
+    groupId: null,
+    providerId: 'test',
+    providerIdentity: 'test',
+    observedAt: new Date(0).toISOString(),
+    pin: { kind: 'provider-version' as const, version: 'test' },
+    remote: { status: 'ok' as const, manifest: empty },
+    singleUse: true,
+    baseline: null,
+    encrypted: false,
+  };
   const engine = engineWithGroup(countingExecutor(), {
-    observe: async () => ({ baseline: null, remote: { status: 'ok', manifest: empty }, encrypted: false }),
+    observe: async () => perfHandle,
     preview: async () => entries,
   });
   const started = performance.now();

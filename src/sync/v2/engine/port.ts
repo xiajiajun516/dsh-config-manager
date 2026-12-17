@@ -22,6 +22,7 @@ import type { RemoteObservation } from '../coordinator/safety-gate.ts';
 import { isSyncObservationError } from '../../transport.ts';
 import type { ObservationError } from '../../transport.ts';
 import { SyncV2NotFoundError, computeUndoPlanId } from '../view-types.ts';
+import { redact } from '../../../security/redaction.ts';
 import type {
   SyncV2ConflictResolutionChoice,
   SyncV2ConflictResolveResult,
@@ -165,17 +166,194 @@ export interface SyncV2TaskQueueSource {
  * 拆成两步是为了把安全门放在算差异**之前**：远端被清空时不能先算出一份
  * 「本地全删」的差异再让 UI 去展示。
  */
-export interface SyncV2DiffSource {
-  observe(groupId: string | null): Promise<SyncV2RemoteView>;
-  preview(groupId: string | null): Promise<readonly SyncV2DiffEntry[]>;
-}
-
 export interface SyncV2RemoteView {
   readonly baseline: ManifestV2 | null;
   readonly remote: RemoteObservation;
   readonly encrypted: boolean;
   /** 骤降阈值；缺省用 safety-gate 的 0.3（计划 §10 B7），端口不另立一套。 */
   readonly maxDropRatio?: number;
+}
+
+/**
+ * 一次 diff 观测的请求级句柄（T7/S-29/H2）。
+ *
+ * 与冻结契约 `repair-contracts.ts` 的 `ObservationHandle` / `ProviderReadPin` **逐字段结构兼容**
+ * （`kind:'diff-preview'`、`singleUse:true`、`pin` 三变体、`remote`/`singleUse` 等全在；缺的只是
+ * 本任务用不到的 `tombstones?`）。为什么不直接 `import type`：`repair-contracts.ts` 类型导入了
+ * `engine/runtime.ts`，而 `runtime → port`，依赖巡览把 type-only 边也算入模块图，直接导入会形成
+ * `port → repair-contracts → runtime → port` 环。这里按冻结字段镜像一份，并在测试里用
+ * `const frozen: FrozenObservationHandle = handle` 做编译器可赋值断言防止漂移。
+ *
+ * 另带看板所需的视图字段（`baseline` / `encrypted` / `maxDropRatio`）。安全门与 `preview` 都用
+ * **同一个对象**：端口不再按 groupId 二次查缓存，也不存在「安全门看的是 A、preview 读到 B」的窗口。
+ */
+export type ObservationProviderPin =
+  | { readonly kind: 'git-commit'; readonly oid: string }
+  | { readonly kind: 'provider-version'; readonly version: string }
+  | { readonly kind: 'version-set'; readonly versions: Readonly<Record<string, string>> };
+
+export interface SyncV2ObservationHandle {
+  readonly id: string;
+  readonly kind: 'sync-round' | 'diff-preview';
+  readonly groupId: string | null;
+  readonly providerId: string;
+  readonly providerIdentity: string;
+  readonly observedAt: string;
+  readonly pin: ObservationProviderPin;
+  readonly remote: RemoteObservation;
+  readonly singleUse: boolean;
+}
+
+export interface SyncV2DiffObservation extends SyncV2ObservationHandle, SyncV2RemoteView {}
+
+/**
+ * 差异源：`observe` mint 一个一次性句柄，`preview(handle)` 只接受该句柄并一次性消费。
+ *
+ * 拆成两步是为了把安全门放在算差异**之前**：远端被清空时不能先算出一份
+ * 「本地全删」的差异再让 UI 去展示。句柄按 `id` 查找（不是按 groupId），未知/过期/重放/
+ * 伪造/groupId 不匹配一律给出明确错误（`observation-expired` / `observation-invalid`）。
+ */
+export interface SyncV2DiffSource {
+  observe(groupId: string | null): Promise<SyncV2DiffObservation>;
+  preview(handle: SyncV2ObservationHandle): Promise<readonly SyncV2DiffEntry[]>;
+}
+
+/** 句柄表上界：默认最多 64 条、TTL 60 s（计划 §2.8）。 */
+export const DEFAULT_OBSERVATION_HANDLE_MAX_ENTRIES = 64;
+export const DEFAULT_OBSERVATION_HANDLE_TTL_MS = 60_000;
+
+export interface ObservationHandleBounds {
+  /** 表内最多保留多少条句柄；缺省 64。 */
+  readonly maxEntries?: number;
+  /** 句柄存活时长（毫秒）；缺省 60_000。 */
+  readonly ttlMs?: number;
+  /** 时钟（测试注入）；缺省 `Date.now`。 */
+  readonly now?: () => number;
+}
+
+/** 句柄类明确错误码（不是 `diff-undetermined` 一锅端）。 */
+export type SyncV2ObservationErrorCode = 'observation-invalid' | 'observation-expired';
+
+export class SyncV2ObservationError extends Error {
+  readonly code: SyncV2ObservationErrorCode;
+
+  constructor(code: SyncV2ObservationErrorCode, detail: string) {
+    super(`sync-v2-observation:${code}: ${detail}`);
+    this.name = 'SyncV2ObservationError';
+    this.code = code;
+  }
+}
+
+export function isSyncV2ObservationError(error: unknown): error is SyncV2ObservationError {
+  return error instanceof SyncV2ObservationError;
+}
+
+/**
+ * 有界 TTL + LRU 观测句柄表。
+ *
+ * 条数上界与 TTL 同时生效：写入前先清掉过期条目，再按 LRU（`get` 命中即刷新到队尾）淘汰最旧
+ * 条目，因此「大量不同 groupId 请求」不会让内存随请求数线性增长。表只保存本轮请求的观测快照
+ * （对象内容只存在 TTL 之内），`take`/`delete` 在消费后立刻释放。
+ */
+export class BoundedObservationHandleTable<T> {
+  private readonly entries = new Map<string, { readonly value: T; readonly expiresAt: number }>();
+  private readonly maxEntries: number;
+  private readonly ttlMs: number;
+  private readonly now: () => number;
+
+  constructor(bounds: ObservationHandleBounds = {}) {
+    const maxEntries = bounds.maxEntries ?? DEFAULT_OBSERVATION_HANDLE_MAX_ENTRIES;
+    const ttlMs = bounds.ttlMs ?? DEFAULT_OBSERVATION_HANDLE_TTL_MS;
+    this.maxEntries = Number.isFinite(maxEntries) && maxEntries >= 1
+      ? Math.floor(maxEntries)
+      : DEFAULT_OBSERVATION_HANDLE_MAX_ENTRIES;
+    this.ttlMs = Number.isFinite(ttlMs) && ttlMs >= 0 ? Math.floor(ttlMs) : DEFAULT_OBSERVATION_HANDLE_TTL_MS;
+    this.now = bounds.now ?? Date.now;
+  }
+
+  private purgeExpired(): void {
+    const current = this.now();
+    for (const [id, entry] of this.entries) {
+      if (entry.expiresAt <= current) this.entries.delete(id);
+    }
+  }
+
+  size(): number {
+    this.purgeExpired();
+    return this.entries.size;
+  }
+
+  put(id: string, value: T): void {
+    this.purgeExpired();
+    this.entries.delete(id);
+    this.entries.set(id, { value, expiresAt: this.now() + this.ttlMs });
+    while (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
+  }
+
+  get(id: string): T | undefined {
+    const entry = this.entries.get(id);
+    if (entry === undefined) return undefined;
+    if (entry.expiresAt <= this.now()) {
+      this.entries.delete(id);
+      return undefined;
+    }
+    // LRU：命中的条目移到队尾（过期时间不变）。
+    this.entries.delete(id);
+    this.entries.set(id, entry);
+    return entry.value;
+  }
+
+  take(id: string): T | undefined {
+    const entry = this.entries.get(id);
+    if (entry === undefined) return undefined;
+    this.entries.delete(id);
+    if (entry.expiresAt <= this.now()) return undefined;
+    return entry.value;
+  }
+
+  delete(id: string): void {
+    this.entries.delete(id);
+  }
+}
+
+const HANDLE_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
+const HANDLE_GROUP_MAX_CHARS = 200;
+
+/**
+ * 校验一次性 diff-preview 句柄的形状（不查表）。
+ *
+ * 只做结构判据：非对象/缺 id/形状可疑/kind 不是 `diff-preview`/不是一次性/groupId 不是
+ * `string | null`/远端观测形状不符 → `observation-invalid`。错误文案只给机器码与固定短语，
+ * 绝不回显调用方传进来的原始内容（可能带路径或超长垃圾）。
+ */
+export function assertDiffPreviewHandle(value: unknown): asserts value is SyncV2ObservationHandle {
+  const invalid = (detail: string): never => {
+    throw new SyncV2ObservationError('observation-invalid', detail);
+  };
+  if (typeof value !== 'object' || value === null) invalid('observation handle must be an object');
+  const handle = value as Record<string, unknown>;
+  if (typeof handle['id'] !== 'string' || !HANDLE_ID_PATTERN.test(handle['id'])) {
+    invalid('observation handle id is invalid');
+  }
+  if (handle['kind'] !== 'diff-preview') invalid('observation handle kind must be diff-preview');
+  if (handle['singleUse'] !== true) invalid('diff observation handle must be single use');
+  const groupId = handle['groupId'];
+  if (
+    groupId !== null
+    && (typeof groupId !== 'string' || groupId.length === 0 || groupId.length > HANDLE_GROUP_MAX_CHARS)
+  ) {
+    invalid('observation handle groupId is invalid');
+  }
+  const remote = handle['remote'];
+  if (typeof remote !== 'object' || remote === null) invalid('observation handle remote view is invalid');
+  const status = (remote as { status?: unknown }).status;
+  if (status !== 'ok' && status !== 'corrupt' && status !== 'missing') {
+    invalid('observation handle remote view is invalid');
+  }
 }
 
 /** 设备源：活跃数由设备源给（活跃窗口/心跳协议属于它），端口不猜阈值。 */
@@ -260,6 +438,36 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * 失败摘要（T7/S-30 错误出口）：只回脱敏且结构上不可能带路径/参数的短句；不合格给 `error`。
+ *
+ * 判据与 `routes/sync-v2-reason.ts` 的 message 形状门同源：拒绝以 `/`/`~` 开头、盘符、
+ * 反斜杠、`..`、`=`、引号、多行或超长（>120 字符）的文本。原始内部异常文本绝不出端口。
+ */
+function safeErrorSummary(error: unknown): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  let text: string;
+  try {
+    text = redact(raw).trim();
+  } catch {
+    text = '';
+  }
+  if (text === '' || text.length > 120 || /[\r\n]/.test(text)) return 'error';
+  for (const token of text.split(/\s+/)) {
+    if (token.startsWith('/') || token.startsWith('~')) return 'error';
+    if (/^[A-Za-z]:[\\/]/.test(token)) return 'error';
+    if (token.includes('\\') || token.includes('..') || token.includes('=')) return 'error';
+    if (token.includes('"') || token.includes("'")) return 'error';
+  }
+  return text;
+}
+
+/** 底层错误码（形状安全）优先，否则退回脱敏摘要；用于写结果里的 failed.reason 等出口。 */
+function safeFailureReason(error: unknown): string {
+  const code = errorCodeOf(error);
+  return code !== null && SAFE_CAUSE_CODE.test(code) ? code : safeErrorSummary(error);
+}
+
 function errorCodeOf(error: unknown): string | null {
   if (typeof error !== 'object' || error === null) return null;
   const code = (error as { code?: unknown }).code;
@@ -287,7 +495,7 @@ function wrapSourceError(error: unknown, code: SyncV2EngineErrorCode, source: st
   // 底层码比自由文本（常带路径/整句）更能说清是哪一步失败，也天然满足回传形状门。
   const detail = causeCode !== null && SAFE_CAUSE_CODE.test(causeCode)
     ? `${source}: ${causeCode}`
-    : `${source}: ${describeError(error)}`;
+    : `${source}: ${safeErrorSummary(error)}`;
   throw new SyncV2EngineError(code, detail, {
     cause: error,
     ...(isSyncObservationError(error) ? { observationError: error.observation } : {}),
@@ -319,23 +527,24 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
    */
   async function gatedPreview(groupId: string | null): Promise<SyncV2DiffEntry[]> {
     const diff = requireSource(options.diff, 'diff');
-    let view: SyncV2RemoteView;
+    let observation: SyncV2DiffObservation;
     try {
-      view = await diff.observe(groupId);
+      observation = await diff.observe(groupId);
     } catch (error) {
       wrapSourceError(error, 'diff-source-failed', 'observe');
     }
     const safety = evaluateRemoteSafety({
-      previous: view.baseline,
-      remote: view.remote,
-      encrypted: view.encrypted,
-      ...(view.maxDropRatio === undefined ? {} : { maxDropRatio: view.maxDropRatio }),
+      previous: observation.baseline,
+      remote: observation.remote,
+      encrypted: observation.encrypted,
+      ...(observation.maxDropRatio === undefined ? {} : { maxDropRatio: observation.maxDropRatio }),
     });
     if (safety.decision === 'refuse') {
       throw new SyncV2EngineError(safety.code, `${safety.risk}: ${safety.message}`);
     }
     try {
-      return [...(await diff.preview(groupId))];
+      // 与安全门看的是**同一个句柄对象**（同一份观测快照）；preview 会一次性消费它。
+      return [...(await diff.preview(observation))];
     } catch (error) {
       wrapSourceError(error, 'diff-source-failed', 'preview');
     }
@@ -519,12 +728,12 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
           : await versions.restore(path, hash, expected);
       } catch (error) {
         if (errorCodeOf(error) === 'version-precondition-failed') {
-          throw new SyncV2EngineError('restore-precondition-failed', `${path}@${hash}: ${describeError(error)}`, {
+          throw new SyncV2EngineError('restore-precondition-failed', `${path}@${hash}: ${safeFailureReason(error)}`, {
             cause: error,
           });
         }
         // 半写风险：不重试、不返回成功结果；是否已还原由版本源自己保证/报告。
-        throw new SyncV2EngineError('restore-aborted', `${path}@${hash}: ${describeError(error)}`, {
+        throw new SyncV2EngineError('restore-aborted', `${path}@${hash}: ${safeFailureReason(error)}`, {
           cause: error,
         });
       }
@@ -573,7 +782,7 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
           const res = await versions.restore(item.path, targetHash, { current: item.expectedCurrentHash });
           restored.push(res);
         } catch (error) {
-          failed.push({ path: item.path, reason: describeError(error) });
+          failed.push({ path: item.path, reason: safeFailureReason(error) });
         }
       }
 
@@ -590,7 +799,7 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
           await options.removeLocalObject(item.path, item.expectedCurrentHash);
           deleted.push(item.path);
         } catch (error) {
-          failed.push({ path: item.path, reason: describeError(error) });
+          failed.push({ path: item.path, reason: safeFailureReason(error) });
         }
       }
 

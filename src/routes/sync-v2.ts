@@ -490,6 +490,44 @@ function isNonEmptyText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+/** 错误 detail 回显调用方输入时的安全形状：短 ASCII token（不含路径分隔符/引号/空白）。 */
+const SAFE_ECHO_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/
+function echoToken(value: unknown): string {
+  return typeof value === 'string' && SAFE_ECHO_PATTERN.test(value) ? value : '<invalid>'
+}
+
+/** 严格整数解析：只接受 `^[1-9][0-9]*$`（拒 `01` / `1.5` / `10abc` / `1e2` / `0`）。 */
+const STRICT_POSITIVE_INT_PATTERN = /^[1-9][0-9]*$/
+function parseBoundedInt(raw: string, min: number, max: number): number | null {
+  if (!STRICT_POSITIVE_INT_PATTERN.test(raw)) return null
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < min || value > max) return null
+  return value
+}
+
+/** 路由参数上界（T7/S-31 单一常量；报告与测试按此核对）。 */
+const MAX_VERSIONS_LIMIT = 100 // 与 remote-timeline 的有效上界（clamp 100）一致
+const MAX_RUN_TASKS = 64
+const MAX_GROUP_ID_CHARS = 200
+const MAX_PLAN_ID_CHARS = 256
+
+/**
+ * 快照失败 `detail` 的出口形状门（T7/S-30）：只允许短机器摘要 / 相对对象路径片段；
+ * 含绝对路径（POSIX / 盘符 / 反斜杠 / UNC）、`..`、引号、控制字符、多行或超长一律丢弃，
+ * 响应只留机器码。`snapshot-objects.ts` 源头已只产出安全摘要，这里是第二层兜底。
+ */
+function safeSnapshotDetail(detail: string | undefined): string | undefined {
+  if (detail === undefined || detail === '') return undefined
+  if (detail.length > 120) return undefined
+  if (/[\r\n\t\\]/.test(detail)) return undefined
+  if (detail.startsWith('/') || detail.startsWith('~')) return undefined
+  if (/[A-Za-z]:[\\/]/.test(detail)) return undefined
+  if (detail.includes('..')) return undefined
+  if (detail.includes('"') || detail.includes("'")) return undefined
+  if (!/^[A-Za-z0-9][A-Za-z0-9 _./:-]*$/.test(detail)) return undefined
+  return detail
+}
+
 /** 任务动作（POST /tasks 的 `action`）。 */
 type TaskAction = 'cancel' | 'pause' | 'resume'
 
@@ -546,7 +584,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         let filter: { state: SyncTask['state'] } | undefined
         if (stateParam !== null) {
           if (!isSyncTaskState(stateParam)) {
-            rejectInvalid(res, `unknown task state: ${stateParam}`, state)
+            rejectInvalid(res, `unknown task state: ${echoToken(stateParam)}`, state)
             return
           }
           filter = { state: stateParam }
@@ -575,7 +613,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       const action = body['action']
       const rawId = body['id']
       if (!isTaskAction(action)) {
-        rejectInvalid(res, `unsupported task action: ${String(action)}`, state)
+        rejectInvalid(res, `unsupported task action: ${echoToken(action)}`, state)
         return
       }
       if (!isNonEmptyText(rawId)) {
@@ -648,11 +686,20 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       const rawGroup = body['groupId']
       let groupId: string | null = null
       if (rawGroup !== undefined && rawGroup !== null) {
-        if (!isNonEmptyText(rawGroup)) {
+        if (typeof rawGroup !== 'string') {
           rejectInvalid(res, 'groupId must be a non-empty string when present')
           return
         }
-        groupId = rawGroup.trim()
+        const trimmedGroup = rawGroup.trim()
+        if (
+          trimmedGroup.length === 0
+          || trimmedGroup.length > MAX_GROUP_ID_CHARS
+          || /[\u0000-\u001f\u007f]/.test(trimmedGroup)
+        ) {
+          rejectInvalid(res, `groupId must be a non-empty string of at most ${MAX_GROUP_ID_CHARS} characters`)
+          return
+        }
+        groupId = trimmedGroup
       }
       const rawPreferCache = body['preferCache']
       if (rawPreferCache !== undefined && typeof rawPreferCache !== 'boolean') {
@@ -959,7 +1006,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         const body = await requireJsonObject(gatedReq)
         const action = body['action']
         if (action !== 'enqueue' && action !== 'run') {
-          rejectInvalid(gatedRes, `unsupported run action: ${String(action)}`, state)
+          rejectInvalid(gatedRes, `unsupported run action: ${echoToken(action)}`, state)
           return
         }
 
@@ -969,22 +1016,29 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           return
         }
         const sections: string[] = []
+        const seenSections = new Set<string>()
         for (const raw of rawSections) {
           if (!isNonEmptyText(raw)) {
             rejectInvalid(gatedRes, 'every section id must be a non-empty string', state)
             return
           }
           const trimmed = raw.trim()
+          // T7/S-31：重复 section（含 trim 后相同）明确 400，绝不静默去重让语义漂移。
+          if (seenSections.has(trimmed)) {
+            rejectInvalid(gatedRes, `duplicate section id: ${echoToken(trimmed)}`, state)
+            return
+          }
           // P1-06：校验 SectionId 合法性并禁止 syncOptIn === 'off' 的非 portable 分区绕过同步红线。
           if (!isSectionId(trimmed)) {
-            rejectInvalid(gatedRes, `unknown section id: ${trimmed}`, state)
+            rejectInvalid(gatedRes, `unknown section id: ${echoToken(trimmed)}`, state)
             return
           }
           const meta = SECTION_REGISTRY[trimmed]
           if (meta.portability !== 'portable' && meta.syncOptIn === 'off') {
-            rejectInvalid(gatedRes, `section not allowed in sync: ${trimmed}`, state)
+            rejectInvalid(gatedRes, `section not allowed in sync: ${echoToken(trimmed)}`, state)
             return
           }
+          seenSections.add(trimmed)
           sections.push(trimmed)
         }
 
@@ -992,7 +1046,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         let direction: 'pull' | 'push' | 'bidirectional' | undefined
         if (rawDirection !== undefined) {
           if (rawDirection !== 'pull' && rawDirection !== 'push' && rawDirection !== 'bidirectional') {
-            rejectInvalid(gatedRes, `unsupported run direction: ${String(rawDirection)}`, state)
+            rejectInvalid(gatedRes, `unsupported run direction: ${echoToken(rawDirection)}`, state)
             return
           }
           direction = rawDirection
@@ -1001,9 +1055,14 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         const rawMaxTasks = body['maxTasks']
         if (
           rawMaxTasks !== undefined
-          && (typeof rawMaxTasks !== 'number' || !Number.isInteger(rawMaxTasks) || rawMaxTasks < 1)
+          && (
+            typeof rawMaxTasks !== 'number'
+            || !Number.isInteger(rawMaxTasks)
+            || rawMaxTasks < 1
+            || rawMaxTasks > MAX_RUN_TASKS
+          )
         ) {
-          rejectInvalid(gatedRes, 'maxTasks must be a positive integer when present', state)
+          rejectInvalid(gatedRes, `maxTasks must be an integer between 1 and ${MAX_RUN_TASKS} when present`, state)
           return
         }
 
@@ -1098,10 +1157,11 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           writeJson(res, 200, available(read.data))
           return
         }
+        const safeDetail = safeSnapshotDetail(read.detail)
         const answer = failure(
           SNAPSHOT_OBJECTS_FAILURE_REASONS[read.code],
           undefined,
-          read.detail === undefined ? read.code : `${read.code}: ${read.detail}`,
+          safeDetail === undefined ? read.code : `${read.code}: ${safeDetail}`,
         )
         writeJson(res, answer.status, answer.body)
       } catch (error) {
@@ -1142,7 +1202,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         const body = await requireJsonObject(gatedReq)
         const action = body['action']
         if (action !== 'run' && action !== 'reset') {
-          rejectInvalid(gatedRes, `unsupported migration action: ${String(action)}`, state)
+          rejectInvalid(gatedRes, `unsupported migration action: ${echoToken(action)}`, state)
           return
         }
         if (action === 'reset') {
@@ -1157,8 +1217,8 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         }
 
         const rawPlanId = body['planId']
-        if (!isNonEmptyText(rawPlanId)) {
-          rejectInvalid(gatedRes, 'planId is required', state)
+        if (!isNonEmptyText(rawPlanId) || rawPlanId.trim().length > MAX_PLAN_ID_CHARS) {
+          rejectInvalid(gatedRes, `planId is required and must be at most ${MAX_PLAN_ID_CHARS} characters`, state)
           return
         }
         const sections: SectionId[] = []
@@ -1168,14 +1228,24 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
             rejectInvalid(gatedRes, 'sections must be an array of section ids', state)
             return
           }
+          const seenSections = new Set<string>()
           for (const raw of rawSections) {
             if (!isNonEmptyText(raw) || !isSectionId(raw.trim())) {
-              rejectInvalid(gatedRes, `unknown section id: ${String(raw)}`, state)
+              rejectInvalid(gatedRes, `unknown section id: ${echoToken(raw)}`, state)
               return
             }
             const id = raw.trim() as SectionId
+            // T7/S-31：重复 section 明确 400；显式传入不允许同步的分区也 400（不再静默跳过）。
+            if (seenSections.has(id)) {
+              rejectInvalid(gatedRes, `duplicate section id: ${echoToken(id)}`, state)
+              return
+            }
             const meta = SECTION_REGISTRY[id]
-            if (meta.portability !== 'portable' && meta.syncOptIn === 'off') continue
+            if (meta.portability !== 'portable' && meta.syncOptIn === 'off') {
+              rejectInvalid(gatedRes, `section not allowed in sync: ${echoToken(id)}`, state)
+              return
+            }
+            seenSections.add(id)
             sections.push(id)
           }
         } else {
@@ -1217,12 +1287,21 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
     endpoint({ path: '/api/dsh-config-manager/sync/v2/versions', methods: ['GET'] }, async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
       const rawLimit = url.searchParams.get('limit')
-      const parsedLimit = rawLimit === null ? undefined : Number.parseInt(rawLimit, 10)
-      if (parsedLimit !== undefined && (!Number.isFinite(parsedLimit) || parsedLimit <= 0)) {
-        rejectInvalid(res, 'limit must be a positive integer')
+      let parsedLimit: number | undefined
+      if (rawLimit !== null) {
+        const parsed = parseBoundedInt(rawLimit, 1, MAX_VERSIONS_LIMIT)
+        if (parsed === null) {
+          rejectInvalid(res, `limit must be an integer between 1 and ${MAX_VERSIONS_LIMIT}`)
+          return
+        }
+        parsedLimit = parsed
+      }
+      const rawFetch = url.searchParams.get('fetch')
+      if (rawFetch !== null && rawFetch !== '0' && rawFetch !== '1') {
+        rejectInvalid(res, 'fetch must be 0 or 1 when present')
         return
       }
-      const fetchRemote = url.searchParams.get('fetch') !== '0'
+      const fetchRemote = rawFetch !== '0'
       const timelineCreds: HostCredentialPort = env.credentials ?? { resolve: async () => undefined }
       try {
         const result = await withTimeout(
