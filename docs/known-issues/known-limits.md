@@ -300,3 +300,30 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
   - 消费：`sectionIdOfEntry`（`executor.ts:246`）→ `ownsObject`（`:260`）「有字段只认它、无字段才回退 `pathBelongsToSection`」。
 - **唯一残留（归 R2）**：远端 listing 里**首次出现、且基线/本机都没有该路径**的对象 —— `RemoteObjectRef` 不带 `sectionId`，`execute` 拿不到远端清单，只能回退前缀。彻底消掉需把远端清单传进 `execute` 按 `manifest.objects[path].sectionId` 反查（接口扩展）。**旧清单回退前缀是兼容要求，不是缺口。**
 - **判据**：`runtime.test.ts` 的 `n)`（真 push → 读回清单 → `sectionId === 'settings'` 且 `sectionIdOfEntry` 仍正确）、`landed-baseline.test.ts`（不带 ⇒ `hasOwnProperty` 为 false）、`manifest.test.ts`（往返 + 旧清单读回 `undefined`）、`executor.test.ts`（四同根 tagged 用例）。
+
+## 36. Sync 2.0 加密通道完整性门：范围与边界
+
+> **类型：契约边界 + 性能取舍**。加密通道在每次远端清单 CAS 尝试前，校验待提交新清单引用、提交前在固定 pin/当前远端可读的对象；`mismatch`/`missing`/`unsupported` 一律拒绝提交（任务错误 `kind='integrity'`、不可重试），失败时零清单写入、基线不推进。
+
+- **什么时候会遇到**：远端存量对象损坏或被外部改写/删除时，加密通道的提交会被阻止，直到远端修复；这是 `docs/contracts/sync-v2-api-v1.md` §8 要求的 fail-closed 行为。
+- **已声明边界**：Git batch 本轮新写/改写对象仍在工作副本暂存、固定 pin 树不可读，由写后 committed-tree 复核覆盖；CAS 冲突重试时竞争提交引入/改写的新对象不在轮初 pin 可读范围，本客户端不校验（依赖对方自身过门，后续可改用写前新 pin 视图补验）；多 group 非 batch 极端场景下后一个 group 的门拒绝时，前一个 group 的清单可能已写出（正常单 group 入口不受影响）；非 batch 门位于 `enterCommit` 之后，校验耗时期间到达的取消按 too-late 处理。
+- **性能**：每次 CAS 尝试（含重试）对目标集串行读取、解密/拼块并比对摘要；大清单/加密附件场景可能带来明显延迟与通道限流压力，未做批处理或跨轮缓存。
+- **错误文本**：仅 `integrity gate refused (R-02 <code>)`，不含对象路径、摘要或凭据；定位依赖机器码与任务记录。
+- **判据**：`src/sync/v2/engine/integrity-gate.test.ts`、`src/sync/v2/coordinator/autosync-controller-wiring.test.ts`、`src/sync/v2/state/queue-lock.test.ts`。
+- **将来怎么办**：如需扩大校验覆盖，可在 `observeFreshForRetry` 的新 pin 只读视图上补验竞争对象；如需恢复取消窗口，可在 `enterCommit` 前先跑首轮门、仅 CAS 重试时循环内重跑；性能问题优先评估并发上限与同轮缓存，不放开 fail-closed。
+
+## 37. Sync 2.0 差异句柄、路由边界与只读写盘
+
+> **类型：安全边界 + 已声明的缓存写**。diff 观测改用一次性句柄与有界缓存，路由参数严格校验，错误出口统一脱敏。
+
+- **句柄**：`ObservationHandle` 仅可 preview 一次，句柄表最多 64 条、TTL 60s（LRU 淘汰）；伪造/过期/已用/`groupId` 不匹配分别报 `observation-invalid`/`observation-expired`；安全门与 preview 消费同一句柄。`assemble.observeConflictRemote` 每轮只读 `observation.remote` 而不 preview，会占槽位直到过期/淘汰，极端并发下可能挤占 `/diff` 句柄槽。
+- **只读写盘**：GET 与失败/非法请求零写盘；`POST /diff` 成功 fresh 仍写文档化的 `<syncDir>/v2/diff-overview-cache.json`（先画出来 + 必须 fresh 重验的契约），不属于用户数据。
+- **参数与 `/migration`**：`/versions` `limit` 1–100、`fetch` 0/1；`/run` `maxTasks` 1–64、`sections` 非空且去重/允许；`/migration` 的 `sections` 重复/未知/不允许分区 400，显式 `sections: []` 仍按「不迁移任何分区」处理（待产品澄清是否改为拒绝）。
+- **判据**：`src/sync/v2/engine/diff-handle-isolation.test.ts`、`route-param-bounds.test.ts`、`snapshot-detail-redaction.test.ts`、`src/sync/v2/state/queue-lock.test.ts`。
+
+## 38. Sync 2.0 队列锁显式恢复与剩余残余
+
+> **类型：运维恢复边界**。`SyncV2QueueLock.reclaimProvableStaleLock()` 是 T4A/B-17 唯一新增的显式恢复入口：仅回收可证明失效的锁（死进程/OS 身份不符），活跃 owner、损坏/`UNKNOWN_STATE`、仅时间过期启发式的锁一律保留；常规 `acquire/guard/runExclusive` 绝不自动删锁，需人工在确认无进程运行时显式调用。
+
+- **仍存在的非阻断残余**：只读加载期 journal 残行修复/payload 告警仍可能在队列锁下写盘；active task 为队列实例级集合；host-autosync 一轮分 enqueue/runOnce 两次取锁；queue lock/队列实例缓存按传入 syncDir 字符串分键（调用方须传 canonical 路径）；匿名锁上下文须 `bindSyncV2LockContext`。
+- **判据**：`src/sync/v2/state/queue-lock.test.ts`（可证 stale 回收、活跃 owner 保留、`UNKNOWN_STATE` 原字节保留、启发式过期拒绝、常规路径不删锁）。

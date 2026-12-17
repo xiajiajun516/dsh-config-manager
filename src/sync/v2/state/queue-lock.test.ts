@@ -4,16 +4,21 @@
  * - queue lock 与 GLOBAL mutation lock 相互独立，可同时分别持有。
  */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { EnvironmentLockManager, EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts'
-import { getSyncV2QueueLock } from './queue-lock.ts'
+import {
+  EnvironmentLockManager,
+  EnvironmentLockUnavailableError,
+  HEARTBEAT_PREFIX,
+  LOCK_SCHEMA_VERSION,
+} from '../../../utils/env-lock.ts'
+import { createSyncV2QueueLock, getSyncV2QueueLock } from './queue-lock.ts'
 import { PersistentTaskQueue } from './task-queue.ts'
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..')
@@ -151,6 +156,166 @@ test('T4A queue-lock：queue lock 与 GLOBAL mutation lock 相互独立、可分
     } finally {
       await queueLock.port.release(heldQueue.token)
     }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+/* ------------------------------------------------------------------ B-17 / ADR-018 显式恢复 */
+
+/** 取一个确证已退出的真实子进程 pid（用于「owner 已死」的可证 stale 夹具）。 */
+function deadPid(): number {
+  const out = execFileSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], {
+    encoding: 'utf8',
+  })
+  const pid = Number(out)
+  assert.ok(Number.isInteger(pid) && pid > 0, `unexpected dead pid: ${out}`)
+  return pid
+}
+
+/** 直接摆一份 queue.lock ownership + heartbeat（不经过 acquire，避免测试自身持有锁）。 */
+async function seedQueueOwnership(
+  syncDir: string,
+  seed: {
+    readonly instanceId: string
+    readonly pid: number
+    readonly heartbeatAt: number
+    readonly osProcessStartIdentity?: string | null
+  },
+): Promise<{ readonly lockPath: string; readonly heartbeatPath: string }> {
+  const locksDir = join(syncDir, 'v2', 'locks')
+  await mkdir(locksDir, { recursive: true })
+  const lockPath = join(locksDir, 'queue.lock')
+  const heartbeatPath = join(locksDir, `${HEARTBEAT_PREFIX}${seed.instanceId}`)
+  await writeFile(
+    lockPath,
+    JSON.stringify({
+      schemaVersion: LOCK_SCHEMA_VERSION,
+      owner: {
+        instanceId: seed.instanceId,
+        instanceStartedAt: 1,
+        pid: seed.pid,
+        hostname: 'queue-lock-test-host',
+        osProcessStartIdentity: seed.osProcessStartIdentity ?? null,
+      },
+      op: 'queue-holder',
+      target: 'queue',
+      acquiredAt: 1,
+      lockVersion: '0.1.0',
+      journalId: null,
+    }),
+  )
+  await writeFile(
+    heartbeatPath,
+    JSON.stringify({ ownerInstanceId: seed.instanceId, heartbeatAt: seed.heartbeatAt, seq: 1 }),
+  )
+  return { lockPath, heartbeatPath }
+}
+
+test('B-17 显式恢复：可证 stale（owner 确证死亡）成功回收；常规 acquire 不自动删锁', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dcm-v2-queue-lock-reclaim-'))
+  const syncDir = join(root, 'sync')
+  const dead = deadPid()
+  const seeded = await seedQueueOwnership(syncDir, {
+    instanceId: 'stale-dead-owner',
+    pid: dead,
+    heartbeatAt: Date.now() - 60_000,
+  })
+  const lock = createSyncV2QueueLock(syncDir, { acquireTimeoutMs: 0, heartbeatIntervalMs: 50 })
+  try {
+    // 常规 acquire 只报告 stale、绝不删除（fail-closed）。
+    const regular = await lock.port.acquire({ op: 'regular-before-reclaim' })
+    assert.equal(regular.state, 'STALE_LOCK_DETECTED', '常规 acquire 必须如实报告 stale、不自动回收')
+    assert.equal(regular.token, null)
+    assert.equal(existsSync(seeded.lockPath), true, '常规 acquire 不得删除 queue.lock')
+
+    const result = await lock.reclaimProvableStaleLock()
+    assert.equal(result.reclaimed, true)
+    assert.equal(result.reason, 'reclaimed')
+    assert.equal(result.state, 'STALE_LOCK_DETECTED')
+    assert.equal(result.removedOwner?.pid, dead)
+    assert.equal(existsSync(seeded.lockPath), false, '显式回收成功后 ownership 必须被移除')
+    assert.equal(existsSync(seeded.heartbeatPath), false, '显式回收成功后被回收 owner 的 heartbeat 必须清理')
+
+    const acquired = await lock.port.acquire({ op: 'after-reclaim' })
+    assert.equal(acquired.state, 'ACQUIRED', '回收后可正常取得队列锁')
+    assert.ok(acquired.token !== null)
+    if (acquired.token !== null) await lock.port.release(acquired.token)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('B-17 显式恢复：活跃 owner 不回收（LOCKED 保留原锁，竞争 acquire 仍 LOCKED）', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dcm-v2-queue-lock-active-'))
+  const syncDir = join(root, 'sync')
+  const holder = createSyncV2QueueLock(syncDir, { acquireTimeoutMs: 0, heartbeatIntervalMs: 50 })
+  const other = createSyncV2QueueLock(syncDir, { acquireTimeoutMs: 0, heartbeatIntervalMs: 50 })
+  const lockPath = join(syncDir, 'v2', 'locks', 'queue.lock')
+  const acquired = await holder.port.acquire({ op: 'active-owner' })
+  assert.equal(acquired.state, 'ACQUIRED')
+  try {
+    // acquire 返回后心跳首写可能仍在异步落盘链上；等它可见，确保测的是「活跃 owner」而非空窗。
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const result = await other.reclaimProvableStaleLock()
+    assert.equal(result.reclaimed, false)
+    assert.equal(result.state, 'LOCKED')
+    assert.equal(result.reason, 'not-reclaimable')
+    assert.equal(existsSync(lockPath), true, '活跃 owner 的锁必须保留')
+
+    const blocked = await other.port.acquire({ op: 'contender' })
+    assert.equal(blocked.state, 'LOCKED')
+    assert.equal(blocked.token, null)
+    assert.equal(existsSync(lockPath), true, '竞争 acquire 也不得删除活跃 owner 的锁')
+  } finally {
+    if (acquired.token !== null) await holder.port.release(acquired.token)
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('B-17 显式恢复：UNKNOWN_STATE / 损坏 ownership 拒绝回收并保留原字节', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dcm-v2-queue-lock-corrupt-'))
+  const syncDir = join(root, 'sync')
+  const locksDir = join(syncDir, 'v2', 'locks')
+  await mkdir(locksDir, { recursive: true })
+  const lockPath = join(locksDir, 'queue.lock')
+  await writeFile(lockPath, '{"schemaVersion":1,"owner":')
+  const before = await readFile(lockPath)
+  const lock = createSyncV2QueueLock(syncDir, { acquireTimeoutMs: 0 })
+  try {
+    const result = await lock.reclaimProvableStaleLock()
+    assert.equal(result.reclaimed, false)
+    assert.equal(result.state, 'UNKNOWN_STATE')
+    assert.equal(result.reason, 'not-reclaimable')
+    assert.deepEqual(await readFile(lockPath), before, '损坏锁文件必须原字节保留，不得被清理')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('B-17 显式恢复：仅长过期启发式的 stale 不可证 ⇒ 拒绝回收（not-provable）', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dcm-v2-queue-lock-heuristic-'))
+  const syncDir = join(root, 'sync')
+  // 活跃 pid（当前进程）+ 无 OS identity + heartbeat 超过 30 分钟：inspect 会按启发式报
+  // STALE_LOCK_DETECTED，但结构性判据无法证明 owner 已死 ⇒ 显式恢复必须拒绝。
+  const seeded = await seedQueueOwnership(syncDir, {
+    instanceId: 'stale-heuristic-owner',
+    pid: process.pid,
+    heartbeatAt: Date.now() - 31 * 60_000,
+    osProcessStartIdentity: null,
+  })
+  const lock = createSyncV2QueueLock(syncDir, { acquireTimeoutMs: 0 })
+  try {
+    const result = await lock.reclaimProvableStaleLock()
+    assert.equal(result.reclaimed, false)
+    assert.equal(result.reason, 'not-provable')
+    assert.equal(result.state, 'STALE_LOCK_DETECTED')
+    assert.equal(existsSync(seeded.lockPath), true, '不可证 stale 的锁必须保留')
+
+    const regular = await lock.port.acquire({ op: 'regular-heuristic' })
+    assert.equal(regular.state, 'STALE_LOCK_DETECTED')
+    assert.equal(regular.token, null)
+    assert.equal(existsSync(seeded.lockPath), true, '常规 acquire 同样不得删除')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

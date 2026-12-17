@@ -42,8 +42,14 @@ import { isSealedBlobError } from '../security/errors.ts'
 import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { SyncV2SourceError } from './sources.ts'
-import { createLocalDiffDeps } from './local-diff-deps.ts'
-import type { SyncV2DiffSource } from './port.ts'
+import { createBaselineStore } from './baseline-store.ts'
+import { createSyncV2DiffSource } from './diff-source.ts'
+import {
+  BoundedObservationHandleTable,
+  SyncV2ObservationError,
+  assertDiffPreviewHandle,
+} from './port.ts'
+import type { ObservationHandleBounds, SyncV2DiffSource } from './port.ts'
 import type { LocalScanResult } from './scan.ts'
 import { SyncObservationError, isSyncTransportError, toObservationError } from '../../transport.ts'
 
@@ -64,6 +70,8 @@ export interface SyncV2HostDiffOptions {
   /** 测试注入：配置读取 / provider 构造。 */
   readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
   readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
+  /** 句柄表上界与时钟（测试注入）；缺省 64 条 / 60 s / `Date.now`。 */
+  readonly observationBounds?: ObservationHandleBounds
 }
 
 /** profile 推导：`<root>/sync-profiles/<profile>` → profile；否则默认档案。 */
@@ -786,12 +794,61 @@ export async function makeHostDiffDeps(
     return remote
   }
 
-  return createLocalDiffDeps({
-    syncDir: options.syncDir,
+  const encryptionMode = encrypted ? (decryptOnly ? 'decrypt-only' : 'encrypted') : 'plaintext'
+  return createSyncV2DiffSource({
     scanLocal: options.scanLocal,
     encrypted: () => encrypted,
     observeRemote: async () => await observeRemoteFacts(),
+    // 基线自建在 `<syncDir>/v2/baseline/`（与 `createLocalDiffDeps` 同源）；这里直接构造差异源
+    // 是为了把通道身份（kind + 规范化 endpoint/prefix + 加密模式）与 pin 写进一次性句柄。
+    baseline: createBaselineStore({ syncDir: options.syncDir }),
+    providerId: config.transport,
+    providerIdentity: hostProviderIdentity(config, encryptionMode),
+    pin: { kind: 'provider-version', version: `diff-preview:${config.transport}` },
+    ...(options.observationBounds === undefined ? {} : { observationBounds: options.observationBounds }),
   })
+}
+
+/**
+ * 通道身份里的 endpoint 规范化：去掉 URL 里的 userinfo（用户名/密码绝不进任何句柄字段）。
+ * 非 URL 形状（如 S3 自定义 endpoint 裸串）只做保守剥离 `//user:pass@` 前缀。
+ */
+function identityEndpoint(raw: string): string {
+  const trimmed = raw.trim()
+  if (trimmed === '') return ''
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.username !== '' || parsed.password !== '') {
+      parsed.username = ''
+      parsed.password = ''
+    }
+    return parsed.toString().replace(/\/+$/, '')
+  } catch {
+    return trimmed.replace(/\/\/[^/@]+@/, '//').replace(/\/+$/, '')
+  }
+}
+
+/**
+ * `ObservationHandle.providerIdentity`：kind + 规范化 endpoint/repoUrl/prefix + 加密模式。
+ * 只落在内存句柄里，不回传 HTTP；不含任何凭据值（userinfo 已剥离、密码从不参与）。
+ */
+function hostProviderIdentity(
+  config: SyncConfig,
+  encryptionMode: 'plaintext' | 'decrypt-only' | 'encrypted',
+): string {
+  switch (config.transport) {
+    case 'webdav':
+      return `webdav:${identityEndpoint(deriveWebDavV2BaseUrl(config.webdav.url))}:${encryptionMode}`
+    case 's3':
+      return `s3:${identityEndpoint(config.s3.endpoint)}:${config.s3.bucket}:${deriveS3V2Prefix(config.s3.prefix)}:${encryptionMode}`
+    case 'gist':
+      return `gist:${config.gist.gistId}:${config.gist.filePrefix ?? ''}:${encryptionMode}`
+    case 'git': {
+      const repoUrl = config.git?.repoUrl?.trim() ?? ''
+      const subdir = (config.git?.subdir ?? '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+      return `git:${identityEndpoint(repoUrl)}:${subdir}:${encryptionMode}`
+    }
+  }
 }
 
 /**
@@ -802,25 +859,35 @@ export async function makeHostDiffDeps(
  * 复用本次解析出的差异源，保证两步口径一致。
  */
 export function createLazyHostDiffSource(options: SyncV2HostDiffOptions): SyncV2DiffSource {
-  const lastByGroup = new Map<string, SyncV2DiffSource>()
-  const keyOf = (groupId: string | null): string => groupId ?? ''
+  // T7/S-29：`lastByGroup` 无上界 Map 已删除。这里按 handleId 保存「拥有该句柄的差异源」，
+  // 句柄表与内层差异源同用一套有界 TTL/LRU 参数；不按 groupId 查找、不长期保留旧源。
+  const handles = new BoundedObservationHandleTable<{
+    readonly source: SyncV2DiffSource
+    readonly groupId: string | null
+  }>(options.observationBounds ?? {})
 
   return {
     async observe(groupId) {
       const source = await makeHostDiffDeps(options)
       if (source === undefined) {
-        lastByGroup.delete(keyOf(groupId))
         throw new SyncV2SourceError('diff-undetermined', 'sync channel not configured or scanLocal missing')
       }
-      lastByGroup.set(keyOf(groupId), source)
-      return source.observe(groupId)
+      const observation = await source.observe(groupId)
+      handles.put(observation.id, { source, groupId: observation.groupId })
+      return observation
     },
-    async preview(groupId) {
-      const source = lastByGroup.get(keyOf(groupId))
-      if (source === undefined) {
-        throw new SyncV2SourceError('diff-undetermined', 'sync channel not configured or observe not called')
+    async preview(handle) {
+      assertDiffPreviewHandle(handle)
+      const entry = handles.get(handle.id)
+      if (entry === undefined) {
+        throw new SyncV2ObservationError('observation-expired', 'diff observation handle is unknown, expired, or already used')
       }
-      return source.preview(groupId)
+      if (entry.groupId !== handle.groupId) {
+        throw new SyncV2ObservationError('observation-invalid', 'diff observation handle does not match the stored observation')
+      }
+      // 先在包装层消费（无论内层成功与否都只允许一次 preview），再交给拥有该句柄的源。
+      handles.delete(handle.id)
+      return await entry.source.preview(handle)
     },
   }
 }

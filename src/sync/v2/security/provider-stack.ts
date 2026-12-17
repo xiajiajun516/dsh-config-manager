@@ -28,6 +28,8 @@
 import crypto from 'node:crypto';
 import type {
   ContentHash,
+  IntegrityVerdict,
+  ObjectPath,
   ProviderCapability,
   ProviderKind,
   ProviderProbeResult,
@@ -90,6 +92,27 @@ export interface ComposedProviderStack {
   readLogical(ref: RemoteObjectRef): Promise<{ readonly bytes: Uint8Array; readonly hash: ContentHash }>;
   /** 底层 provider 若支持批处理提交（如 GitProvider），透出给运行时按轮次合并 commit/push。 */
   readonly batch?: BatchWritableProvider;
+  /**
+   * 提交前完整性复核（T11 / S-32）：对「逻辑路径 → 期望明文域摘要」逐个调用本栈的
+   * `checkIntegrity`（加密/分块层在明文域自行解密/拼块后比对），返回逐对象 verdict。
+   * 只做映射与透传，不改任何加解密/分块语义；仅显式调用，绝不挂在普通读写路径上。
+   */
+  readonly checkObjectIntegrity: (
+    targets: readonly ProviderStackIntegrityTarget[],
+  ) => Promise<ProviderStackIntegrityCheck[]>;
+}
+
+/** 完整性复核目标：`expected` 为对象身份的明文域摘要（与 manifest.objects[path].hash 同域）。 */
+export interface ProviderStackIntegrityTarget {
+  readonly path: ObjectPath;
+  readonly expected: ContentHash;
+}
+
+/** 完整性复核结果：形状与 `coordinator/safety-gate.ts` 的 `ObjectIntegrityCheck` 结构兼容。 */
+export interface ProviderStackIntegrityCheck {
+  readonly path: ObjectPath;
+  readonly expected: ContentHash;
+  readonly verdict: IntegrityVerdict;
 }
 
 function asBatchWritable(candidate: unknown): BatchWritableProvider | undefined {
@@ -409,6 +432,17 @@ export function composeProviderStack(
   }
 
   const batch = asBatchWritable(inner);
+  const checkObjectIntegrity = async (
+    targets: readonly ProviderStackIntegrityTarget[],
+  ): Promise<ProviderStackIntegrityCheck[]> => {
+    const checks: ProviderStackIntegrityCheck[] = [];
+    for (const target of targets) {
+      // 逐对象串行：保持顺序确定，也避免对大清单一次打爆通道限流。
+      const verdict = await stackProvider.checkIntegrity({ key: target.path }, target.expected);
+      checks.push({ path: target.path, expected: target.expected, verdict });
+    }
+    return checks;
+  };
   return {
     provider: stackProvider,
     encrypted,
@@ -418,6 +452,7 @@ export function composeProviderStack(
     keyDomainId,
     logicalHashOf: async (ref: RemoteObjectRef): Promise<ContentHash> => (await readLogical(ref)).hash,
     readLogical,
+    checkObjectIntegrity,
     ...(batch === undefined ? {} : { batch }),
   };
 }

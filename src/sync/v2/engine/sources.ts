@@ -21,6 +21,8 @@
  * i18n：本文件所有字面量都是 ASCII 机器码/机器碎片；面向用户的文案由 `src/ui/sync-v2/`
  * 字典按码映射（口径见 `src/routes/sync-v2.ts` 的 detail 约定）。
  */
+import { randomUUID } from 'node:crypto';
+
 import type {
   ChangeRecord,
   ContentHash,
@@ -38,11 +40,16 @@ import type {
   SyncV2DiffEntry,
   SyncV2RestoreResult,
 } from '../view-types.ts';
+import {
+  BoundedObservationHandleTable,
+  SyncV2ObservationError,
+  assertDiffPreviewHandle,
+} from './port.ts';
 import type {
   SyncV2ConflictSource,
   SyncV2DeviceSource,
+  SyncV2DiffObservation,
   SyncV2DiffSource,
-  SyncV2RemoteView,
   SyncV2UndoSource,
   SyncV2VersionSource,
 } from './port.ts';
@@ -581,43 +588,50 @@ function buildDiffSource(input: SyncV2SourcesInput): SyncV2DiffSource | undefine
   const { readBaseline, observeRemote } = input;
   if (readBaseline === undefined || observeRemote === undefined) return undefined;
 
-  // 同一 groupId 的 observe 结果给 preview 复用：端口是「先 observe 过门、再 preview」，
-  // 两次各读一遍会读到不同的远端瞬间（中间远端可能变了），差异就会自相矛盾。
-  // F7：限制缓存条数，防常驻进程多 group 观测无限累积内存。
-  const MAX_OBSERVED_GROUPS = 8;
-  const observed = new Map<string, { facts: SyncV2BaselineFacts; remote: SyncV2RemoteFacts }>();
-  const keyOf = (groupId: string | null): string => groupId ?? '';
+  // T7/S-29：旧的按 groupId 缓存（并发同 groupId 串台 + 条数无上限）已删除。
+  // 每次 observe mint 一个一次性句柄；preview 按 handleId 取回这一份观测并消费。
+  const handles = new BoundedObservationHandleTable<{
+    readonly observation: SyncV2DiffObservation;
+    readonly facts: SyncV2BaselineFacts;
+    readonly remote: SyncV2RemoteFacts;
+  }>();
 
   return {
     async observe(groupId) {
       const facts = await readBaseline();
       const remote = await observeRemote(groupId);
-      const key = keyOf(groupId);
-      observed.delete(key);
-      observed.set(key, { facts, remote });
-      if (observed.size > MAX_OBSERVED_GROUPS) {
-        const oldest = observed.keys().next().value;
-        if (oldest !== undefined) observed.delete(oldest);
-      }
-      const view: SyncV2RemoteView = {
-        baseline: facts.baseline,
+      const observation: SyncV2DiffObservation = {
+        id: randomUUID(),
+        kind: 'diff-preview',
+        groupId,
+        providerId: 'diff',
+        providerIdentity: 'diff:sources',
+        observedAt: new Date().toISOString(),
+        pin: { kind: 'provider-version', version: 'diff-preview' },
         remote: remote.remote,
+        singleUse: true,
+        baseline: facts.baseline,
         encrypted: remote.encrypted,
         ...(remote.maxDropRatio === undefined ? {} : { maxDropRatio: remote.maxDropRatio }),
       };
-      return view;
+      handles.put(observation.id, { observation, facts, remote });
+      return observation;
     },
 
-    async preview(groupId) {
-      const cached = observed.get(keyOf(groupId));
+    async preview(handle) {
+      // F4：没有可消费的句柄（未 observe / 过期 / 已用过 / 伪造）**不得**自读远端 ——
+      // 自读只看得懂 `status`，会把安全门（骤降/加密）整段绕过去。
+      assertDiffPreviewHandle(handle);
+      const cached = handles.get(handle.id);
       if (cached === undefined) {
         // F4：cache-miss **不得**自读远端。自读只看得懂 `status`，会把安全门（骤降/加密）整段
         // 绕过去 —— 端口是 `observe` → 安全门 → `preview`，任何直接调 preview 的路径都必须先 observe。
-        throw new SyncV2SourceError(
-          'diff-undetermined',
-          `preview(${keyOf(groupId)}) called before observe`,
-        );
+        throw new SyncV2ObservationError('observation-expired', 'diff observation handle is unknown, expired, or already used');
       }
+      if (cached.observation.groupId !== handle.groupId) {
+        throw new SyncV2ObservationError('observation-invalid', 'diff observation handle does not match the stored observation');
+      }
+      handles.delete(handle.id);
       if (cached.remote.remote.status !== 'ok') {
         // `missing` / `corrupt` 不是「没有差异」：安全门已经在端口侧拦过一次，这里是第二道，
         // 防止有人绕开端口直接调 preview 时把「远端读不出」算成「没有远端对象」。

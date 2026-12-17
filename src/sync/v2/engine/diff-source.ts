@@ -23,10 +23,23 @@
  * 2. **不自己读盘/发请求**：`scanLocal` / `observeRemote` / `baseline` 全部注入，
  *    因此本文件零 node 内置依赖，也不存在绕过写门的可能（R-12 的「单一写入者」）。
  */
+import { randomUUID } from 'node:crypto'
+
 import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath, RemoteObjectRef } from '../contracts.ts'
 import type { DomainHashRef } from '../security/integrity.ts'
 import type { RemoteObservation } from '../providers/observe.ts'
-import type { SyncV2DiffSource, SyncV2RemoteView } from './port.ts'
+import {
+  BoundedObservationHandleTable,
+  SyncV2ObservationError,
+  assertDiffPreviewHandle,
+} from './port.ts'
+import type {
+  ObservationProviderPin,
+  ObservationHandleBounds,
+  SyncV2DiffObservation,
+  SyncV2DiffSource,
+  SyncV2RemoteView,
+} from './port.ts'
 import type { SyncV2DiffEntry } from '../view-types.ts'
 import type { BaselineStore } from './baseline-store.ts'
 import { SyncV2SourceError } from './sources.ts'
@@ -46,6 +59,13 @@ export interface SyncV2DiffSourceDeps {
   readonly baseline: Pick<BaselineStore, 'read'>
   /** 骤降阈值覆盖；缺省留给安全门的 0.3。 */
   readonly maxDropRatio?: number
+  /** 句柄表上界与时钟（测试注入）；缺省 64 条 / 60 s / `Date.now`。 */
+  readonly observationBounds?: ObservationHandleBounds
+  /** 句柄元数据：provider 标识与规范化身份（缺省为通用 diff 身份）。 */
+  readonly providerId?: string
+  readonly providerIdentity?: string
+  /** 句柄元数据：本次观测固定的远端读 pin；缺省 `provider-version` 占位。 */
+  readonly pin?: ObservationProviderPin
 }
 
 /** 分类的输入（纯数据，便于逐行钉测试）。 */
@@ -260,56 +280,74 @@ function toSafetyObservation(remote: RemoteObservation): SyncV2RemoteView['remot
   return { status: 'corrupt', reason: remote.reason ?? 'unparsable' }
 }
 
-const MAX_OBSERVED_GROUPS = 8
+/** 句柄表里保存的一份观测快照：校验用的句柄 + 分类输入（按 handleId 查找，不按 groupId）。 */
+interface SyncV2DiffObservationEntry {
+  readonly observation: SyncV2DiffObservation
+  readonly inputs: SyncV2DiffInputs
+}
 
 export function createSyncV2DiffSource(deps: SyncV2DiffSourceDeps): SyncV2DiffSource {
-  // 同一 groupId 的观测给 `preview` 复用：端口是 `observe` → 安全门 → `preview`，
-  // 两次各扫一遍会读到不同瞬间（本机或远端在中间变了），差异就会自相矛盾。
-  // F7：限制缓存条数，防止常驻进程多 group 观测线性累积 MB 级清单。
-  const observed = new Map<string, SyncV2DiffInputs>()
-  const keyOf = (groupId: string | null): string => groupId ?? ''
-  const remember = (key: string, value: SyncV2DiffInputs): void => {
-    observed.delete(key)
-    observed.set(key, value)
-    if (observed.size > MAX_OBSERVED_GROUPS) {
-      const oldest = observed.keys().next().value
-      if (oldest !== undefined) observed.delete(oldest)
-    }
+  // T7/S-29/H2：不再按 groupId 缓存观测（并发同 groupId 的 A/B 会串台，且条数按 groupId 无上限）。
+  // 每次 `observe` mint 一个随机一次性句柄；`preview` 按 handleId 取回**这一份**观测并消费。
+  // 句柄表有界（条数 + TTL + LRU 淘汰），常驻进程不会随 groupId 数量线性累积观测清单。
+  const bounds: ObservationHandleBounds = {
+    ...(deps.observationBounds ?? {}),
   }
+  const now = bounds.now ?? Date.now
+  const handles = new BoundedObservationHandleTable<SyncV2DiffObservationEntry>({ ...bounds, now })
+  const providerId = deps.providerId ?? 'diff'
+  const providerIdentity = deps.providerIdentity ?? `diff:${providerId}`
+  const pin: ObservationProviderPin = deps.pin ?? { kind: 'provider-version', version: 'diff-preview' }
 
   return {
-    async observe(groupId): Promise<SyncV2RemoteView> {
+    async observe(groupId): Promise<SyncV2DiffObservation> {
       // 三份来源**互不依赖**：本机扫描（读盘 + 哈希）、远端观测（网络往返）、基线（读盘）。
       // 串行时「进同步页看四格计数」= 三者耗时之和；并发后 = 三者里最慢的那个
       // （实测口径：本机扫描与远端 manifest 观测各占数百毫秒，扣掉较小那份即净收益）。
-      // 三份仍然**各自只取一次**：`preview` 复用这里缓存的那一份，不会读到两个瞬间的混排。
+      // 三份仍然**各自只取一次**：`preview` 复用这里快照的那一份，不会读到两个瞬间的混排。
       const [local, remote, baseline] = await Promise.all([
         deps.scanLocal(groupId),
         deps.observeRemote(groupId),
         deps.baseline.read(groupId),
       ])
-      remember(keyOf(groupId), {
+      const inputs: SyncV2DiffInputs = {
         local: Object.values(local.manifest.objects),
         unreadable: local.unreadable,
         remote,
         baseline,
-      })
-      const view: SyncV2RemoteView = {
-        baseline,
+      }
+      const observation: SyncV2DiffObservation = {
+        id: randomUUID(),
+        kind: 'diff-preview',
+        groupId,
+        providerId,
+        providerIdentity,
+        observedAt: new Date(now()).toISOString(),
+        pin,
         remote: toSafetyObservation(remote),
+        singleUse: true,
+        baseline,
         encrypted: deps.encrypted(groupId),
         ...(deps.maxDropRatio === undefined ? {} : { maxDropRatio: deps.maxDropRatio }),
       }
-      return view
+      handles.put(observation.id, { observation, inputs })
+      return observation
     },
 
-    async preview(groupId) {
-      const cached = observed.get(keyOf(groupId))
-      if (cached === undefined) {
-        // 未 observe 就 preview：此时没有本机清单也没有远端观测，任何结果都是编的。
-        throw new SyncV2SourceError('diff-undetermined', `preview(${keyOf(groupId)}) called before observe`)
+    async preview(handle) {
+      // 句柄形状非法（伪造/缺失/非一次性）先拒，绝不拿它查表或自读远端。
+      assertDiffPreviewHandle(handle)
+      const entry = handles.get(handle.id)
+      if (entry === undefined) {
+        // 未知 / 已过期 / 已被使用 / 已被淘汰：都没有可用的观测快照，绝不回退到按 groupId 查找。
+        throw new SyncV2ObservationError('observation-expired', 'diff observation handle is unknown, expired, or already used')
       }
-      return classifyRemoteDiff(cached)
+      if (entry.observation.groupId !== handle.groupId) {
+        throw new SyncV2ObservationError('observation-invalid', 'diff observation handle does not match the stored observation')
+      }
+      // 一次性消费：在分类之前就删除，并发重放/重复调用都不可能拿到第二份结果。
+      handles.delete(handle.id)
+      return classifyRemoteDiff(entry.inputs)
     },
   }
 }

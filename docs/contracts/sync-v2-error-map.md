@@ -253,3 +253,7 @@ interface HostErrorView {
 | 端到端真机 toast | **NOT VERIFIED** | 需真机：SAFE MODE 下点「从远端合并到本机」，确认提示指向「事故恢复」而非「稍后重试」 |
 
 已由单测钉住：`tests/route/sync-v2-error-map.test.ts` 26 例（映射层 24 + 接线后 kit 出口 2）、`src/client/sync/sync-api.test.ts` 51 例（`S-42`–`S-53`）。
+
+## 13. 引擎级机器码不在本映射
+
+`observation-invalid`、`observation-expired`、`integrity-mismatch`、`integrity-missing`、`integrity-unverified` 等是 Sync V2 引擎/任务级机器码，只经统一信封的 `detail` 或任务错误暴露，不改变本文件定义的宿主 HTTP 错误 `kind` 分类；登记位置见 `docs/contracts/sync-v2-api-v1.md` §8 与 `docs/known-issues/known-limits.md` §36–§37。

@@ -30,6 +30,7 @@
 | `Sync-T5生命周期` | T5 生命周期 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t5-lifecycle` | `sync-v2-t5-lifecycle` | `sync-v2/t5-lifecycle` | T5 交付 `91532ce6`+`0ee018ec`+`0c056f76`+#W143 `ce33d393` 已合入集成 `21830893`（架构 #W144 PASS、QA #W145 QA_PASS_WITH_NOTES）；B-12/S-02/W1 关闭 | — | `PENDING` | 无进行中任务 |
 | `Sync-T6加密` | T6 加密判定 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t6-encryption` | `sync-v2-t6-encryption` | `sync-v2/t6-encryption` | T6 交付 `c7c6de19`+F1 `89d15ab4` 已合入集成 `0ccc49b3`（架构 #W156 PASS、QA #W157 QA_PASS_WITH_NOTES）；残余见 B-20 | — | `PENDING` | 无进行中任务 |
 | `Sync-T10状态` | T10 状态存储 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t10-state-store` | `sync-v2-t10-state-store` | `sync-v2/t10-state-store` | T10 交付 `ad519aa3` 已合入集成 `1ce50a8d`（架构 #W148 PASS、QA #W149 QA_PASS_WITH_NOTES） | — | `PENDING` | 无进行中任务 |
+| `Sync-T7Diff` | T7 Diff 句柄 | 持久 Bot（已创建） | `.agents/worktrees/sync-v2-t7-diff` | `sync-v2-t7-diff` | `sync-v2/t7-diff` | W6 T7（#W158，基线 `bed90f9e`）：S-29/S-30/S-31/H2 一次性 ObservationHandle、有界缓存、路由参数上界、错误脱敏；保留 T6 观测语义并适配 B-16 observeConflictRemote（ADR-016） | T5、T6 已合入 | `IN_PROGRESS` | 交付后由总控安排架构复审与 QA |
 
 ### 2.1 已创建成员的文件边界与权限
 

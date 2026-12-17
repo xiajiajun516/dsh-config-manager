@@ -24,7 +24,12 @@ import type { ContentHash, ManifestV2, ObjectPath, SealedBlob, SyncProvider, Syn
 import type { LandedObjectRecord } from '../coordinator/types.ts'
 import { advanceLocalBaseline, buildRemoteManifest, tombstoneFloorOf } from './landed-baseline.ts'
 import type { SectionDigest } from './landed-baseline.ts'
-import type { RemoteObservation as OrchestratorObservation } from '../coordinator/safety-gate.ts'
+import { evaluateIntegrityGate } from '../coordinator/safety-gate.ts'
+import type {
+  ObjectIntegrityCheck,
+  RemoteObservation as OrchestratorObservation,
+  SafetyRefusal,
+} from '../coordinator/safety-gate.ts'
 import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync-group.ts'
 import type { SyncDirection, TriggerSource } from '../coordinator/types.ts'
 import { SyncTransportError } from '../../transport.ts'
@@ -96,6 +101,27 @@ import { deriveRemoteMutationSet } from './remote-mutation.ts'
 import { hasLocalBaselineChange, projectSectionDigest } from './landed-baseline.ts'
 
 type RoundMutationSet = ReturnType<typeof deriveRemoteMutationSet>
+
+/**
+ * T11 / S-32：加密通道提交前完整性门拒绝。
+ *
+ * `kind: 'integrity'` 让 `classifyError` 归入 integrity（不可重试，不重放同一份输入）；
+ * `code` 是 `evaluateIntegrityGate` 的稳定机器码（integrity-mismatch / integrity-missing /
+ * integrity-unverified）。message 只带风险号与机器码，绝不含密码/明文/期望摘要/对象路径。
+ */
+export class SyncV2IntegrityGateError extends Error {
+  readonly kind = 'integrity'
+  readonly code: string
+  readonly risk: string
+  readonly retryable = false
+
+  constructor(refusal: SafetyRefusal) {
+    super(`integrity gate refused (${refusal.risk} ${refusal.code})`)
+    this.name = 'SyncV2IntegrityGateError'
+    this.code = refusal.code
+    this.risk = refusal.risk
+  }
+}
 
 /** 远端清单 CAS 的最大尝试次数（BUG-08）：首写 + 至多两次「重观测后重算」。 */
 const MANIFEST_CAS_MAX_ATTEMPTS = 3
@@ -324,6 +350,8 @@ interface RoundGroupState {
   deviceId: string;
   casAttempts: number;
   pendingRemoteMutation: boolean;
+  /** T11：本轮该 group 的请求判定为加密通道（与 `evaluateRemoteSafety` 的 encrypted 同源）。 */
+  encrypted: boolean;
 }
 
 export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<SyncV2Runtime> {
@@ -636,6 +664,11 @@ const groups = makeSyncV2Groups({
   // 每轮每 group 只 mint 一次 `sync-round` 句柄；同轮多个任务复用同一份 pin/manifest。
   const roundHandles = new Map<string, Awaited<ReturnType<typeof mintRoundHandle>>>()
   const roundBaselines = new Map<string, ManifestV2 | null>()
+  /**
+   * T11：本轮每个 group 的加密判定（与 buildRequest 传给 `SyncRunInput.encrypted` 的值同源）。
+   * 只用于「加密通道提交前完整性门」是否生效；明文通道保持零调用。
+   */
+  const roundGroupEncrypted = new Map<string, boolean>()
 
   async function readRoundBaseline(targetGroupId: string): Promise<ManifestV2 | null> {
     if (!roundBaselines.has(targetGroupId)) {
@@ -809,6 +842,7 @@ const groups = makeSyncV2Groups({
     // 走只读明文回退栈（encrypted=false，不被 R-02 误拒）。写方向已在上面按 allowedDirections 拒绝，
     // 因此这里放宽 encrypted 不会放开任何写入口。
     const requestEncrypted = encryptionDecision.state === 'encrypted'
+    roundGroupEncrypted.set(task.groupId, requestEncrypted)
     // BUG-04：把**执行前**这份已提交远端清单的墓碑事实绑给执行器（DD-05）。
     // 观测不是 ok（missing / corrupt）就不给事实 —— 执行器按「无法证明删除」保守拒绝。
     activeRemoteTombstones = handle.tombstones
@@ -846,6 +880,7 @@ const groups = makeSyncV2Groups({
       roundEpoch += 1
       roundHandles.clear()
       roundBaselines.clear()
+      roundGroupEncrypted.clear()
       scanSnapshots.clear()
       captureScans = true
       const pendingByGroup = new Map<string, RoundGroupState>()
@@ -941,6 +976,34 @@ const groups = makeSyncV2Groups({
        * 用**同一批 committed + 同一份 baseline** 重算清单再试。`baseline` 在重试期间不许变
        * （它是本机真相，不因远端推进而改）。三次仍冲突就原样抛，绝不降级成无条件写。
        */
+      /**
+       * T11 / S-32：本次 CAS 尝试将提交的新清单中，提交前在当前离线 pin/远端上可读的对象。
+       *
+       * - 目标源是**实际要写出的 `next.objects` 全量**（跨本轮分区沿用对象也包含），
+       *   不再按本轮任务分区截断；期望摘要取 `next` 里将要写出的最终摘要；
+       * - 非 batch 通道：本轮新写/改写对象已直写远端，按最终状态校验；沿用的存量对象同样校验；
+       * - batch 通道（Git）：新写/改写对象只暂存在工作副本，不在固定 pin 树里（pin 读必为
+       *   notfound），这些路径不进门、由 write-guard 的 push 后 committed-tree 复核覆盖；
+       *   batch 只校验与**轮初 pin 观测**摘要一致、可在当前 pin 上读取的沿用对象。
+       *
+       * 重试（新一轮 CAS 尝试）时 `next` 由新鲜观测重建，本函数会被再次调用重新取证。
+       */
+      const collectIntegrityTargets = (
+        entry: RoundGroupState,
+        next: ManifestV2,
+      ): Array<{ path: ObjectPath; expected: ContentHash }> => {
+        const targets: Array<{ path: ObjectPath; expected: ContentHash }> = []
+        const pinned = entry.observed?.status === 'ok' ? entry.observed.manifest : null
+        const batchChannel = stack.batch !== undefined
+        for (const [path, objectEntry] of Object.entries(next.objects)) {
+          if (batchChannel) {
+            const pinnedEntry = pinned?.objects[path]
+            if (pinnedEntry === undefined || pinnedEntry.hash !== objectEntry.hash) continue
+          }
+          targets.push({ path, expected: objectEntry.hash })
+        }
+        return targets
+      }
       const commitRemoteManifest = async (
         entry: RoundGroupState,
       ): Promise<number> => {
@@ -959,6 +1022,18 @@ const groups = makeSyncV2Groups({
             at: nowIso(),
             sections: entry.sectionDigests,
           })
+          // T11 / S-32：完整性门在**每次 CAS 尝试**的 next 构建之后、writeGuarded 之前。
+          // 明文通道不触发；加密通道对上述可读对象逐个 provider.checkIntegrity，由
+          // evaluateIntegrityGate 判定（unsupported 不是通过）。重试后的新鲜观测会重建 next
+          // 并重新取证；拒绝抛不可重试的 integrity 错误，零 manifest 写入、零 baseline 推进。
+          if (entry.encrypted) {
+            const integrityTargets = collectIntegrityTargets(entry, next)
+            const checks: ObjectIntegrityCheck[] = integrityTargets.length === 0
+              ? []
+              : await stack.checkObjectIntegrity(integrityTargets)
+            const verdict = evaluateIntegrityGate(checks)
+            if (verdict.decision === 'refuse') throw new SyncV2IntegrityGateError(verdict)
+          }
           try {
             const writeRes = await writeGuarded(provider, manifestKey, writeManifestV2(next), expected)
             if (writeRes.degraded && writeRes.notice !== undefined) {
@@ -1151,6 +1226,7 @@ const groups = makeSyncV2Groups({
                 deviceId: (await localReaders.currentDeviceId()) ?? baseline?.deviceId ?? 'local-device',
                 casAttempts: 1,
                 pendingRemoteMutation: false,
+                encrypted: roundGroupEncrypted.get(task.groupId) === true,
               }
               pendingByGroup.set(task.groupId, groupState)
             }

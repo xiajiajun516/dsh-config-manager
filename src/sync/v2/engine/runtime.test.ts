@@ -1557,6 +1557,40 @@ test('M3：真实裸仓+真实 GitProvider batch CAS 冲突重试成功（不调
   }
 })
 
+test('T11：明文通道 push 不触发完整性门（provider.checkIntegrity 零调用）且正常提交', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-plaintext-no-gate-'))
+  const base = fakeProvider()
+  let integrityCalls = 0
+  const provider: FakeProvider = {
+    ...base,
+    async checkIntegrity() {
+      integrityCalls += 1
+      return 'ok'
+    },
+  }
+  try {
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => fakeObserver(async () => ({ status: 'missing' })),
+      local: localSource(),
+    })
+    await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 0, JSON.stringify(report))
+    assert.equal(report.succeeded, 1)
+    assert.equal(integrityCalls, 0, '明文通道不得调用 provider.checkIntegrity（无加密门误触发）')
+    assert.ok(provider.peek('manifest.json') !== undefined, '明文 push 必须正常写出远端 manifest')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('T6：仅 DECRYPT 槽位时 buildRequest 放行 pull、拒绝 push/bidirectional，且零远端写入', async () => {
   const { runtime, harness } = await makeHarness(
     fakeObserver(async () => ({ status: 'ok', manifest: emptyRemoteManifest() })),
