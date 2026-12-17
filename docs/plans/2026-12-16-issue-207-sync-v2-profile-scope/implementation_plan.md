@@ -2,6 +2,7 @@
 
 日期：2026-12-16 ｜ 状态：待维护者确认（仅计划，未改业务代码）
 基线：`origin/main` `6006b6b3` ｜ worktree：`dsh-a2569207-17a6`
+- 文档面：无
 Issue：https://github.com/xiajiajun516/dsh-config-manager/issues/207
 
 ## 1. Goal
