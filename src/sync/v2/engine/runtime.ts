@@ -69,7 +69,7 @@ import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
-import { makeAdapterSectionSource, pathBelongsToSection, sectionIdOfEntry } from './executor.ts'
+import { makeAdapterSectionSource } from './executor.ts'
 import type {
   ConflictStatePort,
   LocalObjectChangeEvent,
@@ -107,7 +107,7 @@ type RoundMutationSet = ReturnType<typeof deriveRemoteMutationSet>
  *
  * `kind: 'integrity'` 让 `classifyError` 归入 integrity（不可重试，不重放同一份输入）；
  * `code` 是 `evaluateIntegrityGate` 的稳定机器码（integrity-mismatch / integrity-missing /
- * integrity-unverified）。message 只带风险号、机器码与相对对象路径，绝不含密码/明文/期望摘要。
+ * integrity-unverified）。message 只带风险号与机器码，绝不含密码/明文/期望摘要/对象路径。
  */
 export class SyncV2IntegrityGateError extends Error {
   readonly kind = 'integrity'
@@ -116,11 +116,7 @@ export class SyncV2IntegrityGateError extends Error {
   readonly retryable = false
 
   constructor(refusal: SafetyRefusal) {
-    const path = refusal.detail['path']
-    super(
-      `integrity gate refused (${refusal.risk} ${refusal.code})`
-        + (typeof path === 'string' ? `: object ${path}` : ''),
-    )
+    super(`integrity gate refused (${refusal.risk} ${refusal.code})`)
     this.name = 'SyncV2IntegrityGateError'
     this.code = refusal.code
     this.risk = refusal.risk
@@ -980,6 +976,34 @@ const groups = makeSyncV2Groups({
        * 用**同一批 committed + 同一份 baseline** 重算清单再试。`baseline` 在重试期间不许变
        * （它是本机真相，不因远端推进而改）。三次仍冲突就原样抛，绝不降级成无条件写。
        */
+      /**
+       * T11 / S-32：本次 CAS 尝试将提交的新清单中，提交前在当前离线 pin/远端上可读的对象。
+       *
+       * - 目标源是**实际要写出的 `next.objects` 全量**（跨本轮分区沿用对象也包含），
+       *   不再按本轮任务分区截断；期望摘要取 `next` 里将要写出的最终摘要；
+       * - 非 batch 通道：本轮新写/改写对象已直写远端，按最终状态校验；沿用的存量对象同样校验；
+       * - batch 通道（Git）：新写/改写对象只暂存在工作副本，不在固定 pin 树里（pin 读必为
+       *   notfound），这些路径不进门、由 write-guard 的 push 后 committed-tree 复核覆盖；
+       *   batch 只校验与**轮初 pin 观测**摘要一致、可在当前 pin 上读取的沿用对象。
+       *
+       * 重试（新一轮 CAS 尝试）时 `next` 由新鲜观测重建，本函数会被再次调用重新取证。
+       */
+      const collectIntegrityTargets = (
+        entry: RoundGroupState,
+        next: ManifestV2,
+      ): Array<{ path: ObjectPath; expected: ContentHash }> => {
+        const targets: Array<{ path: ObjectPath; expected: ContentHash }> = []
+        const pinned = entry.observed?.status === 'ok' ? entry.observed.manifest : null
+        const batchChannel = stack.batch !== undefined
+        for (const [path, objectEntry] of Object.entries(next.objects)) {
+          if (batchChannel) {
+            const pinnedEntry = pinned?.objects[path]
+            if (pinnedEntry === undefined || pinnedEntry.hash !== objectEntry.hash) continue
+          }
+          targets.push({ path, expected: objectEntry.hash })
+        }
+        return targets
+      }
       const commitRemoteManifest = async (
         entry: RoundGroupState,
       ): Promise<number> => {
@@ -998,6 +1022,18 @@ const groups = makeSyncV2Groups({
             at: nowIso(),
             sections: entry.sectionDigests,
           })
+          // T11 / S-32：完整性门在**每次 CAS 尝试**的 next 构建之后、writeGuarded 之前。
+          // 明文通道不触发；加密通道对上述可读对象逐个 provider.checkIntegrity，由
+          // evaluateIntegrityGate 判定（unsupported 不是通过）。重试后的新鲜观测会重建 next
+          // 并重新取证；拒绝抛不可重试的 integrity 错误，零 manifest 写入、零 baseline 推进。
+          if (entry.encrypted) {
+            const integrityTargets = collectIntegrityTargets(entry, next)
+            const checks: ObjectIntegrityCheck[] = integrityTargets.length === 0
+              ? []
+              : await stack.checkObjectIntegrity(integrityTargets)
+            const verdict = evaluateIntegrityGate(checks)
+            if (verdict.decision === 'refuse') throw new SyncV2IntegrityGateError(verdict)
+          }
           try {
             const writeRes = await writeGuarded(provider, manifestKey, writeManifestV2(next), expected)
             if (writeRes.degraded && writeRes.notice !== undefined) {
@@ -1400,59 +1436,6 @@ const groups = makeSyncV2Groups({
         // Git batch = flushBatch 前（manifest 先写进 batch，push 成功才远端可见）。
         const hasBatch = stack.batch !== undefined
         const hasPendingWork = deferredTaskIds.length > 0 || pendingByGroup.size > 0
-        /**
-         * T11 / S-32：本轮提交前完整性门的目标集合（只对加密通道生效）。
-         *
-         * 「相关远端对象」= 新清单会引用、且其**最终远端状态在提交前已可读**的对象：
-         *  - 已观测远端清单中、属于本轮分区且本轮未改写/删除的存量对象（按 observed 摘要）；
-         *  - 非 batch 通道上本轮新写入（RemoteMutationSet.put）的对象（执行器已直写远端）；
-         *  - batch 通道（Git）的新写/改写对象此刻只在工作副本暂存、不在固定 pin 树里，
-         *    不做 pin 读取（必然 notfound）；它们由 write-guard 的 push 后 committed-tree
-         *    复核负责，manifest CAS 前的门只验证「沿用」的远端存量对象。
-         */
-        const collectIntegrityTargets = (
-          entry: RoundGroupState,
-        ): Array<{ path: ObjectPath; expected: ContentHash }> => {
-          const targets = new Map<ObjectPath, ContentHash>()
-          const mutations = entry.mutation?.objectMutations ?? []
-          const mutated = new Set<ObjectPath>(mutations.map((mutation) => mutation.path))
-          const roundSections = [...entry.sections.keys()]
-          const observed = entry.observed?.status === 'ok' ? entry.observed.manifest : null
-          if (observed !== null) {
-            for (const [path, objectEntry] of Object.entries(observed.objects)) {
-              if (mutated.has(path)) continue
-              const explicit = sectionIdOfEntry(objectEntry)
-              const inRound = explicit !== null
-                ? entry.sections.has(explicit)
-                : roundSections.some((sectionId) => pathBelongsToSection(path, sectionId))
-              if (inRound) targets.set(path, objectEntry.hash)
-            }
-          }
-          if (!hasBatch) {
-            for (const mutation of mutations) {
-              if (mutation.kind === 'put') targets.set(mutation.path, mutation.hash)
-            }
-          }
-          return [...targets.entries()].map(([path, expected]) => ({ path, expected }))
-        }
-        // T11 / S-32：加密通道的完整性门 —— 必须在任何远端清单 CAS 之前完成。
-        // 明文通道完全不触发；加密通道对相关远端对象在逻辑明文域 checkIntegrity，由
-        // evaluateIntegrityGate 判定（unsupported 不是通过）。拒绝时抛不可重试的 integrity
-        // 错误：随后 catch 会 abort batch / 按原错误 settle deferred 任务，且零 manifest 写入、
-        // 零 baseline 推进（基线写盘在所有 CAS 之后）。
-        if (willCommitRemote && report.stopped !== 'aborted') {
-          const encryptedGroups = [...pendingByGroup.values()].filter(
-            (entry) => entry.manifestRequired && provider.capabilities.has('write') && entry.encrypted,
-          )
-          if (encryptedGroups.length > 0) {
-            const targets = encryptedGroups.flatMap((entry) => collectIntegrityTargets(entry))
-            const checks: ObjectIntegrityCheck[] = targets.length === 0
-              ? []
-              : await stack.checkObjectIntegrity(targets)
-            const verdict = evaluateIntegrityGate(checks)
-            if (verdict.decision === 'refuse') throw new SyncV2IntegrityGateError(verdict)
-          }
-        }
         // 所有异步收尾（含 reportProgress(committing)）完成后统一做提交前最终取消检查。
         // 之后到 enterCommit()/flushBatch() 之间不再有 await；batch 另有 CAS 后的 flush 前复检。
         const persistedBeforeCommit = await cancelledDeferredIds()

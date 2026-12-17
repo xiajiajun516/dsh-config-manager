@@ -66,13 +66,16 @@ interface FakeProvider extends SyncProvider {
 
 function fakeProvider(
   capabilityList: readonly ProviderCapability[] = ['list', 'read', 'write'],
+  hooks: {
+    readonly afterWrite?: (key: string, provider: FakeProvider) => void | Promise<void>
+  } = {},
 ): FakeProvider {
   const store = new Map<string, Uint8Array>()
   const events: string[] = []
   const reads: string[] = []
   const capabilities: ReadonlySet<ProviderCapability> = new Set(capabilityList)
   let integrityCalls = 0
-  return {
+  const instance: FakeProvider = {
     id: 'provider-a',
     kind: 'git',
     capabilities,
@@ -112,6 +115,7 @@ function fakeProvider(
     async write(key: string, body: Uint8Array): Promise<RemoteObjectRef> {
       events.push(`write:${key}`)
       store.set(key, body)
+      await hooks.afterWrite?.(key, instance)
       return { key }
     },
     async remove(key: string): Promise<void> {
@@ -126,6 +130,7 @@ function fakeProvider(
       return 'ok'
     },
   }
+  return instance
 }
 
 function cipherFor(password = PASSWORD) {
@@ -133,19 +138,30 @@ function cipherFor(password = PASSWORD) {
 }
 
 function manifestWith(
-  files: ReadonlyArray<{ readonly path: string; readonly text: string }>,
+  files: ReadonlyArray<{ readonly path: string; readonly text: string; readonly section?: SectionId }>,
   generation = 1,
-  section: SectionId = SECTION,
+  defaultSection: SectionId = SECTION,
 ): ManifestV2 {
   const objects: Record<ObjectPath, ObjectEntry> = {}
+  const sectionCounts = new Map<SectionId, number>()
   for (const file of files) {
     const bytes = enc(file.text)
+    const section = file.section ?? defaultSection
     objects[file.path] = {
       path: file.path,
       hash: hashBytes(bytes),
       size: bytes.byteLength,
       kind: 'file',
       sectionId: section,
+    }
+    sectionCounts.set(section, (sectionCounts.get(section) ?? 0) + 1)
+  }
+  const sections = {} as ManifestV2['sections']
+  for (const [sectionId, count] of sectionCounts) {
+    sections[sectionId] = {
+      hash: hashBytes(enc(`${sectionId}-section`)),
+      objectCount: count,
+      encrypted: true,
     }
   }
   return {
@@ -159,13 +175,7 @@ function manifestWith(
     parentGeneration: generation > 1 ? generation - 1 : null,
     objects,
     tombstones: {},
-    sections: {
-      [section]: {
-        hash: hashBytes(enc(`${section}-section`)),
-        objectCount: files.length,
-        encrypted: true,
-      },
-    } as ManifestV2['sections'],
+    sections,
     capabilitiesUsed: ['list', 'read', 'write'],
   }
 }
@@ -393,6 +403,8 @@ test('T11 拒绝：mismatch / missing / unsupported 均零 manifest 写入、远
           assert.equal(error.code, testCase.expectedCode)
           assert.equal(error.message.includes(PASSWORD), false, '错误不得泄漏密码')
           assert.equal(error.message.includes('local-new'), false, '错误不得泄漏明文内容')
+          assert.equal(error.message.includes('settings/old.json'), false, '错误不得泄漏对象路径')
+          assert.equal(error.message.includes('remote-old'), false, '错误不得泄漏存量明文')
           return true
         },
         `${testCase.verdict}: 必须被完整性门拒绝`,
@@ -420,6 +432,159 @@ test('T11 拒绝：mismatch / missing / unsupported 均零 manifest 写入、远
       const tasks = await runtime.queue.list()
       assert.equal(tasks.length, 1)
       assert.equal(tasks[0]?.state, 'failed', `${testCase.verdict} 后任务必须落 failed 而非 succeeded`)
+      assert.equal(tasks[0]?.error?.kind, 'integrity')
+      assert.equal(tasks[0]?.error?.retryable, false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+})
+
+test('T11 跨分区：只入队部分 sections 时，新清单沿用的其他分区存量对象仍被校验（篡改/缺失均拒）', async () => {
+  for (const verdict of ['mismatch', 'missing'] as const) {
+    const dir = await mkdtemp(join(tmpdir(), `dsh-v2-integrity-gate-cross-section-${verdict}-`))
+    const provider = fakeProvider()
+    try {
+      const remoteManifest = manifestWith([
+        { path: 'settings/old.json', text: 'remote-old' },
+        { path: 'extras/keep.json', text: 'remote-keep', section: 'extras' },
+      ])
+      const seededManifestBytes = await seedEncryptedRemote(provider, remoteManifest, {
+        'settings/old.json': 'remote-old',
+        'extras/keep.json': 'remote-keep',
+      })
+      if (verdict === 'mismatch') {
+        const tampered = await cipherFor().seal(
+          CHANNEL_PASSWORD_KEY_ID,
+          enc('tampered-keep'),
+          'extras/keep.json',
+        )
+        provider.store.set('extras/keep.json', encodeSealedBlobBytes(tampered))
+      } else {
+        provider.store.delete('extras/keep.json')
+      }
+
+      // 本轮只入队 settings 分区；本地不触碰 extras/keep.json，新清单会从观测清单照抄它。
+      const local = mutableLocal({ 'settings/old.json': 'remote-old', 'settings/new.json': 'local-new' })
+      const runtime = await makeEncryptedRuntime(dir, provider, local.source)
+      await runtime.enqueue({ sections: [SECTION], direction: 'push', trigger: 'manual' })
+
+      const expectedCode = verdict === 'mismatch' ? 'integrity-mismatch' : 'integrity-missing'
+      await assert.rejects(
+        () => runtime.runOnce(),
+        (error: unknown) => {
+          assert.ok(error instanceof SyncV2IntegrityGateError, `必须由完整性门拒绝，实际 ${String(error)}`)
+          assert.equal(error.kind, 'integrity')
+          assert.equal(error.retryable, false)
+          assert.equal(error.code, expectedCode)
+          assert.equal(error.message.includes(PASSWORD), false, '错误不得泄漏密码')
+          assert.equal(error.message.includes('local-new'), false, '错误不得泄漏明文')
+          assert.equal(error.message.includes('extras'), false, '错误不得泄漏对象路径')
+          assert.equal(error.message.includes('keep.json'), false, '错误不得泄漏对象路径')
+          return true
+        },
+        `${verdict}: 跨分区沿用对象被篡改/缺失必须拒绝`,
+      )
+
+      assert.equal(provider.writesOf('manifest.json'), 0, '拒绝时不得写远端 manifest')
+      assert.deepEqual(
+        provider.store.get('manifest.json'),
+        seededManifestBytes,
+        '拒绝后远端 manifest 字节必须与执行前一致',
+      )
+      assert.equal(await runtime.baseline(), null, '拒绝时 baseline 不得推进')
+      assert.deepEqual(
+        provider.events.filter((event) => event.startsWith('write:')),
+        ['write:settings/new.json'],
+        '跨分区拒绝路径除本轮已写新对象外不得有额外写入',
+      )
+      assert.ok(
+        provider.reads.includes('extras/keep.json'),
+        '门必须实际读取非本轮分区的沿用远端对象',
+      )
+      const tasks = await runtime.queue.list()
+      assert.equal(tasks[0]?.state, 'failed')
+      assert.equal(tasks[0]?.error?.kind, 'integrity')
+      assert.equal(tasks[0]?.error?.retryable, false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+})
+
+test('T11 CAS 重试：重试后的新鲜观测对象重新进入完整性门（篡改/缺失均拒，零 manifest 写）', async () => {
+  for (const verdict of ['mismatch', 'missing'] as const) {
+    const dir = await mkdtemp(join(tmpdir(), `dsh-v2-integrity-gate-retry-${verdict}-`))
+    let concurrentSeeded = false
+    let concurrentManifestBytes: Uint8Array | undefined
+    const concurrentManifest = manifestWith([
+      { path: 'settings/old.json', text: 'remote-old' },
+      { path: 'settings/foreign.json', text: 'foreign-v1' },
+    ], 2)
+    const provider = fakeProvider(['list', 'read', 'write'], {
+      afterWrite: async (key, p) => {
+        if (key !== 'settings/new.json' || concurrentSeeded) return
+        concurrentSeeded = true
+        // 另一设备并发推进远端：写入 generation 2 清单（旧对象 + 新 foreign 对象）。
+        const cipher = cipherFor()
+        const manifestBytes = writeManifestV2(concurrentManifest)
+        const manifestBlob = await cipher.seal(CHANNEL_PASSWORD_KEY_ID, manifestBytes, 'manifest.json')
+        concurrentManifestBytes = encodeSealedBlobBytes(manifestBlob)
+        p.store.set('manifest.json', concurrentManifestBytes)
+        if (verdict === 'mismatch') {
+          const tampered = await cipher.seal(
+            CHANNEL_PASSWORD_KEY_ID,
+            enc('tampered-foreign'),
+            'settings/foreign.json',
+          )
+          p.store.set('settings/foreign.json', encodeSealedBlobBytes(tampered))
+        }
+        // missing 变体不写 foreign 对象字节：新鲜观测清单引用了远端不存在的对象。
+      },
+    })
+    try {
+      const initialManifest = manifestWith([{ path: 'settings/old.json', text: 'remote-old' }])
+      await seedEncryptedRemote(provider, initialManifest, { 'settings/old.json': 'remote-old' })
+      const local = mutableLocal({ 'settings/old.json': 'remote-old', 'settings/new.json': 'local-new' })
+      const runtime = await makeEncryptedRuntime(dir, provider, local.source)
+      await runtime.enqueue({ sections: [SECTION], direction: 'push', trigger: 'manual' })
+
+      const expectedCode = verdict === 'mismatch' ? 'integrity-mismatch' : 'integrity-missing'
+      await assert.rejects(
+        () => runtime.runOnce(),
+        (error: unknown) => {
+          assert.ok(error instanceof SyncV2IntegrityGateError, `必须由完整性门拒绝，实际 ${String(error)}`)
+          assert.equal(error.code, expectedCode)
+          assert.equal(error.kind, 'integrity')
+          assert.equal(error.retryable, false)
+          assert.equal(error.message.includes(PASSWORD), false, '错误不得泄漏密码')
+          assert.equal(error.message.includes('foreign'), false, '错误不得泄漏对象路径')
+          assert.equal(error.message.includes('local-new'), false, '错误不得泄漏明文')
+          return true
+        },
+        `${verdict}: CAS 重试后新鲜观测对象必须被重新校验并拒绝`,
+      )
+
+      assert.equal(concurrentSeeded, true, '并发推进钩子必须已触发（确实发生了一次 CAS 冲突重试）')
+      assert.equal(provider.writesOf('manifest.json'), 0, '两次 CAS 尝试都不得写出 manifest')
+      assert.ok(concurrentManifestBytes !== undefined)
+      assert.deepEqual(
+        provider.store.get('manifest.json'),
+        concurrentManifestBytes,
+        '重试拒绝后并发清单字节必须保持不变',
+      )
+      assert.equal(await runtime.baseline(), null, '重试拒绝时 baseline 不得推进')
+      assert.deepEqual(
+        provider.events.filter((event) => event.startsWith('write:')),
+        ['write:settings/new.json'],
+        '除本轮已写新对象外不得有额外写入',
+      )
+      assert.ok(
+        provider.reads.includes('settings/foreign.json'),
+        '重试后的门必须读取新鲜观测里的 foreign 对象',
+      )
+      const tasks = await runtime.queue.list()
+      assert.equal(tasks[0]?.state, 'failed')
       assert.equal(tasks[0]?.error?.kind, 'integrity')
       assert.equal(tasks[0]?.error?.retryable, false)
     } finally {
@@ -501,6 +666,7 @@ function createFsLocalSource(rootDir: string): { readonly source: LocalSectionSo
     async scan(section: SectionId) {
       const files: Array<{ path: string; text: string }> = []
       for (const rel of await listRelFiles(rootDir)) {
+        if (!rel.startsWith(`${section}/`)) continue
         files.push({ path: rel, text: await readFile(absOf(rel), 'utf8') })
       }
       const manifest = manifestWith(files, 1, section)
@@ -530,13 +696,23 @@ function createFsLocalSource(rootDir: string): { readonly source: LocalSectionSo
 
 const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
 
-test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈连续两轮加密 push 均过门并提交成功', async () => {
+function gitOut(args: string[], cwd: string): string {
+  return (execFileSync('git', args, { cwd, env: GIT_ENV, encoding: 'utf8' }) as string).trim()
+}
+
+function gitBuf(args: string[], cwd: string): Buffer {
+  return execFileSync('git', args, { cwd, env: GIT_ENV }) as Buffer
+}
+
+test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被篡改的存量对象经固定 pin 非空校验并被拒绝', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-v2-integrity-gate-real-git-'))
   const bare = join(root, 'remote.git')
   execFileSync('git', ['init', '--bare', '-q', bare], { cwd: root, env: GIT_ENV })
   const localDir = join(root, 'local')
   await mkdir(join(localDir, 'settings'), { recursive: true })
-  await writeFile(join(localDir, 'settings', 'a.json'), 'git-v1')
+  await mkdir(join(localDir, 'extras'), { recursive: true })
+  await writeFile(join(localDir, 'settings', 'a.json'), 'git-a-v1')
+  await writeFile(join(localDir, 'extras', 'keep.json'), 'git-keep-v1')
   const syncDir = join(root, 'sync')
   try {
     const runtime = await makeSyncV2Runtime({
@@ -553,39 +729,84 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈连续两�
       // 不注入 providerFactory / observerFactory：完整生产装配（GitProvider + 观测器 + 加密栈）。
     })
 
-    await runtime.enqueue({ sections: [SECTION], direction: 'push', trigger: 'manual' })
+    await runtime.enqueue({ sections: [SECTION, 'extras'], direction: 'push', trigger: 'manual' })
     const first = await runtime.runOnce()
     assert.equal(first.failed, 0, JSON.stringify({ first, tasks: await runtime.queue.list() }))
-    assert.equal(first.succeeded, 1)
+    assert.equal(first.succeeded, 2)
 
-    // 第二轮：远端已有密文清单与存量对象（上一轮提交），门在 Git batch CAS 前经固定 pin
-    // 校验该存量对象；通过后才允许写入新清单。
-    await writeFile(join(localDir, 'settings', 'a.json'), 'git-v2')
-    await runtime.enqueue({ sections: [SECTION], direction: 'push', trigger: 'manual' })
-    const second = await runtime.runOnce()
-    assert.equal(
-      second.failed,
-      0,
-      `第二轮必须校验存量远端对象并提交成功 :: ${JSON.stringify({ second, tasks: await runtime.queue.list() })}`,
+    // 第二轮前置：在真实裸远端追加一个提交，只把 extras/keep.json 的密文换成另一个合法密文
+    // （不同明文、同路径 AAD），manifest.json 字节/摘要保持不变 ⇒ 存量远端对象被篡改。
+    const tamper = join(root, 'tamper')
+    execFileSync('git', ['clone', '-q', '-b', GIT_V2_DEFAULT_BRANCH, bare, tamper], {
+      cwd: root,
+      env: GIT_ENV,
+    })
+    const tamperedBlob = await cipherFor().seal(
+      CHANNEL_PASSWORD_KEY_ID,
+      enc('git-b-tampered'),
+      'extras/keep.json',
     )
-    assert.equal(second.succeeded, 1)
-
-    const raw = execFileSync(
-      'git',
+    await writeFile(
+      join(tamper, 'objects', 'extras', 'keep.json'),
+      encodeSealedBlobBytes(tamperedBlob),
+    )
+    execFileSync('git', ['add', '--', 'objects/extras/keep.json'], { cwd: tamper, env: GIT_ENV })
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'tamper b'], {
+      cwd: tamper,
+      env: GIT_ENV,
+    })
+    execFileSync('git', ['push', '-q', 'origin', `HEAD:refs/heads/${GIT_V2_DEFAULT_BRANCH}`], {
+      cwd: tamper,
+      env: GIT_ENV,
+    })
+    const headBefore = gitOut(['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], root)
+    const manifestBefore = gitBuf(
       ['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`],
-      { cwd: root, env: GIT_ENV },
-    ) as Buffer
-    const blob = detectSealedBlob(raw)
-    assert.ok(blob !== undefined, '真实 Git 远端清单必须是密文')
-    const parsed = readManifestV2(await cipherFor().open(blob))
-    assert.equal(parsed.kind, 'ok')
-    if (parsed.kind === 'ok') {
-      assert.equal(
-        parsed.manifest.objects['settings/a.json']?.hash,
-        hashBytes(enc('git-v2')),
-        '第二轮提交的远端清单必须引用新内容摘要',
-      )
-    }
+      root,
+    )
+    const baselineBefore = await runtime.baseline()
+    assert.ok(baselineBefore !== null)
+
+    // 第二轮只入队 settings 并只改 a.json：extras/keep.json 未被本轮处理/改写（与 pin 观测的
+    // 摘要一致），但新清单会沿用引用它，因此它进入门目标集；门在 Git batch 的 manifest CAS
+    // 尝试内通过固定 pin 读取并校验它。若门目标仍按本轮分区截断为空，第二轮会直接提交成功。
+    await writeFile(join(localDir, 'settings', 'a.json'), 'git-a-v2')
+    await runtime.enqueue({ sections: [SECTION], direction: 'push', trigger: 'manual' })
+    await assert.rejects(
+      () => runtime.runOnce(),
+      (error: unknown) => {
+        assert.ok(
+          error instanceof SyncV2IntegrityGateError,
+          `被篡改的存量对象必须由完整性门拒绝，实际 ${String(error)}`,
+        )
+        assert.equal(error.kind, 'integrity')
+        assert.equal(error.code, 'integrity-mismatch')
+        assert.equal(error.retryable, false, '完整性失败不可重试')
+        assert.equal(error.message.includes(PASSWORD), false, '错误不得泄漏密码')
+        assert.equal(error.message.includes('extras'), false, '错误不得泄漏对象路径')
+        assert.equal(error.message.includes('keep.json'), false, '错误不得泄漏对象路径')
+        assert.equal(error.message.includes('git-keep'), false, '错误不得泄漏明文')
+        assert.equal(error.message.includes('git-b-tampered'), false, '错误不得泄漏明文')
+        return true
+      },
+      '第二轮必须被完整性门拒绝（非空目标集经真实 GitProvider/pin 校验）',
+    )
+    assert.equal(
+      gitOut(['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], root),
+      headBefore,
+      '完整性门拒绝后远端分支不得新增提交',
+    )
+    assert.deepEqual(
+      gitBuf(['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`], root),
+      manifestBefore,
+      '完整性门拒绝后远端 manifest 字节必须不变',
+    )
+    assert.deepEqual(await runtime.baseline(), baselineBefore, '完整性门拒绝后 baseline 不得推进')
+    const tasks = await runtime.queue.list()
+    const failed = tasks.find((task) => task.state === 'failed')
+    assert.ok(failed !== undefined, '第二轮任务必须落 failed')
+    assert.equal(failed.error?.kind, 'integrity')
+    assert.equal(failed.error?.retryable, false)
   } finally {
     resetWorkdirLockChainsForTest()
     await rm(root, { recursive: true, force: true })
