@@ -22,6 +22,8 @@ import type { ProviderReadPin } from '../repair-contracts.ts';
 import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts';
 import type { SyncConfig } from '../../sync-config.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
+import { observeRemote, observerCapabilitiesOf } from '../providers/observe.ts';
+import type { DetailedListing } from '../providers/listing.ts';
 import {
   resolveHostChannelCipher,
   resolveHostChannelEncryption,
@@ -172,11 +174,6 @@ export interface HostPinnedRemoteCommitTreeSourceOptions {
   readonly pin?: ProviderReadPin;
 }
 
-interface OpenedProvider {
-  readonly provider: SyncProvider;
-  readonly rawProvider: SyncProvider;
-}
-
 /**
  * 宿主生产装配工厂：按 `sync-config.json` + 凭据解析通道/provider 栈（与运行时同层序
  * `chunked → encrypted → inner`），把 `openRemoteCommitTreeView` 暴露在栈上的能力接到源。
@@ -188,74 +185,66 @@ export function createHostPinnedRemoteCommitTreeSource(
   options: HostPinnedRemoteCommitTreeSourceOptions,
 ): PinnedRemoteCommitTreeSource {
   const factory = options.providerFactory ?? createProvider;
-  let opened: Promise<OpenedProvider | { readonly unavailable: string } | null> | undefined;
-
-  const openProvider = async (): Promise<OpenedProvider | { readonly unavailable: string } | null> => {
-    if (opened !== undefined) return await opened;
-    const pending = (async (): Promise<OpenedProvider | { readonly unavailable: string } | null> => {
-      const spec = await resolveHostProviderSpec({
-        syncDir: options.syncDir,
-        credentials: options.credentials,
-        ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }),
-        ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
-      });
-      if (spec === null) return { unavailable: 'channel-unconfigured' };
-      const encryptionDecision = await resolveHostChannelEncryption({
-        syncDir: options.syncDir,
-        credentials: options.credentials,
-        ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
-      });
-      let encryption: ProviderStackEncryption | undefined;
-      if (encryptionDecision.state === 'encrypted') {
-        const cipher = await resolveHostChannelCipher({
-          syncDir: options.syncDir,
-          credentials: options.credentials,
-          ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
-        });
-        if (cipher === null) return { unavailable: 'credential-missing' };
-        encryption = { cipher: cipher.cipher, keyId: cipher.keyId };
-      } else if (encryptionDecision.state === 'refused') {
-        return { unavailable: encryptionDecision.code };
-      }
-      const rawProvider = factory(spec);
-      const stack = composeProviderStack(rawProvider, {
-        ...(encryption === undefined ? {} : { encryption }),
-        chunking: true,
-      });
-      const provider = stack.provider;
-      try {
-        await provider.connect();
-      } catch (error) {
-        return { unavailable: reasonOf(error) };
-      }
-      return { provider, rawProvider };
-    })();
-    opened = pending;
-    try {
-      const result = await pending;
-      // 配置/凭据不可用不固化（配置可能在运行期补齐）；只有成功打开的 provider 才缓存。
-      if (result === null || 'unavailable' in result) {
-        if (opened === pending) opened = undefined;
-        return result;
-      }
-      return result;
-    } catch (error) {
-      if (opened === pending) opened = undefined;
-      return { unavailable: reasonOf(error) };
-    }
-  };
-
+  const readConfigOption = options.readConfig === undefined ? {} : { readConfig: options.readConfig };
   return {
     sourceId: options.sourceId ?? PINNED_REMOTE_COMMIT_TREE_SOURCE_ID,
     readTree: async () => {
-      const current = await openProvider();
-      if (current === null) return { kind: 'unavailable', reason: 'channel-unconfigured' };
-      if ('unavailable' in current) return { kind: 'unavailable', reason: current.unavailable };
-      return await listAndHashPinnedTree({
-        provider: current.provider,
-        rawProvider: current.rawProvider,
-        ...(options.pin === undefined ? {} : { fixedPin: options.pin }),
-      });
+      try {
+        const spec = await resolveHostProviderSpec({
+          syncDir: options.syncDir,
+          credentials: options.credentials,
+          ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }),
+          ...readConfigOption,
+        });
+        if (spec === null) return { kind: 'unavailable', reason: 'channel-unconfigured' };
+        const rawProvider = factory(spec);
+        await rawProvider.connect();
+
+        // M2：先经原始/物理读面看远端清单事实（密文清单形状 / sections.encrypted），
+        // 与本地凭据槽位联合判定后再决定栈的加密层 —— 绝不把远端密文按明文栈读成 ok。
+        let remoteObservation: Awaited<ReturnType<typeof observeRemote>>;
+        try {
+          remoteObservation = await observeRemote({
+            source: rawProvider as SyncProvider & DetailedListing,
+            capabilities: observerCapabilitiesOf(rawProvider),
+          });
+        } catch (error) {
+          return { kind: 'unavailable', reason: reasonOf(error) };
+        }
+        const encryptionDecision = await resolveHostChannelEncryption({
+          syncDir: options.syncDir,
+          credentials: options.credentials,
+          ...readConfigOption,
+          remote: remoteObservation,
+        });
+        let encryption: ProviderStackEncryption | undefined;
+        if (encryptionDecision.state === 'encrypted' || encryptionDecision.state === 'refused') {
+          const cipher = await resolveHostChannelCipher({
+            syncDir: options.syncDir,
+            credentials: options.credentials,
+            ...readConfigOption,
+          });
+          if (cipher === null) return { kind: 'unavailable', reason: 'credential-missing' };
+          // refused + 可用 cipher 只可能是 decrypt-only（ENCRYPT 槽位空、DECRYPT 有值）：
+          // 只读证据源只需要解密能力，允许按加密栈读取；写方向仍由运行时判定拒绝。
+          encryption = { cipher: cipher.cipher, keyId: cipher.keyId };
+        }
+        const stack = composeProviderStack(rawProvider, {
+          ...(encryption === undefined ? {} : { encryption }),
+          chunking: true,
+        });
+        const pinState = rawProvider as SyncProvider & PinSourceProvider;
+        const fixedPin = options.pin
+          ?? (typeof pinState.openRemotePin === 'function' ? pinState.defaultReadPin : undefined);
+        return await listAndHashPinnedTree({
+          provider: stack.provider,
+          rawProvider,
+          ...(fixedPin === undefined ? {} : { fixedPin }),
+        });
+      } catch (error) {
+        // 配置/凭据/远端任一不可用都不缓存（下次 readTree 重新解析，补齐后可恢复）。
+        return { kind: 'unavailable', reason: reasonOf(error) };
+      }
     },
   };
 }

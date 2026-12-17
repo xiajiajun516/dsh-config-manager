@@ -9,7 +9,8 @@
  * **不许**变成 `{status:'missing'}` —— 那等于告诉编排层「远端是空的」，正是 R-01 的入口。
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { execFile, execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -35,6 +36,8 @@ import { DEGRADED_WRITE_NOTICE } from '../providers/write-guard.ts'
 import { createBaselineStore } from './baseline-store.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
+import { GitProvider, GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts'
+import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts'
 import type { LocalSectionSource } from './executor.ts'
 import { sectionIdOfEntry } from './executor.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
@@ -277,6 +280,7 @@ test('b) runOnce 消费任务：变 succeeded、队列不再有排队项、provi
       failed: 0,
       retried: 0,
       stopped: 'idle',
+      changed: true,
       notices: [DEGRADED_WRITE_NOTICE],
     })
 
@@ -419,7 +423,7 @@ test('e) 多分区 pull 且远端 missing：全部 PASS 不触发 remote-vanishe
   try {
     await runtime.enqueue({ sections: ['settings', 'ui'], direction: 'pull' })
     const report = await runtime.runOnce()
-    assert.deepEqual(report, { claimed: 2, succeeded: 2, failed: 0, retried: 0, stopped: 'idle', remoteMissing: true })
+    assert.deepEqual(report, { claimed: 2, succeeded: 2, failed: 0, retried: 0, stopped: 'idle', remoteMissing: true, changed: false })
     assert.equal(harness.provider.writes(), 0, 'pull 绝不写远端')
     assert.equal(await runtime.baseline(), null, '远端 missing 时 pull 不得写本机基线')
   } finally {
@@ -644,6 +648,7 @@ test('f) 多分区首次 push 且远端 missing：全部 PASS 不互绊安全门
       failed: 0,
       retried: 0,
       stopped: 'idle',
+      changed: true,
       notices: [DEGRADED_WRITE_NOTICE],
     })
     const baseline = await runtime.baseline()
@@ -1415,5 +1420,208 @@ test('T5：每轮每 group 只 mint 一次 ObservationHandle，同轮多任务�
     assert.ok(tasks.every((task) => task.state === 'succeeded'))
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+})
+
+/* ------------------------------------------------------------------ */
+/* M3：Git batch CAS 重试不得 openRemotePin 清掉未 flush 的暂存对象      */
+/* ------------------------------------------------------------------ */
+
+function m3Git(args: string[], cwd: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'git',
+      args,
+      { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+      (err, stdout, stderr) => {
+        if (err !== null) {
+          reject(new Error(`git ${args.join(' ')} failed: ${String(stderr)}`))
+          return
+        }
+        resolve(String(stdout))
+      },
+    )
+  })
+}
+
+function m3GitOut(args: string[], cwd: string): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  }).trim()
+}
+
+function m3GitBuf(args: string[], cwd: string): Buffer {
+  return execFileSync('git', args, {
+    cwd,
+    maxBuffer: 32 * 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  }) as Buffer
+}
+
+class ConflictOnceManifestGitProvider extends GitProvider {
+  injectConflict = true
+  conflicts = 0
+  pinAcquires = 0
+
+  override async openRemotePin(): Promise<Awaited<ReturnType<GitProvider['openRemotePin']>>> {
+    this.pinAcquires += 1
+    return await super.openRemotePin()
+  }
+
+  override async write(
+    key: string,
+    body: Uint8Array,
+    opts?: { ifMatch?: string; ifNoneMatch?: string },
+  ): Promise<RemoteObjectRef> {
+    if (key === 'manifest.json' && this.injectConflict) {
+      this.injectConflict = false
+      this.conflicts += 1
+      throw new SyncTransportError('injected manifest CAS conflict', {
+        kind: 'conflict',
+        retryable: false,
+        code: 'injected-manifest-conflict',
+      })
+    }
+    return await super.write(key, body, opts)
+  }
+}
+
+test('M3：真实裸仓+真实 GitProvider batch CAS 冲突重试成功（不调用 openRemotePin 清暂存对象，远端树含全部对象与清单）', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-git-batch-cas-'))
+  try {
+    const bare = join(root, 'remote.git')
+    await m3Git(['init', '--bare', '-q', bare], root)
+    const syncDir = join(root, 'sync')
+    const workdir = join(syncDir, 'v2', 'work')
+    const provider = new ConflictOnceManifestGitProvider({
+      workdir,
+      repoUrl: bare,
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      id: 'git:m3-batch-cas',
+    })
+    const runtime = await makeSyncV2Runtime({
+      syncDir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ schemaVersion: 2, transport: 'git', git: { repoUrl: bare } }),
+      gitWorkdir: workdir,
+      providerFactory: () => provider,
+      local: localSource(),
+    })
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'push' })
+    const report = await runtime.runOnce()
+    assert.equal(report.failed, 0, `CAS 冲突重试必须成功 :: ${JSON.stringify(report)}`)
+    assert.equal(report.succeeded, 1)
+    assert.equal(report.manifestCasAttempts, 2, '一次冲突后重观测重算再试')
+    assert.equal(provider.conflicts, 1, '注入的清单 CAS 冲突确实发生一次')
+    assert.equal(provider.pinAcquires, 1, '重试路径不得再次 openRemotePin（其 reconcile 会 reset/clean 清掉 batch 暂存对象）')
+
+    // 最终远端树：对象与清单都在，对象字节 hash 与清单一致，无缺失引用。
+    const tree = m3GitOut(
+      ['--git-dir', bare, 'ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH],
+      root,
+    ).split('\n').filter(Boolean).sort()
+    assert.ok(tree.includes('objects/settings/a.json'), `远端树缺对象 :: ${tree.join(',')}`)
+    assert.ok(tree.includes('objects/manifest.json'), `远端树缺清单 :: ${tree.join(',')}`)
+    const manifestBytes = m3GitBuf(
+      ['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`],
+      root,
+    )
+    const parsed = readManifestV2(manifestBytes)
+    assert.equal(parsed.kind, 'ok')
+    if (parsed.kind === 'ok') {
+      const entry = parsed.manifest.objects['settings/a.json']
+      assert.ok(entry !== undefined, '远端清单必须引用已暂存对象')
+      const objectBytes = m3GitBuf(
+        ['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/settings/a.json`],
+        root,
+      )
+      assert.equal(hashBytes(objectBytes), entry.hash, '远端对象字节 hash 必须与清单一致')
+      assert.equal(hashBytes(objectBytes), BODY_HASH, '推送对象字节必须是本机对象原字节')
+      for (const path of Object.keys(parsed.manifest.objects)) {
+        assert.ok(
+          tree.includes(`objects/${path}`),
+          `清单引用的对象缺失：${path}`,
+        )
+      }
+    }
+  } finally {
+    resetWorkdirLockChainsForTest()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('M1/M3 补充：真实裸仓+真实 GitProvider 双向无变化轮零 Git 提交、远端字节不变、报告 changed:false', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-v2-runtime-git-noop-'))
+  try {
+    const bare = join(root, 'remote.git')
+    await m3Git(['init', '--bare', '-q', bare], root)
+    const manifest = snapshotOf({ 'settings/a.json': '{"a":1}' })
+    const manifestBytes = writeManifestV2(manifest)
+    const seed = join(root, 'seed')
+    await m3Git(['init', '-q', '-b', GIT_V2_DEFAULT_BRANCH, seed], root)
+    await m3Git(['config', 'user.email', 't@t'], seed)
+    await m3Git(['config', 'user.name', 't'], seed)
+    await mkdir(join(seed, 'objects', 'settings'), { recursive: true })
+    await writeFile(join(seed, 'objects', 'settings', 'a.json'), BODY)
+    await writeFile(join(seed, 'objects', 'manifest.json'), manifestBytes)
+    await m3Git(['add', '-A'], seed)
+    await m3Git(['commit', '-q', '-m', 'seed noop fixture'], seed)
+    await m3Git(['push', '-q', bare, `HEAD:refs/heads/${GIT_V2_DEFAULT_BRANCH}`], seed)
+
+    const syncDir = join(root, 'sync')
+    const workdir = join(syncDir, 'v2', 'work')
+    await createBaselineStore({ syncDir }).write('default', manifest)
+    const provider = new GitProvider({
+      workdir,
+      repoUrl: bare,
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      id: 'git:m1-noop',
+    })
+    const runtime = await makeSyncV2Runtime({
+      syncDir,
+      adapters: [],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ schemaVersion: 2, transport: 'git', git: { repoUrl: bare } }),
+      gitWorkdir: workdir,
+      providerFactory: () => provider,
+      local: mutableLocalSource({ 'settings/a.json': '{"a":1}' }).source,
+    })
+    const commitsBefore = m3GitOut(['--git-dir', bare, 'rev-list', '--count', GIT_V2_DEFAULT_BRANCH], root)
+    const manifestBefore = m3GitBuf(
+      ['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`],
+      root,
+    )
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'bidirectional', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(
+      report.failed,
+      0,
+      JSON.stringify({ report, tasks: await runtime.queue.list() }),
+    )
+    assert.equal(report.succeeded, 1)
+    assert.equal(report.changed, false, '无变化轮必须明确报告 changed:false')
+    assert.equal(
+      m3GitOut(['--git-dir', bare, 'rev-list', '--count', GIT_V2_DEFAULT_BRANCH], root),
+      commitsBefore,
+      '无变化轮不得产生新 Git 提交',
+    )
+    assert.deepEqual(
+      m3GitBuf(['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`], root),
+      manifestBefore,
+      '远端 manifest 字节不变',
+    )
+  } finally {
+    resetWorkdirLockChainsForTest()
+    await rm(root, { recursive: true, force: true })
   }
 })

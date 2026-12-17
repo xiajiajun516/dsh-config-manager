@@ -29,7 +29,7 @@ import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync
 import type { SyncDirection, TriggerSource } from '../coordinator/types.ts'
 import { SyncTransportError } from '../../transport.ts'
 import { classifyError, toTaskError } from '../coordinator/errors.ts'
-import { writeManifestV2 } from '../model/manifest.ts'
+import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { createGistObserver } from '../providers/observe-gist.ts'
@@ -682,10 +682,53 @@ const groups = makeSyncV2Groups({
     return handle
   }
 
-  /** CAS 冲突重试：只重新观测拿新期望（新 pin + 新 manifest），不换 committed/baseline。 */
+  /**
+   * CAS 冲突重试：只重新观测拿新期望（新 pin + 新 manifest），不换 committed/baseline。
+   *
+   * M3：Git batch 进行中绝不能调用 `openRemotePin()` —— 它的 reconcile 会对 managed v2
+   * workdir 做 `reset --hard` + `clean -fd objects`，清掉同轮 batch 已暂存对象，flush 后
+   * 清单会引用不存在的对象。这里优先用 provider 的 `openWritePreVerify()` 固定 pin 只读
+   * 视图（显式 fetch 到远端跟踪引用但不改工作树/不移动 defaultPin）读当前清单，按与
+   * observe() 同源的 `hashBytes(writeManifestV2(manifest))` 计算 manifestHash；
+   * 仅无该钩子（非 Git/旧替身）时才退回旧路径。
+   */
   async function observeFreshForRetry(): Promise<OrchestratorObservation> {
-    if (pinCapable.openRemotePin !== undefined && options.observerFactory === undefined) {
-      pinHolder.pin = await pinCapable.openRemotePin()
+    if (options.observerFactory === undefined) {
+      const preWriteVerifier = provider as SyncProvider & {
+        openWritePreVerify?: () => Promise<
+          | { readonly kind: 'pinned'; read(ref: { readonly key: string }): Promise<Uint8Array> }
+          | { readonly kind: 'deferred'; readonly detail?: string }
+        >
+      }
+      if (typeof preWriteVerifier.openWritePreVerify === 'function') {
+        const view = await preWriteVerifier.openWritePreVerify()
+        if (view.kind === 'pinned') {
+          const prefix = (options.objectsPrefix ?? '').replace(/^\/+/, '').replace(/\/+$/, '')
+          const key = prefix === '' ? SYNC_V2_MANIFEST_KEY : `${prefix}/${SYNC_V2_MANIFEST_KEY}`
+          let bytes: Uint8Array
+          try {
+            bytes = await view.read({ key })
+          } catch (error) {
+            if (error instanceof SyncTransportError && error.kind === 'notfound') {
+              return { status: 'missing' }
+            }
+            throw error
+          }
+          const parsed = readManifestV2(bytes)
+          if (parsed.kind === 'ok') {
+            return {
+              status: 'ok',
+              manifest: parsed.manifest,
+              manifestHash: hashBytes(writeManifestV2(parsed.manifest)),
+            }
+          }
+          if (parsed.kind === 'missing') return { status: 'missing' }
+          return { status: 'corrupt', reason: 'unparsable' }
+        }
+      }
+      if (pinCapable.openRemotePin !== undefined) {
+        pinHolder.pin = await pinCapable.openRemotePin()
+      }
     }
     return await observe()
   }
@@ -1320,6 +1363,11 @@ const groups = makeSyncV2Groups({
         }
         const withAttempts = casAttempts > 1 ? { manifestCasAttempts: casAttempts } : {}
         const extras = reportExtras()
+        // M1：明确暴露本轮是否有真实收敛变化（不能只看任务 PASS）。远端清单提交/本地
+        // 收敛或基线推进任一发生才算有变化；无变化轮任务仍成功，但 changed=false。
+        const roundChanged = [...pendingByGroup.values()].some(
+          (entry) => entry.manifestRequired || entry.localManifestChanged,
+        )
         // 清单处理完成（含无变化轮）才把本轮 PASS 的任务落 done（BUG-08 的提交闭环）。
         // T5：逐个幂等 settle + 隔离异常，一个落定失败不阻断其它任务。
         const settleErrors: Array<{ readonly taskId: string; readonly error: unknown }> = []
@@ -1335,9 +1383,9 @@ const groups = makeSyncV2Groups({
           throw settleErrors[0]!.error
         }
         if (sawPullRemoteMissing && !sawAnyNonPullOrRemoteOk && report.failed === 0 && report.retried === 0) {
-          return { ...report, remoteMissing: true, ...withAttempts, ...extras }
+          return { ...report, remoteMissing: true, changed: roundChanged, ...withAttempts, ...extras }
         }
-        return { ...report, ...withAttempts, ...extras }
+        return { ...report, changed: roundChanged, ...withAttempts, ...extras }
       } catch (error) {
         if (runOptions.signal?.aborted !== true && !roundAbortedBeforeCommit) {
           for (const sid of [...deferredLandedSections, ...deferredUnlandedSections]) {

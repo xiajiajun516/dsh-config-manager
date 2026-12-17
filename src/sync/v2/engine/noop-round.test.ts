@@ -268,6 +268,7 @@ test('AUDIT-noop：双向无变化轮零远端写/零 flush/零 manifest 与 bas
       `无变化轮任务应 succeeded :: ${JSON.stringify(report)} tasks=${JSON.stringify(await runtime.queue.list())}`,
     )
     assert.equal(report.failed, 0)
+    assert.equal(report.changed, false, '无变化轮必须明确报告 changed:false（自动轮据此映射 v1 空轮 upToDate）')
     const tasks = await runtime.queue.list()
     assert.equal(tasks.length, 1)
     assert.equal(tasks[0]?.state, 'succeeded')

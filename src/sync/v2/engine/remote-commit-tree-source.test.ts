@@ -771,3 +771,93 @@ test('B-12(b) 宿主工厂真实栈：未配置→unavailable 不固化；明文
     await rm(encEnv.root, { recursive: true, force: true })
   }
 })
+
+test('M2：宿主工厂对加密远端联合远端密文事实与本地凭据：无凭据 unavailable（不按明文栈读密文）、decrypt-only/补齐凭据后正常解密出明文 hash', async () => {
+  const { root, bare } = await makeRealEnv('dsh-v2-b12b-m2-')
+  try {
+    const hostRoot = await mkdtemp(join(tmpdir(), 'dsh-v2-b12b-m2host-'))
+    try {
+      const hostWorkdir = join(hostRoot, 'sync', 'v2', 'work')
+      const password = 'm2-host-enc-pass'
+      const writerWorkdir = join(root, 'writer', 'sync', 'v2', 'work')
+      const writer = realProvider(writerWorkdir, bare, { id: `git:${hostWorkdir}` })
+      await writer.connect()
+      const cipher = createPasswordSnapshotCipher(password, 'git:web', CHANNEL_PASSWORD_KEY_ID)
+      const writerStack = composeProviderStack(writer, {
+        encryption: { cipher, keyId: CHANNEL_PASSWORD_KEY_ID },
+        chunking: { chunkSizeBytes: 64 },
+      })
+      const manifest = enc('{"v":1}')
+      const big = markerPayload(300, 'm2-host-marker')
+      const small = enc('{"small":true}')
+      await writerStack.provider.write('manifest.json', manifest)
+      await writerStack.provider.write('skills/big.md', big)
+      await writerStack.provider.write('skills/small.md', small)
+      assert.equal(
+        physicalTree(bare, GIT_V2_DEFAULT_BRANCH).some((p) => p.startsWith('objects/chunks/')),
+        true,
+      )
+
+      const config: SyncConfig = {
+        schemaVersion: 2,
+        transport: 'git',
+        git: { repoUrl: bare },
+      }
+      const encryptRef = syncPasswordRef('ENCRYPT', 'git')
+      const decryptRef = syncPasswordRef('DECRYPT', 'git')
+
+      let storedPassword: string | undefined
+      let decryptOnly = false
+      const credentials = {
+        resolve: async (ref: string) => {
+          if (storedPassword === undefined) return undefined
+          if (ref === decryptRef) return { value: storedPassword }
+          if (ref === encryptRef && !decryptOnly) return { value: storedPassword }
+          return undefined
+        },
+      }
+      const source = createHostPinnedRemoteCommitTreeSource({
+        syncDir: join(hostRoot, 'sync'),
+        credentials,
+        gitWorkdir: hostWorkdir,
+        readConfig: async () => config,
+      })
+
+      // 1) 远端为密文且本地无凭据：绝不能按明文栈返回 ok（把密文字节 hashBytes 当逻辑对象）。
+      const blocked = await source.readTree()
+      assert.equal(blocked.kind, 'unavailable', '远端密文 + 无凭据必须 unavailable，不得返回 ok')
+      if (blocked.kind === 'unavailable') {
+        assert.match(blocked.reason, /credential-missing|remote-ciphertext-without-password/)
+      }
+
+      // 2) 凭据补齐后同一源恢复（失败不缓存）：正常解密并按逻辑明文 hashBytes。
+      storedPassword = password
+      const recovered = await source.readTree()
+      assert.equal(recovered.kind, 'ok')
+      if (recovered.kind === 'ok') {
+        assert.deepEqual(recovered.entries, [
+          pathHash('manifest.json', manifest),
+          pathHash('skills/big.md', big),
+          pathHash('skills/small.md', small),
+        ])
+      }
+
+      // 3) decrypt-only（仅 DECRYPT 槽位有密码）：只读证据源只需解密能力，必须正常返回逻辑明文 hash。
+      decryptOnly = true
+      const decryptOnlyTree = await source.readTree()
+      assert.equal(decryptOnlyTree.kind, 'ok', 'decrypt-only 凭据应能解密远端密文并返回逻辑对象')
+      if (decryptOnlyTree.kind === 'ok') {
+        assert.deepEqual(decryptOnlyTree.entries, [
+          pathHash('manifest.json', manifest),
+          pathHash('skills/big.md', big),
+          pathHash('skills/small.md', small),
+        ])
+      }
+    } finally {
+      await rm(hostRoot, { recursive: true, force: true })
+    }
+  } finally {
+    resetWorkdirLockChainsForTest()
+    await rm(root, { recursive: true, force: true })
+  }
+})

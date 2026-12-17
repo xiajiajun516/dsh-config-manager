@@ -105,10 +105,17 @@ export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): Autosy
         if (report.remoteMissing === true) {
           return { status: 'skipped', skipReason: 'remote-missing', idle: true } as AutosyncV2RoundOutcome;
         }
+        // M1：无变化轮与 v1 空轮等价（success + upToDate）。runtime 的 changed=false
+        // 才表示本轮没有真实收敛变化；不能只看任务 PASS（无变化轮任务也是 succeeded）。
+        if (report.changed === false) {
+          return { status: 'success', skipReason: 'upToDate', idle: true } as AutosyncV2RoundOutcome;
+        }
         if (report.succeeded > 0) {
           return { status: 'success' } as AutosyncV2RoundOutcome;
         }
-        return { status: 'skipped', skipReason: 'upToDate', idle: true } as AutosyncV2RoundOutcome;
+        // 没有可执行任务（空队列/全部暂不可调度）同样是「本轮无变化」，按 v1 空轮口径
+        // 记为 success/upToDate，避免被当普通 skipped 清零失败计数与退避状态。
+        return { status: 'success', skipReason: 'upToDate', idle: true } as AutosyncV2RoundOutcome;
       });
     } catch (error) {
       // 环境锁被别的进程持有（常见：同时开着第二个 DSH 实例）不是「同步失败」，更不该被当成崩溃：

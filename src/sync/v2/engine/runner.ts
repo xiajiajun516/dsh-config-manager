@@ -188,6 +188,12 @@ export interface RunPendingReport {
   /** 交回队列等退避的条数（可重试）。 */
   readonly retried: number;
   readonly stopped: 'idle' | 'limit' | 'aborted';
+  /**
+   * 本轮是否产生真实收敛变化（远端对象/清单提交、或本地收敛/基线推进）。
+   * 无变化轮为 false（T5 §2.7：`manifestRequired=false` 且本地基线也未推进）；任务 PASS
+   * 不等于有变化 —— 自动轮据此把空轮映射成 v1 等价的 success/upToDate。
+   */
+  readonly changed?: boolean;
   /** 仅当本轮为 pull 且远端尚未初始化 v2 清单（`remote.status === 'missing'`）时置 true，供前端平滑回退到 v1 合并向导。 */
   readonly remoteMissing?: boolean;
   /**

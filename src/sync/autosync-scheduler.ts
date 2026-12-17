@@ -828,13 +828,22 @@ export class AutoSyncScheduler {
       readonly consecutiveOverride?: number;
     },
   ): Promise<AutosyncRunResult> {
-    const countsFailure = outcome.status === 'failed' || outcome.status === 'partial';
+    // M1：v1 空轮/无变化轮口径 = success + skipReason:'upToDate'，只刷新
+    // lastRunAt/lastCheckStatus，保留上次真实同步结论（lastRunStatus / error /
+    // consecutiveFailures / lastRunNextRetryAt）。旧 runner 若仍报 skipped/upToDate，
+    // 在这里归一，绝不能按普通 skipped 清零失败计数与退避。
+    const upToDate = outcome.skipReason === 'upToDate'
+      && (outcome.status === 'success' || outcome.status === 'skipped');
+    const status: AutosyncRunResult['status'] = upToDate ? 'success' : outcome.status;
+    const countsFailure = status === 'failed' || status === 'partial';
     const consecutiveFailures =
-      outcome.consecutiveOverride ?? (countsFailure ? cfg.consecutiveFailures + 1 : 0);
+      upToDate
+        ? cfg.consecutiveFailures
+        : outcome.consecutiveOverride ?? (countsFailure ? cfg.consecutiveFailures + 1 : 0);
     const direction: AutosyncRunResult['direction'] =
-      outcome.status === 'success' || outcome.status === 'partial' ? 'both' : 'none';
+      upToDate ? 'none' : status === 'success' || status === 'partial' ? 'both' : 'none';
     const result: AutosyncRunResult = {
-      status: outcome.status,
+      status,
       direction,
       ...(outcome.skipReason === undefined ? {} : { skipReason: outcome.skipReason }),
       ...(outcome.error === undefined ? {} : { error: outcome.error }),
@@ -845,7 +854,7 @@ export class AutoSyncScheduler {
     // 「conflict / N 个分区待裁决」会一直挂在状态里（v2 不再写 pendingMerge 去收口它们）。
     await this.appendHistory(channel, {
       direction: 'both',
-      status: outcome.status,
+      status,
       ...(outcome.skipReason === undefined ? {} : { skipReason: outcome.skipReason }),
       ...(outcome.error === undefined ? {} : { error: outcome.error }),
       createdAt: nowIso,
