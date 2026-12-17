@@ -540,7 +540,9 @@ test('#W160 M1：安全门外的旧 message 兜底也不得把 open(/tmp/x) 透�
     )
     assert.equal(diff.status, 503)
     assert.equal(diff.body['detail'], undefined, '绕过 token 首字符判据的路径样式必须被严格门丢弃')
-    assert.equal(diff.raw.includes('/tmp'), false)
+    // 只断言注入的秘密路径片段不透出；Linux 上状态探针的 stateDir 本身就在 /tmp 下。
+    assert.equal(diff.raw.includes('secret-abs-path'), false)
+    assert.equal(diff.raw.includes('open('), false)
     assert.equal(diff.raw.includes('sk-secret'), false)
 
     const dashboard = await call(
@@ -549,7 +551,8 @@ test('#W160 M1：安全门外的旧 message 兜底也不得把 open(/tmp/x) 透�
     )
     assert.equal(dashboard.status, 503)
     assert.equal(dashboard.body['detail'], undefined)
-    assert.equal(dashboard.raw.includes('/tmp'), false)
+    assert.equal(dashboard.raw.includes('secret-abs-path'), false)
+    assert.equal(dashboard.raw.includes('open('), false)
     assert.equal(dashboard.raw.includes('sk-secret'), false)
   } finally {
     await rm(root, { recursive: true, force: true })
