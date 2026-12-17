@@ -99,16 +99,19 @@ async function callConsult(route: WebRoute, body: unknown): Promise<FakeResponse
 test('ACC-3：同一真实备份包，/consult 的结论与 /plan 一致（不再有假线索）', async () => {
   await withTmp(async (dir) => {
     const zipPath = await buildBundle(dir)
+    // 注入固定内存预算：本用例验证咨询/计划同口径，不应随 CI runner 的 os.freemem() 波动
+    // （macOS runner 可用内存常低至 240–426 MiB，256 MiB 峰值会被默认 60% 预算误拒）。
+    const memoryBudget = { freeBytes: 16 * 1024 * 1024 * 1024, ratio: 0.75 }
 
     // 用包自己的源信息当目标（同版本同平台），让「兼容性」不掺入跨版本噪声
-    const source = await readExportZipSource({ type: 'export-zip', id: zipPath }, zipPath)
+    const source = await readExportZipSource({ type: 'export-zip', id: zipPath }, zipPath, { memoryBudget })
     assert.equal(source.zipParseFailure, null, '合法自产包必须读得出来：' + String(source.zipParseFailure))
 
     const targetCtx = makeContext('win32', 'C:\\Users\\bob')
     const adapters = createAdapters({ namespaces: NS })
     // 与 src/index.ts 的 makeImporter 同形：限额由调用方给，缺省走 DEFAULT（市场包口径）
     const makeImporter = (limits?: typeof BUNDLE_ZIP_LIMITS): Importer =>
-      new Importer({ ctx: targetCtx, adapters, snapshotStore: new MemSnapshotStore(), ...(limits === undefined ? {} : { limits }) })
+      new Importer({ ctx: targetCtx, adapters, snapshotStore: new MemSnapshotStore(), memoryBudget, ...(limits === undefined ? {} : { limits }) })
 
     const route = consultRoutes({
       host: { dshVersion: source.sourceDsh, platform: 'win32', homeDir: 'C:\\Users\\bob', profile: 'web' },
@@ -146,6 +149,7 @@ test('ACC-3：同一真实备份包，/consult 的结论与 /plan 一致（不�
     // ③ 同一份包换个「对它而言太小」的限额 → 只报读不出，不冒充路径越界（原故障机理）
     const tight = await readExportZipSource({ type: 'export-zip', id: zipPath }, zipPath, {
       limits: { ...BUNDLE_ZIP_LIMITS, maxCompressedBytes: 64 },
+      memoryBudget,
     })
     assert.ok(tight.zipParseFailure !== null, '限额不足必须报解析失败')
     assert.equal(tight.zipSlipIssues.length, 0, '限额不足不是路径越界')
