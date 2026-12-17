@@ -76,13 +76,12 @@ test('不合规分支被拒且报错含规则、示例与文档指针', () => {
   assert.match(message, /docs\/contributing\/pr-workflow\.md/, '报错要指向规则出处')
 })
 
-test('依赖机器人与存量豁免精确放行，不放宽近似名字', () => {
+test('依赖机器人精确放行；存量豁免清空后旧分支名不再放行', () => {
   assert.equal(mod.branchNameError('dependabot/npm_and_yarn/tsdown-0.23.7'), null)
   assert.equal(mod.branchNameError('dependabot/github_actions/actions/setup-node-7.2.0'), null)
-  assert.deepEqual([...mod.LEGACY_EXEMPT].sort(), ['dsh-a2569207-17a6', 'fix-sync-v2-conflict'])
-  for (const name of mod.LEGACY_EXEMPT) {
-    assert.equal(mod.branchNameError(name), null, `${name} 是存量豁免`)
-  }
+  assert.deepEqual([...mod.LEGACY_EXEMPT], [])
+  assert.ok(mod.branchNameError('fix-sync-v2-conflict'), '#208 分支已关闭，不再豁免')
+  assert.ok(mod.branchNameError('dsh-a2569207-17a6'), '#209 分支已关闭，不再豁免')
   assert.ok(mod.branchNameError('fix-sync-v2-conflict-2'), '存量豁免只精确匹配，不做前缀放行')
   assert.ok(mod.branchNameError('dsh-anything-else'), 'dsh-* 不是通配豁免')
 })
