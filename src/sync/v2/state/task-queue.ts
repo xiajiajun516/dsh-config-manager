@@ -199,6 +199,18 @@ export type TaskQueueCancelDecision =
   | { readonly kind: 'too-late'; readonly taskId: string; readonly phase: 'committing' }
   | { readonly kind: 'terminal'; readonly taskId: string; readonly state: SyncTask['state'] };
 
+/** `settle` 的落定结果（形状与 repair-contracts 的 TaskOutcome/TaskSettlement 结构一致）。 */
+export type TaskQueueOutcome =
+  | { readonly kind: 'succeeded' }
+  | { readonly kind: 'failed'; readonly error: SyncTask['error'] }
+  | { readonly kind: 'cancelled' };
+
+export interface TaskQueueSettlement {
+  readonly taskId: string;
+  readonly changed: boolean;
+  readonly state: SyncTask['state'] | 'missing';
+}
+
 /**
  * 持久化任务记录：`SyncTask` 的冻结字段 + 运行锚点。
  *
@@ -398,6 +410,62 @@ export class PersistentTaskQueue implements TaskQueue {
 
   async cancel(id: string): Promise<void> {
     await this.serialWrite(() => this.cancelLocked(id));
+  }
+
+  /**
+   * 幂等落定（T5 / §2.6）：
+   * - 未知 id → `{changed:false, state:'missing'}`，绝不抛异常（延迟结算逐个清理不能互相打断）；
+   * - 已是同一种终态 → `{changed:false}`（不写第二条 journal）；
+   * - 已是另一种终态 → 先到者胜：不改终态、不写 journal，只记一条告警（settle-race）；
+   * - running / queued → 按 outcome 落终态或失败退避，写一条 journal。
+   */
+  async settle(taskId: string, outcome: TaskQueueOutcome): Promise<TaskQueueSettlement> {
+    // 薄包装在既有可观测写入口（cancel/complete/fail）之上做幂等判定：
+    // - 未知任务不抛（cleaning 隔离不能因一条已消失任务中断）；
+    // - 同终态重复 settle 不再写第二条 journal；异终态先到者胜，只告警不回写；
+    // - 通过公开入口委托，保持测试可注入的清理失败（queue.cancel 抛错）可见。
+    if (outcome.kind === 'cancelled') {
+      const snapshot = await this.peek(taskId);
+      if (snapshot === null) return { taskId, changed: false, state: 'missing' };
+      if (isTerminalState(snapshot.state)) {
+        if (snapshot.state !== 'cancelled') {
+          console.warn(`settle-race: task ${taskId} already terminal ${snapshot.state}, ignored ${outcome.kind}`);
+        }
+        return { taskId, changed: false, state: snapshot.state };
+      }
+      await this.cancel(taskId);
+      return { taskId, changed: true, state: 'cancelled' };
+    }
+    // 成功/失败直接走公开终态入口：终态重复、queued 不可终态或未知任务由入口的
+    // task-state / task-not-found 表达，再在 catch 中映射为幂等结果 —— 不在成功路径上
+    // 先做一次 peek，避免额外的整队重载/盘面校验（进度等最新内存态必须保留）。
+    try {
+      if (outcome.kind === 'succeeded') {
+        await this.complete(taskId);
+      } else {
+        await this.fail(taskId, outcome.error);
+      }
+    } catch (error) {
+      if (error instanceof TaskQueueError && error.code === 'task-not-found') {
+        return { taskId, changed: false, state: 'missing' };
+      }
+      if (error instanceof TaskQueueError && error.code === 'task-state') {
+        const latest = await this.peek(taskId);
+        if (latest === null) return { taskId, changed: false, state: 'missing' };
+        if (isTerminalState(latest.state)) {
+          const sameTerminal = outcome.kind === 'succeeded'
+            ? latest.state === 'succeeded'
+            : latest.state === 'failed' || latest.state === 'dead';
+          if (!sameTerminal) {
+            console.warn(`settle-race: task ${taskId} already terminal ${latest.state}, ignored ${outcome.kind}`);
+          }
+        }
+        return { taskId, changed: false, state: latest.state };
+      }
+      throw error;
+    }
+    const latest = await this.peek(taskId);
+    return { taskId, changed: true, state: latest?.state ?? 'missing' };
   }
 
   /**
@@ -601,8 +669,30 @@ export class PersistentTaskQueue implements TaskQueue {
           `idempotencyKey ${input.idempotencyKey} already used by kind=${existing.kind} groupId=${existing.groupId}`,
         );
       }
+      // 四态合并规则（T5 / §2.6）：
+      // 1. running：绝不改 payload/state/attempts，原样返回（幂等）；
+      // 2. queued 可调度：合并 priority=min / payload 取新，其余保留；
+      // 3. queued 被暂停或未到退避：auto 不合并、不改标记（返回原任务）；
+      //    manual 清 pausedAt/nextAttemptAt 后合并（显式点击不被暂停/退避吞掉，REPRO-3）；
+      // 4. 终态/不存在：走下面的新建。
+      if (existing.state === 'running') {
+        return cloneTask(existing);
+      }
+      const paused = existing.pausedAt !== undefined;
+      const notDue = existing.nextAttemptAt !== undefined && !isDue(existing, nowMs);
+      const schedulable = !paused && !notDue;
+      const manualIntent = triggerClassOfPayload(input.payload) === 'manual';
+      if (!schedulable && !manualIntent) {
+        return cloneTask(existing);
+      }
+      const cleared = schedulable
+        ? existing
+        : (() => {
+            const { pausedAt: _pausedAt, nextAttemptAt: _nextAttemptAt, ...rest } = existing;
+            return rest as PersistedSyncTask;
+          })();
       const merged: PersistedSyncTask = {
-        ...existing,
+        ...cleared,
         priority: minPriority(existing.priority, input.priority),
         providerId: input.providerId ?? existing.providerId,
         payload: input.payload,
@@ -672,6 +762,13 @@ export class PersistentTaskQueue implements TaskQueue {
     if (task.state !== 'running') {
       throw new TaskQueueError('task-state', `cannot fail task ${id} in state ${task.state}`);
     }
+    const failed = this.failedTaskOf(task, error);
+    this.tasks.set(id, failed);
+    await this.commit('fail', failed);
+    this.activeTaskIds.delete(id);
+  }
+
+  private failedTaskOf(task: PersistedSyncTask, error: SyncTask['error']): PersistedSyncTask {
     const nowMs = this.now();
     const nowIso = toIso(nowMs);
     const failed: PersistedSyncTask = {
@@ -695,9 +792,7 @@ export class PersistentTaskQueue implements TaskQueue {
       failed.state = 'queued';
       failed.nextAttemptAt = toIso(nowMs + this.computeBackoffMs(task.attempts));
     }
-    this.tasks.set(id, failed);
-    await this.commit('fail', failed);
-    this.activeTaskIds.delete(id);
+    return failed;
   }
 
   private async reportProgressLocked(
@@ -1056,6 +1151,18 @@ function cloneTask(task: PersistedSyncTask): PersistedSyncTask {
 
 function toIso(ms: number): string {
   return new Date(ms).toISOString();
+}
+
+function isTerminalState(state: SyncTask['state']): boolean {
+  return state === 'succeeded' || state === 'cancelled' || state === 'failed' || state === 'dead';
+}
+
+/** 意图档：`manual` 是用户显式点击；其余（timer/startup/realtime/缺省）一律归 auto。 */
+function triggerClassOfPayload(payload: unknown): 'manual' | 'auto' {
+  if (typeof payload === 'object' && payload !== null && !Array.isArray(payload)) {
+    if ((payload as { trigger?: unknown }).trigger === 'manual') return 'manual';
+  }
+  return 'auto';
 }
 
 function minPriority(a: SyncTask['priority'], b: SyncTask['priority']): SyncTask['priority'] {

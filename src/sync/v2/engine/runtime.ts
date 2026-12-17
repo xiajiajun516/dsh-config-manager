@@ -29,7 +29,7 @@ import type { SyncRunInput, SyncGroup, SyncRunResult } from '../coordinator/sync
 import type { SyncDirection, TriggerSource } from '../coordinator/types.ts'
 import { SyncTransportError } from '../../transport.ts'
 import { classifyError, toTaskError } from '../coordinator/errors.ts'
-import { writeManifestV2 } from '../model/manifest.ts'
+import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { createGistObserver } from '../providers/observe-gist.ts'
@@ -65,6 +65,7 @@ import { makeAdapterSectionSource } from './executor.ts'
 import type {
   ConflictStatePort,
   LocalObjectChangeEvent,
+  LocalSectionSnapshot,
   LocalSectionSource,
   SectionProgressEvent,
   RemoteTombstoneFacts,
@@ -88,6 +89,10 @@ import type {
 import type { SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/plugin-policy.ts'
 import type { SyncV2HostDiffOptions } from './host-diff.ts'
 import type { LocalBaselineAdvanceInput, RemoteManifestBuildInput } from './landed-baseline.ts'
+import { deriveRemoteMutationSet } from './remote-mutation.ts'
+import { hasLocalBaselineChange, projectSectionDigest } from './landed-baseline.ts'
+
+type RoundMutationSet = ReturnType<typeof deriveRemoteMutationSet>
 
 /** 远端清单 CAS 的最大尝试次数（BUG-08）：首写 + 至多两次「重观测后重算」。 */
 const MANIFEST_CAS_MAX_ATTEMPTS = 3
@@ -194,12 +199,13 @@ function observerFor(
   provider: SyncProvider & DetailedListing,
   objectsPrefix: string | undefined,
   openSealed?: (blob: SealedBlob) => Promise<Uint8Array>,
+  ensureConnected?: () => Promise<void>,
 ): CapabilityAwareObserver | undefined {
   switch (spec.kind) {
     case 'git':
     case 'webdav':
     case 's3':
-      return observerOverProvider(provider, objectsPrefix, openSealed)
+      return observerOverProvider(provider, objectsPrefix, openSealed, ensureConnected)
     case 'gist':
       // gist 没有对象级清单，观测恒 `unsupported`；但仍要构造 provider，让「gistId 非法 /
       // 令牌缺失」这类配置错误在装配期就暴露，而不是等用户点了同步才报。
@@ -219,16 +225,23 @@ function observerOverProvider(
   provider: SyncProvider & DetailedListing,
   objectsPrefix: string | undefined,
   openSealed?: (blob: SealedBlob) => Promise<Uint8Array>,
+  ensureConnected?: () => Promise<void>,
 ): CapabilityAwareObserver {
   const capabilities = observerCapabilitiesOf(provider)
   let connected = false
+  const connectOnce = async (): Promise<void> => {
+    if (ensureConnected !== undefined) {
+      await ensureConnected()
+      return
+    }
+    if (connected) return
+    await provider.connect()
+    connected = true
+  }
   return {
     capabilities: () => [...capabilities],
     async observe() {
-      if (!connected) {
-        await provider.connect()
-        connected = true
-      }
+      await connectOnce()
       return await observeRemote({
         source: provider,
         capabilities,
@@ -281,6 +294,33 @@ function requireLandedObjects(result: SyncRunResult, taskId: string): readonly L
     })
   }
   return landed
+}
+
+/** T5：本轮一个分区的 landed 记录 + 写前扫描快照（摘要投影的输入）。 */
+interface RoundSectionState {
+  readonly sectionId: SectionId;
+  readonly landed: LandedObjectRecord[];
+  readonly taskIds: string[];
+  digest?: SectionDigest;
+  scanSnapshot?: LocalSectionSnapshot;
+}
+
+/** T5：本轮一个 group 的累积事实（只内存；提交成功前不写盘）。 */
+interface RoundGroupState {
+  readonly groupId: string;
+  readonly baseline: ManifestV2 | null;
+  readonly observed: OrchestratorObservation | undefined;
+  readonly landed: LandedObjectRecord[];
+  readonly sections: Map<SectionId, RoundSectionState>;
+  readonly taskIds: string[];
+  localManifest?: ManifestV2;
+  localManifestChanged: boolean;
+  mutation?: RoundMutationSet;
+  manifestRequired: boolean;
+  sectionDigests: Partial<Record<SectionId, SectionDigest>>;
+  deviceId: string;
+  casAttempts: number;
+  pendingRemoteMutation: boolean;
 }
 
 export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<SyncV2Runtime> {
@@ -336,17 +376,92 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     openSealed = (blob) => resolvedCipher.cipher.open(blob)
     encryption = { cipher: resolvedCipher.cipher, keyId: resolvedCipher.keyId }
   }
-  const stack = composeProviderStack((options.providerFactory ?? createProvider)(spec), {
+  // T5：轮次读视图使用显式 ProviderReadPin，不依赖可变 defaultPin。
+  // 对支持 pin 的 provider（GitProvider：openRemotePin/defaultReadPin + 读面第二/三参 pin），
+  // 用代理把当前轮次 handle 的 pin 注入 listDetailed/read/getVersion/checkIntegrity；
+  // 其它通道无 pin 参数，多余实参按其正常 JS 语义忽略。
+  const pinHolder: { pin?: unknown } = {}
+  let roundEpoch = 0
+  const rawProvider = (options.providerFactory ?? createProvider)(spec)
+  const pinCapable = rawProvider as SyncProvider & {
+    openRemotePin?: () => Promise<unknown>
+    readonly defaultReadPin?: unknown
+  }
+  let connectMemo: { epoch: number; promise: Promise<void> } | undefined
+  const pinArgIndex: Readonly<Record<string, number>> = {
+    listDetailed: 1,
+    list: 1,
+    read: 1,
+    getVersion: 1,
+    checkIntegrity: 2,
+  }
+  const pinnedInner = new Proxy(rawProvider, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target)
+      if (prop === 'connect' && typeof value === 'function') {
+        return async (...args: unknown[]): Promise<void> => {
+          if (connectMemo !== undefined && connectMemo.epoch === roundEpoch) {
+            await connectMemo.promise
+            return
+          }
+          const epoch = roundEpoch
+          const promise = Promise.resolve(
+            (value as (...a: unknown[]) => Promise<void>).apply(target, args),
+          )
+          connectMemo = { epoch, promise }
+          try {
+            await promise
+          } catch (error) {
+            if (connectMemo?.promise === promise) connectMemo = undefined
+            throw error
+          }
+        }
+      }
+      if (typeof value === 'function') {
+        const index = pinArgIndex[String(prop)]
+        if (index !== undefined) {
+          return (...args: unknown[]): unknown => {
+            const next = [...args]
+            while (next.length <= index) next.push(undefined)
+            if (next[index] === undefined && pinHolder.pin !== undefined) next[index] = pinHolder.pin
+            return (value as (...a: unknown[]) => unknown).apply(target, next)
+          }
+        }
+        return (...args: unknown[]): unknown => (value as (...a: unknown[]) => unknown).apply(target, args)
+      }
+      return value
+    },
+  }) as SyncProvider
+  const stack = composeProviderStack(pinnedInner, {
     ...(options.objectsPrefix === undefined ? {} : { objectsPrefix: options.objectsPrefix }),
     ...(encryption === undefined ? {} : { encryption }),
     chunking: true,
   })
   const provider = stack.provider
+  /** 本轮/本运行时共享的 provider 连接闸：同一轮内只 connect 一次（pin 也只建立一次）。 */
+  let providerConnectedEpoch = -1
+  const ensureProviderConnected = async (): Promise<void> => {
+    if (providerConnectedEpoch === roundEpoch) return
+    await provider.connect()
+    providerConnectedEpoch = roundEpoch
+  }
   const observer =
     options.observerFactory === undefined
-      ? observerFor(spec, provider, options.objectsPrefix, openSealed)
+      ? observerFor(spec, provider, options.objectsPrefix, openSealed, ensureProviderConnected)
       : options.observerFactory(spec, options.objectsPrefix ?? '')
   const groupId = options.groupId ?? DEFAULT_BASELINE_GROUP
+  const providerIdentity = (() => {
+    const record = spec as unknown as Record<string, unknown>
+    const endpoint =
+      typeof record['repoUrl'] === 'string'
+        ? record['repoUrl']
+        : typeof record['url'] === 'string'
+          ? record['url']
+          : typeof record['bucket'] === 'string'
+            ? record['bucket']
+            : ''
+    return `${spec.kind}:${endpoint}:${options.objectsPrefix ?? ''}:${encrypted ? 'encrypted' : 'plain'}`
+  })()
   // BUG-20：四域状态写路径统一走 src/utils/env-lock.ts（仅在宿主已挂载 mutationLock 时接入，
   // 避免未构造宿主锁的纯内存单测误触发 EnvironmentLockUnavailableError）。
   const lockSource = options.host.mutationLock === undefined ? undefined : () => options.host.mutationLock
@@ -386,8 +501,15 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   const conflictState: ConflictStatePort = {
     list: () => conflictStore.list(),
   }
+  /** T5：捕获本轮写前扫描快照（摘要投影的唯一输入）；收尾重扫时不再覆盖。 */
+  const scanSnapshots = new Map<SectionId, Awaited<ReturnType<LocalSectionSource['scan']>>>()
+  let captureScans = false
   const local: LocalSectionSource = {
-    scan: (section) => localBase.scan(section),
+    scan: async (section) => {
+      const snapshot = await localBase.scan(section)
+      if (captureScans) scanSnapshots.set(section, snapshot)
+      return snapshot
+    },
     ...(localBase.cachedSectionDigest === undefined
       ? {}
       : { cachedSectionDigest: (section: SectionId) => localBase.cachedSectionDigest!(section) }),
@@ -492,47 +614,123 @@ const groups = makeSyncV2Groups({
   const engine = createSyncV2Engine({ queue, groups })
   const nowIso = (): string => new Date((options.now ?? Date.now)()).toISOString()
 
-  async function computeNextBaseline(
-    prev: ManifestV2 | null,
-    targetGroupId: string,
-    sectionId: SectionId,
-    landed: readonly LandedObjectRecord[],
-    remoteObservation: OrchestratorObservation | undefined,
-  ): Promise<{ manifest: ManifestV2; digest?: SectionDigest; deviceId: string }> {
-    // BUG-02：对象真相**只**来自本轮逐对象落地记录。
-    // SYNC-FAST：分区摘要优先取「本轮扫描刚算出来的那份」，不再为算摘要把整个分区重读一遍 ——
-    // 那一步是「进度 100% 却卡住」的真身：2074 个文件的 skills 分区，对象搬运 6 秒跑完，
-    // 随后重扫要 8 分钟（慢盘/杀软更久），而界面上的数字早就停在 2074/2074。
-    // 缓存由执行器本轮 `scan()` 写入、每轮开始清空，所以拿不到旧值；没有缓存才退回重扫。
-    const cachedDigest = local.cachedSectionDigest?.(sectionId);
-    const after = cachedDigest === undefined ? await local.scan(sectionId) : undefined;
-    const deviceId = (await localReaders.currentDeviceId()) ?? after?.manifest.deviceId ?? prev?.deviceId ?? 'local-device';
-    const sectionDigest = cachedDigest ?? after?.manifest.sections[sectionId];
-    // BUG-05：首次配对（`prev === null`）绝不拿远端清单的 objects 当历史——那会把本机本轮
-    // 没参与的分区写进基线，下一轮就按「本机全删、远端未改」把远端清空。
-    // 但**代次链**仍然要接上：远端已提交清单就是本轮基线的祖先，只借它的 generation，不借条目。
-    const chainBase =
-      prev ??
-      (remoteObservation?.status === 'ok'
+  // ── T5：轮次级 ObservationHandle / 基线缓存 ──────────────────────────────
+  // 每轮每 group 只 mint 一次 `sync-round` 句柄；同轮多个任务复用同一份 pin/manifest。
+  const roundHandles = new Map<string, Awaited<ReturnType<typeof mintRoundHandle>>>()
+  const roundBaselines = new Map<string, ManifestV2 | null>()
+
+  async function readRoundBaseline(targetGroupId: string): Promise<ManifestV2 | null> {
+    if (!roundBaselines.has(targetGroupId)) {
+      roundBaselines.set(targetGroupId, await store.read(targetGroupId))
+    }
+    return roundBaselines.get(targetGroupId) ?? null
+  }
+
+  async function ensureRoundPin(): Promise<void> {
+    // 没有 pin 能力的替身 provider（多数单测）且注入了 observer 时不打扰它；
+    // 真实 git provider（或显式提供 openRemotePin/defaultReadPin 的替身）必须显式绑 pin。
+    if (
+      options.observerFactory !== undefined
+      && pinCapable.openRemotePin === undefined
+      && pinCapable.defaultReadPin === undefined
+    ) return
+    await ensureProviderConnected()
+    if (pinCapable.defaultReadPin !== undefined) {
+      pinHolder.pin = pinCapable.defaultReadPin
+      return
+    }
+    if (pinCapable.openRemotePin !== undefined) {
+      pinHolder.pin = await pinCapable.openRemotePin()
+    }
+  }
+
+  async function mintRoundHandle(targetGroupId: string) {
+    await ensureRoundPin()
+    const remote = await observe()
+    const pin =
+      pinHolder.pin ??
+      {
+        kind: 'provider-version',
+        version: remote.status === 'ok' ? (remote.manifestHash ?? 'manifest-hash-missing') : remote.status,
+      }
+    const tombstones: RemoteTombstoneFacts | undefined =
+      remote.status === 'ok'
         ? {
-            ...remoteObservation.manifest,
-            objects: {},
-            tombstones: {},
-            sections: {} as ManifestV2['sections'],
+            tombstones: remote.manifest.tombstones,
+            minTombstoneGeneration: tombstoneFloorOf(remote.manifest),
           }
-        : null)
-    const manifest = advanceLocalBaseline({
+        : undefined
+    return {
+      id: randomUUID(),
+      kind: 'sync-round',
       groupId: targetGroupId,
-      previous: chainBase,
-      landed,
-      deviceId,
       providerId: provider.id,
-      capabilitiesUsed: [...provider.capabilities],
-      at: nowIso(),
-      ...(sectionDigest === undefined ? {} : { sections: { [sectionId]: sectionDigest } }),
-    })
-    // 分区摘要一并交出：`buildRemoteManifest` 要用它，避免收尾再扫一次本机（BUG-08）。
-    return { manifest, ...(sectionDigest === undefined ? {} : { digest: sectionDigest }), deviceId }
+      providerIdentity,
+      observedAt: nowIso(),
+      pin,
+      remote,
+      ...(tombstones === undefined ? {} : { tombstones }),
+      singleUse: false,
+    }
+  }
+
+  async function getRoundHandle(targetGroupId: string) {
+    const existing = roundHandles.get(targetGroupId)
+    if (existing !== undefined) return existing
+    const handle = await mintRoundHandle(targetGroupId)
+    roundHandles.set(targetGroupId, handle)
+    return handle
+  }
+
+  /**
+   * CAS 冲突重试：只重新观测拿新期望（新 pin + 新 manifest），不换 committed/baseline。
+   *
+   * M3：Git batch 进行中绝不能调用 `openRemotePin()` —— 它的 reconcile 会对 managed v2
+   * workdir 做 `reset --hard` + `clean -fd objects`，清掉同轮 batch 已暂存对象，flush 后
+   * 清单会引用不存在的对象。这里优先用 provider 的 `openWritePreVerify()` 固定 pin 只读
+   * 视图（显式 fetch 到远端跟踪引用但不改工作树/不移动 defaultPin）读当前清单，按与
+   * observe() 同源的 `hashBytes(writeManifestV2(manifest))` 计算 manifestHash；
+   * 仅无该钩子（非 Git/旧替身）时才退回旧路径。
+   */
+  async function observeFreshForRetry(): Promise<OrchestratorObservation> {
+    if (options.observerFactory === undefined) {
+      const preWriteVerifier = provider as SyncProvider & {
+        openWritePreVerify?: () => Promise<
+          | { readonly kind: 'pinned'; read(ref: { readonly key: string }): Promise<Uint8Array> }
+          | { readonly kind: 'deferred'; readonly detail?: string }
+        >
+      }
+      if (typeof preWriteVerifier.openWritePreVerify === 'function') {
+        const view = await preWriteVerifier.openWritePreVerify()
+        if (view.kind === 'pinned') {
+          const prefix = (options.objectsPrefix ?? '').replace(/^\/+/, '').replace(/\/+$/, '')
+          const key = prefix === '' ? SYNC_V2_MANIFEST_KEY : `${prefix}/${SYNC_V2_MANIFEST_KEY}`
+          let bytes: Uint8Array
+          try {
+            bytes = await view.read({ key })
+          } catch (error) {
+            if (error instanceof SyncTransportError && error.kind === 'notfound') {
+              return { status: 'missing' }
+            }
+            throw error
+          }
+          const parsed = readManifestV2(bytes)
+          if (parsed.kind === 'ok') {
+            return {
+              status: 'ok',
+              manifest: parsed.manifest,
+              manifestHash: hashBytes(writeManifestV2(parsed.manifest)),
+            }
+          }
+          if (parsed.kind === 'missing') return { status: 'missing' }
+          return { status: 'corrupt', reason: 'unparsable' }
+        }
+      }
+      if (pinCapable.openRemotePin !== undefined) {
+        pinHolder.pin = await pinCapable.openRemotePin()
+      }
+    }
+    return await observe()
   }
 
   async function observe(): Promise<OrchestratorObservation> {
@@ -559,8 +757,10 @@ const groups = makeSyncV2Groups({
         code: 'task-section-missing',
       })
     }
+    // T5：本轮每 group 只观测一次，后续任务复用同一 handle 的 pin/manifest（CAS 期望同源）。
     // 观测先于基线：观测失败就别去读基线，避免「观测不可用」被后续步骤掩盖。
-    const remote = await observe()
+    const handle = await getRoundHandle(task.groupId)
+    const remote = handle.remote
     // ISSUE #186：加密判定的输入 = 本地槽位 ∪ **本次观测**的远端事实。
     // 「远端早就是密文、本地密码被清空（或换机没迁凭据）」这一档，任何写入都是往密文堆里掺
     // 明文，且不可逆 —— 必须在执行前拒绝，绝不许压成「未配置加密」后照常明文同步。
@@ -578,15 +778,8 @@ const groups = makeSyncV2Groups({
     }
     // BUG-04：把**执行前**这份已提交远端清单的墓碑事实绑给执行器（DD-05）。
     // 观测不是 ok（missing / corrupt）就不给事实 —— 执行器按「无法证明删除」保守拒绝。
-    activeRemoteTombstones =
-      remote.status === 'ok'
-        ? {
-            tombstones: remote.manifest.tombstones,
-            // 读侧口径：字段缺失 ⇒ null = 水位未知（保守）；0 ⇒ 0 = 从未淘汰。
-            minTombstoneGeneration: tombstoneFloorOf(remote.manifest),
-          }
-        : undefined
-    const baseline = await store.read(task.groupId)
+    activeRemoteTombstones = handle.tombstones
+    const baseline = await readRoundBaseline(task.groupId)
     // 触发档的解析**只有一处**（`runner.ts` 的 `triggerOfTask`）：队列 payload 的形状由那个文件
     // 定义（写入方 `enqueueSyncTask` 也在这里），在运行时再写一份就等于两份口径，缺省值迟早漂。
     // 缺省语义：payload 没有 trigger = `timer`（自动档，fail-closed）；没有任务上下文 = manual。
@@ -621,22 +814,14 @@ const groups = makeSyncV2Groups({
       })
     },
     async runOnce(runOptions: SyncV2RuntimeRunOptions = {}): Promise<RunPendingReport> {
-      interface PendingGroup {
-        /** 本机基线（收尾 `store.write` 的那份）。 */
-        localManifest: ManifestV2
-        /** 本轮真正写成功的对象记录；412 重算时**原样复用**，不重建。 */
-        committed: LandedObjectRecord[]
-        /** 执行前的本机基线；只用于墓碑/分区比较，重试期间**不许变**。 */
-        baseline: ManifestV2 | null
-        /** 执行前捕获的远端观测（含 `manifestHash`）；冲突重试时换新，committed 不换。 */
-        observed: OrchestratorObservation | undefined
-        /** 本轮已提交对象的分区摘要。 */
-        sections: ManifestV2['sections']
-        deviceId: string
-        wroteRemote: boolean
-      }
-      const pendingByGroup = new Map<string, PendingGroup>()
-      const lastRemoteByTask = new Map<string, OrchestratorObservation>()
+      // T5：每轮重置轮次状态（handle / 基线缓存 / 扫描快照 / pin epoch）。
+      roundEpoch += 1
+      roundHandles.clear()
+      roundBaselines.clear()
+      scanSnapshots.clear()
+      captureScans = true
+      const pendingByGroup = new Map<string, RoundGroupState>()
+      const lastHandleByTask = new Map<string, Awaited<ReturnType<typeof mintRoundHandle>>>()
       const runNotices = new Set<string>()
       const pluginRemovals: PluginRemovalReportItem[] = []
       const pluginRemovalSkipped: PluginRemovalSkippedItem[] = []
@@ -645,6 +830,8 @@ const groups = makeSyncV2Groups({
       const deferredLandedSections: SectionId[] = []
       const deferredUnlandedSections: SectionId[] = []
       const roundUnlandedOutcomes: V2SectionLandingOutcome[] = []
+      /** 本轮 claim 过的全部任务（finally 兜底：绝不允许残留永久 running）。 */
+      const roundTaskIds = new Set<string>()
       activeNotices = runNotices
       activePluginSummary = (summary) => {
         pluginRemovals.push(...summary.removals)
@@ -671,11 +858,31 @@ const groups = makeSyncV2Groups({
       const resolveInitialManifestExpected = async (
         remoteObs: OrchestratorObservation | undefined,
       ): Promise<ExpectedCurrent> => {
-        if (remoteObs?.status !== 'ok') return { kind: 'absent' }
-        // BUG-07：只用**执行前**捕获的 hash。这里绝不再 `provider.read` —— 那次重读会把
-        // 「执行期间别人推进的远端」读成新的期望值，CAS 于是永远成立，等于无条件覆盖。
-        // 观测没带 hash 时（外部构造的观测）退回对**同一份已捕获对象**重算，仍不是重读。
-        const hash = remoteObs.manifestHash ?? hashBytes(writeManifestV2(remoteObs.manifest))
+        if (remoteObs === undefined) {
+          throw new SyncTransportError('cannot commit manifest without a round observation handle', {
+            kind: 'protocol',
+            retryable: false,
+            code: 'observation-missing',
+          })
+        }
+        if (remoteObs.status === 'missing') return { kind: 'absent' }
+        if (remoteObs.status === 'corrupt') {
+          throw new SyncTransportError('cannot commit manifest on a corrupt remote observation', {
+            kind: 'protocol',
+            retryable: false,
+            code: 'observation-corrupt',
+          })
+        }
+        // BUG-07 + T5：只用**执行前 handle** 捕获的 hash。缺失时 fail-closed —— 绝不拿
+        // 「同一份已捕获对象」重算冒充 CAS 期望，更不重读远端制造 TOCTOU。
+        const hash = remoteObs.manifestHash
+        if (typeof hash !== 'string' || hash === '') {
+          throw new SyncTransportError('observation handle has no manifestHash; refusing manifest commit', {
+            kind: 'protocol',
+            retryable: false,
+            code: 'manifest-hash-missing',
+          })
+        }
         return { kind: 'hash', hash }
       }
 
@@ -707,15 +914,9 @@ const groups = makeSyncV2Groups({
        * （它是本机真相，不因远端推进而改）。三次仍冲突就原样抛，绝不降级成无条件写。
        */
       const commitRemoteManifest = async (
-        targetGroupId: string,
-        entry: {
-          committed: readonly LandedObjectRecord[]
-          baseline: ManifestV2 | null
-          observed: OrchestratorObservation | undefined
-          sections: ManifestV2['sections']
-          deviceId: string
-        },
+        entry: RoundGroupState,
       ): Promise<number> => {
+        const targetGroupId = entry.groupId
         let observed = entry.observed
         for (let attempt = 1; attempt <= MANIFEST_CAS_MAX_ATTEMPTS; attempt += 1) {
           const expected = await resolveInitialManifestExpected(observed)
@@ -723,12 +924,12 @@ const groups = makeSyncV2Groups({
             groupId: targetGroupId,
             observed: observed?.status === 'ok' ? observed.manifest : null,
             baseline: entry.baseline,
-            committed: entry.committed,
+            committed: entry.landed,
             deviceId: entry.deviceId,
             providerId: provider.id,
             capabilitiesUsed: [...provider.capabilities],
             at: nowIso(),
-            sections: entry.sections,
+            sections: entry.sectionDigests,
           })
           try {
             const writeRes = await writeGuarded(provider, manifestKey, writeManifestV2(next), expected)
@@ -744,7 +945,7 @@ const groups = makeSyncV2Groups({
             const conflict = error instanceof SyncTransportError && error.kind === 'conflict'
             if (!conflict || attempt === MANIFEST_CAS_MAX_ATTEMPTS) throw error
             // 重观测：拿新 hash 与新清单，但 committed / baseline 一律不动。
-            const fresh = await observe()
+            const fresh = await observeFreshForRetry()
             if (fresh.status === 'corrupt') throw error
             observed = fresh
           }
@@ -813,17 +1014,19 @@ const groups = makeSyncV2Groups({
         const failedTaskIds: string[] = []
         for (const taskId of deferredTaskIds) {
           try {
-            if (options.cancelAll === true || cancelledIds.has(taskId)) {
-              await queue.cancel(taskId)
-            } else {
-              // 未提交的 deferred 任务不能记成功，也不能伪装成「用户取消的不相关任务」：
-              // 交回队列等下一轮重跑（T5 的 settle 幂等收尾会替换这条临时路径）。
-              await queue.fail(taskId, {
-                kind: 'protocol',
-                message: 'sync round cancelled before commit',
-                retryable: true,
-              })
-            }
+            await queue.settle(
+              taskId,
+              options.cancelAll === true || cancelledIds.has(taskId)
+                ? { kind: 'cancelled' }
+                : {
+                    kind: 'failed',
+                    error: {
+                      kind: 'protocol',
+                      message: 'sync round cancelled before commit',
+                      retryable: true,
+                    },
+                  },
+            )
           } catch {
             failedTaskIds.push(taskId)
           }
@@ -840,6 +1043,7 @@ const groups = makeSyncV2Groups({
             ? {}
             : {
                 onTaskStart: (task: SyncTask) => {
+                  roundTaskIds.add(task.id)
                   const taskSignal = control.onTaskActive(task)
                   if (taskSignal !== undefined) taskSignals.set(task.id, taskSignal)
                   return taskSignal
@@ -865,8 +1069,10 @@ const groups = makeSyncV2Groups({
           buildRequest: async (task) => {
             await commitTaskLedger()
             taskPendingRemoteMutation = false
+            roundTaskIds.add(task.id)
             const req = await buildRequest(task)
-            lastRemoteByTask.set(task.id, req.remote)
+            const handle = roundHandles.get(task.groupId)
+            if (handle !== undefined) lastHandleByTask.set(task.id, handle)
             // 把本轮的中止信号带进 `runSync`：执行器在**对象循环**里检查 `context.signal`
             // （`executor.ts`），而 runner 只在任务之间检查。不带这一处，取消得等当前分区跑完
             // —— 大分区（会话 / 插件数据）几十秒都不停，用户看到的就是「点了取消没反应」。
@@ -876,8 +1082,9 @@ const groups = makeSyncV2Groups({
             await commitTaskLedger()
             const pendingRemoteMutation = taskPendingRemoteMutation
             taskPendingRemoteMutation = false
-            const remoteObs = lastRemoteByTask.get(task.id)
-            lastRemoteByTask.delete(task.id)
+            const handle = lastHandleByTask.get(task.id)
+            lastHandleByTask.delete(task.id)
+            const remoteObs = handle?.remote ?? roundHandles.get(task.groupId)?.remote
             if (result.verdict !== 'PASS' || !result.baselineComplete) return
             // pull 且远端没有 v2 清单 ⇒ 双方未达成一致（远端为空且本轮只读），不得写本机基线
             if (result.direction === 'pull' && remoteObs?.status !== 'ok') {
@@ -887,8 +1094,6 @@ const groups = makeSyncV2Groups({
             sawAnyNonPullOrRemoteOk = true
             const sectionId = sectionOfTask(task)
             if (sectionId === null) return
-            const existingGroup = pendingByGroup.get(task.groupId)
-            const current = existingGroup?.localManifest ?? (await store.read(task.groupId))
             // C3：执行器没上报落地记录 = 协议错误，绝不当成「本轮零落地」。
             const landed = requireLandedObjects(result, task.id)
             const sectionConverged = landed.every((rec) => rec.action === 'skipped' || rec.localHash === rec.remoteHash)
@@ -896,28 +1101,39 @@ const groups = makeSyncV2Groups({
             else deferredUnlandedSections.push(sectionId)
             // 对象循环已到 100%，接下来要重扫本分区算摘要与基线；先切 verifying，避免界面卡在 100%。
             await queue.reportProgress(task.id, { phase: 'verifying' }).catch(() => undefined)
-            const computed = await computeNextBaseline(
-              current,
-              task.groupId,
-              sectionId,
-              landed,
-              remoteObs,
-            )
-            const sections = { ...(existingGroup?.sections ?? {}) } as ManifestV2['sections']
-            if (computed.digest !== undefined) sections[sectionId] = computed.digest
-            pendingByGroup.set(task.groupId, {
-              localManifest: computed.manifest,
-              // BUG-08：同一批落地记录必须原样留到收尾（412 重算要用它，不能拿清单反推）。
-              committed: [...(existingGroup?.committed ?? []), ...landed],
-              baseline: existingGroup?.baseline ?? (await store.read(task.groupId)),
-              observed: existingGroup?.observed ?? remoteObs,
-              sections,
-              deviceId: computed.deviceId,
-              wroteRemote:
-                (existingGroup?.wroteRemote === true)
-                || result.direction !== 'pull'
-                || pendingRemoteMutation,
-            })
+            let groupState = pendingByGroup.get(task.groupId)
+            if (groupState === undefined) {
+              const baseline = await readRoundBaseline(task.groupId)
+              const observed = handle?.remote ?? remoteObs
+              groupState = {
+                groupId: task.groupId,
+                baseline,
+                observed,
+                landed: [],
+                sections: new Map(),
+                taskIds: [],
+                localManifestChanged: false,
+                manifestRequired: false,
+                sectionDigests: {},
+                deviceId: (await localReaders.currentDeviceId()) ?? baseline?.deviceId ?? 'local-device',
+                casAttempts: 1,
+                pendingRemoteMutation: false,
+              }
+              pendingByGroup.set(task.groupId, groupState)
+            }
+            if (pendingRemoteMutation) groupState.pendingRemoteMutation = true
+            // 每 group 的 pending 结果只在内存累积；提交顺序/摘要/变更集在 runPending 之后统一计算。
+            groupState.landed.push(...landed)
+            groupState.taskIds.push(task.id)
+            let sectionState = groupState.sections.get(sectionId)
+            if (sectionState === undefined) {
+              sectionState = { sectionId, landed: [], taskIds: [] }
+              groupState.sections.set(sectionId, sectionState)
+            }
+            sectionState.landed.push(...landed)
+            sectionState.taskIds.push(task.id)
+            const snapshot = scanSnapshots.get(sectionId)
+            if (snapshot !== undefined) sectionState.scanSnapshot = snapshot
           },
           // 绑定「当前任务」的进度通道：执行器回调只会打到当前这条任务上（串行消费）。
           attachProgress: (_task, progressReport) => {
@@ -979,10 +1195,126 @@ const groups = makeSyncV2Groups({
           }
           return false
         }
-        // 收尾顺序（BUG-08）：按组算远端新清单 → 条件写（CAS）→ 批量提交推送 → 成功才落本机基线。
-        // 写失败或 push 失败就不许 `store.write`：否则基线推进了、远端却没接受，下一轮按「远端未改」误判。
+        // T5 收尾计算（只内存）—— 摘要投影 → 基线推进需求 → RemoteMutationSet。
+        captureScans = false
+        for (const groupState of pendingByGroup.values()) {
+          const sectionDigests: Partial<Record<SectionId, SectionDigest>> = {}
+          for (const sectionState of groupState.sections.values()) {
+            const sectionId = sectionState.sectionId
+            const snapshot = sectionState.scanSnapshot ?? (await localBase.scan(sectionId))
+            // 只有扫描本身就给出了分区摘要元数据时才投影（最小替身 local 源可能不带 sections；
+            // 生产 `makeAdapterSectionSource` 的 scan 恒带该条目）。无元数据时不凭空造 digest。
+            if (snapshot.manifest.sections[sectionId] !== undefined) {
+              const encryptedSection = snapshot.manifest.sections[sectionId]?.encrypted === true
+              // S-18：不得直接使用写前缓存摘要；必须由扫描条目 + landed 投影得到最终摘要。
+              let digest = projectSectionDigest(snapshot.manifest.objects, sectionState.landed, encryptedSection)
+              // 只有本机源能逐路径给出当前 hash 时做一次廉价核对；不一致（外部改动）才重扫。
+              let mismatch = false
+              if (localBase.readCurrentHash !== undefined) {
+                for (const record of sectionState.landed) {
+                  if (record.action === 'skipped') continue
+                  try {
+                    const actual = await localBase.readCurrentHash(sectionId, record.path)
+                    if (actual !== null && actual !== record.localHash) {
+                      mismatch = true
+                      break
+                    }
+                  } catch {
+                    mismatch = true
+                    break
+                  }
+                }
+              }
+              if (mismatch) {
+                const rescanned = await localBase.scan(sectionId)
+                const rescannedDigest = rescanned.manifest.sections[sectionId]
+                if (rescannedDigest !== undefined) digest = rescannedDigest
+                runNotices.add(`section-digest-rescanned:${sectionId}`)
+              }
+              sectionState.digest = digest
+              sectionDigests[sectionId] = digest
+            }
+          }
+          groupState.sectionDigests = sectionDigests
+
+          const sectionMutations = [...groupState.sections.values()].map((sectionState) =>
+            deriveRemoteMutationSet({
+              groupId: groupState.groupId,
+              sectionId: sectionState.sectionId,
+              landed: sectionState.landed,
+              observed: groupState.observed?.status === 'ok' ? groupState.observed.manifest : null,
+              baseline: groupState.baseline,
+            }),
+          )
+          const firstSection = [...groupState.sections.values()][0]?.sectionId
+          if (firstSection !== undefined) {
+            const mutations = new Map<ObjectPath, RoundMutationSet['objectMutations'][number]>()
+            for (const set of sectionMutations) {
+              for (const mutation of set.objectMutations) mutations.set(mutation.path, mutation)
+            }
+            const reasons: Array<RoundMutationSet['reasons'][number]> = []
+            const pushReason = (reason: RoundMutationSet['reasons'][number]): void => {
+              if (!reasons.includes(reason)) reasons.push(reason)
+            }
+            for (const reason of [
+              'remote-object-changed',
+              'tombstone-advance',
+              'section-metadata',
+              'manifest-bootstrap',
+            ] as const) {
+              if (sectionMutations.some((set) => set.reasons.includes(reason))) pushReason(reason)
+            }
+            groupState.mutation = {
+              groupId: groupState.groupId,
+              sectionId: firstSection,
+              objectMutations: [...mutations.values()],
+              tombstonesChanged: sectionMutations.some((set) => set.tombstonesChanged),
+              metadataRequired: sectionMutations.some((set) => set.metadataRequired),
+              manifestRequired: sectionMutations.some((set) => set.manifestRequired),
+              reasons,
+              landed: [...groupState.landed],
+            }
+            groupState.manifestRequired = groupState.mutation.manifestRequired
+          }
+
+          // 本地基线推进独立判定：只在有收敛变化或摘要变化时写盘。
+          const baselineChanged = [...groupState.sections.values()].some((sectionState) =>
+            hasLocalBaselineChange({
+              previous: groupState.baseline,
+              sectionId: sectionState.sectionId,
+              ...(sectionState.digest === undefined ? {} : { digest: sectionState.digest }),
+              landed: sectionState.landed,
+            }),
+          )
+          if (baselineChanged) {
+            // BUG-05：首次配对不抄远端 objects，只借代次链接上远端 generation。
+            const chainBase =
+              groupState.baseline ??
+              (groupState.observed?.status === 'ok'
+                ? {
+                    ...groupState.observed.manifest,
+                    objects: {},
+                    tombstones: {},
+                    sections: {} as ManifestV2['sections'],
+                  }
+                : null)
+            groupState.localManifest = advanceLocalBaseline({
+              groupId: groupState.groupId,
+              previous: chainBase,
+              landed: groupState.landed,
+              deviceId: groupState.deviceId,
+              providerId: provider.id,
+              capabilitiesUsed: [...provider.capabilities],
+              at: nowIso(),
+              sections: sectionDigests,
+            })
+            groupState.localManifestChanged = true
+          }
+        }
+
+        // 无变化轮（manifestRequired=false）：零远端写、零 manifest 写、零 flush、零 baseline 写。
         const willCommitRemote = [...pendingByGroup.values()].some(
-          (entry) => entry.wroteRemote && provider.capabilities.has('write'),
+          (entry) => entry.manifestRequired && provider.capabilities.has('write'),
         )
         if (willCommitRemote && report.stopped !== 'aborted') {
           // 进入远端清单 CAS 与批量提交推送（Git 的 add / commit / push）：把在途任务切到 committing，
@@ -1005,9 +1337,9 @@ const groups = makeSyncV2Groups({
           enterCommit()
         }
         let casAttempts = 1
-        for (const [targetGroupId, entry] of pendingByGroup.entries()) {
-          if (entry.wroteRemote && provider.capabilities.has('write')) {
-            casAttempts = Math.max(casAttempts, await commitRemoteManifest(targetGroupId, entry))
+        for (const entry of pendingByGroup.values()) {
+          if (entry.manifestRequired && provider.capabilities.has('write')) {
+            casAttempts = Math.max(casAttempts, await commitRemoteManifest(entry))
           }
         }
         if (hasBatch) {
@@ -1018,9 +1350,10 @@ const groups = makeSyncV2Groups({
           }
           if (hasPendingWork) enterCommit()
         }
-        await stack.batch?.flushBatch()
+        // manifestRequired=false 时绝不触发 flushBatch（Git 无 dirty 也不 commit）。
+        if (willCommitRemote) await stack.batch?.flushBatch()
         for (const [targetGroupId, entry] of pendingByGroup.entries()) {
-          await store.write(targetGroupId, entry.localManifest)
+          if (entry.localManifest !== undefined) await store.write(targetGroupId, entry.localManifest)
         }
         for (const sid of deferredLandedSections) {
           roundUnlandedOutcomes.push({ sectionId: sid, landed: true })
@@ -1030,14 +1363,29 @@ const groups = makeSyncV2Groups({
         }
         const withAttempts = casAttempts > 1 ? { manifestCasAttempts: casAttempts } : {}
         const extras = reportExtras()
-        // 清单已提交成功，才把本轮 PASS 的任务落 done（BUG-08 的提交闭环）。
+        // M1：明确暴露本轮是否有真实收敛变化（不能只看任务 PASS）。远端清单提交/本地
+        // 收敛或基线推进任一发生才算有变化；无变化轮任务仍成功，但 changed=false。
+        const roundChanged = [...pendingByGroup.values()].some(
+          (entry) => entry.manifestRequired || entry.localManifestChanged,
+        )
+        // 清单处理完成（含无变化轮）才把本轮 PASS 的任务落 done（BUG-08 的提交闭环）。
+        // T5：逐个幂等 settle + 隔离异常，一个落定失败不阻断其它任务。
+        const settleErrors: Array<{ readonly taskId: string; readonly error: unknown }> = []
         for (const taskId of deferredTaskIds) {
-          await queue.complete(taskId)
+          try {
+            await queue.settle(taskId, { kind: 'succeeded' })
+          } catch (error) {
+            settleErrors.push({ taskId, error })
+          }
+        }
+        if (settleErrors.length > 0) {
+          runNotices.add(`settle-failed:${settleErrors.length}`)
+          throw settleErrors[0]!.error
         }
         if (sawPullRemoteMissing && !sawAnyNonPullOrRemoteOk && report.failed === 0 && report.retried === 0) {
-          return { ...report, remoteMissing: true, ...withAttempts, ...extras }
+          return { ...report, remoteMissing: true, changed: roundChanged, ...withAttempts, ...extras }
         }
-        return { ...report, ...withAttempts, ...extras }
+        return { ...report, changed: roundChanged, ...withAttempts, ...extras }
       } catch (error) {
         if (runOptions.signal?.aborted !== true && !roundAbortedBeforeCommit) {
           for (const sid of [...deferredLandedSections, ...deferredUnlandedSections]) {
@@ -1046,13 +1394,30 @@ const groups = makeSyncV2Groups({
         }
         await stack.batch?.abortBatch().catch(() => undefined)
         // 收尾失败（含 CAS 三次仍冲突）：这些任务绝不能留在 claimed 态，也不能记成成功。
-        // T4B：逐任务隔离清理，避免一条清理异常中断其它任务导致永久 running（T5 将换 settle）。
+        // T5：逐个幂等 settle + 异常隔离；原始错误永远是抛出的主错误，清理错误只作辅助信息。
         const taskError = toTaskError(classifyError(error))
+        const cleanupErrors: Array<{ readonly taskId: string; readonly error: unknown }> = []
         for (const taskId of deferredTaskIds) {
           try {
-            await queue.fail(taskId, taskError)
-          } catch {
+            await queue.settle(taskId, { kind: 'failed', error: taskError })
+          } catch (cleanupError) {
+            cleanupErrors.push({ taskId, error: cleanupError })
             // 继续清理下一条；原始错误仍是本轮抛出的主错误。
+          }
+        }
+        if (cleanupErrors.length > 0) {
+          runNotices.add(`settle-cleanup-failed:${cleanupErrors.length}`)
+          console.warn(`settle-cleanup-failed:${cleanupErrors.length}`)
+          if (typeof error === 'object' && error !== null) {
+            try {
+              Object.defineProperty(error, 'settleCleanupErrors', {
+                value: cleanupErrors,
+                enumerable: false,
+                configurable: true,
+              })
+            } catch {
+              // 原始错误对象不可扩展：仍以原始错误为主错误，辅助信息只进 notice/日志。
+            }
           }
         }
         throw error
@@ -1064,11 +1429,38 @@ const groups = makeSyncV2Groups({
         taskPendingRemoteMutation = false
         // BUG-10：最后一条任务若失败或被取消且已改写本机，必须在 finally 落 `.done`。
         await commitTaskLedger()
+        // T5 finally 兜底：把仍为 running 的本轮任务落终态（逐任务隔离），绝不允许永久 running。
+        for (const taskId of roundTaskIds) {
+          try {
+            const latest = await queue.peek(taskId)
+            if (latest?.state !== 'running') continue
+            const cancelled = runOptions.signal?.aborted === true || (await isPersistentlyCancelled(taskId))
+            await queue.settle(
+              taskId,
+              cancelled
+                ? { kind: 'cancelled' }
+                : {
+                    kind: 'failed',
+                    error: {
+                      kind: 'protocol',
+                      message: 'sync round finalization incomplete',
+                      retryable: true,
+                    },
+                  },
+            )
+          } catch {
+            console.warn(`settle-fallback-failed:${taskId}`)
+          }
+        }
         if (roundUnlandedOutcomes.length > 0 && runOptions.signal?.aborted !== true && !roundAbortedBeforeCommit) {
           await unlandedStore.recordRound(roundUnlandedOutcomes).catch(() => undefined)
         }
         // 墓碑事实只在「本轮执行前那份观测」有效：留着会被下一轮误当成当前远端。
         activeRemoteTombstones = undefined
+        captureScans = false
+        scanSnapshots.clear()
+        roundHandles.clear()
+        roundBaselines.clear()
         if (options.gitWorkdir !== undefined) invalidateV2WorkdirInspectCache(options.gitWorkdir)
       }
     },
