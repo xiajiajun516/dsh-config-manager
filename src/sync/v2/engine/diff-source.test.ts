@@ -14,6 +14,7 @@ import type { RemoteObservation } from '../providers/observe.ts'
 import { SyncV2SourceError } from './sources.ts'
 import type { LocalScanResult } from './scan.ts'
 import { classifyRemoteDiff, createSyncV2DiffSource } from './diff-source.ts'
+import { SyncV2ObservationError } from './port.ts'
 
 function entry(path: string, seed: number): ObjectEntry {
   return { path, hash: hashOf(seed), size: 8, kind: 'file' }
@@ -178,7 +179,7 @@ test('确定性：同样输入两次分类结果逐字节相同，且按 path �
   )
 })
 
-test('preview 未 observe：抛错，绝不自读远端', async () => {
+test('preview 未 observe：伪造/未知句柄被拒，绝不自读远端', async () => {
   let scanned = 0
   const source = createSyncV2DiffSource({
     scanLocal: async () => {
@@ -189,9 +190,26 @@ test('preview 未 observe：抛错，绝不自读远端', async () => {
     encrypted: () => false,
     baseline: { read: async () => null },
   })
+  const forged = {
+    id: 'forged-but-well-formed',
+    kind: 'diff-preview',
+    groupId: null,
+    providerId: 'diff',
+    providerIdentity: 'diff',
+    observedAt: '2026-12-03T00:00:00.000Z',
+    pin: { kind: 'provider-version', version: 'diff-preview' },
+    remote: { status: 'ok', manifest: manifestOf([]) },
+    singleUse: true,
+    baseline: null,
+    encrypted: false,
+  } as const
   await assert.rejects(
-    () => source.preview(null),
-    (error: unknown) => error instanceof SyncV2SourceError && error.code === 'diff-undetermined',
+    () => source.preview(forged),
+    (error: unknown) => error instanceof SyncV2ObservationError && error.code === 'observation-expired',
+  )
+  await assert.rejects(
+    () => source.preview(null as never),
+    (error: unknown) => error instanceof SyncV2ObservationError && error.code === 'observation-invalid',
   )
   assert.equal(scanned, 0)
 })
@@ -217,8 +235,11 @@ test('observe → preview：复用同一份观测，且 view 三件齐全', asyn
   assert.equal(view.remote.status, 'ok')
   assert.equal(view.encrypted, false)
   assert.equal(view.maxDropRatio, undefined)
+  assert.equal(view.kind, 'diff-preview')
+  assert.equal(view.singleUse, true)
+  assert.equal(view.groupId, 'g-1')
 
-  const entries = await source.preview('g-1')
+  const entries = await source.preview(view)
   assert.deepEqual(entries, [
     { path: 'a.md', class: 'both' },
     { path: 'b.md', class: 'local-only' },
@@ -226,6 +247,11 @@ test('observe → preview：复用同一份观测，且 view 三件齐全', asyn
   ])
   assert.equal(scans, 1)
   assert.equal(observations, 1)
+  // 一次性消费：同一句柄第二次 preview 必须被拒（不重算、不读缓存）。
+  await assert.rejects(
+    () => source.preview(view),
+    (error: unknown) => error instanceof SyncV2ObservationError && error.code === 'observation-expired',
+  )
 })
 
 test('hash 形状坏：抛 diff-undetermined，不静默当成不同', () => {

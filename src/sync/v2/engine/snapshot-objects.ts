@@ -20,6 +20,10 @@
  * `snapshot-manifest-corrupt` / `snapshot-manifest-foreign` / `snapshot-encrypted-locked` /
  * `snapshot-unreadable` / `snapshot-hashes-incomplete` / `snapshot-id-invalid`。
  * 加密快照**绝不**退化成「里面没有对象」—— 那是把「读不出」说成「确知为空」。
+ *
+ * S-30（T7）错误出口纪律：`detail` 只放**固定机器摘要或相对对象路径**，绝不放绝对路径、
+ * 底层异常原文/堆栈（`readSnapshotFacts` 的 detail 可能含 errno 文本与盘面路径，这里只摘出
+ * 安全片段）。路由层还会再按同一形状门兜一层。
  */
 
 import { createHash } from 'node:crypto'
@@ -73,6 +77,15 @@ export interface SnapshotObjectsOptions {
 
 function fail(code: SnapshotObjectsFailureCode, detail?: string): SnapshotObjectsRead {
   return detail === undefined ? { kind: 'error', code } : { kind: 'error', code, detail }
+}
+
+/** 底层不可读原因 → 安全摘要：只保留 errno 机器码（`EACCES` 等），其余一律固定 `unreadable`。 */
+function unreadableSummary(detail: string | null | undefined): string {
+  if (typeof detail === 'string') {
+    const matched = /^([A-Z][A-Z0-9_]{2,31})(?::|\s|$)/.exec(detail)
+    if (matched !== null && matched[1] !== undefined) return matched[1]
+  }
+  return 'unreadable'
 }
 
 function isENOENT(error: unknown): boolean {
@@ -132,7 +145,8 @@ export async function listSnapshotObjects(options: SnapshotObjectsOptions): Prom
   const snapshotsDir = options.snapshotsDir ?? join(syncDir, SYNC_V2_LOCAL_SNAPSHOTS_DIR)
   const snapshotDir = join(snapshotsDir, snapshotId)
 
-  if (!(await pathExists(syncDir))) return fail('sync-root-missing', syncDir)
+  // 绝不把 syncDir（绝对路径）放进 detail：调用方/界面只该知道「同步根不在」这一机器事实。
+  if (!(await pathExists(syncDir))) return fail('sync-root-missing')
   if (!(await pathExists(snapshotDir))) return fail('snapshot-not-found', snapshotId)
 
   const facts = await readSnapshotFacts(snapshotDir)
@@ -145,11 +159,11 @@ export async function listSnapshotObjects(options: SnapshotObjectsOptions): Prom
     case 'locked':
       return fail('snapshot-encrypted-locked', snapshotId)
     case 'foreign':
-      return fail('snapshot-manifest-foreign', facts.detail ?? snapshotId)
+      return fail('snapshot-manifest-foreign', 'manifest-foreign')
     case 'corrupt':
-      return fail('snapshot-manifest-corrupt', facts.detail ?? snapshotId)
+      return fail('snapshot-manifest-corrupt', 'manifest-invalid')
     case 'unreadable':
-      return fail('snapshot-unreadable', facts.detail ?? snapshotId)
+      return fail('snapshot-unreadable', unreadableSummary(facts.detail))
   }
 
   const { redacted, excluded } = redactionSets(facts)
