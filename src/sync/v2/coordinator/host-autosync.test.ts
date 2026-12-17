@@ -94,7 +94,8 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
       },
       msg: (key) => key,
       runs: new RunRegistry(),
-      readConfig: async () => cfg,
+      // 只让 git 通道参与启动轮，避免 webdav 启动轮与手动 runOnce 穿插造成时序噪声。
+      readConfig: async (channel) => (channel === 'git' ? cfg : { ...cfg, enabled: false }),
       writeConfig: async (_ch, next) => { cfg = next; },
       isBlocked: () => blocked,
       setTimer: () => {
@@ -109,7 +110,18 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
     });
 
     scheduler.start();
-    await new Promise((r) => setTimeout(r, 20));
+    const waitUntil = async (predicate: () => boolean, message: string): Promise<void> => {
+      const deadline = Date.now() + 5000;
+      while (!predicate() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
+      assert.ok(predicate(), message);
+    };
+    await waitUntil(() => timersCreated >= 1, '启动后应排定时器');
+    // start() 会异步触发 startupRuns；等它完整收尾（含 v2 统一 scheduler 收尾写历史/配置），
+    // 否则随后的手动 runOnce 会与启动轮竞争并得到 skipped/running（负载下的时序竞态）。
+    await waitUntil(
+      () => v2Called >= 1 && (scheduler as unknown as { running?: boolean }).running !== true,
+      '启动轮（startupRuns）应在手动 runOnce 之前完成',
+    );
     assert.ok(timersCreated >= 1, '注入 runV2Round 后存在 v2 基线时调度器必须正常启动排定时器');
 
     const beforeManual = v2Called;

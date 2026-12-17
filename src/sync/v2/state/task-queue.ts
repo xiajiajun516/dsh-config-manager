@@ -424,27 +424,21 @@ export class PersistentTaskQueue implements TaskQueue {
     // - 未知任务不抛（cleaning 隔离不能因一条已消失任务中断）；
     // - 同终态重复 settle 不再写第二条 journal；异终态先到者胜，只告警不回写；
     // - 通过公开入口委托，保持测试可注入的清理失败（queue.cancel 抛错）可见。
-    const snapshot = await this.peek(taskId);
-    if (snapshot === null) return { taskId, changed: false, state: 'missing' };
-    if (isTerminalState(snapshot.state)) {
-      const sameTerminal =
-        outcome.kind === 'cancelled'
-          ? snapshot.state === 'cancelled'
-          : outcome.kind === 'succeeded'
-            ? snapshot.state === 'succeeded'
-            : snapshot.state === 'failed' || snapshot.state === 'dead';
-      if (!sameTerminal) {
-        console.warn(`settle-race: task ${taskId} already terminal ${snapshot.state}, ignored ${outcome.kind}`);
-      }
-      return { taskId, changed: false, state: snapshot.state };
-    }
     if (outcome.kind === 'cancelled') {
+      const snapshot = await this.peek(taskId);
+      if (snapshot === null) return { taskId, changed: false, state: 'missing' };
+      if (isTerminalState(snapshot.state)) {
+        if (snapshot.state !== 'cancelled') {
+          console.warn(`settle-race: task ${taskId} already terminal ${snapshot.state}, ignored ${outcome.kind}`);
+        }
+        return { taskId, changed: false, state: snapshot.state };
+      }
       await this.cancel(taskId);
       return { taskId, changed: true, state: 'cancelled' };
     }
-    if (snapshot.state !== 'running') {
-      return { taskId, changed: false, state: snapshot.state };
-    }
+    // 成功/失败直接走公开终态入口：终态重复、queued 不可终态或未知任务由入口的
+    // task-state / task-not-found 表达，再在 catch 中映射为幂等结果 —— 不在成功路径上
+    // 先做一次 peek，避免额外的整队重载/盘面校验（进度等最新内存态必须保留）。
     try {
       if (outcome.kind === 'succeeded') {
         await this.complete(taskId);
@@ -452,16 +446,21 @@ export class PersistentTaskQueue implements TaskQueue {
         await this.fail(taskId, outcome.error);
       }
     } catch (error) {
+      if (error instanceof TaskQueueError && error.code === 'task-not-found') {
+        return { taskId, changed: false, state: 'missing' };
+      }
       if (error instanceof TaskQueueError && error.code === 'task-state') {
         const latest = await this.peek(taskId);
         if (latest === null) return { taskId, changed: false, state: 'missing' };
         if (isTerminalState(latest.state)) {
-          console.warn(`settle-race: task ${taskId} already terminal ${latest.state}, ignored ${outcome.kind}`);
-          return { taskId, changed: false, state: latest.state };
+          const sameTerminal = outcome.kind === 'succeeded'
+            ? latest.state === 'succeeded'
+            : latest.state === 'failed' || latest.state === 'dead';
+          if (!sameTerminal) {
+            console.warn(`settle-race: task ${taskId} already terminal ${latest.state}, ignored ${outcome.kind}`);
+          }
         }
-      }
-      if (error instanceof TaskQueueError && error.code === 'task-not-found') {
-        return { taskId, changed: false, state: 'missing' };
+        return { taskId, changed: false, state: latest.state };
       }
       throw error;
     }

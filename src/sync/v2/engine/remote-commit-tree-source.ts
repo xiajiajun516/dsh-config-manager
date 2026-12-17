@@ -94,7 +94,13 @@ async function listAndHashPinnedTree(options: {
   if (typeof opener.openRemoteCommitTreeView !== 'function') {
     return { kind: 'unavailable', reason: 'remote-commit-tree-view-unavailable' };
   }
-  const pin = await resolvePinForRead(options.provider, options.rawProvider, options.fixedPin);
+  let pin: ProviderReadPin | undefined;
+  try {
+    pin = await resolvePinForRead(options.provider, options.rawProvider, options.fixedPin);
+  } catch (error) {
+    // 取 pin 失败（远端不可达 / pin 建立失败）按不可用上报，不把异常穿透给调用方。
+    return { kind: 'unavailable', reason: reasonOf(error) };
+  }
   let view: PinnedRemoteCommitTreeViewLike;
   try {
     view = pin === undefined
