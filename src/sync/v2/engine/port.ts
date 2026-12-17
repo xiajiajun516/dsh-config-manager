@@ -438,28 +438,66 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** 失败摘要最大长度（字符）；超过即不是「一句原因」。 */
+const FAILURE_SUMMARY_MAX_CHARS = 120;
+
 /**
- * 失败摘要（T7/S-30 错误出口）：只回脱敏且结构上不可能带路径/参数的短句；不合格给 `error`。
+ * 失败摘要的严格形状门（T7/S-30 · #W160 M1）：**任意位置**的路径样式一律拒绝。
  *
- * 判据与 `routes/sync-v2-reason.ts` 的 message 形状门同源：拒绝以 `/`/`~` 开头、盘符、
- * 反斜杠、`..`、`=`、引号、多行或超长（>120 字符）的文本。原始内部异常文本绝不出端口。
+ * 旧门只按空白分词、逐 token 看「是否以 `/` 开头/盘符开头/含反斜杠」，于是
+ * `failed open(/tmp/x)`、`path:/tmp/x`、`(C:/secret)`、`file:///tmp/x` 这类把路径嵌在
+ * token 中间的文本全部绕过。现在的判据：
+ *  - 拒绝控制字符（`\0`–`\x1f`、`\x7f`–`\x9f`，含换行/Tab）、超长（>120）、空串；
+ *  - 拒绝 `\`、`..`、`=`、引号（`"` `'` `` ` ``）、`://` 与任意 `//`；
+ *  - 拒绝任意位置的盘符 `[A-Za-z]:[\\/]` 与 `:/`；
+ *  - 斜杠只允许**词内字母-斜杠-字母**形态（如 `I/O`）；`open(/x)`、`(/x)`、`/tmp` 等一律拒；
+ *  - token 不得以 `/` 或 `~` 开头。
+ *
+ * 合法兼容样例：`sqlite: disk I/O error`、`I/O`、`channel-unconfigured`、
+ * `resolve: restore-write-failed`、`EACCES`。不合格一律回落固定 `error`。
+ * 与路由 `safeSnapshotDetail` 共用本 helper（避免两处形状门口径漂移）。
  */
-function safeErrorSummary(error: unknown): string {
-  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+export function isSafeFailureSummary(text: string): boolean {
+  if (typeof text !== 'string') return false;
+  const value = text.trim();
+  if (value === '' || value.length > FAILURE_SUMMARY_MAX_CHARS) return false;
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(value)) return false;
+  if (value.includes('\\') || value.includes('..') || value.includes('=')) return false;
+  if (value.includes('"') || value.includes("'") || value.includes('`')) return false;
+  if (value.includes('://') || value.includes('//')) return false;
+  if (/[A-Za-z]:[\\/]/.test(value) || value.includes(':/')) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    if (value[index] !== '/') continue;
+    const previous = value[index - 1];
+    const next = value[index + 1];
+    if (previous === undefined || next === undefined) return false;
+    if (!/[A-Za-z]/.test(previous) || !/[A-Za-z]/.test(next)) return false;
+  }
+  for (const token of value.split(/\s+/)) {
+    if (token.startsWith('/') || token.startsWith('~')) return false;
+  }
+  return true;
+}
+
+/** 原始失败文本 → 脱敏后严格过形状门；不合格固定 `error`（绝不回显内部原文/路径/凭据）。 */
+export function sanitizeFailureSummary(raw: unknown): string {
+  if (typeof raw !== 'string') return 'error';
   let text: string;
   try {
     text = redact(raw).trim();
   } catch {
-    text = '';
+    return 'error';
   }
-  if (text === '' || text.length > 120 || /[\r\n]/.test(text)) return 'error';
-  for (const token of text.split(/\s+/)) {
-    if (token.startsWith('/') || token.startsWith('~')) return 'error';
-    if (/^[A-Za-z]:[\\/]/.test(token)) return 'error';
-    if (token.includes('\\') || token.includes('..') || token.includes('=')) return 'error';
-    if (token.includes('"') || token.includes("'")) return 'error';
-  }
-  return text;
+  return isSafeFailureSummary(text) ? text : 'error';
+}
+
+/**
+ * 失败摘要（T7/S-30 错误出口）：只回脱敏且结构上不可能带路径/参数的短句；不合格给 `error`。
+ * 仅读取异常自身的 message（不拼接 cause/stack），底层 message 若含路径直接丢弃。
+ */
+function safeErrorSummary(error: unknown): string {
+  const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return sanitizeFailureSummary(raw);
 }
 
 /** 底层错误码（形状安全）优先，否则退回脱敏摘要；用于写结果里的 failed.reason 等出口。 */

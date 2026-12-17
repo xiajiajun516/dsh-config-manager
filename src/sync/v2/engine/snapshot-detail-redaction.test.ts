@@ -10,17 +10,27 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { ContentHash, UndoPlan } from '../contracts.ts'
 
 import { syncV2Routes } from '../../../routes/sync-v2.ts'
 import { routeSpecOf } from '../../../routes/kit.ts'
 import type { WebRoute } from '../../../routes/kit.ts'
 import { listSnapshotObjects } from './snapshot-objects.ts'
+import {
+  createSyncV2Engine,
+  isSafeFailureSummary,
+  sanitizeFailureSummary,
+} from './port.ts'
 import type { SyncV2EnginePort } from './port.ts'
+import { computeUndoPlanId } from '../view-types.ts'
+
+const HASH = 'sha256:' + 'a'.repeat(64)
 
 const PATH_SNAPSHOT_OBJECTS = '/api/dsh-config-manager/sync/v2/snapshot-objects'
 const PATH_DIFF = '/api/dsh-config-manager/sync/v2/diff'
 const PATH_DASHBOARD = '/api/dsh-config-manager/sync/v2/dashboard'
 const PATH_RUN = '/api/dsh-config-manager/sync/v2/run'
+const PATH_UNDO = '/api/dsh-config-manager/sync/v2/undo'
 
 /* ------------------------------------------------------------------ 工具 */
 
@@ -274,6 +284,273 @@ test('错误出口：端口抛出含绝对路径/内部异常原文的错误时�
     assert.equal(run.raw.includes('secret-settings.json'), false)
     assert.equal(run.raw.includes('C:\\\\secret\\\\bad'), false)
     assert.equal(run.raw.includes('EACCES'), false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+/* ------------------------------------------- #W160 M1：严格失败摘要形状门 */
+
+test('#W160 M1：严格形状门拒绝任意位置的路径样式，合法兼容样例不回归', () => {
+  const unsafe = [
+    'failed open(/tmp/secret-abs-path)',
+    'open (/tmp/secret-abs-path)',
+    'path:/tmp/secret-abs-path',
+    '(C:/secret)',
+    'file:///tmp/secret-abs-path',
+    'see /tmp/secret-abs-path',
+    'C:\\secret\\file',
+    '..\\secret',
+    'a..b',
+    'token=abc',
+    'say "hi"',
+    "quote 'x'",
+    'line1\nline2',
+    'line1\tline2',
+    'nul\u0000byte',
+    '/tmp',
+    '~/secret',
+    'x'.repeat(121),
+  ]
+  for (const text of unsafe) {
+    assert.equal(isSafeFailureSummary(text), false, '应拒绝: ' + JSON.stringify(text))
+    assert.equal(sanitizeFailureSummary(text), 'error', '应回落 error: ' + JSON.stringify(text))
+  }
+  const safe = [
+    'sqlite: disk I/O error',
+    'I/O',
+    'channel-unconfigured',
+    'resolve: restore-write-failed',
+    'sync-v2-engine:version-not-found: a.txt',
+    'EACCES',
+    'error',
+  ]
+  for (const text of safe) {
+    assert.equal(isSafeFailureSummary(text), true, '应放行: ' + JSON.stringify(text))
+    assert.equal(sanitizeFailureSummary(text), text)
+  }
+  assert.equal(sanitizeFailureSummary(42), 'error')
+  assert.equal(sanitizeFailureSummary(undefined), 'error')
+})
+
+test('#W160 M1：真实 createSyncV2Engine.applyUndo 的 failed[].reason 不含路径/原文/凭据/嵌套 cause', async () => {
+  const errors: readonly unknown[] = [
+    new Error('failed open(/tmp/secret-abs-path)'),
+    new Error('open (/tmp/secret-abs-path)'),
+    new Error('path:/tmp/secret-abs-path'),
+    new Error('(C:/secret)'),
+    new Error('file:///tmp/secret-abs-path'),
+    new Error('line1\nline2 /tmp/secret-abs-path'),
+    Object.assign(new Error('restore failed'), { code: 'bad code /tmp/secret-abs-path' }),
+    new Error('restore failed', { cause: new Error('open(/tmp/secret-abs-path) token=sk-secret') }),
+    Object.assign(new Error("failed open('/tmp/secret-abs-path')"), { code: 'EACCES' }),
+  ]
+  const plan: UndoPlan = {
+    txId: 'tx-bad',
+    restores: errors.map((_, index) => ({
+      path: `a${index}.txt`,
+      expectedCurrentHash: HASH as ContentHash,
+      bytes: new TextEncoder().encode('x'),
+    })),
+    deletions: [{ path: 'gone.txt', expectedCurrentHash: HASH as ContentHash }],
+    skipped: [],
+  }
+  let restoreCalls = 0
+  const engine = createSyncV2Engine({
+    queue: { list: async () => [], cancel: async () => undefined },
+    undo: { plan: async () => plan },
+    versions: {
+      resolve: async () => true,
+      restore: async () => {
+        const error = errors[restoreCalls]
+        restoreCalls += 1
+        throw error
+      },
+    },
+    removeLocalObject: async () => {
+      throw new Error('failed open(/tmp/secret-abs-path)')
+    },
+  })
+  const result = await engine.applyUndo!('tx-bad', computeUndoPlanId(plan))
+  const reasons = result.failed.map((entry) => entry.reason)
+  assert.deepEqual(reasons, [
+    'error',
+    'error',
+    'error',
+    'error',
+    'error',
+    'error',
+    'restore failed',
+    'restore failed',
+    'EACCES',
+    'error',
+  ])
+  for (const reason of reasons) {
+    assert.equal(isSafeFailureSummary(reason), true, 'failed.reason 必须是安全摘要: ' + reason)
+  }
+  const serialized = JSON.stringify(result)
+  for (const forbidden of ['secret', '/tmp', 'C:', 'sk-', '\\', '\n', 'failed open']) {
+    assert.equal(serialized.includes(forbidden), false, `结果不得含 ${JSON.stringify(forbidden)}: ${serialized}`)
+  }
+})
+
+test('#W160 M1：POST /undo apply（真实引擎）响应全文不含绝对路径/原文/凭据/堆栈', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dcm-undo-redact-'))
+  try {
+    const plan: UndoPlan = {
+      txId: 'tx-bad',
+      restores: [
+        {
+          path: 'settings/a.json',
+          expectedCurrentHash: HASH as ContentHash,
+          bytes: new TextEncoder().encode('x'),
+        },
+      ],
+      deletions: [],
+      skipped: [],
+    }
+    const engine = createSyncV2Engine({
+      queue: { list: async () => [], cancel: async () => undefined },
+      undo: { plan: async () => plan },
+      versions: {
+        resolve: async () => true,
+        restore: async () => {
+          throw new Error('failed open(/tmp/secret-abs-path) token=sk-secret-123\n    at stack C:/secret')
+        },
+      },
+    })
+    const route = routeByPath(
+      syncV2Routes(envOf({ syncDir: join(root, 'sync'), syncV2Engine: engine })),
+      PATH_UNDO,
+    )
+    const answer = await call(
+      route,
+      fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'apply',
+          txId: 'tx-bad',
+          planId: computeUndoPlanId(plan),
+        }),
+      }),
+    )
+    assert.equal(answer.status, 200, answer.raw)
+    const data = answer.body['data'] as {
+      txId: string
+      planId: string
+      restored: unknown[]
+      deleted: string[]
+      skipped: unknown[]
+      failed: Array<{ path: string; reason: string }>
+    }
+    assert.equal(data.txId, 'tx-bad')
+    assert.equal(data.failed.length, 1)
+    assert.equal(data.failed[0]?.reason, 'error')
+    assert.ok(Array.isArray(data.restored) && Array.isArray(data.deleted) && Array.isArray(data.skipped))
+    for (const forbidden of ['/tmp', 'secret', 'sk-secret', 'C:/', 'at stack', 'failed open', 'token=']) {
+      assert.equal(answer.raw.includes(forbidden), false, `响应泄露 ${JSON.stringify(forbidden)}: ${answer.raw}`)
+    }
+    assert.match(answer.raw, /sqlite|"reason":"error"/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('#W160 M1：POST /undo apply 出口对注入的 failed[].reason 再做同一形状门', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dcm-undo-redact-'))
+  try {
+    const injected = [
+      'failed open(/tmp/secret-abs-path)',
+      'open (/tmp/secret-abs-path)',
+      'path:/tmp/secret-abs-path',
+      '(C:/secret)',
+      'file:///tmp/secret-abs-path',
+      'line1\ntoken=sk-secret-123',
+      "quoted 'x'",
+      'back\\slash',
+      'long-' + 'x'.repeat(130),
+      'sqlite: disk I/O error',
+    ]
+    const engine = fakeEngine({
+      applyUndo: async () => ({
+        txId: 'tx-fake',
+        planId: 'plan-1',
+        restored: [],
+        deleted: [],
+        skipped: [],
+        failed: injected.map((reason, index) => ({ path: `a${index}.json`, reason })),
+      }),
+    })
+    const route = routeByPath(
+      syncV2Routes(envOf({ syncDir: join(root, 'sync'), syncV2Engine: engine })),
+      PATH_UNDO,
+    )
+    const answer = await call(
+      route,
+      fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({ action: 'apply', txId: 'tx-fake', planId: 'plan-1' }),
+      }),
+    )
+    assert.equal(answer.status, 200, answer.raw)
+    const data = answer.body['data'] as { failed: Array<{ path: string; reason: string }> }
+    assert.deepEqual(
+      data.failed.map((entry) => entry.reason),
+      [...Array(9).fill('error'), 'sqlite: disk I/O error'],
+    )
+    for (const forbidden of [
+      'secret-abs-path',
+      '/tmp',
+      'C:/',
+      'file://',
+      'sk-secret',
+      'token=',
+      'line1',
+      'quoted',
+      'back\\slash',
+      'long-',
+    ]) {
+      assert.equal(answer.raw.includes(forbidden), false, `响应泄露 ${JSON.stringify(forbidden)}: ${answer.raw}`)
+    }
+    assert.ok(answer.raw.includes('sqlite: disk I/O error'), '合法兼容样例必须原样保留')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('#W160 M1：安全门外的旧 message 兜底也不得把 open(/tmp/x) 透传到 /diff 或 /dashboard', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dcm-undo-redact-'))
+  try {
+    const bypass = new Error('failed open(/tmp/secret-abs-path) token=sk-secret-123')
+    const env = envOf({
+      syncDir: join(root, 'sync'),
+      syncV2Engine: fakeEngine({
+        previewDiff: async () => {
+          throw bypass
+        },
+        dashboardCounts: async () => {
+          throw bypass
+        },
+      }),
+    })
+    const routes = syncV2Routes(env)
+    const diff = await call(
+      routeByPath(routes, PATH_DIFF),
+      fakeRequest({ method: 'POST', body: '{}' }),
+    )
+    assert.equal(diff.status, 503)
+    assert.equal(diff.body['detail'], undefined, '绕过 token 首字符判据的路径样式必须被严格门丢弃')
+    assert.equal(diff.raw.includes('/tmp'), false)
+    assert.equal(diff.raw.includes('sk-secret'), false)
+
+    const dashboard = await call(
+      routeByPath(routes, PATH_DASHBOARD),
+      fakeRequest({ method: 'GET', url: PATH_DASHBOARD }),
+    )
+    assert.equal(dashboard.status, 503)
+    assert.equal(dashboard.body['detail'], undefined)
+    assert.equal(dashboard.raw.includes('/tmp'), false)
+    assert.equal(dashboard.raw.includes('sk-secret'), false)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

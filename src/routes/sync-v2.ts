@@ -97,6 +97,7 @@ import {
   listHostRemoteV2Timeline,
   readHostRemoteV2VersionObjects,
 } from '../sync/v2/timeline/remote-timeline.ts'
+import { isSafeFailureSummary, sanitizeFailureSummary } from '../sync/v2/engine/port.ts'
 import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
 import { resolveObjectPath } from '../sync/v2/engine/object-path-resolver.ts'
 import { probeAutoMigration, resetAutoMigration, runAutoMigration } from '../sync/v2/migrate/auto-migrate.ts'
@@ -375,7 +376,19 @@ function failure(
   state?: SyncV2StateProbe,
   detail?: string,
 ): { status: number; body: SyncV2Result<never> } {
-  return { status: STATUS_OF_REASON[reason], body: unavailable(reason, { state, detail }) }
+  return {
+    status: STATUS_OF_REASON[reason],
+    body: unavailable(reason, { state, detail: safeFailureDetail(detail) }),
+  }
+}
+
+/**
+ * 错误出口 detail 的严格形状门（T7/S-30 · #W160 M1）：与端口失败摘要共用 `isSafeFailureSummary`。
+ * 任意位置的路径样式 / 控制字符 / 引号 / `=` 等一律丢弃（detail 变 undefined），绝不回显原文。
+ */
+function safeFailureDetail(detail: string | undefined): string | undefined {
+  if (detail === undefined || detail === '') return undefined
+  return isSafeFailureSummary(detail) ? detail : undefined
 }
 
 /**
@@ -512,20 +525,12 @@ const MAX_GROUP_ID_CHARS = 200
 const MAX_PLAN_ID_CHARS = 256
 
 /**
- * 快照失败 `detail` 的出口形状门（T7/S-30）：只允许短机器摘要 / 相对对象路径片段；
- * 含绝对路径（POSIX / 盘符 / 反斜杠 / UNC）、`..`、引号、控制字符、多行或超长一律丢弃，
- * 响应只留机器码。`snapshot-objects.ts` 源头已只产出安全摘要，这里是第二层兜底。
+ * 快照失败 `detail` 的出口形状门（T7/S-30 · #W160 M1）：直接复用端口失败摘要的严格 helper，
+ * 任意位置的路径样式 / 盘符 / 反斜杠 / `..` / 引号 / 控制字符 / 超长一律丢弃，响应只留机器码。
+ * `snapshot-objects.ts` 源头已只产出安全摘要，这里是第二层兜底。
  */
 function safeSnapshotDetail(detail: string | undefined): string | undefined {
-  if (detail === undefined || detail === '') return undefined
-  if (detail.length > 120) return undefined
-  if (/[\r\n\t\\]/.test(detail)) return undefined
-  if (detail.startsWith('/') || detail.startsWith('~')) return undefined
-  if (/[A-Za-z]:[\\/]/.test(detail)) return undefined
-  if (detail.includes('..')) return undefined
-  if (detail.includes('"') || detail.includes("'")) return undefined
-  if (!/^[A-Za-z0-9][A-Za-z0-9 _./:-]*$/.test(detail)) return undefined
-  return detail
+  return safeFailureDetail(detail)
 }
 
 /** 任务动作（POST /tasks 的 `action`）。 */
@@ -956,7 +961,16 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         }
         try {
           const result = await engine.applyUndo(txId.trim(), planId.trim())
-          writeJson(gatedRes, 200, available(projectUndoApplyResult(result)))
+          // #W160 M1：`failed[].reason` 是错误出口；端口已做一次形状门，这里对伪造/注入的
+          // 引擎结果再做同一道严格门（任意位置路径样式 → `error`），响应全文不带绝对路径/原文。
+          const sanitized = {
+            ...result,
+            failed: result.failed.map((entry) => ({
+              path: entry.path,
+              reason: sanitizeFailureSummary(entry.reason),
+            })),
+          }
+          writeJson(gatedRes, 200, available(projectUndoApplyResult(sanitized)))
         } catch (error) {
           if (error instanceof SyncV2NotFoundError) {
             const out = failure('not-found')
