@@ -119,7 +119,7 @@ function fsProvider(root: string): FsProvider {
   const capabilities: ReadonlySet<ProviderCapability> = new Set(['list', 'read', 'write', 'delete'])
   const counts = { writes: 0, removes: 0, flushCalls: 0, commits: 0 }
   let batch: Map<string, Uint8Array | null> | null = null
-  const pathOf = (key: string): string => join(root, key.split('/').join('\\'))
+  const pathOf = (key: string): string => join(root, ...key.split('/'))
   const listFiles = async (): Promise<string[]> => {
     const { readdir } = await import('node:fs/promises')
     const out: string[] = []
@@ -239,7 +239,7 @@ test('AUDIT-noop：双向无变化轮零远端写/零 flush/零 manifest 与 bas
     await baselineStore.write('default', baseline)
     await mkdir(join(remoteRoot, 'settings'), { recursive: true })
     for (const [path, text] of Object.entries(files)) {
-      await writeFile(join(remoteRoot, path.split('/').join('\\')), enc(text))
+      await writeFile(join(remoteRoot, ...path.split('/')), enc(text))
     }
     await writeFile(join(remoteRoot, 'manifest.json'), writeManifestV2(remoteManifest))
 
