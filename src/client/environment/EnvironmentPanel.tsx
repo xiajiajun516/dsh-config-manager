@@ -9,6 +9,7 @@ import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { RecoveryPort } from '../../ui/types.ts'
 import type { IncidentApi } from '../recovery/incident-api.ts'
+import type { SyncApi } from '../sync/sync-api.ts'
 import { Segmented } from '../common/primitives/ui.tsx'
 import { Toolbar } from '../common/layout/index.ts'
 import { RecoveryPanel } from '../recovery/RecoveryPanel.tsx'
@@ -26,9 +27,12 @@ export interface EnvironmentPanelProps extends ProfilesPanelProps {
   recoveryApi: RecoveryPort
   recoveryT: TranslateNS<'config-manager-recovery'>
   incidentApi: IncidentApi
+  /** 环境 › 空间里的同步账本卡片需要同步命名空间的数据源与文案。 */
+  syncApi?: SyncApi
+  syncT?: TranslateNS<'config-manager-sync'>
 }
 
-export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }: EnvironmentPanelProps) {
+export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi, syncApi, syncT }: EnvironmentPanelProps) {
   const ctrl = useEnvironmentProfiles(api, t)
   const { subView, patch } = ctrl
 
@@ -68,7 +72,7 @@ export function EnvironmentPanel({ api, t, recoveryApi, recoveryT, incidentApi }
       )}
 
       {subView === 'space' && (
-        <EnvironmentSpaceView api={api} />
+        <EnvironmentSpaceView api={api} syncApi={syncApi} syncT={syncT} />
       )}
     </div>
   )

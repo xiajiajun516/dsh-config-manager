@@ -1,10 +1,8 @@
 /**
  * SY-12 对象级恢复：纯模型（`src/ui/sync-restore.ts`）的断言。
  *
- * 这一屏是**不可逆写操作**，所以最要紧的不是「能选」，而是三件事：
- * ① 串行执行、失败不中断；② 已经成功的项**不因后面的失败而回滚**；
- * ③ 每一项都留在结果里（三个数相加 = 尝试数），用户才知道还剩什么。
- * 另外「覆盖口径」必须能区分「这份清单就是全部」与「还有东西没列出来」。
+ * 客户端纯模型只剩候选 / 选择 / 计划摘要 / 覆盖口径：执行已改为单次批量请求 +
+ * 运行中心进度（D4-B），串行编排与结果态随弹窗一起移除。
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -12,17 +10,12 @@ import test from 'node:test'
 import type { SyncV2SnapshotObjects } from '../sync/v2/view-types.ts'
 import {
   EMPTY_RESTORE_SELECTION,
-  failedItems,
   restoreCandidates,
   restoreCoverage,
   restorePlanSummary,
-  restoredItems,
-  runRestoreSerially,
   selectAllRestore,
   selectedRestorePaths,
-  summarizeRestore,
   toggleRestorePath,
-  type RestoreItemOutcome,
 } from './sync-restore.ts'
 
 const H = (n: number): string => 'sha256:' + String(n).repeat(64)
@@ -92,80 +85,8 @@ test('R-04 覆盖口径：只有「无整份分区」且「无跳过条目」才
   assert.equal(restoreCoverage({ ...DATA, nonObjectSections: ['settings'], skipped: { redacted: 0, excluded: 0, other: 0 } }).objectsAreEverything, false)
 })
 
-test('R-05 汇总：已写入 + 已是最新 + 失败 恒等于条目数', () => {
-  const items: RestoreItemOutcome[] = [
-    { kind: 'restored', path: 'a', safetyCopy: { token: 'tok-1', createdAt: '2026-12-09T12:41:00.000Z' } },
-    { kind: 'noop', path: 'b' },
-    { kind: 'failed', path: 'c', reason: 'state-unreadable', detail: 'EACCES' },
-    { kind: 'restored', path: 'd', safetyCopy: null },
-  ]
-  const result = summarizeRestore(items)
-  assert.equal(result.items.length, 4)
-  assert.equal(result.restored, 2)
-  assert.equal(result.noop, 1)
-  assert.equal(result.failed, 1)
-  assert.equal(result.restored + result.noop + result.failed, result.items.length, '三个数必须能加回尝试数')
-})
-
-test('R-06 串行执行：顺序严格、失败不中断、已成功的项不回滚', async () => {
-  const order: string[] = []
-  const progress: number[] = []
-  const result = await runRestoreSerially(
-    ['a', 'b', 'c'],
-    async (path) => {
-      order.push(path)
-      if (path === 'b') return { kind: 'failed', path, reason: 'state-unreadable', detail: 'EACCES' }
-      return { kind: 'restored', path, safetyCopy: { token: 'tok-' + path, createdAt: '2026-12-09T12:41:00.000Z' } }
-    },
-    (item, done, total) => {
-      assert.equal(total, 3)
-      progress.push(done)
-      assert.equal(item.path, order[order.length - 1], '回调顺序必须与执行顺序一致')
-    },
-  )
-  assert.deepEqual(order, ['a', 'b', 'c'], '失败项之后仍要继续跑 c')
-  assert.deepEqual(progress, [1, 2, 3])
-  assert.equal(result.items.length, 3, '每一项都留在结果里，一项都不许吞')
-  assert.equal(result.restored, 2)
-  assert.equal(result.failed, 1)
-  // 「已成功的不回滚」：a 的结果仍是 restored，且它没被 b 的失败改写
-  assert.deepEqual(result.items[0], { kind: 'restored', path: 'a', safetyCopy: { token: 'tok-a', createdAt: '2026-12-09T12:41:00.000Z' } })
-})
-
-test('R-07 抛错（网络/超时/423）只算该项失败，不把整批带走，且保留错误 code', async () => {
-  const result = await runRestoreSerially(['x', 'lock', 'y'], async (path) => {
-    if (path === 'x') throw new Error('network down')
-    if (path === 'lock') {
-      const err = Object.assign(new Error('safe mode blocked'), { code: 'mutation-safe-mode' })
-      throw err
-    }
-    return { kind: 'noop', path }
-  })
-  assert.equal(result.failed, 2)
-  assert.equal(result.noop, 1)
-  const first = result.items[0]
-  assert.equal(first?.kind, 'failed')
-  if (first?.kind === 'failed') {
-    assert.equal(first.reason, 'request-failed')
-    assert.match(first.detail ?? '', /network down/)
-    assert.equal(first.code, undefined)
-  }
-  const second = result.items[1]
-  assert.equal(second?.kind, 'failed')
-  if (second?.kind === 'failed') {
-    assert.equal(second.reason, 'request-failed')
-    assert.equal(second.code, 'mutation-safe-mode')
-  }
-})
-
-test('R-08 分类取用：restoredItems 只含真写盘的；failedItems 只含失败', () => {
-  const result = summarizeRestore([
-    { kind: 'restored', path: 'a', safetyCopy: null },
-    { kind: 'noop', path: 'b' },
-    { kind: 'failed', path: 'c', reason: 'not-found', detail: null },
-  ])
-  assert.deepEqual(restoredItems(result).map((i) => i.path), ['a'])
-  assert.deepEqual(failedItems(result).map((i) => i.path), ['c'])
-  // 反向自检：noop 不属于任何一边（它没写盘，也就没有安全副本）
-  assert.equal(restoredItems(result).some((i) => i.path === 'b'), false)
+test('R-05 候选集合不含被跳过/整份分区条目（由数据面剔除）', () => {
+  const candidates = restoreCandidates(DATA)
+  assert.equal(candidates.some((c) => c.path === 'providers/x'), false)
+  assert.equal(candidates.length, 3)
 })

@@ -31,6 +31,7 @@ export const KNOWN_RUN_OPS = new Set<string>([
   'profile-delete',
   'snapshot-delete',
   'sync-v2-restore',
+  'sync-v2-restore-copy',
   'sync-v2-conflict-resolve',
   'sync-v2-undo-apply',
   'sync-v2-run',
@@ -107,6 +108,7 @@ const RUNNING_OP_TARGETS: Readonly<Record<string, RunCardTarget>> = {
   'profile-rename': { type: 'panel', panel: 'environment', envSubView: 'list' },
   'profile-delete': { type: 'panel', panel: 'environment', envSubView: 'list' },
   'sync-v2-restore': { type: 'panel', panel: 'sync' },
+  'sync-v2-restore-copy': { type: 'panel', panel: 'sync' },
   'sync-v2-conflict-resolve': { type: 'panel', panel: 'sync' },
   'sync-v2-undo-apply': { type: 'panel', panel: 'sync' },
   'sync-v2-run': { type: 'panel', panel: 'sync' },
@@ -188,6 +190,8 @@ export interface RunCardModel {
   }
   /** 日志聚合计数（无日志时为 null）。 */
   counts: ImportLogCounts | null
+  /** 同步类 run 的真实结果摘要（来自宿主 `result.syncOutcome`；日志截断不参与统计）。 */
+  syncOutcome: RunSyncOutcome | null
   /** 需要用户关注的项数（警告 + 失败）。 */
   problems: number
   /** 最近日志行（已截断；供折叠查看，不含敏感内容：宿主侧落账前已 redact）。 */
@@ -201,6 +205,12 @@ export interface RunCardModel {
   time: { key: string; params?: { n: string } }
   /** 点击整张卡片时的跳转目标（`null` = 不可点击）。 */
   target: RunCardTarget | null
+}
+
+/** 同步类 run 的结构化结果摘要；都不合法时为 null（不编数）。 */
+export interface RunSyncOutcome {
+  readonly failedSections: readonly string[]
+  readonly conflictCount?: number
 }
 
 /** 日志尾部保留行数（卡片里只给「最近发生了什么」，完整日志在所属页面）。 */
@@ -233,6 +243,32 @@ function percentOf(item: number | null, itemTotal: number | null): number | null
   return Math.min(100, Math.max(0, Math.round((item / itemTotal) * 100)))
 }
 
+/** 同步类 run 的判定：自动同步、合并应用，以及 operation 里所有 `sync-` 入口。 */
+function isSyncRunKind(run: Pick<RunState, 'kind' | 'op'>): boolean {
+  return run.kind === 'sync-apply'
+    || run.kind === 'autosync'
+    || (run.kind === 'operation' && typeof run.op === 'string' && run.op.startsWith('sync-'))
+}
+
+/** 从宿主结构化结果读同步失败分区与未裁决冲突数；字段形状不合法就忽略，不做日志猜测。 */
+function syncOutcomeOf(run: Pick<RunState, 'kind' | 'op' | 'result'>): RunSyncOutcome | null {
+  if (!isSyncRunKind(run)) return null
+  const result = run.result
+  if (result === null || typeof result !== 'object') return null
+  const raw = (result as { syncOutcome?: unknown }).syncOutcome
+  if (raw === null || typeof raw !== 'object') return null
+  const failedRaw = (raw as { failedSections?: unknown }).failedSections
+  const failedSections = Array.isArray(failedRaw)
+    ? failedRaw.filter((item): item is string => typeof item === 'string' && item !== '')
+    : []
+  const conflictRaw = (raw as { conflictCount?: unknown }).conflictCount
+  const conflictCount = typeof conflictRaw === 'number' && Number.isInteger(conflictRaw) && conflictRaw >= 0
+    ? conflictRaw
+    : undefined
+  if (failedSections.length === 0 && conflictCount === undefined) return null
+  return { failedSections, ...(conflictCount === undefined ? {} : { conflictCount }) }
+}
+
 /** RunState[] → 卡片模型（按 updatedAt 倒序；终态与进行中同列，由 status 区分）。 */
 export function runCards(
   runs: readonly RunState[],
@@ -243,8 +279,10 @@ export function runCards(
   return [...runs]
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((run) => {
+      const syncRun = isSyncRunKind(run)
       const log = run.log ?? []
-      const model = log.length > 0 ? buildImportLogModel(log) : null
+      // 同步日志有 500 行封顶，尾部不是本轮全量结果；同步卡片的真实结论只认 result.syncOutcome。
+      const model = syncRun || log.length === 0 ? null : buildImportLogModel(log)
       const running = run.status === 'running'
       const awaitingDecision = running && run.pendingDecision === 'cancel'
       // 终止请求已到达、但还没走到安全点：把「等了多久」算出来给界面用（见 CANCEL_STUCK_AFTER_MS）
@@ -279,6 +317,7 @@ export function runCards(
           percent: percentOf(run.item, run.itemTotal),
         },
         counts: model === null ? null : model.counts,
+        syncOutcome: syncOutcomeOf(run),
         problems: model === null ? 0 : model.problems,
         logTail: log.slice(-Math.max(0, tail)),
         updatedAt: run.updatedAt,
@@ -318,9 +357,7 @@ export interface StatusBarRunningModel {
 }
 
 function isHostSyncRun(run: Pick<RunState, 'kind' | 'op'>): boolean {
-  return run.kind === 'sync-apply'
-    || run.kind === 'autosync'
-    || (run.kind === 'operation' && typeof run.op === 'string' && run.op.startsWith('sync-'))
+  return isSyncRunKind(run)
 }
 
 function isHostRecoveryRun(run: Pick<RunState, 'kind' | 'op'>): boolean {
@@ -463,4 +500,3 @@ export function runsCenterState(input: {
   if (input.cardCount === 0) return 'empty'
   return 'live'
 }
-

@@ -19,6 +19,7 @@ import {
   BaselineStoreError,
   DEFAULT_BASELINE_GROUP,
   baselineKeyOf,
+  collectBaselineKeepHashes,
   createBaselineStore,
 } from './baseline-store.ts'
 
@@ -149,5 +150,27 @@ test('目录自动创建；null groupId 落 default，合法 id 原样作文件�
     const names = (await readdir(join(syncDir, 'v2', 'baseline'))).sort()
     assert.deepEqual(names, [`${DEFAULT_BASELINE_GROUP}.json`, 'group-a.b_1.json'])
     assert.deepEqual(await store.read(null), manifestOf([entry('skills/a.md', 1)]))
+  })
+})
+
+test('collectBaselineKeepHashes：合并所有 baseline 的对象 hash；任一基线损坏即 ok=false', async () => {
+  await withDir(async (syncDir) => {
+    const empty = await collectBaselineKeepHashes(syncDir)
+    assert.deepEqual(empty, { ok: true, keepHashes: new Set(), baselineCount: 0, unreadableGroups: [] })
+
+    const store = createBaselineStore({ syncDir })
+    await store.write(null, manifestOf([entry('skills/a.md', 1)]))
+    await store.write('group-a', manifestOf([entry('skills/b.md', 2), entry('skills/c.md', 3)]))
+
+    const normal = await collectBaselineKeepHashes(syncDir)
+    assert.equal(normal.ok, true)
+    assert.equal(normal.baselineCount, 2)
+    assert.deepEqual([...normal.keepHashes].sort(), [hashOf(1), hashOf(2), hashOf(3)].sort())
+
+    await writeFile(join(syncDir, 'v2', 'baseline', 'group-a.json'), '{broken', 'utf8')
+    const broken = await collectBaselineKeepHashes(syncDir)
+    assert.equal(broken.ok, false, '任一基线读不出就必须 blocking，调用方不得据此删')
+    assert.deepEqual(broken.unreadableGroups, ['group-a'])
+    assert.deepEqual([...broken.keepHashes], [hashOf(1)], '可读基线的 hash 仍返回供诊断')
   })
 })

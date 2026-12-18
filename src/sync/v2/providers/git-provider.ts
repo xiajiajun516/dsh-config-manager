@@ -22,8 +22,9 @@
  * - `connect` 不再用 `tryGit` 吞 fetch/merge 失败：认证/网络/超时/非快进/仓库无效分别按既有
  *   分类抛出；只有 `ls-remote` 确证远端完全为空才初始化空仓（本地空根提交作为 pin）。
  */
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type {
   ContentHash,
   IntegrityVerdict,
@@ -132,6 +133,22 @@ const NETWORK_COMMANDS = new Set(['push', 'pull', 'fetch', 'ls-remote', 'clone']
 /** pin 中 commit oid 的合法形态（sha1 / sha256 git 对象名）。 */
 const GIT_OID_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
 
+/** 写路径待提交的单个对象变更（plumbing：不经过工作树过滤器）。 */
+type GitObjectMutation =
+  | { readonly kind: 'write'; readonly key: string; readonly body: Uint8Array }
+  | { readonly kind: 'delete'; readonly key: string };
+
+/** 已解析成 blob/treePath 的对象变更（提交与复核共用）。 */
+type PreparedObjectMutation =
+  | {
+    readonly kind: 'write';
+    readonly key: string;
+    readonly treePath: string;
+    readonly body: Uint8Array;
+    readonly blobOid: string;
+  }
+  | { readonly kind: 'delete'; readonly key: string; readonly treePath: string };
+
 /** 可选的批处理写入接口：一轮同步合并为单次 commit + 单次 push（Git 通道）。 */
 export interface BatchWritableProvider {
   beginBatch(): Promise<void>;
@@ -178,6 +195,8 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     string,
     { readonly kind: 'write'; readonly hash: ContentHash } | { readonly kind: 'delete' }
   >();
+  /** 批内待提交对象变更（key 去重；flushBatch 时统一构造提交）。 */
+  private batchOps = new Map<string, GitObjectMutation>();
 
   constructor(options: GitProviderOptions) {
     const workdir = options.workdir.trim();
@@ -233,20 +252,21 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
 
   /**
    * 开启批处理写入模式：批内 `write()` / `remove()` 仅落盘工作副本，
-   * 由 `flushBatch()` 统一执行一次 `git add` + 一次 `commit` + 一次 `push`。
+   * 缓存为待提交变更，由 `flushBatch()` 统一构造一次对象库提交 + 一次 `push`。
    */
   async beginBatch(): Promise<void> {
     await this.withWorkdir(async () => {
       this.batchActive = true;
       this.batchDirty = false;
       this.batchExpectations = new Map();
+      this.batchOps = new Map();
       this.batchPrevHead = await this.tryGitHeadLocked();
       this.batchHeadCaptured = true;
       this.batchPin = this.defaultPin;
     }, { op: 'v2-begin-batch' });
   }
 
-  /** 提交并推送批内全部对象变更；推送失败自动回滚到批前 HEAD 并清理未追踪残留。 */
+  /** 提交并推送批内全部对象变更；校验/推送失败自动回滚到批前 HEAD 并恢复受影响路径。 */
   async flushBatch(message = 'batch sync'): Promise<void> {
     if (!this.batchActive) return;
     if (!this.batchDirty) {
@@ -281,16 +301,29 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     this.throwIfAborted();
     await this.withWorkdir(async () => {
       const prevHead = this.batchPrevHead;
+      const mutations = [...this.batchOps.values()];
+      let advancedOid: string | undefined;
+      let prepared: readonly PreparedObjectMutation[] = [];
       try {
         try {
-          await this.stageAndCommitPath(this.objectsRoot, message);
+          const result = await this.commitObjectMutationsLocked(mutations, `${this.commitMessage}: ${message}`);
+          prepared = result.prepared;
+          if (result.changed) {
+            await this.verifyCommitBytesLocked(result.commitOid, prepared);
+            await this.advanceHeadLocked(prevHead, result.commitOid);
+            advancedOid = result.commitOid;
+            await this.refreshWorktreeAfterCommitLocked(prepared);
+          } else if (prevHead !== undefined) {
+            await this.verifyCommitBytesLocked(prevHead, prepared);
+          }
           await this.push();
         } catch (err) {
-          await this.rollbackBatch(prevHead);
+          if (advancedOid !== undefined) {
+            await this.rollbackObjectCommitLocked(prevHead, advancedOid, prepared);
+          }
           throw err;
         }
-        // push 成功之后才做批写复核：基于「本次推送出去的提交」的 committed tree，
-        // 不复用轮次旧 pin，也不读工作树；失败不回滚已推送的远端（下次 openRemotePin 看到它）。
+        // push 成功之后再按既有复核口径核对推送提交；数据面字节已在 push 前强校验。
         const pushedHead = await this.tryGitHeadLocked();
         if (pushedHead !== undefined) {
           await this.verifyBatchPushedLocked(pushedHead);
@@ -315,13 +348,8 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   /** 中止批处理并回滚尚未推送的工作副本改动（幂等，未开批或无改动时为 no-op）。 */
   async abortBatch(): Promise<void> {
     if (!this.batchActive) return;
-    const dirty = this.batchDirty;
-    const prevHead = this.batchPrevHead;
+    // 新写路径在 flushBatch 之前不触碰工作树/HEAD，abort 只需丢弃待提交缓冲。
     this.resetBatchState();
-    if (!dirty) return;
-    await this.withWorkdir(async () => {
-      await this.rollbackBatch(prevHead);
-    }, { op: 'v2-abort-batch' });
   }
 
   private resetBatchState(): void {
@@ -331,6 +359,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     this.batchPrevHead = undefined;
     this.batchPin = undefined;
     this.batchExpectations = new Map();
+    this.batchOps = new Map();
   }
 
   /**
@@ -476,6 +505,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     if (this.repoUrl !== undefined && this.remote !== '') {
       await this.ensureRepositoryLocked(this.repoUrl);
     }
+    await this.ensureByteTransparentConfigLocked();
 
     const branch = await this.resolveBranchLocked();
     this.branch = branch;
@@ -950,6 +980,40 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
    * 读面（只认 pin 的 committed tree；不读工作树/HEAD）
    * ════════════════════════════════════════════════════════════════ */
 
+  /**
+   * 廉价远端分支 tip 探测：一次 `ls-remote`（不 fetch、不 list、不改工作副本/HEAD）。
+   * 只用于自动同步「远端有没有变」；返回的分支 oid 由宿主再叠作用域指纹。
+   */
+  async probeRemoteTip(): Promise<{ readonly kind: 'ok'; readonly token: string }> {
+    this.throwIfAborted();
+    const branch = this.configuredBranch ?? this.branch;
+    if (branch === undefined) {
+      throw new SyncTransportError(`provider ${this.id}  remote tip probe needs a branch`, {
+        kind: 'config',
+        retryable: false,
+        code: 'git-branch-unknown',
+      });
+    }
+    const ref = `refs/heads/${branch}`;
+    const target = this.repoUrl ?? this.remote;
+    const res = await this.git(['ls-remote', '--exit-code', target, ref]);
+    if (res.code === 2) return { kind: 'ok', token: 'absent' };
+    if (res.code !== 0) throw this.gitFailure('ls-remote probe', res.stderr);
+    const line = res.stdout
+      .split('\n')
+      .map((item) => item.trim())
+      .find((item) => item.endsWith(`\t${ref}`));
+    const oid = line?.split('\t')[0]?.trim() ?? '';
+    if (!GIT_OID_RE.test(oid)) {
+      throw new SyncTransportError(`provider ${this.id}  remote tip probe returned an invalid oid`, {
+        kind: 'protocol',
+        retryable: false,
+        code: 'git-tree-unparsable',
+      });
+    }
+    return { kind: 'ok', token: `present:${oid}` };
+  }
+
   /** 自检：仓库可读 + 远端是否配置/可 fetch。 */
   async test(): Promise<ProviderProbeResult> {
     try {
@@ -1059,8 +1123,9 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   }
 
   /**
-   * 写对象：落盘 → `git add` → `commit` → `push`。
-   * 不移动 defaultPin；返回的 `version` 是该路径在新提交树中的 blob oid。
+   * 写对象：对象库 plumbing（`hash-object --no-filters` + 临时 index + `commit-tree`）→
+   * 写前字节校验 → `update-ref` → 刷新工作副本视图 → `push`。
+   * 不经过工作树过滤器；不移动 defaultPin；返回的 `version` 是该路径在新提交树中的 blob oid。
    */
   async write(
     key: string,
@@ -1070,15 +1135,10 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     void opts;
     this.throwIfAborted();
     return await this.withWorkdir(async () => {
+      const mutation: GitObjectMutation = { kind: 'write', key, body };
       if (this.batchActive) {
         await this.captureBatchHeadLocked();
-        const abs = this.absOf(key);
-        try {
-          await mkdir(dirname(abs), { recursive: true });
-          await writeFile(abs, body);
-        } catch (err) {
-          throw this.fsFailure(`write ${key}`, err);
-        }
+        this.batchOps.set(key, mutation);
         this.batchDirty = true;
         this.batchExpectations.set(this.objectKeyNormalized(key), {
           kind: 'write',
@@ -1087,19 +1147,23 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         return { key, size: body.byteLength };
       }
       const prevHead = await this.tryGitHeadLocked();
-      const abs = this.absOf(key);
+      const result = await this.commitObjectMutationsLocked([mutation], `${this.commitMessage}: write ${key}`);
+      let advancedOid: string | undefined;
       try {
-        await mkdir(dirname(abs), { recursive: true });
-        await writeFile(abs, body);
-      } catch (err) {
-        throw this.fsFailure(`write ${key}`, err);
-      }
-      await this.stageAndCommit(key, `write ${key}`);
-      try {
+        if (result.changed) {
+          await this.verifyCommitBytesLocked(result.commitOid, result.prepared);
+          await this.advanceHeadLocked(prevHead, result.commitOid);
+          advancedOid = result.commitOid;
+          await this.refreshWorktreeAfterCommitLocked(result.prepared);
+        } else {
+          await this.verifyCommitBytesLocked(prevHead ?? 'HEAD', result.prepared);
+        }
         await this.push();
       } catch (err) {
-        // BUG-26：push 失败回滚本次未推送的本地提交，防止工作副本残留脏提交被后续读作「远端已存在」。
-        await this.rollbackUnpushedCommit(prevHead, abs);
+        // BUG-26：校验/推送失败回滚本次未推送的本地提交，防止工作副本残留脏提交被后续读作「远端已存在」。
+        if (advancedOid !== undefined) {
+          await this.rollbackObjectCommitLocked(prevHead, advancedOid, result.prepared);
+        }
         throw err;
       }
       await this.capturePostWritePinLocked();
@@ -1110,7 +1174,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     }, { op: 'v2-write' });
   }
 
-  /** 删对象：删除 → 暂存删除 → 提交 → 推送（不移动 defaultPin）。 */
+  /** 删对象：对象库 plumbing 删除提交 → 写前校验 → 刷新视图 → 推送（不移动 defaultPin）。 */
   async remove(key: string, opts?: { ifMatch?: string }): Promise<void> {
     if (opts?.ifMatch !== undefined) {
       // 没声明 conditional-write：拒绝「带条件的删除」而不是静默忽略（删除不可逆）。
@@ -1121,43 +1185,39 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     }
     this.throwIfAborted();
     await this.withWorkdir(async () => {
+      const mutation: GitObjectMutation = { kind: 'delete', key };
       if (this.batchActive) {
         await this.captureBatchHeadLocked();
-        const abs = this.absOf(key);
-        try {
-          await rm(abs, { force: false });
-        } catch (err) {
-          if (isEnoent(err)) {
-            // 仍记录删除期待，flush 核验「该 key 在推送树里不存在」（不产生新提交）。
-            this.batchExpectations.set(this.objectKeyNormalized(key), { kind: 'delete' });
-            return; // 幂等
-          }
-          throw this.fsFailure(`delete ${key}`, err);
-        }
+        this.batchOps.set(key, mutation);
         this.batchDirty = true;
         this.batchExpectations.set(this.objectKeyNormalized(key), { kind: 'delete' });
         return;
       }
       const prevHead = await this.tryGitHeadLocked();
-      const abs = this.absOf(key);
-      try {
-        await rm(abs, { force: false });
-      } catch (err) {
-        if (isEnoent(err)) {
-          // 没发生写入：保留已有的更新验证 pin；仅当从未写过时回落到当前 default pin
-          // （若 key 在那里存在，复核会报仍在）。不能用旧 defaultPin 覆盖更新的验证 pin。
-          if (this.lastPostWritePin === undefined && this.defaultPin?.kind === 'git-commit') {
-            this.lastPostWritePin = { kind: 'git-commit', oid: this.defaultPin.oid };
-          }
-          return; // 幂等
+      const result = await this.commitObjectMutationsLocked([mutation], `${this.commitMessage}: delete ${key}`);
+      if (!result.changed) {
+        // 幂等删除也必须确认对象确实不在当前提交树里（防止删除未生效却被当成成功）。
+        if (prevHead !== undefined) {
+          await this.verifyCommitBytesLocked(prevHead, result.prepared);
         }
-        throw this.fsFailure(`delete ${key}`, err);
+        // 没发生写入：保留已有的更新验证 pin；仅当从未写过时回落到当前 default pin
+        // （若 key 在那里存在，复核会报仍在）。不能用旧 defaultPin 覆盖更新的验证 pin。
+        if (this.lastPostWritePin === undefined && this.defaultPin?.kind === 'git-commit') {
+          this.lastPostWritePin = { kind: 'git-commit', oid: this.defaultPin.oid };
+        }
+        return; // 幂等
       }
-      await this.stageAndCommit(key, `delete ${key}`);
+      let advancedOid: string | undefined;
       try {
+        await this.verifyCommitBytesLocked(result.commitOid, result.prepared);
+        await this.advanceHeadLocked(prevHead, result.commitOid);
+        advancedOid = result.commitOid;
+        await this.refreshWorktreeAfterCommitLocked(result.prepared);
         await this.push();
       } catch (err) {
-        await this.rollbackUnpushedCommit(prevHead, abs);
+        if (advancedOid !== undefined) {
+          await this.rollbackObjectCommitLocked(prevHead, advancedOid, result.prepared);
+        }
         throw err;
       }
       await this.capturePostWritePinLocked();
@@ -1522,40 +1582,325 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   }
 
   /* ════════════════════════════════════════════════════════════════
-   * 写面内部实现（staging/commit/push/rollback）
+   * 写面内部实现（对象库 plumbing / 字节透明 / 校验 / 回滚）
    * ════════════════════════════════════════════════════════════════ */
 
-  /** 暂存 + 提交单个对象路径；「没有改动」按成功处理（内容相同＝已经是目标状态）。 */
-  private async stageAndCommit(key: string, what: string): Promise<void> {
-    await this.stageAndCommitPath(`${this.objectsRoot}/${this.objectKeyNormalized(key)}`, what);
+  /** 取 `.git` 目录（支持普通仓库与 gitdir 文件形态）；不存在或不是仓库返回 undefined。 */
+  private async gitCommonDirOrUndefinedLocked(): Promise<string | undefined> {
+    const dotGit = join(this.workdir, '.git');
+    let info;
+    try {
+      info = await stat(dotGit);
+    } catch (err) {
+      if (isEnoent(err)) return undefined;
+      throw this.fsFailure('stat .git', err);
+    }
+    if (info.isDirectory()) return dotGit;
+    if (info.isFile()) {
+      try {
+        const text = await readFile(dotGit, 'utf8');
+        const match = /^gitdir:\s*(.+?)\s*$/m.exec(text);
+        if (match !== null && match[1] !== undefined && match[1].trim() !== '') {
+          return resolve(this.workdir, match[1].trim());
+        }
+      } catch (err) {
+        if (!isEnoent(err)) throw this.fsFailure('read .git file', err);
+      }
+    }
+    return undefined;
   }
 
-  /** 暂存 + 提交指定相对路径（单对象或整个 objectsRoot）。 */
-  private async stageAndCommitPath(rel: string, what: string): Promise<void> {
-    let added = await this.git(['add', '-A', '--', rel]);
-    if (added.code !== 0 && /sparse-checkout/i.test(added.stderr)) {
-      // v1 工作副本默认启用 sparse cone（只含 snapshots/blobs/latest），按需把 objectsRoot 纳入 cone 后重试
-      await this.git(['sparse-checkout', 'add', this.objectsRoot]);
-      added = await this.git(['add', '-A', '--', rel]);
+  private async requireGitDirLocked(): Promise<string> {
+    const gitDir = await this.gitCommonDirOrUndefinedLocked();
+    if (gitDir === undefined) {
+      throw new SyncTransportError(`provider ${this.id}  workdir is not a git repository`, {
+        kind: 'config',
+        retryable: false,
+        code: 'git-workdir-not-repository',
+      });
     }
-    if (added.code !== 0) {
-      throw this.gitFailure(`stage ${rel}`, added.stderr);
+    return gitDir;
+  }
+
+  /**
+   * 作用域加固（防御纵深，不替代 plumbing）：
+   *  - `.git/info/attributes` 为 `<objectsRoot>/**` 写 `-text -filter -ident`（幂等；只影响同步对象路径）；
+   *  - 专属 v2 工作副本设本地 `core.autocrlf=false`（不改用户全局配置，也不改非受管仓库配置）。
+   */
+  private async ensureByteTransparentConfigLocked(): Promise<void> {
+    const gitDir = await this.gitCommonDirOrUndefinedLocked();
+    if (gitDir === undefined) return;
+    const attrPath = join(gitDir, 'info', 'attributes');
+    const pattern = `${this.objectsRoot}/** -text -filter -ident`;
+    let existing = '';
+    try {
+      existing = await readFile(attrPath, 'utf8');
+    } catch (err) {
+      if (!isEnoent(err)) throw this.fsFailure('read git attributes', err);
     }
-    const commit = await this.git([
-      '-c',
-      `user.name=${this.author.name}`,
-      '-c',
-      `user.email=${this.author.email}`,
-      'commit',
-      '-m',
-      `${this.commitMessage}: ${what}`,
-      '--',
-      rel,
-    ]);
-    if (commit.code === 0) return;
-    const text = `${commit.stdout}\n${commit.stderr}`;
-    if (/nothing to commit|no changes added/i.test(text)) return;
-    throw this.gitFailure(`commit ${rel}`, text);
+    if (!existing.split(/\r?\n/u).includes(pattern)) {
+      try {
+        await mkdir(dirname(attrPath), { recursive: true });
+        const prefix = existing === '' || existing.endsWith('\n') ? existing : `${existing}\n`;
+        await writeFile(attrPath, `${prefix}${pattern}\n`, 'utf8');
+      } catch (err) {
+        throw this.fsFailure('write git attributes', err);
+      }
+    }
+    if (this.managedV2) {
+      const res = await this.git(['config', '--local', 'core.autocrlf', 'false']);
+      if (res.code !== 0) throw this.gitFailure('disable core.autocrlf', res.stderr);
+    }
+  }
+
+  /**
+   * 字节原样写入 git 对象库：先落 `.git` 下临时文件，再用 `hash-object -w --no-filters`
+   * 读取原始字节（不触发 EOL 转换/clean 过滤器），最后删除临时文件。
+   */
+  private async writeBlobObjectLocked(body: Uint8Array): Promise<string> {
+    const gitDir = await this.requireGitDirLocked();
+    const tmpDir = join(gitDir, 'dsh-sync-tmp');
+    const tmpPath = join(tmpDir, `${randomUUID()}.bin`);
+    try {
+      await mkdir(tmpDir, { recursive: true });
+      await writeFile(tmpPath, body);
+    } catch (err) {
+      throw this.fsFailure('write temporary object', err);
+    }
+    try {
+      const res = await this.git(['hash-object', '-w', '--no-filters', '--', tmpPath]);
+      if (res.code !== 0) throw this.gitFailure('hash-object', res.stderr);
+      const oid = res.stdout.trim();
+      if (!GIT_OID_RE.test(oid)) {
+        throw new SyncTransportError(`provider ${this.id}  invalid blob oid from hash-object: ${oid}`, {
+          kind: 'protocol',
+          retryable: false,
+          code: 'git-object-oid-invalid',
+        });
+      }
+      return oid;
+    } finally {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * 用临时 index 从 HEAD 构造一棵新树并生成提交对象（不改工作树、不碰真实 index）。
+   * 新树与当前树相同则 `changed:false`（不产生空提交）。
+   */
+  private async commitObjectMutationsLocked(
+    mutations: readonly GitObjectMutation[],
+    message: string,
+  ): Promise<{
+    readonly prevHead: string | undefined;
+    readonly commitOid: string;
+    readonly changed: boolean;
+    readonly prepared: readonly PreparedObjectMutation[];
+  }> {
+    const prevHead = await this.tryGitHeadLocked();
+    const gitDir = await this.requireGitDirLocked();
+    const indexFile = join(gitDir, `dsh-sync-index-${randomUUID()}`);
+    const env = { GIT_INDEX_FILE: indexFile };
+    const latest = new Map<string, GitObjectMutation>();
+    for (const mutation of mutations) latest.set(mutation.key, mutation);
+    try {
+      const readTree = prevHead === undefined
+        ? await this.git(['read-tree', '--empty'], env)
+        : await this.git(['read-tree', prevHead], env);
+      if (readTree.code !== 0) throw this.gitFailure('read-tree', readTree.stderr);
+      const prepared: PreparedObjectMutation[] = [];
+      for (const mutation of latest.values()) {
+        const treePath = this.treePathOf(mutation.key);
+        if (mutation.kind === 'write') {
+          const blobOid = await this.writeBlobObjectLocked(mutation.body);
+          const updated = await this.git(
+            ['update-index', '--add', '--cacheinfo', '100644', blobOid, treePath],
+            env,
+          );
+          if (updated.code !== 0) throw this.gitFailure(`update-index ${treePath}`, updated.stderr);
+          prepared.push({ kind: 'write', key: mutation.key, treePath, body: mutation.body, blobOid });
+        } else {
+          const updated = await this.git(['update-index', '--force-remove', '--', treePath], env);
+          if (updated.code !== 0) {
+            throw this.gitFailure(`update-index --force-remove ${treePath}`, updated.stderr);
+          }
+          prepared.push({ kind: 'delete', key: mutation.key, treePath });
+        }
+      }
+      const written = await this.git(['write-tree'], env);
+      if (written.code !== 0) throw this.gitFailure('write-tree', written.stderr);
+      const treeOid = written.stdout.trim();
+      if (!GIT_OID_RE.test(treeOid)) {
+        throw new SyncTransportError(`provider ${this.id}  invalid tree oid from write-tree: ${treeOid}`, {
+          kind: 'protocol',
+          retryable: false,
+          code: 'git-tree-unparsable',
+        });
+      }
+      if (prevHead === undefined) {
+        if (prepared.every((item) => item.kind === 'delete')) {
+          return { prevHead, commitOid: '', changed: false, prepared };
+        }
+      } else {
+        const current = await this.git(['rev-parse', '--verify', `${prevHead}^{tree}`]);
+        if (current.code === 0 && current.stdout.trim() === treeOid) {
+          return { prevHead, commitOid: prevHead, changed: false, prepared };
+        }
+      }
+      const committed = await this.git([
+        '-c', `user.name=${this.author.name}`,
+        '-c', `user.email=${this.author.email}`,
+        'commit-tree', treeOid,
+        ...(prevHead === undefined ? [] : ['-p', prevHead]),
+        '-m', message,
+      ]);
+      if (committed.code !== 0) throw this.gitFailure('commit-tree', committed.stderr);
+      const commitOid = committed.stdout.trim();
+      if (!GIT_OID_RE.test(commitOid)) {
+        throw new SyncTransportError(`provider ${this.id}  invalid commit oid from commit-tree: ${commitOid}`, {
+          kind: 'protocol',
+          retryable: false,
+          code: 'git-commit-oid-invalid',
+        });
+      }
+      return { prevHead, commitOid, changed: true, prepared };
+    } finally {
+      await rm(indexFile, { force: true }).catch(() => undefined);
+    }
+  }
+
+  /** push 前强校验：提交树中写入对象的 blob 哈希必须等于预期 body 哈希；删除对象必须不在树中。 */
+  private async verifyCommitBytesLocked(
+    treeish: string,
+    prepared: readonly PreparedObjectMutation[],
+  ): Promise<void> {
+    const pin = { kind: 'git-commit' as const, oid: treeish };
+    for (const item of prepared) {
+      const lookup = await this.lookupBlobLocked(treeish, item.key);
+      if (item.kind === 'write') {
+        if (!lookup.ok) {
+          throw providerConflict(
+            this.id,
+            item.key,
+            `pre-write verification could not find object in commit tree ${treeish.slice(0, 12)}`,
+          );
+        }
+        const bytes = await this.readBlobAtLocked(pin, item.key);
+        const actual = hashBytes(bytes);
+        const expected = hashBytes(item.body);
+        if (actual !== expected || lookup.oid !== item.blobOid) {
+          throw providerConflict(
+            this.id,
+            item.key,
+            `pre-write verification hash mismatch: expected ${expected} found ${actual}`,
+          );
+        }
+      } else if (lookup.ok) {
+        throw providerConflict(
+          this.id,
+          item.key,
+          `pre-write verification found deleted object still present in commit tree ${treeish.slice(0, 12)}`,
+        );
+      }
+    }
+  }
+
+  /** 推进当前分支/HEAD 到新提交；带旧值 CAS，避免覆盖并发变化。 */
+  private async advanceHeadLocked(prevHead: string | undefined, commitOid: string): Promise<void> {
+    const args = ['update-ref', 'HEAD', commitOid];
+    if (prevHead !== undefined) args.push(prevHead);
+    const res = await this.git(args);
+    if (res.code !== 0) throw this.gitFailure('update-ref HEAD', res.stderr);
+  }
+
+  /**
+   * 提交后刷新工作副本视图：
+   *  - 受管 v2 工作副本：`reset --hard HEAD` 同步 index/工作树（只影响专属目录）；
+   *  - 非受管工作副本：只更新本次受影响路径的原始字节与 index 条目，不碰其它文件/暂存改动。
+   */
+  private async refreshWorktreeAfterCommitLocked(
+    prepared: readonly PreparedObjectMutation[],
+  ): Promise<void> {
+    if (this.managedV2) {
+      const reset = await this.git(['reset', '--hard', 'HEAD']);
+      if (reset.code !== 0) throw this.gitFailure('reset --hard HEAD', reset.stderr);
+      return;
+    }
+    try {
+      for (const item of prepared) {
+        const abs = this.absOf(item.key);
+        if (item.kind === 'write') {
+          await mkdir(dirname(abs), { recursive: true });
+          await writeFile(abs, item.body);
+        } else {
+          await rm(abs, { force: true });
+        }
+      }
+    } catch (err) {
+      throw this.fsFailure('refresh worktree object view', err);
+    }
+    for (const item of prepared) {
+      if (item.kind === 'write') {
+        const updated = await this.git([
+          'update-index', '--add', '--cacheinfo', '100644', item.blobOid, item.treePath,
+        ]);
+        if (updated.code !== 0) throw this.gitFailure(`update-index ${item.treePath}`, updated.stderr);
+      } else {
+        const updated = await this.git(['update-index', '--force-remove', '--', item.treePath]);
+        if (updated.code !== 0) {
+          throw this.gitFailure(`update-index --force-remove ${item.treePath}`, updated.stderr);
+        }
+      }
+    }
+  }
+
+  /**
+   * 提交已推进但 push/复核失败时回滚：
+   *  - 先把 HEAD 退回 `prevHead`（空仓则删除 ref），再恢复受影响路径；
+   *  - 受管工作副本用 `reset --hard`；非受管只按 `prevHead` 恢复本次改动的路径，绝不整库 reset。
+   */
+  private async rollbackObjectCommitLocked(
+    prevHead: string | undefined,
+    commitOid: string,
+    prepared: readonly PreparedObjectMutation[],
+  ): Promise<void> {
+    const head = await this.tryGitHeadLocked();
+    if (head === commitOid) {
+      if (prevHead !== undefined) {
+        const reverted = await this.tryGit(['update-ref', 'HEAD', prevHead, commitOid]);
+        if (reverted === undefined) await this.tryGit(['update-ref', 'HEAD', prevHead]);
+      } else {
+        await this.tryGit(['update-ref', '-d', 'HEAD']);
+      }
+    }
+    if (prevHead === undefined) {
+      for (const item of prepared) {
+        if (item.kind === 'write') await rm(this.absOf(item.key), { force: true }).catch(() => undefined);
+      }
+      if (this.managedV2) {
+        await this.tryGit(['rm', '-rf', '--cached', '--ignore-unmatch', '--', this.objectsRoot]);
+        await this.tryGit(['clean', '-fd', '--', this.objectsRoot]);
+      }
+      return;
+    }
+    if (this.managedV2) {
+      await this.tryGit(['reset', '--hard', prevHead]);
+      return;
+    }
+    const pin = { kind: 'git-commit' as const, oid: prevHead };
+    for (const item of prepared) {
+      const lookup = await this.lookupBlobLocked(prevHead, item.key);
+      if (lookup.ok) {
+        const bytes = await this.readBlobAtLocked(pin, item.key);
+        const abs = this.absOf(item.key);
+        await mkdir(dirname(abs), { recursive: true });
+        await writeFile(abs, bytes);
+        await this.tryGit(['update-index', '--add', '--cacheinfo', '100644', lookup.oid, item.treePath]);
+      } else {
+        await rm(this.absOf(item.key), { force: true }).catch(() => undefined);
+        await this.tryGit(['update-index', '--force-remove', '--', item.treePath]);
+      }
+    }
   }
 
   private async push(): Promise<void> {
@@ -1569,28 +1914,6 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     }
     const res = await this.git(['push', this.remote, `HEAD:${this.branch}`]);
     if (res.code !== 0) throw this.gitFailure('push', res.stderr);
-  }
-
-  /** BUG-26：push 失败后回滚未推送的本地提交，恢复工作副本到 push 前状态。 */
-  private async rollbackUnpushedCommit(prevHead: string | undefined, abs: string): Promise<void> {
-    if (prevHead !== undefined && prevHead !== '') {
-      await this.tryGit(['reset', '--hard', prevHead]);
-      return;
-    }
-    await this.tryGit(['update-ref', '-d', 'HEAD']);
-    await rm(abs, { force: true }).catch(() => undefined);
-  }
-
-  /** 批处理失败/取消时整体回滚到批前 HEAD 并清理 objectsRoot 下的未追踪残留。 */
-  private async rollbackBatch(prevHead: string | undefined): Promise<void> {
-    if (prevHead !== undefined && prevHead !== '') {
-      await this.tryGit(['reset', '--hard', prevHead]);
-      await this.tryGit(['clean', '-fd', '--', this.objectsRoot]);
-      return;
-    }
-    await this.tryGit(['update-ref', '-d', 'HEAD']);
-    await this.tryGit(['rm', '-rf', '--cached', '--ignore-unmatch', '--', this.objectsRoot]);
-    await rm(join(this.workdir, ...this.objectsRoot.split('/')), { recursive: true, force: true }).catch(() => undefined);
   }
 
   /* ════════════════════════════════════════════════════════════════
@@ -1622,8 +1945,11 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     return res;
   }
 
-  /** 执行 git（网络子命令自动加低速上限，按需注入 HTTP 认证头）。 */
-  private async git(args: string[]): Promise<{ stdout: string; stderr: string; code: number }> {
+  /** 执行 git（网络子命令自动加低速上限，按需注入 HTTP 认证头；extraEnv 供临时 index 等使用）。 */
+  private async git(
+    args: string[],
+    extraEnv?: Record<string, string>,
+  ): Promise<{ stdout: string; stderr: string; code: number }> {
     this.throwIfAborted();
     const isNetwork = args.some((a) => NETWORK_COMMANDS.has(a));
     // 注意：`ls-remote` 不认识 `--no-progress`（会把它当成匹配 pattern ⇒ 过滤掉全部引用），
@@ -1633,7 +1959,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
       ? [...GIT_LOW_SPEED_ARGS, ...args, ...(subcommand === 'ls-remote' ? [] : ['--no-progress'])]
       : args;
     let token = '';
-    const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' };
+    const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', ...extraEnv };
     if (isNetwork && this.repoUrl !== undefined && /^https?:\/\//i.test(this.repoUrl) && this.credentials !== undefined) {
       const resolved = await this.credentials.getToken();
       if (typeof resolved === 'string' && resolved.trim() !== '') {

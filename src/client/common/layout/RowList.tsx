@@ -21,6 +21,8 @@ export interface RowListItem {
   content: ReactNode
   /** 行尾动作（按钮 / 图标） */
   actions?: ReactNode
+  /** 全宽次级内容（展开的证据/详情）；传入后行头在上、次级内容横跨整行 */
+  below?: ReactNode
   /** 禁用（不可点，但仍渲染） */
   disabled?: boolean
 }
@@ -47,17 +49,24 @@ export function RowList({ items, selectedId, onSelect, density = 'normal', empty
     <div className={css.rowList} role={ariaLabel !== undefined ? 'list' : undefined} aria-label={ariaLabel}>
       {items.map((item) => {
         const selected = item.id === selectedId
+        const hasBelow = item.below !== undefined
         const shared = {
-          className: rowCls,
+          className: hasBelow ? `${rowCls} ${css.rowListItemStacked}` : rowCls,
           'data-density': density === 'compact' ? 'compact' : undefined,
           'data-selected': selected ? '' : undefined,
         }
-        const body = (
+        const head = (
           <>
             <span className={css.rowListItemMain}>{item.content}</span>
             {item.actions !== undefined && <span className={css.rowListItemAction}>{item.actions}</span>}
           </>
         )
+        const body = hasBelow ? (
+          <>
+            <div className={css.rowListItemHead}>{head}</div>
+            <div className={css.rowListItemBelow}>{item.below}</div>
+          </>
+        ) : head
         if (onSelect === undefined) {
           return (
             <div key={item.id} {...shared} role="listitem" data-selected={selected ? '' : undefined}>

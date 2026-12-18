@@ -2,7 +2,7 @@
  * 第三方插件「数据目录」来源注册表（pluginData / pluginAssets 两个分区的唯一知识源）。
  *
  * 为什么需要它：DSH 插件的数据目录不由宿主统一提供（2026-10-14 核对 dsh-config-manager /
- * dsh-mnemon / dsh-better-sidebar 的 package.json，均无任何「数据目录」声明字段），而现实里它们
+ * dsh-mnemon / dsh-better-sidebar 的 package.json，当时均无任何「数据目录」声明字段），而现实里它们
  * 散落在 ~/.dsh-<name>/、~/.<name>/、~/.dsh/<name>/ 三种形态 —— 既有的 pluginFiles 分区只认
  * 「相对 ~/.dsh 根的白名单文件」，够不到其中任何一类。
  *
@@ -217,28 +217,12 @@ export interface PluginDataSource {
  *    永远不会更新的目录」。若将来该插件重新启用 FastCtx，重新按实测加回。
  *  - wallpaper-engine、dsh-any-background、@opencode2dsh/dsh-plugin：2026-12-14 移出内置来源，
  *    改由插件通过 dsh.dataDirs 自述声明提供位置。
+ *  - dsh-mnemon：2026-12-18 移出内置来源，改由插件通过 dsh.dataDirs 自述声明提供位置。
  *
  * root 的历史：2026-11-29 之前所有内置区域都隐含「相对 OS home」；引入 root 后逐条显式标注
  * osHome，新增的 dshHome 来源（DSH 自身 storages、ds-bot、C 预留根）才与它们区分开。
  */
 export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
-  {
-    // 本机实测（~/.mnemon 下 runtime / data / documents 三个子目录）；MNEMON_DATA_DIR 覆盖整个根
-    id: 'mnemon',
-    packages: ['dsh-mnemon'],
-    evidence: 'measured',
-    areas: [
-      { root: 'osHome', relPath: '.mnemon/runtime', role: 'config', labelKey: 'pluginAreaLabel.mnemonRuntime', envOverrides: ['MNEMON_DATA_DIR'] },
-      { root: 'osHome', relPath: '.mnemon/data', role: 'config', labelKey: 'pluginAreaLabel.mnemonData', envOverrides: ['MNEMON_DATA_DIR'] },
-      { root: 'osHome', relPath: '.mnemon/documents', role: 'config', labelKey: 'pluginAreaLabel.mnemonDocuments', envOverrides: ['MNEMON_DATA_DIR'] },
-      // 本机实测：skills/ledger.json 存已安装技能、草稿、评审与版本轨迹（suggestions/drafts/reviews/
-      // versions/trajectories/installs），是用户资产；skills/market 只是官方市场清单缓存（可重建）⇒ 排除。
-      {
-        root: 'osHome', relPath: '.mnemon/skills', role: 'assets', labelKey: 'pluginAreaLabel.mnemonSkills',
-        envOverrides: ['MNEMON_DATA_DIR'], excludeRel: ['market'],
-      },
-    ],
-  },
   {
     // DSH 宿主自己的 storages/：三个单文件是配置类状态；会话工程缓存是可再生产物（只报告不收录）。
     // 目录与文件同形（一个叫 session_projcache 的目录 + 一个 session_projcache.json 单文件）。
@@ -254,23 +238,39 @@ export const BUILTIN_PLUGIN_DATA_SOURCES: readonly PluginDataSource[] = [
     ],
   },
   {
-    // ds-bot 把 bot 工作区放在 $DSH_HOME/bot；只有 DS_BOT_HOME 会把它整体搬走。
-    // 不能列 DSH_HOME：该区域的根本来就是 $DSH_HOME，一旦列上，凡是设了 DSH_HOME 的机器
-    // （真机几乎都有）都会恒判「被覆盖并跳过」—— 看起来「内置来源没生效」，实际是被自己挡掉
-    // （exec-s5 在真机实测复现；同 docs/proposals/ds-bot-data-dirs.md §2.2）。
-    // logs 与 state.lock 是可重建/运行时锁，永不收录；聊天索引是缓存（带出去只会撑爆包体）。
+    // ds-bot 团队数据在 $DSH_HOME/bot；按 DS-Bot src/host/storage-manifest.js 的
+    // STORAGE_MANIFEST（2026-12-18 核对）拆成独立可勾选区域：只声明持久、非敏感、不可重建的条目。
+    // 清单里标 rebuildable 的（logs、chat-index.sqlite*、usage.sqlite*、chat-tails、chat-map、
+    // memory/reviewed.json、telemetry.json、ocr.json、plugin-catalog-cache.json、
+    // plugin-kill-list.json、ui-plugin-consent.json 等）、不随数据迁移的（state.lock、secrets.lock、
+    // update.json、inflight.json、transfer-wal、workspace）与凭据/敏感项（secrets.json、phone.json、
+    // xai-plan.json、connectors、.env、api-*、mcp.json、browser-profiles/*/cookies.json）不声明，
+    // 因此不会进包；原子写 *.tmp 同理。只有 DS_BOT_HOME 会把数据根整体搬走（同
+    // docs/proposals/ds-bot-data-dirs.md §2.2）。
     id: 'ds-bot',
     packages: ['ds-bot'],
     evidence: 'documented',
     areas: [
-      {
-        root: 'dshHome',
-        relPath: 'bot',
-        role: 'config',
-        labelKey: 'pluginAreaLabel.botWorkspace',
-        envOverrides: ['DS_BOT_HOME'],
-        excludeRel: ['logs', 'state.lock'],
-      },
+      { root: 'dshHome', relPath: 'bot/state.json', role: 'config', labelKey: 'pluginAreaLabel.botState', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/script-schedules.json', role: 'config', labelKey: 'pluginAreaLabel.botScriptSchedules', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/segment-notes', role: 'config', labelKey: 'pluginAreaLabel.botSegmentNotes', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/coordination.sqlite', role: 'config', labelKey: 'pluginAreaLabel.botCoordinationDb', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/ledger', role: 'config', labelKey: 'pluginAreaLabel.botLedger', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/memory', role: 'config', labelKey: 'pluginAreaLabel.botMemory', envOverrides: ['DS_BOT_HOME'], excludeRel: ['reviewed.json'] },
+      { root: 'dshHome', relPath: 'bot/plugin-data', role: 'config', labelKey: 'pluginAreaLabel.botPluginData', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/browser-profiles', role: 'config', labelKey: 'pluginAreaLabel.botBrowserProfiles', envOverrides: ['DS_BOT_HOME'], excludeRel: ['*/cookies.json'] },
+      { root: 'dshHome', relPath: 'bot/browser-downloads', role: 'config', labelKey: 'pluginAreaLabel.botBrowserDownloads', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/learning', role: 'config', labelKey: 'pluginAreaLabel.botLearning', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/im', role: 'config', labelKey: 'pluginAreaLabel.botIm', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/btw', role: 'config', labelKey: 'pluginAreaLabel.botBtw', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/side', role: 'config', labelKey: 'pluginAreaLabel.botSide', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/avatars', role: 'config', labelKey: 'pluginAreaLabel.botAvatars', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/backgrounds', role: 'config', labelKey: 'pluginAreaLabel.botBackgrounds', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/handoff-results', role: 'config', labelKey: 'pluginAreaLabel.botHandoffResults', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/reports', role: 'config', labelKey: 'pluginAreaLabel.botReports', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/task-reports', role: 'config', labelKey: 'pluginAreaLabel.botTaskReports', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/group-lines', role: 'config', labelKey: 'pluginAreaLabel.botGroupLines', envOverrides: ['DS_BOT_HOME'] },
+      { root: 'dshHome', relPath: 'bot/group-logs', role: 'config', labelKey: 'pluginAreaLabel.botGroupLogs', envOverrides: ['DS_BOT_HOME'] },
       { root: 'dshHome', relPath: 'bot/chat-index.sqlite', role: 'cache', labelKey: 'pluginAreaLabel.botChatIndex' },
     ],
   },

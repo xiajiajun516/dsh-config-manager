@@ -124,3 +124,51 @@ test('prune 只删未引用且超过保护窗口的旧祖先副本', async () =>
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('inspect 与 planPrune：按 keepHashes + 保护窗计划淘汰（含 .sealed），计划本身不写盘', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-base-blobs-plan-'));
+  try {
+    let clock = Date.now();
+    const store = createSyncV2BaseBlobStore({ syncDir: dir, now: () => clock });
+    const h1 = await store.put(enc('keep-me'));
+    const h2 = await store.put(enc('drop-me'));
+    const h3 = await store.put(enc('grace-me'));
+    const sealedHex = 'a'.repeat(64);
+    const sealedPath = join(dir, 'v2', BASE_BLOBS_DIR_NAME, `${sealedHex}.sealed`);
+    await writeFile(sealedPath, enc('sealed-bytes'));
+
+    const before = await store.inspect();
+    assert.equal(before.count, 4);
+    assert.equal(before.sealedCount, 1);
+    assert.equal(before.bytes, enc('keep-me').byteLength + enc('drop-me').byteLength + enc('grace-me').byteLength + enc('sealed-bytes').byteLength);
+
+    const plan = await store.planPrune(new Set([h1]), { minAgeMs: 0 });
+    assert.equal(plan.totalCount, 4);
+    assert.equal(plan.totalBytes, before.bytes);
+    assert.deepEqual(plan.removeFiles.map((file) => file.name).sort(), [
+      h2.slice('sha256:'.length),
+      `${sealedHex}.sealed`,
+      h3.slice('sha256:'.length),
+    ].sort());
+    assert.equal(plan.keptCount, 1);
+    assert.equal(plan.keptBytes, enc('keep-me').byteLength);
+    assert.equal(await store.has(h2), true, 'planPrune 是只读的，不能已经删掉');
+
+    // 保护窗内的无主副本不删；过窗后才进入计划
+    const young = await store.planPrune(new Set([h1]), { minAgeMs: 60_000 });
+    assert.equal(young.removeFiles.some((file) => file.hash === h3), false);
+    clock += 120_000;
+    const old = await store.planPrune(new Set([h1]), { minAgeMs: 60_000 });
+    assert.equal(old.removeFiles.some((file) => file.hash === h3), true);
+
+    assert.equal(await store.prune(new Set([h1]), { minAgeMs: 0 }), 3);
+    assert.equal(await store.has(h1), true);
+    assert.equal(await store.has(h2), false);
+    await assert.rejects(() => readFile(sealedPath));
+    const after = await store.inspect();
+    assert.equal(after.count, 1);
+    assert.equal(after.sealedCount, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

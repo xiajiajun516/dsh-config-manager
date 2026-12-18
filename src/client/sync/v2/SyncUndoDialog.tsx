@@ -130,7 +130,7 @@ export function SyncUndoDialog({ open, txId, api, t, onClose, onApplied }: SyncU
                   })
                 : t('undo.nothingToUndo')}
             </Banner>
-            <div className={css.diffScroll}>
+            <div className={`${css.diffScroll} ${css.planScrollPadded}`}>
               {step.plan.restores.length > 0 && (
                 <div>
                   <div className={css.hint}>{t('undo.sectionRestores')}</div>

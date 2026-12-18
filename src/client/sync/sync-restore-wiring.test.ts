@@ -6,9 +6,9 @@
  * 所以这里钉的是链条与不变量：
  *
  * 1. 端点常量 + 类型化 api 方法（组件不许自己 fetch）；
- * 2. 装配层持有状态并走 `runRestoreSerially`（串行、失败不中断）；
+ * 2. 装配层持有状态并在确认后立即关闭、只发一次 `restoreBatch`（进度在运行中心）；
  * 3. 展示层零状态（`view-01` 同口径）；
- * 4. 结果页必须同时有「已写入 / 已是最新 / 失败」三个数与失败逐条；
+ * 4. 弹窗内不再有进度/结果态；恢复副本列表按 planId 退回；
  * 5. 每个字典键 zh/en 都在，且**两侧占位符集合相同**（少一个 `{n}` 就是运行时露花括号）。
  */
 import assert from 'node:assert/strict'
@@ -63,18 +63,25 @@ const NEW_KEYS = [
   'syncflow.restorePerObjectWrite',
   'syncflow.restoreNoRollbackOnFail',
   'syncflow.restoreRun',
-  'syncflow.restoreRunning',
   'syncflow.restoreDoneRestored',
   'syncflow.restoreDoneNoop',
   'syncflow.restoreDoneFailed',
-  'syncflow.restoreFailedKeptLanded',
-  'syncflow.restoreFailedItems',
-  'syncflow.restoreSafetyCopies',
-  'syncflow.restoreSafetyMissing',
+  'syncflow.restoreBatchFailed',
+  'syncflow.restoreCopiesEntry',
+  'syncflow.restoreCopiesLoading',
+  'syncflow.restoreCopiesUnreadable',
+  'syncflow.restoreCopiesEmpty',
+  'syncflow.restoreCopiesExisted',
+  'syncflow.restoreCopiesNew',
+  'syncflow.restoreCopiesRevert',
+  'syncflow.restoreCopyReverted',
+  'syncflow.restoreCopyApplyFailed',
 ] as const
 
 test('W-01 路由常量：restore 与 snapshot-objects 都在 SYNC_V2_API 里', () => {
   assert.match(SYNC_V2_API.restore, /\/sync\/v2\/restore$/)
+  assert.match(SYNC_V2_API.restoreBatch, /\/sync\/v2\/restore-batch$/)
+  assert.match(SYNC_V2_API.restoreCopies, /\/sync\/v2\/restore-copies$/)
   assert.match(SYNC_V2_API.snapshotObjects, /\/sync\/v2\/snapshot-objects$/)
 })
 
@@ -84,21 +91,28 @@ test('W-02 api 方法：读走 getJsonAnswer + snapshotId 查询，写走 postJs
   assert.match(API, /getJsonAnswer<unknown>\(path, this\.t, SYNC_OPTS\)/)
   assert.match(API, /async restoreObject\(path: string, hash: string\)/)
   assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.restore, \{ path, hash \}/)
+  assert.match(API, /async restoreBatch\(/)
+  assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.restoreBatch, \{ snapshotId, items \}/)
+  assert.match(API, /async listRestoreCopies\(\)/)
+  assert.match(API, /async applyRestoreCopy\(token: string, planId: string\)/)
+  assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.restoreCopies, \{ action: 'apply', token, planId \}/)
   // 反向自检：把 POST 换成 GET 必须能被抓到（restore 是写，过写门）
   const broken = API.replace('postJsonAnswer<unknown>(SYNC_V2_API.restore', 'getJsonAnswer<unknown>(SYNC_V2_API.restore')
-  assert.doesNotMatch(broken, /postJsonAnswer<unknown>\(SYNC_V2_API\.restore/)
+  assert.doesNotMatch(broken, /postJsonAnswer<unknown>\(SYNC_V2_API\.restore, /)
 })
 
-test('W-03 装配层：持状态、只经 api 取数、走串行执行器', () => {
+test('W-03 装配层：持状态、只经 api 取数、确认后关闭且只发一次批量请求', () => {
   assert.match(DIALOG, /\buseState\b/)
   assert.doesNotMatch(DIALOG, /\bfetch\(/, '组件禁止直接 fetch')
   assert.match(DIALOG, /api\.snapshotObjects\(/)
-  assert.match(DIALOG, /api\.restoreObject\(/)
-  assert.match(DIALOG, /runRestoreSerially\(/, '批量必须走串行执行器，不许自己写 for + 并发')
-  assert.doesNotMatch(DIALOG, /Promise\.all/, '并发恢复会让失败原因互相污染')
-  // 执行中不许关（串行写盘已经开始，关掉只会在中途丢反馈）：两个出口都要挂这条守卫
-  assert.equal((DIALOG_RAW.match(/step === 'running' \?/g) ?? []).length, 2, 'onClose 与 Header.onClose 都要挡住执行中的关闭')
-  assert.match(DIALOG, /closeDisabled=\{step === 'running'\}/)
+  assert.match(DIALOG, /api\.restoreBatch\(/)
+  assert.match(DIALOG, /api\.listRestoreCopies\(/)
+  assert.match(DIALOG, /api\.applyRestoreCopy\(/)
+  assert.doesNotMatch(DIALOG, /runRestoreSerially/)
+  assert.doesNotMatch(DIALOG, /ProgressRing/)
+  assert.doesNotMatch(DIALOG, /type Step = [^\n]*'running'/)
+  assert.doesNotMatch(DIALOG, /type Step = [^\n]*'result'/)
+  assert.match(DIALOG_RAW, /reset\(\)\s*\n\s*onClose\(\)\s*\n\s*toast\.info[\s\S]*?api\.restoreBatch\(/, '必须先重置并关闭，再发请求')
 })
 
 test('W-04 展示层零状态（与 view-01 同口径）', () => {
@@ -107,28 +121,25 @@ test('W-04 展示层零状态（与 view-01 同口径）', () => {
   assert.match('const [a] = useState(0)', SELF_DRIVEN, '自检：正则真的能抓到 useState')
 })
 
-test('W-05 结果页：三个数 + 失败逐条 + 安全副本，缺一条就红', () => {
-  for (const key of [
-    "'syncflow.restoreDoneRestored'",
-    "'syncflow.restoreDoneNoop'",
-    "'syncflow.restoreDoneFailed'",
-    "'syncflow.restoreFailedItems'",
-    "'syncflow.restoreSafetyCopies'",
-    "'syncflow.restoreSafetyMissing'",
-  ]) {
-    assert.ok(VIEWS.includes(key), '结果页缺一块：' + key)
+test('W-05 弹窗不再有结果页；批量结果用 toast 汇总三个数', () => {
+  assert.doesNotMatch(VIEWS, /RestoreResultBody/)
+  assert.doesNotMatch(VIEWS, /syncflow\.restoreRunning/)
+  for (const key of ["'syncflow.restoreDoneRestored'", "'syncflow.restoreDoneNoop'", "'syncflow.restoreDoneFailed'"]) {
+    assert.ok(DIALOG.includes(key), '完成 toast 缺一块：' + key)
   }
-  // 不许只给一句总结：失败项必须映射出**原因**（原因码经本地化映射，不直接露出机器码）
-  assert.match(VIEWS, /unavailableReasonText\(item\.reason, item\.detail \?\? undefined, t\)/)
-  assert.match(VIEWS, /outcomeText\(item, t\)/)
-  assert.match(VIEWS, /redact\(item\.detail/, 'request-failed 的原始错误文本展示前必须脱敏')
+  assert.match(DIALOG, /raw\.available[\s\S]*?toast\.(ok|warn)\(summaryText\)/)
+  assert.match(VIEWS, /RestoreCopiesBody/)
 })
 
 test('W-06 页面挂一个恢复弹窗，入口在通道卡 ⋯ 菜单，打开前先拉该通道快照', () => {
   assert.equal((PANEL.match(/<SyncRestoreDialog\b/g) ?? []).length, 1)
-  assert.match(PANEL, /snapshots=\{chState\.snapshots\}/)
+  assert.match(PANEL, /snapshots=\{chState\.v2Snapshots\}/, '恢复弹窗只消费 v2 时间线版本')
+  assert.doesNotMatch(PANEL, /snapshots=\{chState\.snapshots\}/, '不得再把含 v1 的合并列表交给恢复弹窗')
   assert.match(read('SyncChannelEntryCard.tsx'), /t\('syncflow\.restoreEntry'\)/)
-  assert.match(PANEL, /void loadSnapshots\(undefined, channel\)/)
+  assert.match(PANEL, /void loadRestoreVersions\(channel\)/, '打开恢复弹窗不得触发 v1 快照列表加载')
+  assert.doesNotMatch(PANEL, /onOpenRestore:[^\n]*loadSnapshots/, '恢复入口不得调用 loadSnapshots（会请求 v1 快照列表）')
+  assert.match(PANEL, /const loadRestoreVersions = async[\s\S]*?api\.v2Versions\(\{ fetch: false \}\)/, '恢复入口只读 v2 时间线')
+  assert.match(PANEL, /api\.v2Versions\(\{ fetch: announce \}\)/, '首开只读本地时间线，手动刷新才联网')
   assert.equal(PANEL.includes('回到某一版'), false, '禁止硬编码文案')
 })
 

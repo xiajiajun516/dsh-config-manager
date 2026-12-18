@@ -23,6 +23,8 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { redact } from '../../../security/redaction.ts';
+import { diffLines } from '../../../utils/line-diff.ts';
 import type {
   ChangeRecord,
   ContentHash,
@@ -39,7 +41,12 @@ import type {
   SyncV2Device,
   SyncV2DiffEntry,
   SyncV2RestoreResult,
+  SyncV2UndoDetail,
+  SyncV2UndoDiff,
+  SyncV2UndoDiffLine,
+  SyncV2UndoDecision,
 } from '../view-types.ts';
+import { SyncV2NotFoundError, summarizeUndoRecords, undoActionOf } from '../view-types.ts';
 import {
   BoundedObservationHandleTable,
   SyncV2ObservationError,
@@ -74,6 +81,7 @@ export type SyncV2SourceErrorCode =
   | 'object-bytes-undetermined'
   | 'object-bytes-unusable'
   | 'version-record-invalid'
+  | 'version-not-retained'
   | 'version-undetermined'
   | 'version-precondition-failed'
   | 'version-restore-unavailable'
@@ -180,8 +188,15 @@ export interface SyncV2SourcesInput {
   readonly readConflict?: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>;
   /** 版本源必需：`(path, hash)` 是否是本机可恢复的一版（只读）。 */
   readonly resolveVersion?: (path: ObjectPath, hash: ContentHash) => Promise<boolean>;
-  /** 版本源必需：恢复某一版（**写路径**，必须经 `withMutationGate`）。 */
-  readonly restoreVersion?: (path: ObjectPath, hash: ContentHash) => Promise<SyncV2RestoreResult>;
+  /**
+   * 版本源必需：恢复某一版（**写路径**，必须经 `withMutationGate`）。
+   * 归属校验由本层 `resolve` 单独完成，第三参 `'preverified'` 让宿主执行器不重复扫描证据。
+   */
+  readonly restoreVersion?: (
+    path: ObjectPath,
+    hash: ContentHash,
+    options?: { readonly preverified?: boolean; readonly snapshotId?: string },
+  ) => Promise<SyncV2RestoreResult>;
   /**
    * 写前条件与撤销计划的 canonical 本机事实源（T2/H1）。给了它就不再依赖
    * `readCurrentHashes`（后者可能来自被 selection 收窄的扫描）。
@@ -696,6 +711,8 @@ export type SyncV2VersionSourceWithPrecondition = Omit<SyncV2VersionSource, 'res
     path: ObjectPath,
     hash: ContentHash,
     expected?: { readonly current: ContentHash | null },
+    snapshotId?: string,
+    preverified?: boolean,
   ): Promise<SyncV2RestoreResult>;
 };
 
@@ -718,7 +735,7 @@ function buildVersionSource(input: SyncV2SourcesInput): SyncV2VersionSourceWithP
      * 「要求该路径当前不存在」（撤销一次删除时重建对象），否则要求当前 hash 精确等于它。
      * 条件不满足即拒写 —— 绝不静默覆盖预览之后才发生的本机改动。
      */
-    async restore(path, hash, expected) {
+    async restore(path, hash, expected, snapshotId, preverified) {
       if (restoreVersion === undefined || withMutationGate === undefined) {
         throw new SyncV2SourceError(
           'version-restore-unavailable',
@@ -764,7 +781,20 @@ function buildVersionSource(input: SyncV2SourcesInput): SyncV2VersionSourceWithP
             );
           }
         }
-        const result = await restoreVersion(path, hash);
+        let result: SyncV2RestoreResult;
+        if (snapshotId !== undefined) {
+          // D5-B：按所选版本清单校验与取字节，宿主执行器里只认这一份证据。
+          result = await restoreVersion(path, hash, { snapshotId });
+        } else {
+          if (preverified !== true) {
+            const known = await resolveVersion(path, hash);
+            if (typeof known !== 'boolean') {
+              throw new SyncV2SourceError('version-record-invalid', `resolveVersion returned ${String(known)}`);
+            }
+            if (!known) throw new SyncV2NotFoundError(`sync-v2-engine:version-not-found: ${path}`);
+          }
+          result = await restoreVersion(path, hash, { preverified: true });
+        }
         if (result.path !== path || result.hash !== hash) {
           // 恢复到了别的版本 = 比失败更坏：用户以为撤回了这一版。宁可抛。
           throw new SyncV2SourceError(
@@ -788,39 +818,154 @@ function buildUndoSource(input: SyncV2SourcesInput): SyncV2UndoSource | undefine
     return undefined;
   }
 
+  const currentHashesOf = async (records: readonly ChangeRecord[]): Promise<Readonly<Record<ObjectPath, ContentHash>>> => {
+    if (localObjectIndex !== undefined) {
+      const fromIndex: Record<ObjectPath, ContentHash> = {};
+      const paths = new Set<string>();
+      for (const record of records) {
+        if (typeof record.path === 'string') paths.add(record.path);
+      }
+      for (const rawPath of paths) {
+        const observation = await localObjectIndex.query(rawPath);
+        if (observation.kind === 'found') {
+          fromIndex[rawPath as ObjectPath] = observation.hash;
+          continue;
+        }
+        if (observation.kind === 'not-found') continue;
+        if (observation.kind === 'invalid-path') {
+          throw new SyncV2SourceError(
+            'undo-ledger-invalid',
+            `${rawPath}: invalid-path (${observation.reason})`,
+          );
+        }
+        throw new SyncV2SourceError(
+          'version-undetermined',
+          `${rawPath}: local state unreadable (${observation.kind})`,
+        );
+      }
+      return fromIndex;
+    }
+    return await readCurrentHashes!();
+  };
+
+  const loadRecords = async (txId: string): Promise<readonly ChangeRecord[] | null> => {
+    const records = await readChangeRecords(txId);
+    return records.length === 0 ? null : records;
+  };
+
+  const loadPlan = async (txId: string, records: readonly ChangeRecord[]): Promise<UndoPlan | null> => {
+    const currentHashes = await currentHashesOf(records);
+    return buildUndoPlan({ txId, records, currentHashes, readObjectBytes });
+  };
+
+  const unavailable = (path: ObjectPath, reason: Extract<SyncV2UndoDiff, { available: false }>['reason']): SyncV2UndoDiff => ({
+    path,
+    available: false,
+    reason,
+  });
+
+  const decodeText = (bytes: Uint8Array): string | null => {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      return null;
+    }
+  };
+  const looksBinaryBytes = (bytes: Uint8Array): boolean => bytes.subarray(0, 8192).includes(0);
+
   return {
     async plan(txId) {
       const records = await readChangeRecords(txId);
-      let currentHashes: Readonly<Record<ObjectPath, ContentHash>>;
-      if (localObjectIndex !== undefined) {
-        const fromIndex: Record<ObjectPath, ContentHash> = {};
-        const paths = new Set<string>();
-        for (const record of records) {
-          if (typeof record.path === 'string') paths.add(record.path);
-        }
-        for (const rawPath of paths) {
-          const observation = await localObjectIndex.query(rawPath);
-          if (observation.kind === 'found') {
-            fromIndex[rawPath as ObjectPath] = observation.hash;
-            continue;
-          }
-          if (observation.kind === 'not-found') continue;
-          if (observation.kind === 'invalid-path') {
-            throw new SyncV2SourceError(
-              'undo-ledger-invalid',
-              `${rawPath}: invalid-path (${observation.reason})`,
-            );
-          }
-          throw new SyncV2SourceError(
-            'version-undetermined',
-            `${rawPath}: local state unreadable (${observation.kind})`,
-          );
-        }
-        currentHashes = fromIndex;
-      } else {
-        currentHashes = await readCurrentHashes!();
-      }
+      const currentHashes = await currentHashesOf(records);
       return buildUndoPlan({ txId, records, currentHashes, readObjectBytes });
+    },
+
+    async detail(txId) {
+      const records = await loadRecords(txId);
+      if (records === null) return null;
+      const plan = await loadPlan(txId, records);
+      if (plan === null) return null;
+      const summary = summarizeUndoRecords(records);
+      const decisions = new Map<ObjectPath, SyncV2UndoDecision>();
+      for (const item of plan.restores) decisions.set(item.path, { kind: 'restore' });
+      for (const item of plan.deletions) decisions.set(item.path, { kind: 'delete' });
+      for (const item of plan.skipped) decisions.set(item.path, { kind: 'skip', reason: item.reason });
+      const entries = summary.paths.map((fact) => ({
+        path: fact.path,
+        source: fact.source,
+        action: undoActionOf(fact),
+        beforeHash: fact.beforeHash,
+        afterHash: fact.afterHash,
+        undo: decisions.get(fact.path) ?? { kind: 'skip' as const, reason: 'conflict' as const },
+      }));
+      return { txId, at: summary.at, sectionId: summary.sectionId, objectCount: entries.length, entries } satisfies SyncV2UndoDetail;
+    },
+
+    async diff(txId, path) {
+      const records = await loadRecords(txId);
+      if (records === null) return null;
+      const summary = summarizeUndoRecords(records);
+      const fact = summary.paths.find((entry) => entry.path === path);
+      if (fact === undefined) return null;
+      if (fact.conflicted || (fact.beforeHash === null && fact.afterHash === null)) {
+        return unavailable(path, 'unreadable');
+      }
+      const beforePresent = fact.beforeHash !== null;
+      const afterPresent = fact.afterHash !== null;
+      let beforeBytes: Uint8Array | null = null;
+      let afterBytes: Uint8Array | null = null;
+      if (beforePresent) {
+        beforeBytes = await readObjectBytes(path, fact.beforeHash as ContentHash);
+        if (beforeBytes === null) return unavailable(path, 'missing-before');
+      }
+      if (afterPresent) {
+        afterBytes = await readObjectBytes(path, fact.afterHash as ContentHash);
+        if (afterBytes === null) return unavailable(path, 'missing-after');
+      }
+      if ((beforeBytes !== null && looksBinaryBytes(beforeBytes)) || (afterBytes !== null && looksBinaryBytes(afterBytes))) {
+        return unavailable(path, 'binary');
+      }
+      const maxBytes = 256 * 1024;
+      if ((beforeBytes !== null && beforeBytes.byteLength > maxBytes) || (afterBytes !== null && afterBytes.byteLength > maxBytes)) {
+        return unavailable(path, 'too-large');
+      }
+      let beforeText = '';
+      let afterText = '';
+      if (beforeBytes !== null) {
+        const decoded = decodeText(beforeBytes);
+        if (decoded === null) return unavailable(path, 'unreadable');
+        beforeText = decoded;
+      }
+      if (afterBytes !== null) {
+        const decoded = decodeText(afterBytes);
+        if (decoded === null) return unavailable(path, 'unreadable');
+        afterText = decoded;
+      }
+      const result = diffLines(beforeText, afterText, { context: 3, maxLines: 4000, maxD: 800 });
+      const maxLines = 400;
+      const lines: SyncV2UndoDiffLine[] = [];
+      let truncated = false;
+      outer: for (const hunk of result.hunks) {
+        lines.push({
+          kind: 'hunk',
+          text: `@@ -${hunk.oldStart},${hunk.oldCount} +${hunk.newStart},${hunk.newCount} @@`,
+        });
+        for (const line of hunk.lines) {
+          if (lines.length >= maxLines) {
+            truncated = true;
+            break outer;
+          }
+          lines.push({ kind: line.kind, text: redact(line.text) });
+        }
+      }
+      return {
+        path,
+        available: true,
+        before: beforePresent ? 'present' : 'absent',
+        after: afterPresent ? 'present' : 'absent',
+        lines,
+        truncated,
+      } satisfies SyncV2UndoDiff;
     },
   };
 }

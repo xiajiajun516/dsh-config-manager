@@ -1,30 +1,20 @@
 /**
- * 「回到某一版」的**展示层**（全部无状态）。
+ * 「从某一版恢复对象」的**展示层**（全部无状态；D4-B 删掉结果页 / 进度态）。
  *
- * 为什么拆出来：容器（`SyncRestoreDialog`）要持状态（选快照 / 选对象 / 正在跑 / 结果），
- * 而 `view-01` 那条口径是「视图不许自持状态」。这里只收 props、只出 JSX，
- * 于是「覆盖口径怎么说」「失败逐条怎么列」都能被源码断言钉住。
- *
- * 四段：选快照 → 选对象 → 确认 → 结果。不可逆操作，所以每段都把「写什么、留没留副本、
- * 哪几个失败」说到能被代码逐条证明为止。
+ * 四段：选快照（含恢复副本入口）→ 选对象 → 确认 → 恢复副本列表。
  */
 import type { TranslateNS } from '../client-types.ts'
-import { Badge, Banner, Button, Card, Checkbox, Empty } from '../common/primitives/ui.tsx'
+import { Badge, Banner, Button, Card, Checkbox, Empty, Spinner } from '../common/primitives/ui.tsx'
 import { CopyButton } from '../common/primitives/CopyButton.tsx'
 import css from '../config-manager.module.css'
-import { redact } from '../../security/redaction.ts'
-import { unavailableReasonText } from './v2/v2-labels.ts'
 import type { SyncSnapshotLite } from './sync-api.ts'
-import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
+import type { SyncV2RestoreCopy, SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
+import type { SyncV2Unavailable } from '../../ui/sync-v2/availability.ts'
 import type { PluginKeptView } from '../../ui/plugin/kept-view.ts'
 import {
-  failedItems,
   restoreCoverage,
-  restoredItems,
   type RestoreCandidate,
-  type RestoreItemOutcome,
   type RestorePlanSummary,
-  type RestoreRunResult,
   type RestoreSelection,
 } from '../../ui/sync-restore.ts'
 
@@ -121,7 +111,7 @@ export interface RestoreConfirmBodyProps {
   t: TranslateNS<'config-manager-sync'>
 }
 
-/** ③ 确认：写几个、写哪里、留不留退路。 */
+/** ③ 确认：写几个、写哪里、留不留退路；不承诺整版原子回滚。 */
 export function RestoreConfirmBody({ summary, t }: RestoreConfirmBodyProps) {
   return (
     <>
@@ -143,79 +133,60 @@ export function RestoreConfirmBody({ summary, t }: RestoreConfirmBodyProps) {
   )
 }
 
-export interface RestoreResultBodyProps {
-  result: RestoreRunResult
+export type RestoreCopiesLoad =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly copies: readonly SyncV2RestoreCopy[] }
+  | { readonly kind: 'unavailable'; readonly answer: SyncV2Unavailable }
+
+export interface RestoreCopiesBodyProps {
+  load: RestoreCopiesLoad
+  busy: boolean
+  error: string | null
   t: TranslateNS<'config-manager-sync'>
-  /**
-   * issue #176：「保留的插件（N）+ 为什么没删」的展示模型（`ui/plugin-kept-view.ts` 造）。
-   *
-   * 缺省 = 本轮没有插件保留项（或调用方还没接上）→ 整节不出现；空清单由 `PluginKeptSection`
-   * 自己吞掉（渲染「保留 0 个」的空卡片比如实不显示更糟）。
-   */
-  pluginKept?: PluginKeptView
-  /** 复制回执文案所在的 locale 命名空间（与 `CopyButton` 同约定；与 `pluginKept` 成对出现） */
-  pluginKeptCopyT?: TranslateNS<'config-manager'>
+  onRevert: (token: string, planId: string) => void
 }
 
-/** 结果导语：三个数 + 失败逐条 + 安全副本清单。 */
-function outcomeText(
-  item: Extract<RestoreItemOutcome, { kind: 'failed' }>,
-  t: TranslateNS<'config-manager-sync'>,
-): string {
-  if (item.reason === 'request-failed') {
-    return redact(item.detail ?? t('v2.unavailable.reason.unknown'))
-  }
-  const text = unavailableReasonText(item.reason, item.detail ?? undefined, t)
-  return item.detail === null || text.includes(item.detail) ? text : text + ' · ' + redact(item.detail)
-}
-
-/** ④ 结果：已写入 / 已是最新 / 失败 三数并列，失败与副本都逐条列。 */
-export function RestoreResultBody({ result, t, pluginKept, pluginKeptCopyT }: RestoreResultBodyProps) {
-  const failed = failedItems(result)
-  const restored = restoredItems(result)
+/** ④ 恢复副本列表：每项显示时间 / 路径 / 原本是否存在，并按后端 planId 退回。 */
+export function RestoreCopiesBody({ load, busy, error, t, onRevert }: RestoreCopiesBodyProps) {
   return (
     <>
-      <div className={css.statRow}>
-        <Badge kind={result.restored > 0 ? 'ok' : 'info'}>{t('syncflow.restoreDoneRestored', { n: String(result.restored) })}</Badge>
-        <Badge kind="info">{t('syncflow.restoreDoneNoop', { n: String(result.noop) })}</Badge>
-        <Badge kind={result.failed > 0 ? 'error' : 'info'}>{t('syncflow.restoreDoneFailed', { n: String(result.failed) })}</Badge>
-      </div>
-      {result.failed === 0 ? null : (
-        <Banner kind="error">{t('syncflow.restoreFailedKeptLanded', { n: String(result.restored) })}</Banner>
+      {error !== null && <Banner kind="error">{error}</Banner>}
+      {load.kind === 'loading' && <Spinner label={t('syncflow.restoreCopiesLoading')} />}
+      {load.kind === 'unavailable' && (
+        <Banner kind="warn">
+          {t('syncflow.restoreCopiesUnreadable')} ({load.answer.reason})
+        </Banner>
       )}
-      {failed.length === 0 ? null : (
-        <div>
-          <span className={css.fieldLabel}>{t('syncflow.restoreFailedItems')}</span>
-          <ul className={css.warnList}>
-            {failed.map((item) => (
-              <li key={item.path}>
-                <span className={css.mono}>{item.path}</span>
-                {' —— '}
-                {outcomeText(item, t)}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {load.kind === 'idle' && error === null && <Empty>{t('syncflow.restoreCopiesEmpty')}</Empty>}
+      {load.kind === 'ready' && (
+        load.copies.length === 0
+          ? <Empty>{t('syncflow.restoreCopiesEmpty')}</Empty>
+          : (
+            <div className={css.planScroll}>
+              <ul className={css.reportList}>
+                {load.copies.map((copy) => (
+                  <li key={copy.token}>
+                    <span className={css.mono}>{copy.createdAt.slice(0, 16).replace('T', ' ')}</span>
+                    {' · '}
+                    <span className={css.mono}>{copy.path}</span>
+                    {' · '}
+                    {copy.existed ? t('syncflow.restoreCopiesExisted') : t('syncflow.restoreCopiesNew')}
+                    {' '}
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => { onRevert(copy.token, copy.planId) }}
+                    >
+                      {t('syncflow.restoreCopiesRevert')}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
       )}
-      {restored.length === 0 ? null : (
-        <div>
-          <span className={css.fieldLabel}>{t('syncflow.restoreSafetyCopies')}</span>
-          <ul className={css.reportList}>
-            {restored.map((item) => (
-              <li key={item.path}>
-                <span className={css.mono}>{item.path}</span>
-                {' · '}
-                {item.safetyCopy === null
-                  ? t('syncflow.restoreSafetyMissing')
-                  : item.safetyCopy.token + ' · ' + item.safetyCopy.createdAt.slice(11, 19)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {pluginKept === undefined || pluginKeptCopyT === undefined
-        ? null
-        : <PluginKeptSection view={pluginKept} copyT={pluginKeptCopyT} />}
     </>
   )
 }
@@ -231,16 +202,8 @@ export interface PluginKeptSectionProps {
 }
 
 /**
- * ⑤「保留的插件（N）+ 为什么没删」（issue #176）。
- *
- * 口径落在纯函数 `ui/plugin-kept-view.ts` 里，本组件只做装配：
- *  - 4 类真保留原因逐条一行（自身 / 外壳层 / 开关关着 / 本机没装），版本改过的也在其中；
- *  - `still-in-remote` 折成一句汇总（含条数），**不逐条列**；
- *  - 复制粒度是**整节**（一个按钮复制标题 + 全部行 + 汇总句），不做逐条复制；
- *  - 空清单整节消失 —— 本组件对 `view.isEmpty` 直接返回 null，调用方无需自己判。
- *
- * `data-plugin-kept` 是给面板侧测试与真机验收用的锚点（与 `data-sync-notice` 同一手法）：
- * 有这个属性 = 本节确实上屏了。
+ * 「保留的插件（N）+ 为什么没删」（issue #176）——同步确认/结果视图共用的只读小节。
+ * 口径在 `ui/plugin-kept-view.ts`，本组件只装配；空清单整节消失。
  */
 export function PluginKeptSection({ view, copyT, onDismiss, dismissLabel }: PluginKeptSectionProps) {
   if (view.isEmpty) return null

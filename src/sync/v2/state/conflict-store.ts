@@ -22,7 +22,7 @@ import type { SectionId } from '../../../schema/types.ts';
 import { SECTION_IDS, isFileSection, jsonPathOf } from '../../../schema/section-registry.ts';
 import type { ContentHash, DeviceId, MergeConflictReason, ObjectPath } from '../contracts.ts';
 import { resolveHomeBase } from '../migrate/home-base.ts';
-import { computeConflictPlanId } from '../view-types.ts';
+import { computeConflictPlanId, conflictTargetHashOf } from '../view-types.ts';
 import type { StateWriteLockGuard } from './state-lock.ts';
 
 /*
@@ -268,6 +268,17 @@ export interface SyncV2ConflictStore {
     intent: ConflictResolutionIntent,
     expected: { readonly planId: string },
   ): Promise<SetPendingResult>;
+  /** 批量写 durable intent：锁内一次读、一次写；逐项返回 applied/failed。 */
+  setPendingMany(
+    entries: ReadonlyArray<{
+      readonly path: ObjectPath;
+      readonly intent: ConflictResolutionIntent;
+      readonly expected: { readonly planId: string };
+    }>,
+  ): Promise<{
+    applied: Array<{ path: ObjectPath; record: StoredConflictRecordV2 }>;
+    failed: Array<{ path: ObjectPath; reason: 'not-found' | 'plan-changed' }>;
+  }>;
   /** 收敛收口：按证据/意图目标判断是否清除记录；保留时返回 kept 原因。 */
   convergePath(path: ObjectPath, evidence?: ConflictConvergenceEvidence): Promise<ConvergeResult>;
   /** 无条件清除一条记录（旧调用/显式清理）。 */
@@ -579,14 +590,8 @@ function pendingTargetReached(
   const remote = evidence.remoteHash;
   const recordedLocal = intent.recordedTriple.local?.hash ?? null;
   const recordedRemote = intent.recordedTriple.remote?.hash ?? null;
-  switch (intent.choice) {
-    case 'keep-local':
-      return recordedLocal !== null && local === recordedLocal && remote === recordedLocal;
-    case 'use-remote':
-      return recordedRemote !== null && local === recordedRemote && remote === recordedRemote;
-    case 'delete':
-      return local === null && remote === null;
-  }
+  const target = conflictTargetHashOf(intent.choice, recordedLocal, recordedRemote);
+  return local === target && remote === target;
 }
 
 function convergenceOwnershipAllowed(
@@ -665,6 +670,43 @@ export function createSyncV2ConflictStore(options: SyncV2ConflictStoreOptions): 
       ...sidesOf(entry),
       state: 'open',
     };
+  };
+
+  const pendingNextFor = (
+    existing: StoredConflictRecordV2 | undefined,
+    intent: ConflictResolutionIntent,
+    expected: { readonly planId: string },
+  ):
+    | { kind: 'not-found' }
+    | { kind: 'plan-changed' }
+    | { kind: 'ok'; record: StoredConflictRecordV2; changed: boolean } => {
+    if (existing === undefined) return { kind: 'not-found' };
+    const actualPlanId = conflictIdOfRecord(existing);
+    if (actualPlanId !== expected.planId || intent.planId !== actualPlanId) return { kind: 'plan-changed' };
+    if (intent.conflictId !== existing.conflictId) return { kind: 'plan-changed' };
+    if (existing.state === 'resolved-pending' && existing.intent !== undefined) {
+      const sameIntent =
+        existing.intent.choice === intent.choice
+        && existing.intent.planId === intent.planId
+        && existing.intent.conflictId === intent.conflictId;
+      if (sameIntent) return { kind: 'ok', record: existing, changed: false };
+      return {
+        kind: 'ok',
+        changed: true,
+        record: {
+          ...existing,
+          state: 'resolved-pending',
+          intent,
+          superseded: {
+            choice: existing.intent.choice,
+            planId: existing.intent.planId,
+            at: nowIso(),
+            cause: 'state-changed',
+          },
+        },
+      };
+    }
+    return { kind: 'ok', changed: true, record: { ...existing, state: 'resolved-pending', intent } };
   };
 
   return {
@@ -758,47 +800,50 @@ export function createSyncV2ConflictStore(options: SyncV2ConflictStoreOptions): 
       return await serialize(async () => {
         const parsed = await readRaw();
         const all = { ...parsed.conflicts };
-        const existing = all[path];
-        if (existing === undefined) return { kind: 'not-found' };
-        const actualPlanId = conflictIdOfRecord(existing);
-        if (actualPlanId !== expected.planId || intent.planId !== actualPlanId) {
-          return { kind: 'plan-changed', actualPlanId };
+        const outcome = pendingNextFor(all[path], intent, expected);
+        if (outcome.kind === 'not-found') return { kind: 'not-found' };
+        if (outcome.kind === 'plan-changed') {
+          return { kind: 'plan-changed', actualPlanId: conflictIdOfRecord(all[path] as StoredConflictRecordV2) };
         }
-        if (intent.conflictId !== existing.conflictId) {
-          return { kind: 'plan-changed', actualPlanId };
-        }
-        if (existing.state === 'resolved-pending' && existing.intent !== undefined) {
-          const sameIntent =
-            existing.intent.choice === intent.choice
-            && existing.intent.planId === intent.planId
-            && existing.intent.conflictId === intent.conflictId;
-          if (sameIntent) {
-            return { kind: 'ok', record: existing };
-          }
-          // pending 期间改 choice：先 supersede 旧意图，再以新意图保持 pending（§2.4）。
-          const next: StoredConflictRecordV2 = {
-            ...existing,
-            state: 'resolved-pending',
-            intent,
-            superseded: {
-              choice: existing.intent.choice,
-              planId: existing.intent.planId,
-              at: nowIso(),
-              cause: 'state-changed',
-            },
-          };
-          all[path] = next;
+        if (outcome.changed) {
+          all[path] = outcome.record;
           await writeAll(parsed, all);
-          return { kind: 'ok', record: next };
         }
-        const next: StoredConflictRecordV2 = {
-          ...existing,
-          state: 'resolved-pending',
-          intent,
-        };
-        all[path] = next;
-        await writeAll(parsed, all);
-        return { kind: 'ok', record: next };
+        return { kind: 'ok', record: outcome.record };
+      });
+    },
+
+    async setPendingMany(entries) {
+      return await serialize(async () => {
+        const parsed = await readRaw();
+        const all = { ...parsed.conflicts };
+        const applied: Array<{ path: ObjectPath; record: StoredConflictRecordV2 }> = [];
+        const failed: Array<{ path: ObjectPath; reason: 'not-found' | 'plan-changed' }> = [];
+        let dirty = false;
+        const seen = new Set<ObjectPath>();
+        for (const entry of entries) {
+          if (seen.has(entry.path)) {
+            failed.push({ path: entry.path, reason: 'plan-changed' });
+            continue;
+          }
+          seen.add(entry.path);
+          const outcome = pendingNextFor(all[entry.path], entry.intent, entry.expected);
+          if (outcome.kind === 'not-found') {
+            failed.push({ path: entry.path, reason: 'not-found' });
+            continue;
+          }
+          if (outcome.kind === 'plan-changed') {
+            failed.push({ path: entry.path, reason: 'plan-changed' });
+            continue;
+          }
+          if (outcome.changed) {
+            all[entry.path] = outcome.record;
+            dirty = true;
+          }
+          applied.push({ path: entry.path, record: outcome.record });
+        }
+        if (dirty) await writeAll(parsed, all);
+        return { applied, failed };
       });
     },
 

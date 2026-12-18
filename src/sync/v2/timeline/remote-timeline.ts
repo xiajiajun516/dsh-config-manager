@@ -18,6 +18,7 @@ import { credentialHeaderEnv } from '../../git/credential-auth.ts'
 import { defaultGitExec, type GitExecFn } from '../../git/git-transport.ts'
 import { normalizeGitSubdir, readSyncConfig, type SyncConfig } from '../../sync-config.ts'
 import { syncScopeFromDir } from '../../sync-scope.ts'
+import { loadSyncState } from '../../sync-state.ts'
 import type { ContentHash, ManifestV2, ObjectPath, SealedBlob, SnapshotCipher, SyncProvider } from '../contracts.ts'
 import { readManifestV2 } from '../model/manifest.ts'
 import {
@@ -35,7 +36,8 @@ import {
 import { SYNC_V2_HISTORY_MANIFESTS_PREFIX, SYNC_V2_MANIFEST_KEY } from '../providers/observe.ts'
 import { createProvider, type ProviderSpec } from '../providers/provider-factory.ts'
 import type { SyncV2SnapshotObjects } from '../view-types.ts'
-import { resolveHostChannelCipher, resolveHostProviderSpec, type HostCredentialPort } from '../engine/host-diff.ts'
+import { openHostProviderStack, resolveHostChannelCipher, resolveHostProviderSpec, type HostCredentialPort } from '../engine/host-diff.ts'
+import { decodeHistoryArchive } from '../model/history-archive.ts'
 import type { SnapshotObjectsRead } from '../engine/snapshot-objects.ts'
 
 /** Git v2 远端版本 ID 前缀：`v2git:<40-hex-sha>`。 */
@@ -50,6 +52,27 @@ const COMMIT_SEP = '\u001f'
 const TIMELINE_LOCK_TIMEOUT_MS = 5_000
 const TIMELINE_GIT_TIMEOUT_MS = 30_000
 const DEFAULT_TIMELINE_LIMIT = 50
+/** 归档时间线读取并发上限（有界，避免一次打开打满 S3/WebDAV 连接）。 */
+const ARCHIVE_READ_CONCURRENCY = 4
+
+async function mapBounded<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    for (;;) {
+      const index = next
+      next += 1
+      if (index >= items.length) return
+      results[index] = await run(items[index]!, index)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
 
 export interface SyncV2TimelineVersion {
   readonly id: string
@@ -158,7 +181,7 @@ function summarizeManifestVersion(
   return {
     id,
     createdAt: manifest.createdAt,
-    deviceName: manifest.deviceId,
+    deviceName: manifest.deviceName ?? manifest.deviceId,
     sectionCount: Object.keys(manifest.sections).length,
     totalBytes,
     encrypted,
@@ -207,6 +230,75 @@ const defaultGitBlobReader: GitBlobReader = (workDir, spec, timeoutMs) => new Pr
     finish(new Uint8Array(Buffer.concat(chunks)))
   })
 })
+
+/** 单进程 `git cat-file --batch` 批量取 blob 原始字节（替代逐提交 spawn；缺失项为 null）。 */
+function defaultGitBlobBatchReader(
+  workDir: string,
+  specs: readonly string[],
+  timeoutMs: number,
+): Promise<Array<Uint8Array | null>> {
+  if (specs.length === 0) return Promise.resolve([])
+  return new Promise((resolve) => {
+    const child = spawn('git', ['cat-file', '--batch'], {
+      cwd: workDir,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+    const chunks: Buffer[] = []
+    let settled = false
+    const finish = (value: Array<Uint8Array | null>): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }
+    const timer = setTimeout(() => {
+      child.kill()
+      finish(specs.map(() => null))
+    }, timeoutMs)
+    child.stdout.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+    child.on('error', () => { finish(specs.map(() => null)) })
+    child.on('close', (code) => {
+      if (code !== 0) {
+        finish(specs.map(() => null))
+        return
+      }
+      const buf = Buffer.concat(chunks)
+      const out: Array<Uint8Array | null> = []
+      let pos = 0
+      for (let index = 0; index < specs.length; index += 1) {
+        if (pos >= buf.length) {
+          out.push(null)
+          continue
+        }
+        const newline = buf.indexOf(0x0a, pos)
+        if (newline < 0) {
+          out.push(null)
+          pos = buf.length
+          continue
+        }
+        const header = buf.subarray(pos, newline).toString('utf8').trim()
+        pos = newline + 1
+        const match = /^[0-9a-f]{40} blob (\d+)$/.exec(header)
+        if (match === null) {
+          // `<spec> missing` 等单行响应：无内容体
+          if (!header.includes(' ')) pos = buf.length
+          out.push(null)
+          continue
+        }
+        const size = Number(match[1])
+        if (!Number.isSafeInteger(size) || pos + size > buf.length) {
+          out.push(null)
+          break
+        }
+        out.push(new Uint8Array(buf.subarray(pos, pos + size)))
+        pos += size + 1
+      }
+      finish(out)
+    })
+    child.stdin.end(specs.join('\n') + '\n')
+  })
+}
 
 function objectsRootOfSubdir(subdir?: string): string {
   const checked = normalizeGitSubdir(subdir)
@@ -298,7 +390,7 @@ export async function listGitV2Timeline(options: GitTimelineOptions): Promise<re
       )
       if (logRes.code !== 0) return []
 
-      const versions: SyncV2TimelineVersion[] = []
+      const commits: Array<{ sha: string; commitAt: string }> = []
       for (const line of logRes.stdout.split('\n')) {
         const trimmed = line.replace(/\r$/, '').trim()
         if (trimmed === '') continue
@@ -306,8 +398,19 @@ export async function listGitV2Timeline(options: GitTimelineOptions): Promise<re
         const sha = (sepIdx > 0 ? trimmed.slice(0, sepIdx) : trimmed).trim()
         const commitAt = sepIdx > 0 ? trimmed.slice(sepIdx + 1).trim() : ''
         if (!GIT_SHA_RE.test(sha)) continue
+        commits.push({ sha, commitAt })
+      }
+      const specs = commits.map((commit) => `${commit.sha}:${manifestRel}`)
+      const blobs = options.readBlob === undefined
+        ? await defaultGitBlobBatchReader(options.workDir, specs, TIMELINE_GIT_TIMEOUT_MS)
+        : await Promise.all(specs.map((spec) => readBlob(options.workDir, spec, TIMELINE_GIT_TIMEOUT_MS)))
+      const versions: SyncV2TimelineVersion[] = []
+      for (let index = 0; index < commits.length; index += 1) {
+        const commit = commits[index]!
+        const sha = commit.sha
+        const commitAt = commit.commitAt
         const id = `${SYNC_V2_GIT_VERSION_PREFIX}${sha}`
-        const raw = await readBlob(options.workDir, `${sha}:${manifestRel}`, TIMELINE_GIT_TIMEOUT_MS)
+        const raw = blobs[index] ?? null
         if (raw === null) continue
         const opened = await openMaybeSealedBytes(raw, options.cipher)
         if (opened.kind === 'locked') {
@@ -450,6 +553,62 @@ export async function readGitV2ObjectBytes(
   )
 }
 
+/**
+ * 按**指定提交**（`v2git:<sha>`）读取一个对象的明文原始字节。
+ *
+ * 与 `readGitV2ObjectBytes` 的区别：不沿历史搜索匹配 hash，只读所选版本这一刻的
+ * `<objectsRoot>/<path>`（D5-B：版本归属由所选清单证明后，字节也从同一版本取）。
+ * 支持明文、`SealedBlob` 与分块指针（分块按同一提交读回并核对总哈希）。
+ */
+export async function readGitV2VersionObjectBytes(
+  options: GitTimelineOptions & {
+    readonly snapshotId: string
+    readonly objectPath: ObjectPath
+    readonly expectedHash: ContentHash
+  },
+): Promise<Uint8Array | null> {
+  const sha = parseGitVersionId(options.snapshotId)
+  if (sha === null) return null
+  const readBlob = options.readBlob ?? defaultGitBlobReader
+  const objectsRoot = objectsRootOfSubdir(options.subdir)
+  const objRel = `${objectsRoot}/${options.objectPath}`
+
+  return await withWorkdirLock(
+    options.workDir,
+    async () => {
+      if (!(await pathExists(path.join(options.workDir, '.git')))) return null
+      const raw = await readBlob(options.workDir, `${sha}:${objRel}`, TIMELINE_GIT_TIMEOUT_MS)
+      if (raw === null) return null
+      const opened = await openMaybeSealedBytes(raw, options.cipher)
+      if (opened.kind === 'locked') return null
+      const pointer = detectChunkedPointer(opened.bytes)
+      if (pointer === null) {
+        return sha256Prefixed(opened.bytes) === options.expectedHash ? opened.bytes : null
+      }
+      try {
+        assertValidChunkedPointer(pointer, {
+          chunkKeyPrefix: SYNC_V2_CHUNKS_PREFIX,
+          maxObjectBytes: SYNC_V2_MAX_CHUNKED_OBJECT_BYTES,
+        })
+      } catch {
+        return null
+      }
+      if (pointer.totalHash !== options.expectedHash) return null
+      const parts: Uint8Array[] = []
+      for (const chunk of pointer.chunks) {
+        const chunkRaw = await readBlob(options.workDir, `${sha}:${objectsRoot}/${chunk.key}`, TIMELINE_GIT_TIMEOUT_MS)
+        if (chunkRaw === null) return null
+        const chunkOpened = await openMaybeSealedBytes(chunkRaw, options.cipher)
+        if (chunkOpened.kind === 'locked' || sha256Prefixed(chunkOpened.bytes) !== chunk.hash) return null
+        parts.push(chunkOpened.bytes)
+      }
+      const assembled = new Uint8Array(Buffer.concat(parts))
+      return sha256Prefixed(assembled) === options.expectedHash ? assembled : null
+    },
+    { timeoutMs: TIMELINE_LOCK_TIMEOUT_MS, owner: { op: 'v2-object-version', readOnly: true } },
+  )
+}
+
 export interface ArchiveTimelineOptions {
   readonly provider: SyncProvider
   readonly cipher?: SnapshotCipher | null
@@ -469,21 +628,20 @@ export async function listArchiveV2Timeline(options: ArchiveTimelineOptions): Pr
     .sort((a, b) => (a.key > b.key ? -1 : a.key < b.key ? 1 : 0))
     .slice(0, limit)
 
-  const versions: SyncV2TimelineVersion[] = []
-  for (const ref of candidates) {
+  const readOne = async (ref: typeof candidates[number]): Promise<SyncV2TimelineVersion | null> => {
     const file = ref.key.slice(SYNC_V2_HISTORY_MANIFESTS_PREFIX.length)
     const id = `${SYNC_V2_ARCHIVE_VERSION_PREFIX}${file}`
     let raw: Uint8Array
     try {
       raw = await options.provider.read(ref)
     } catch {
-      continue
+      return null
     }
     const opened = await openMaybeSealedBytes(raw, options.cipher)
     if (opened.kind === 'locked') {
       const genPart = file.slice(3, 12)
       const parsedGen = Number.parseInt(genPart, 10)
-      versions.push({
+      return {
         id,
         createdAt: '',
         deviceName: '',
@@ -492,14 +650,14 @@ export async function listArchiveV2Timeline(options: ArchiveTimelineOptions): Pr
         encrypted: true,
         generation: Number.isFinite(parsedGen) ? parsedGen : null,
         source: 'archive-v2',
-      })
-      continue
+      }
     }
-    const parsed = readManifestV2(opened.bytes)
-    if (parsed.kind !== 'ok') continue
-    versions.push(summarizeManifestVersion(id, parsed.manifest, 'archive-v2', opened.wasSealed))
+    const parsed = decodeHistoryArchive(opened.bytes)
+    if (parsed.kind !== 'ok') return null
+    return summarizeManifestVersion(id, parsed.archive.manifest, 'archive-v2', opened.wasSealed)
   }
-  return versions
+  const versions = await mapBounded(candidates, ARCHIVE_READ_CONCURRENCY, readOne)
+  return versions.filter((version): version is SyncV2TimelineVersion => version !== null)
 }
 
 /** 读取指定 S3 / WebDAV 历史归档版本 (`v2hist:<filename>`) 的可恢复对象清单。 */
@@ -519,17 +677,42 @@ export async function readArchiveV2VersionObjects(
   if (opened.kind === 'locked') {
     return { kind: 'error', code: 'snapshot-encrypted-locked', detail: options.snapshotId }
   }
-  const parsed = readManifestV2(opened.bytes)
+  const parsed = decodeHistoryArchive(opened.bytes)
   if (parsed.kind !== 'ok') {
-    return {
-      kind: 'error',
-      code: 'snapshot-manifest-corrupt',
-      detail: parsed.kind === 'corrupt' ? parsed.reason : 'manifest-missing',
-    }
+    return { kind: 'error', code: 'snapshot-manifest-corrupt', detail: parsed.reason }
   }
   return {
     kind: 'ok',
-    data: projectManifestToSnapshotObjects(options.snapshotId, parsed.manifest),
+    data: projectManifestToSnapshotObjects(options.snapshotId, parsed.archive.manifest),
+  }
+}
+
+/** 从历史归档包装里按 `(path, hash)` 取对象归档字节（provider 必须是逻辑栈：读回明文）。 */
+export async function readArchiveV2ObjectBytes(options: {
+  readonly provider: Pick<SyncProvider, 'read'>
+  readonly snapshotId: string
+  readonly objectPath: ObjectPath
+  readonly expectedHash: ContentHash
+}): Promise<Uint8Array | null> {
+  const file = parseArchiveVersionId(options.snapshotId)
+  if (file === null) return null
+  let raw: Uint8Array
+  try {
+    raw = await options.provider.read({ key: `${SYNC_V2_HISTORY_MANIFESTS_PREFIX}${file}` })
+  } catch {
+    return null
+  }
+  const decoded = decodeHistoryArchive(raw)
+  if (decoded.kind !== 'ok' || decoded.archive.legacy) return null
+  const entry = decoded.archive.manifest.objects[options.objectPath]
+  if (entry === undefined || entry.hash !== options.expectedHash) return null
+  const archiveKey = decoded.archive.archiveKeys.get(options.objectPath)
+  if (archiveKey === undefined) return null
+  try {
+    const bytes = await options.provider.read({ key: archiveKey })
+    return sha256Prefixed(bytes) === options.expectedHash ? bytes : null
+  } catch {
+    return null
   }
 }
 
@@ -557,6 +740,19 @@ export async function listHostRemoteV2Timeline(
     readConfig,
   })
   const cipher = resolvedCipher?.cipher ?? null
+  // 旧清单只记 deviceId：本机设备用 sync-state.json 的人类可读名映射；未知 UUID 不冒充名字。
+  const self = await loadSyncState(options.syncDir).catch(() => null)
+  const resolveDeviceNames = (versions: readonly SyncV2TimelineVersion[]): SyncV2TimelineVersion[] =>
+    versions.map((version) => {
+      if (version.deviceName === '') return version
+      if (self !== null && self.deviceId !== undefined && version.deviceName === self.deviceId) {
+        return { ...version, deviceName: self.deviceName ?? '' }
+      }
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(version.deviceName)) {
+        return { ...version, deviceName: '' }
+      }
+      return version
+    })
 
   if (config.transport === 'git') {
     const workDir = options.gitWorkdir ?? path.join(options.syncDir, 'v2', 'work')
@@ -575,7 +771,7 @@ export async function listHostRemoteV2Timeline(
       ...(options.limit === undefined ? {} : { limit: options.limit }),
       ...(options.fetchRemote === undefined ? {} : { fetchRemote: options.fetchRemote }),
     })
-    return { kind: 'ok', versions }
+    return { kind: 'ok', versions: resolveDeviceNames(versions) }
   }
 
   if (config.transport === 's3' || config.transport === 'webdav') {
@@ -592,7 +788,7 @@ export async function listHostRemoteV2Timeline(
       cipher,
       ...(options.limit === undefined ? {} : { limit: options.limit }),
     })
-    return { kind: 'ok', versions }
+    return { kind: 'ok', versions: resolveDeviceNames(versions) }
   }
 
   return { kind: 'unsupported', reason: `channel-timeline-unsupported:${config.transport}` }
@@ -668,4 +864,57 @@ export async function readHostRemoteV2ObjectBytes(
     ...(config.git?.subdir === undefined ? {} : { subdir: config.git.subdir }),
     cipher,
   })
+}
+
+/**
+ * 宿主入口：所选版本（`v2git:<sha>` / `v2hist:<file>`）的单个对象原始明文字节。
+ * 取不到返回 null；调用方仍须核对 sha256（本函数内部也已核对）。
+ */
+export async function readHostSelectedVersionObjectBytes(
+  options: HostRemoteTimelineOptions & {
+    readonly snapshotId: string
+    readonly objectPath: ObjectPath
+    readonly expectedHash: ContentHash
+  },
+): Promise<Uint8Array | null> {
+  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const config = await readConfig(options.syncDir)
+  if (config === null) return null
+  const resolvedCipher = await resolveHostChannelCipher({
+    syncDir: options.syncDir,
+    credentials: options.credentials,
+    readConfig,
+  })
+  const cipher = resolvedCipher?.cipher ?? null
+
+  if (options.snapshotId.startsWith(SYNC_V2_GIT_VERSION_PREFIX)) {
+    const workDir = options.gitWorkdir ?? path.join(options.syncDir, 'v2', 'work')
+    const subdir = config.transport === 'git' ? config.git?.subdir : undefined
+    return await readGitV2VersionObjectBytes({
+      workDir,
+      snapshotId: options.snapshotId,
+      objectPath: options.objectPath,
+      expectedHash: options.expectedHash,
+      ...(subdir === undefined ? {} : { subdir }),
+      cipher,
+    })
+  }
+
+  if (options.snapshotId.startsWith(SYNC_V2_ARCHIVE_VERSION_PREFIX)) {
+    if (config.transport !== 's3' && config.transport !== 'webdav') return null
+    const provider = await openHostProviderStack(
+      options.readConfig === undefined
+        ? { syncDir: options.syncDir, credentials: options.credentials, ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }) }
+        : { syncDir: options.syncDir, credentials: options.credentials, readConfig: options.readConfig, ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }) },
+    ).catch(() => null)
+    if (provider === null) return null
+    return await readArchiveV2ObjectBytes({
+      provider,
+      snapshotId: options.snapshotId,
+      objectPath: options.objectPath,
+      expectedHash: options.expectedHash,
+    })
+  }
+
+  return null
 }

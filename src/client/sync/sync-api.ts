@@ -54,23 +54,47 @@ import type {
   SyncV2DiffView,
   SyncV2RestoreResult,
   SyncV2TaskRow,
+  SyncV2UndoListPage,
+  SyncV2UndoListRequest,
   SyncV2UndoView,
 } from '../../ui/sync-v2/read-models.ts'
 // 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
 // type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
 import type {
+  SyncV2ConflictBatchChoice,
+  SyncV2ConflictBatchItem,
+  SyncV2ConflictBatchResult,
   SyncV2ConflictResolutionChoice,
   SyncV2ConflictResolveResult,
   SyncV2ConflictSummary,
+  SyncV2LedgerSpaceStats,
+  SyncV2RestoreBatchResult,
+  SyncV2RestoreCopy,
+  SyncV2RestoreCopyApplyResult,
   SyncV2SnapshotObjects,
+  SyncV2SpaceCleanupApplyResult,
+  SyncV2SpaceCleanupPreview,
   SyncV2UndoApplyResult,
+  SyncV2UndoDetail,
+  SyncV2UndoDiff,
   SyncV2UndoTxSummary,
 } from '../../sync/v2/view-types.ts';
 export type {
+  SyncV2ConflictBatchChoice,
+  SyncV2ConflictBatchItem,
+  SyncV2ConflictBatchResult,
   SyncV2ConflictResolutionChoice,
   SyncV2ConflictResolveResult,
   SyncV2ConflictSummary,
+  SyncV2LedgerSpaceStats,
+  SyncV2RestoreBatchResult,
+  SyncV2RestoreCopy,
+  SyncV2RestoreCopyApplyResult,
+  SyncV2SpaceCleanupApplyResult,
+  SyncV2SpaceCleanupPreview,
   SyncV2UndoApplyResult,
+  SyncV2UndoDetail,
+  SyncV2UndoDiff,
   SyncV2UndoTxSummary,
 };
 import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
@@ -1688,6 +1712,39 @@ export class SyncApi {  readonly t: UiT
     );
   }
 
+  /**
+   * D6-B：按所选版本批量恢复（一次写门；整批证据校验失败 → 404 零写入；逐项结果）。
+   * 客户端确认后只发这一次请求，进度由运行中心按 operation run 展示。
+   */
+  async restoreBatch(
+    snapshotId: string,
+    items: readonly { path: string; hash: string; expectedCurrentHash?: string | null }[],
+  ): Promise<SyncV2Result<SyncV2RestoreBatchResult>> {
+    return syncV2Answer<SyncV2RestoreBatchResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.restoreBatch, { snapshotId, items }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** D3-A：列出保留中的恢复前安全副本（只元数据 + 退回 planId）。 */
+  async listRestoreCopies(): Promise<SyncV2Result<{ copies: SyncV2RestoreCopy[] }>> {
+    return syncV2Answer<{ copies: SyncV2RestoreCopy[] }>(
+      await getJsonAnswer<unknown>(SYNC_V2_API.restoreCopies, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** D3-A：按 planId 退回一份安全副本（写门；盘面变化 → 409 plan-changed）。 */
+  async applyRestoreCopy(token: string, planId: string): Promise<SyncV2Result<SyncV2RestoreCopyApplyResult>> {
+    return syncV2Answer<SyncV2RestoreCopyApplyResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.restoreCopies, { action: 'apply', token, planId }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
   /** Sync 2.0：读取单条对象路径的三侧冲突摘要（`POST /sync/v2/conflict`，只读）。 */
   async getSyncV2Conflict(path: string): Promise<SyncV2Result<SyncV2ConflictView>> {
     return syncV2Answer<SyncV2ConflictView>(
@@ -1719,11 +1776,41 @@ export class SyncApi {  readonly t: UiT
     );
   }
 
-  /** Sync 2.0：列出最近已提交（含 `.done`）的可撤销同步事务摘要（`POST /sync/v2/undo { action: 'list' }`，只读）。 */
-  async listSyncV2UndoTxs(limit?: number): Promise<SyncV2Result<{ txs: SyncV2UndoTxSummary[] }>> {
-    const body = limit === undefined ? { action: 'list' } : { action: 'list', limit };
-    return syncV2Answer<{ txs: SyncV2UndoTxSummary[] }>(
+  /** Sync 2.0：批量对象级冲突裁决（`POST /sync/v2/conflict { action: 'resolve-batch', items, choice }`，过写门；不提供 delete）。 */
+  async resolveSyncV2ConflictBatch(
+    items: readonly SyncV2ConflictBatchItem[],
+    choice: SyncV2ConflictBatchChoice,
+  ): Promise<SyncV2Result<SyncV2ConflictBatchResult>> {
+    return syncV2Answer<SyncV2ConflictBatchResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.conflict, { action: 'resolve-batch', items, choice }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：列出已提交（含 `.done`）的可撤销同步事务摘要（`POST /sync/v2/undo { action: 'list' }`，只读，cursor 分页 + 筛选）。 */
+  async listSyncV2UndoTxs(request: SyncV2UndoListRequest = {}): Promise<SyncV2Result<SyncV2UndoListPage>> {
+    const body = { action: 'list', ...request };
+    return syncV2Answer<SyncV2UndoListPage>(
       await postJsonAnswer<unknown>(SYNC_V2_API.undo, body, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：账本只读详情（逐路径当时动作 + 当前撤销判定；`POST /sync/v2/undo { action: 'detail' }`）。 */
+  async getSyncV2UndoDetail(txId: string): Promise<SyncV2Result<SyncV2UndoDetail>> {
+    return syncV2Answer<SyncV2UndoDetail>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.undo, { action: 'detail', txId }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：账本只读差异（只接受该事务记录过的路径；`POST /sync/v2/undo { action: 'diff' }`）。 */
+  async getSyncV2UndoDiff(txId: string, path: string): Promise<SyncV2Result<SyncV2UndoDiff>> {
+    return syncV2Answer<SyncV2UndoDiff>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.undo, { action: 'diff', txId, path }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );
@@ -1742,6 +1829,33 @@ export class SyncApi {  readonly t: UiT
   async applySyncV2Undo(txId: string, planId: string): Promise<SyncV2Result<SyncV2UndoApplyResult>> {
     return syncV2Answer<SyncV2UndoApplyResult>(
       await postJsonAnswer<unknown>(SYNC_V2_API.undo, { action: 'apply', txId, planId }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：账本与 base-blobs 的占用 + 当前清理计划摘要（`GET /sync/v2/ledger`，只读）。 */
+  async getSyncV2LedgerSpace(): Promise<SyncV2Result<SyncV2LedgerSpaceStats>> {
+    return syncV2Answer<SyncV2LedgerSpaceStats>(
+      await getJsonAnswer<unknown>(SYNC_V2_API.ledger, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：手动清理预览（`POST /sync/v2/ledger { action: 'preview' }`，只读，产出 planId）。 */
+  async previewSyncV2LedgerCleanup(): Promise<SyncV2Result<SyncV2SpaceCleanupPreview>> {
+    return syncV2Answer<SyncV2SpaceCleanupPreview>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.ledger, { action: 'preview' }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：三段式手动清理执行（`POST /sync/v2/ledger { action: 'apply', planId }`，过写门）。 */
+  async applySyncV2LedgerCleanup(planId: string): Promise<SyncV2Result<SyncV2SpaceCleanupApplyResult>> {
+    return syncV2Answer<SyncV2SpaceCleanupApplyResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.ledger, { action: 'apply', planId }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );

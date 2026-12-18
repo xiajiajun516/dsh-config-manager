@@ -16,6 +16,16 @@ import type { RunState } from '../../core/run-registry.ts'
 /** 一次「等待用户决定」事件的稳定身份：同一 run 的同一等待状态跨轮询不变，忽略按它生效。 */
 export type DialogKey = string
 
+/** 活动页/状态栏的轮询间隔：有运行中任务时缩短，任务结束后尽快收敛（避免约 1s 的结束残留）；空闲保持原节奏。 */
+export const RUNS_ACTIVE_POLL_MS = 500
+export const RUNS_IDLE_POLL_MS = 1500
+
+/** 按当前 run 列表选轮询间隔：任一 running → 活动间隔，否则空闲间隔（null = 首帧未落地）。 */
+export function runsPollIntervalMs(runs: readonly RunState[] | null): number {
+  if (runs === null) return RUNS_IDLE_POLL_MS
+  return runs.some((run) => run.status === 'running') ? RUNS_ACTIVE_POLL_MS : RUNS_IDLE_POLL_MS
+}
+
 /**
  * 一条 run 的等待事件键。
  *

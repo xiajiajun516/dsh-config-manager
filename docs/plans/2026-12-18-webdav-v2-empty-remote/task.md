@@ -1,0 +1,22 @@
+# 任务清单 — WebDAV v2 空远端观测误判与首推缺基集合（issue #213）
+
+- [x] T1 按 issue 闭环流程回复 issue #213 并更新标签｜验证：`gh issue view 213 --json comments,labels` 显示确认评论且标签为 `ready-for-agent` + `sync`、无 `needs-triage`
+  - 接口：Consumes issue #213 正文与核实结论；Produces 确认评论 + 状态标签
+  - 阻塞：无
+  - 步骤：写评论 body 文件 → `gh issue comment --body-file` → 摘 `needs-triage` 加 `ready-for-agent`、`sync` → 回读校验
+- [x] T2 修复 WebDAV 读路径缺失判定并补测试｜验证：`webdav-provider.test.ts` 与 `observe-webdav.test.ts` 新增用例通过
+  - 接口：Consumes `WebDavProvider.read/getVersion/remove/listDetailed`、`observeRemote`；Produces 父集合缺失 409 → 缺失、真实冲突保持 conflict、矛盾观测 → corrupt
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过
+- [x] T3 修复 WebDAV 写路径基集合物化并补测试｜验证：`webdav-provider.test.ts` 写路径用例通过
+  - 接口：Consumes `ensureParentCollections` 与共享集合链；Produces 写前确保基地址集合、MKCOL 409 经 PROPFIND 确证
+  - 阻塞：T2
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过
+- [x] T4 补 UI 已知引擎码文案映射与变更记录｜验证：`v2-labels.test.ts` 通过、`CHANGELOG.md` 与 `docs/evidence/sync-channel.md` 已更新
+  - 接口：Consumes `stateUnreadableTier` / `unavailableReasonKey`；Produces `remote-manifest-corrupt`、`diff-source-failed` 的中英文文案键
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 更新文档
+- [x] T5 完成验证与 walkthrough 收尾｜验证：`npm run typecheck`、相关 `npm test`、`npm run check:all` 通过；`walkthrough.md` 状态为 done
+  - 接口：Consumes 全部改动；Produces 验收结论
+  - 阻塞：T1, T2, T3, T4
+  - 步骤：基线检查 → 跑验证命令 → 记录证据 → 写 walkthrough

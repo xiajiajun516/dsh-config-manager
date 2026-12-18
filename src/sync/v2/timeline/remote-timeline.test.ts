@@ -51,6 +51,7 @@ function makeManifest(input: {
   createdAt: string
   files: Record<string, string>
   encrypted?: boolean
+  deviceName?: string
 }): ManifestV2 {
   const objects: ManifestV2['objects'] = {}
   for (const [rel, body] of Object.entries(input.files)) {
@@ -70,6 +71,7 @@ function makeManifest(input: {
     parentGeneration: input.generation > 1 ? input.generation - 1 : null,
     createdAt: input.createdAt,
     deviceId: 'dev-alpha',
+    ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
     providerId: 'git:test',
     objects,
     tombstones: {},
@@ -121,6 +123,7 @@ test('Git v2 明文多版本时间线：列出多代版本、读取旧版对象�
   const m1 = makeManifest({
     generation: 1,
     createdAt: '2026-12-10T10:00:00.000Z',
+    deviceName: 'Workstation-Alpha',
     files: { 'settings.json': v1Body },
   })
   const sha1 = await commitV2Objects(workDir, {
@@ -146,6 +149,8 @@ test('Git v2 明文多版本时间线：列出多代版本、读取旧版对象�
   assert.equal(versions[1]?.id, `${SYNC_V2_GIT_VERSION_PREFIX}${sha1}`)
   assert.equal(versions[1]?.generation, 1)
   assert.equal(versions[1]?.source, 'git-v2')
+  assert.equal(versions[1]?.deviceName, 'Workstation-Alpha')
+  assert.equal(versions[0]?.deviceName, 'dev-alpha', '旧清单无 deviceName 时回退 deviceId（由宿主层再映射显示名）')
 
   // 读取旧版本对象清单
   const objRes = await readGitV2VersionObjects({

@@ -535,6 +535,8 @@ export interface CheckboxProps {
   checked: boolean
   onChange: (checked: boolean) => void
   label: ReactNode
+  /** 无可见标签文本时给输入框的无障碍名（如列表行复选框）。 */
+  ariaLabel?: string
   disabled?: boolean
   /**
    * 部分选中（子树只勾了一部分）。只驱动原生的 indeterminate 视觉，**不改 checked 语义**：
@@ -544,7 +546,7 @@ export interface CheckboxProps {
 }
 
 /** 复选框行（勾选 + 标签） */
-export function Checkbox({ checked, onChange, label, disabled, indeterminate }: CheckboxProps) {
+export function Checkbox({ checked, onChange, label, ariaLabel, disabled, indeterminate }: CheckboxProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   /**
    * indeterminate 不是 HTML 属性，只能在 DOM 节点上赋值；而且**点一下就没了**（浏览器在
@@ -559,6 +561,7 @@ export function Checkbox({ checked, onChange, label, disabled, indeterminate }: 
       <input
         ref={inputRef}
         type="checkbox"
+        aria-label={ariaLabel}
         checked={checked}
         disabled={disabled}
         onChange={(event: ChangeEvent<HTMLInputElement>) => {

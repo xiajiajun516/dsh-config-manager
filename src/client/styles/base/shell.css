@@ -425,9 +425,9 @@
   overflow-y: auto;
 }
 
-/* 底色 = 宿主设置面板色（`--cm-surface-2` = `--dsw-alias-bg-layer-2`，2026-12-16 用户要求
-   插件背景跟随 DSH 背景）。卡片/面板同底、靠 `border-l1` 分界，与宿主设置面板一致。
-   必须是**不透明**色：底下的页面不卸载（见 TaskShell 头注释），透明会露出下层页面。 */
+/* 不铺底色：页面根已透明，任务面板也透明，直接透出宿主自己的背景（DSH / DS Bot 一致）。
+   底下的页面不卸载（见 TaskShell 头注释），所以任务打开期间用下面的规则把 `.shellMain`
+   藏起来，避免下层页面内容透出来；隐藏不丢滚动位置与展开态。 */
 .taskPanel {
   position: absolute;
   inset: 0;
@@ -435,14 +435,33 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--cm-surface-2);
   animation: taskPanelIn var(--cm-motion-base) var(--cm-motion-ease-out);
 }
 
-/* 退场：右滑淡出 + 释放指针事件（让用户无需等 150ms 就能点下层页面），forwards 防止卸载前闪回。 */
+/* 打开期间隐藏底页内容：透明面板不能露出下层页面，仅 visibility 隐藏不卸载。 */
+.shellContent:has(> .taskPanel[data-state='open']) > .shellMain {
+  visibility: hidden;
+}
+
+/* 只藏 .shellMain 自身不够：后代里 `.collapse[data-open]` 等组件会显式写 visibility: visible，
+   覆盖继承的 hidden 继续绘制（同步频道卡展开时会穿透到任务面板上）。这里连同全部后代一起压住；
+   选择器特异性（含 :has 内两档 + 自身两档）高于组件里的 visibility 规则。 */
+.shellContent:has(> .taskPanel[data-state='open']) > .shellMain * {
+  visibility: hidden;
+}
+
+/* 关闭即内容互换：面板立刻消失，底页随即淡入回场（与打开时面板淡入对称）。
+   只在关闭态（退出卸载兜底前这一小段）播一次，复用页签回切的关键帧。 */
+.shellContent:has(> .taskPanel[data-state='closed']) > .shellMain {
+  animation: pageEnterBackward var(--cm-motion-base) var(--cm-motion-ease-out);
+}
+
+/* 关闭即内容互换：面板立刻不可见、底页立刻恢复（不再淡出，透明淡出会与底页叠字）；
+   释放指针事件让用户能马上操作底页，卸载仍由 TaskShell 的 220ms 兜底定时器收尾。 */
 .taskPanel[data-state='closed'] {
   pointer-events: none;
-  animation: taskPanelOut var(--cm-motion-fast) var(--cm-motion-ease-in) forwards;
+  visibility: hidden;
+  animation: none;
 }
 
 /* 入场只做 24px 轻位移：面板本身是满宽的，「整幅滑入」要在 180ms 内扫过 564px，看着像闪一下。
@@ -450,11 +469,6 @@
 @keyframes taskPanelIn {
   from { transform: translateX(24px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
-}
-
-@keyframes taskPanelOut {
-  from { transform: translateX(0); opacity: 1; }
-  to { transform: translateX(24px); opacity: 0; }
 }
 
 .taskHead {
@@ -495,7 +509,8 @@
 @media (prefers-reduced-motion: reduce) {
   .taskPanel,
   .taskPanel[data-state='closed'],
-  .taskBodyEnter {
+  .taskBodyEnter,
+  .shellContent:has(> .taskPanel[data-state='closed']) > .shellMain {
     animation: none;
   }
 }

@@ -189,3 +189,24 @@ v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的�
 
 - **概览缓存（cache-first + fresh 重验）**：`POST /sync/v2/diff` 接受 `preferCache`（缺省 false）。缓存文件 `<syncDir>/v2/diff-overview-cache.json` 只存上次成功的 `{path, class}` 条目与「通道配置 + 分区选择」指纹；命中返回 `SyncV2DiffView` + `cacheAgeMs`（stale），无缓存 / 指纹不符 / 形状不符回退完整计算。UI 首屏走 `previewDiffCached()` 先画四格（`stale` 时不出「已是最新 / 待推」徽章、页头不落 upToDate），紧接着发 fresh `previewDiff()` 重验并写回缓存。实现见 `src/sync/v2/state/diff-cache.ts`。
 - **队列写放大**：`PersistentTaskQueue` 的写锁路径持有盘面 `size + mtime + ctime` 指纹，盘面没变时不再整份重放 journal；`journalLines` 按盘上实际行数起算，跨进程写锁路径的 compaction 阈值恢复生效（仍保留 journal 作为快照丢失时的回放真源）。实现见 `src/sync/v2/state/task-queue.ts`；证据见 `docs/evidence/sync-channel.md` 的「SYNC-SLOW」段。
+
+## 14. 账本与祖先缓存的有界保留（2026-12-18）
+
+- **保留**：`v2/ledger/` 只保留按 `.done` mtime + txId 倒序的最新前缀，上限 100 条已提交事务与 256 MiB（保留记录 + 去重后存活 blob），年龄上限可选（默认关闭）。最新一条单独超预算仍保留并标 `overBudget`；按事务整条淘汰。
+- **可达性回收**：blob 存活 = 保留事务记录里的 `beforeHash ∪ afterHash`；mark-sweep 从记录真源重算，不记引用计数。`v2/ledger/retention.json` 记录淘汰水位（固定大小，随清理原子覆盖）。
+- **触发与顺序**：只在 v2 同步轮首/轮末（`runtime.ts` 的 `runRetentionMaintenance`，调用方持 GLOBAL）与手动清理（`POST /sync/v2/ledger` 的 `apply`，写门内）执行；删除顺序 `.done` → `.jsonl` → 旧临时文件 → 不可达 blob，blob 过默认 10 分钟保护窗才删。缺 `.done` 的 `.jsonl`、缺 `.jsonl` 的 `.done` 与空事务按无主垃圾回收；任一已提交事务记录读坏则本轮零删除并告警。
+- **base-blobs**：`v2/base-blobs/` 的存活根是当前所有 `v2/baseline/*.json` 的 `objects[*].hash`；任一 baseline 读不出即跳过清理并告警。`.sealed` 密文文件按明文 hash 归组、按实际文件名回收。
+- **手动入口**：`GET/POST /sync/v2/ledger` 返回 `SyncV2LedgerSpaceStats` / `SyncV2SpaceCleanupPreview`；`apply` 必须带 `planId`，写门内重算比对，过期 409 `plan-changed`、阻塞 409 `cleanup-blocked`（`src/sync/v2/space-maintenance.ts`）。界面入口在「环境 › 空间」的 `SyncLedgerSpaceCard`，不并入 `/disk-usage/cleanup` 的可重建区白名单。
+- **保留语义**：`VersionCatalog` 在无证据且水位显示发生过淘汰时返回 `absent + retentionExpired`，恢复报 `version-not-retained`（不是「从未存在」）；未发生淘汰时仍是 `version-record-invalid`。测试锚点：`src/sync/v2/state/ledger-retention.test.ts`、`base-blob-store.test.ts`、`src/sync/v2/engine/runtime.test.ts`、`version-catalog.test.ts`、`host-restore.test.ts`、`src/ui/sync-v2/ledger-space-view.test.ts`。
+
+## 同步 2.0 历史恢复（2026-12-18）
+
+「从某一版恢复对象」（原「回到某一版」）按所选版本工作：
+
+- 版本 ID：v1 本机快照目录名、`v2git:<40hex>`（Git 提交）、`v2hist:<归档文件名>`（S3/WebDAV 归档清单）。
+- 归属证据：所选版本清单是唯一证据；旧请求（无 `snapshotId`）才回退 `VersionCatalog` 四源。
+- 批量入口 `POST /sync/v2/restore-batch`：单写门、整批先校验、逐项写入、失败不中断；进度写 operation run。
+- S3/WebDAV 历史归档为包装清单 + 归档对象（随机键、经同一加密/分块栈、按 hash 复用、裁剪回收）。
+- 安全副本统一在 `<syncDir>/v2/restore-tx/<token>/`；`restore-copies` 列表与 `planId` 退回。
+
+详细边界与判据见 `docs/known-issues/known-limits.md` §39 与 `docs/contracts/sync-v2-api-v1.md` 端点 5/5b/5c。

@@ -147,10 +147,12 @@ test('plugins：按包名过滤，cordis 补丁行独立成单元', async () => 
   assert.deepEqual(filtered.data.patch, [], '未勾选的补丁行不得被带出');
 });
 
-test('plugins：「按插件看」的树骨架 —— 单元带上它声明的数据区域（内置来源表，缓存永不进树）', async () => {
-  const ctx = makeContext('win32', HOME);
-  // 内置来源表：dsh-mnemon → runtime/data/documents(config) + skills(assets)；
-  // ds-bot → bot(config)；bot/chat-index.sqlite 是 cache，不属于任何分区
+test('plugins：「按插件看」的树骨架 —— 内置来源与插件自述 dsh.dataDirs 都带出数据区域（缓存永不进树）', async () => {
+  // 声明扫描有按 homeDir/profile 作键的进程级缓存（plugins.ts 的共享 resolver）：本用例写声明，
+  // 用独立 homeDir 避免复用前序用例（同一 HOME 未声明时）留下的快照。
+  const ctx = makeContext('win32', HOME + '-declared-preview');
+  // 内置来源表：ds-bot → bot(config)；bot/chat-index.sqlite 是 cache，不属于任何分区。
+  // dsh-mnemon 已移出内置来源：只有 profile 里自述 dsh.dataDirs 才带出区域。
   ctx.plugins.installed.set('dsh-mnemon', { name: 'dsh-mnemon', version: '1.0.0', enabled: true });
   ctx.plugins.installed.set('ds-bot', { name: 'ds-bot', version: '0.4.12', enabled: true });
   // 已移出内置来源的插件：不再凭空带出数据区域
@@ -158,6 +160,18 @@ test('plugins：「按插件看」的树骨架 —— 单元带上它声明的�
     name: 'dsh-plugin-wallpaper-engine', version: '1.0.0', enabled: true,
   });
   ctx.plugins.installed.set('pkg-a', { name: 'pkg-a', version: '1.0.0', enabled: true });
+  await write(ctx, 'profiles/web/package.json', JSON.stringify({ dependencies: { 'dsh-mnemon': '1.0.0' } }));
+  await write(ctx, 'profiles/web/node_modules/dsh-mnemon/package.json', JSON.stringify({
+    name: 'dsh-mnemon',
+    dsh: {
+      dataDirs: [
+        { path: '.mnemon/runtime', role: 'config', label: '运行设置' },
+        { path: '.mnemon/data', role: 'config', label: '记忆库' },
+        { path: '.mnemon/documents', role: 'config', label: '文档库' },
+        { path: '.mnemon/skills', role: 'assets', label: '技能台账', exclude: ['market'] },
+      ],
+    },
+  }));
   const adapter = new PluginsAdapter();
 
   const previewed = await adapter.preview(ctx, { includeSecrets: false });
@@ -171,13 +185,35 @@ test('plugins：「按插件看」的树骨架 —— 单元带上它声明的�
   // 每一条都要能回答「哪个根 + 叫什么名字」：dshHome 区域少了 root 会在树里恒判 absent
   for (const ref of mnemon) {
     assert.equal(ref.root, 'osHome');
-    assert.equal(typeof ref.label, 'string', '内置来源必须给出当前语言的显示名');
+    assert.equal(typeof ref.label, 'string', '自述声明必须给出显示名');
+    assert.deepEqual(ref.source, { packageName: 'dsh-mnemon', profile: 'web' }, '自述声明必须带来源（档案 + 包名）');
   }
   const bot = previewed.items.find((u) => u.id === 'plugin:ds-bot')?.relatedAreas ?? [];
-  assert.deepEqual(bot.map((r) => [r.section, r.relPath, r.role]), [['pluginData', 'bot', 'config']],
-    'cache 区域（chat-index.sqlite）可再生产物、不属于任何分区，绝不进树');
-  assert.equal(bot[0]?.root, 'dshHome');
-  assert.equal(typeof bot[0]?.label, 'string');
+  assert.deepEqual(bot.map((r) => [r.section, r.relPath]), [
+    ['pluginData', 'bot/state.json'],
+    ['pluginData', 'bot/script-schedules.json'],
+    ['pluginData', 'bot/segment-notes'],
+    ['pluginData', 'bot/coordination.sqlite'],
+    ['pluginData', 'bot/ledger'],
+    ['pluginData', 'bot/memory'],
+    ['pluginData', 'bot/plugin-data'],
+    ['pluginData', 'bot/browser-profiles'],
+    ['pluginData', 'bot/browser-downloads'],
+    ['pluginData', 'bot/learning'],
+    ['pluginData', 'bot/im'],
+    ['pluginData', 'bot/btw'],
+    ['pluginData', 'bot/side'],
+    ['pluginData', 'bot/avatars'],
+    ['pluginData', 'bot/backgrounds'],
+    ['pluginData', 'bot/handoff-results'],
+    ['pluginData', 'bot/reports'],
+    ['pluginData', 'bot/task-reports'],
+    ['pluginData', 'bot/group-lines'],
+    ['pluginData', 'bot/group-logs'],
+  ], 'cache 区域（chat-index.sqlite）可再生产物、不属于任何分区，绝不进树');
+  assert.ok(bot.every((r) => r.role === 'config'));
+  assert.ok(bot.every((r) => r.root === 'dshHome'));
+  assert.ok(bot.every((r) => typeof r.label === 'string' && r.label.length > 0));
   const we = previewed.items.find((u) => u.id === 'plugin:dsh-plugin-wallpaper-engine')?.relatedAreas ?? [];
   assert.deepEqual(we, [], '已移出内置来源的插件不再自动带出数据区域');
   // 没有声明的插件不得凭空带上区域（不猜）
@@ -187,9 +223,21 @@ test('plugins：「按插件看」的树骨架 —— 单元带上它声明的�
 });
 
 test('plugins.analyzeImport：计划项带上本机声明的 relatedAreas（供导入预览插件树挂载 dsh.dataDirs 区域）', async () => {
-  const ctx = makeContext('win32', HOME);
+  const ctx = makeContext('win32', HOME + '-declared-import');
   ctx.plugins.installed.set('dsh-mnemon', { name: 'dsh-mnemon', version: '1.0.0', enabled: true });
   ctx.plugins.installed.set('pkg-a', { name: 'pkg-a', version: '1.0.0', enabled: true });
+  await write(ctx, 'profiles/web/package.json', JSON.stringify({ dependencies: { 'dsh-mnemon': '1.0.0' } }));
+  await write(ctx, 'profiles/web/node_modules/dsh-mnemon/package.json', JSON.stringify({
+    name: 'dsh-mnemon',
+    dsh: {
+      dataDirs: [
+        { path: '.mnemon/runtime', role: 'config' },
+        { path: '.mnemon/data', role: 'config' },
+        { path: '.mnemon/documents', role: 'config' },
+        { path: '.mnemon/skills', role: 'assets', exclude: ['market'] },
+      ],
+    },
+  }));
   const adapter = new PluginsAdapter();
   const data: PluginsSection = {
     version: 1,

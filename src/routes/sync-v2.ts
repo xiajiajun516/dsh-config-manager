@@ -57,6 +57,7 @@ import { DEFAULT_INCLUDED_SECTION_IDS, isSectionId, SECTION_REGISTRY } from '../
 import type { SectionId } from '../schema/types.ts'
 import { redact } from '../security/redaction.ts'
 import type { ContentHash, ObjectPath, SyncTask } from '../sync/v2/contracts.ts'
+import { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS, decodeUndoTxCursor } from '../sync/v2/view-types.ts'
 import type { CancelDecision, TaskControlResult } from '../sync/v2/repair-contracts.ts'
 import {
   SYNC_V2_STATE_DIRNAME,
@@ -95,6 +96,8 @@ import type { HostCredentialPort } from '../sync/v2/engine/host-diff.ts'
 import {
   isRemoteV2VersionId,
   listHostRemoteV2Timeline,
+  parseArchiveVersionId,
+  parseGitVersionId,
   readHostRemoteV2VersionObjects,
 } from '../sync/v2/timeline/remote-timeline.ts'
 import { isSafeFailureSummary, sanitizeFailureSummary } from '../sync/v2/engine/port.ts'
@@ -102,6 +105,14 @@ import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
 import { resolveObjectPath } from '../sync/v2/engine/object-path-resolver.ts'
 import { probeAutoMigration, resetAutoMigration, runAutoMigration } from '../sync/v2/migrate/auto-migrate.ts'
 import { MigrationError } from '../sync/v2/migrate/types.ts'
+import { currentOperationRunId, updateCurrentOperation, type RunRegistry } from '../core/run-registry.ts'
+import { createSyncV2ConflictStore } from '../sync/v2/state/conflict-store.ts'
+import {
+  SyncV2SpaceCleanupError,
+  applySyncV2LedgerCleanup,
+  previewSyncV2LedgerCleanup,
+  readSyncV2LedgerSpace,
+} from '../sync/v2/space-maintenance.ts'
 
 /**
  * 本组用到的 env 成员：`syncDir` 与写门这一件。
@@ -123,6 +134,8 @@ export interface SyncV2MutationGate {
 export interface SyncV2RouteEnv {
   readonly syncDir: string
   readonly withMutationGate: SyncV2MutationGate
+  /** 宿主运行中心（可选）：`/run` 在 handler 内把真实同步失败/冲突结果写回当前 operation run。 */
+  readonly runs?: RunRegistry
   /**
    * 历史快照根（v1 `localSnapshotsDir`）。**可选**：缺省按 `<syncDir>/snapshots` 推导
    * （与 `SYNC_V2_LOCAL_SNAPSHOTS_DIR` 同源）。生产 env 上一定有它 —— 与 v1 `POST /restore`
@@ -131,6 +144,17 @@ export interface SyncV2RouteEnv {
   readonly snapshotsDir?: string
   /** 可选凭据端口（生产 env 恒提供，用于远端 v2 时间线读取与解密）。 */
   readonly credentials?: HostCredentialPort
+}
+
+/** 读当前 open 冲突数；读不出返回 undefined（调用方如实省略，不伪造 0）。 */
+async function countOpenConflicts(syncDir: string): Promise<number | undefined> {
+  try {
+    const store = createSyncV2ConflictStore({ syncDir })
+    const records = await store.list()
+    return records.filter((record) => record.state === 'open').length
+  } catch {
+    return undefined
+  }
 }
 
 // 路径必须逐字写字符串字面量：tests/route/route-fence.test.ts 的声明计数器只认
@@ -228,6 +252,8 @@ export interface SyncV2RunReportView {
   readonly failed: number
   readonly retried: number
   readonly stopped: 'idle' | 'limit' | 'aborted'
+  /** 本轮失败/重试任务所属分区（去重；缺省 = 无失败或未上报）。 */
+  readonly failedSections?: readonly string[]
   readonly remoteMissing?: boolean
   readonly notices?: readonly string[]
   /** issue #176 / #178：本轮跟随远端删除插件的执行结果、保留项与版本冲突（缺省 = 不适用）。 */
@@ -523,6 +549,16 @@ const MAX_VERSIONS_LIMIT = 100 // 与 remote-timeline 的有效上界（clamp 10
 const MAX_RUN_TASKS = 64
 const MAX_GROUP_ID_CHARS = 200
 const MAX_PLAN_ID_CHARS = 256
+/** 批量恢复单次上限（路径数）；每项独立安全副本，超限要求分批确认。 */
+const MAX_RESTORE_BATCH_ITEMS = 200
+
+/** 版本 ID 形状：仅 Sync v2 的 `v2git:<40hex>` / `v2hist:<归档文件名>`（v1 快照不再支持）。 */
+function isRestoreSnapshotId(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 200) return false
+  if (value.startsWith('v2git:')) return parseGitVersionId(value) !== null
+  if (value.startsWith('v2hist:')) return parseArchiveVersionId(value) !== null
+  return false
+}
 
 /**
  * 快照失败 `detail` 的出口形状门（T7/S-30 · #W160 M1）：直接复用端口失败摘要的严格 helper，
@@ -772,15 +808,28 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           }
           expected = { current: rawExpected }
         }
+        const rawSnapshotId = body['snapshotId']
+        let snapshotId: string | undefined
+        if (rawSnapshotId !== undefined) {
+          if (!isRestoreSnapshotId(rawSnapshotId)) {
+            rejectInvalid(gatedRes, 'snapshotId must be a v2git: or v2hist: version')
+            return
+          }
+          snapshotId = rawSnapshotId
+        }
         if (engine === undefined) {
           const out = failure('engine-not-implemented')
           writeJson(gatedRes, out.status, out.body)
           return
         }
         try {
-          const result = expected === undefined
-            ? await engine.restoreVersion(targetPath, hash)
-            : await engine.restoreVersion(targetPath, hash, expected)
+          const result = snapshotId !== undefined
+            ? (expected === undefined
+                ? await engine.restoreVersion(targetPath, hash, undefined, snapshotId)
+                : await engine.restoreVersion(targetPath, hash, expected, snapshotId))
+            : (expected === undefined
+                ? await engine.restoreVersion(targetPath, hash)
+                : await engine.restoreVersion(targetPath, hash, expected))
           writeJson(gatedRes, 200, available(projectRestoreResult(result)))
         } catch (error) {
           if (error instanceof SyncV2NotFoundError) {
@@ -800,6 +849,155 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       }, { journaled: engine !== undefined })(req, res)
     }),
 
+    /* ------------------------------------------ 5b. 批量历史恢复（D6-B） */
+    /**
+     * `POST { snapshotId, items: [{ path, hash, expectedCurrentHash? }] }`。
+     * 整个请求只过一次写门：先按所选版本清单校验全部条目（任一不匹配 → 整批 404 零写入），
+     * 再逐项写入；某项失败只记该项，已成功项不回滚。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/restore-batch', methods: ['POST'] }, async (req, res) => {
+      const engine = resolveSyncV2Engine(env)
+      await withMutationGate('sync-v2-restore', async (gatedReq, gatedRes) => {
+        const body = await requireJsonObject(gatedReq)
+        const snapshotId = body['snapshotId']
+        if (!isRestoreSnapshotId(snapshotId)) {
+          rejectInvalid(gatedRes, 'snapshotId must be a v2git: or v2hist: version')
+          return
+        }
+        const rawItems = body['items']
+        if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > MAX_RESTORE_BATCH_ITEMS) {
+          rejectInvalid(gatedRes, `items must be an array of 1..${MAX_RESTORE_BATCH_ITEMS} items`)
+          return
+        }
+        const seen = new Set<string>()
+        const items: Array<{ path: ObjectPath; hash: ContentHash; expectedCurrentHash?: ContentHash | null }> = []
+        for (const raw of rawItems) {
+          if (typeof raw !== 'object' || raw === null) {
+            rejectInvalid(gatedRes, 'items entries must be objects')
+            return
+          }
+          const rec = raw as Record<string, unknown>
+          const pathValue = rec['path']
+          const hashValue = rec['hash']
+          if (!isObjectPath(pathValue) || !resolveObjectPath(pathValue).ok) {
+            rejectInvalid(gatedRes, 'item path must be a normalized path relative to DSH_HOME')
+            return
+          }
+          if (!isContentHash(hashValue)) {
+            rejectInvalid(gatedRes, 'item hash must match sha256:<64 hex>')
+            return
+          }
+          if (seen.has(pathValue)) {
+            rejectInvalid(gatedRes, 'duplicate item path')
+            return
+          }
+          seen.add(pathValue)
+          const rawExpected = rec['expectedCurrentHash']
+          let expectedCurrentHash: ContentHash | null | undefined
+          if (rawExpected !== undefined) {
+            if (rawExpected !== null && !isContentHash(rawExpected)) {
+              rejectInvalid(gatedRes, 'item expectedCurrentHash must be null or match sha256:<64 hex>')
+              return
+            }
+            expectedCurrentHash = rawExpected
+          }
+          items.push({
+            path: pathValue,
+            hash: hashValue,
+            ...(expectedCurrentHash === undefined ? {} : { expectedCurrentHash }),
+          })
+        }
+        if (engine === undefined || typeof engine.restoreVersions !== 'function') {
+          const out = failure('engine-not-implemented')
+          writeJson(gatedRes, out.status, out.body)
+          return
+        }
+        try {
+          const result = await engine.restoreVersions(
+            { snapshotId, items },
+            (item, done, total) => {
+              updateCurrentOperation(env.runs, {
+                item: done,
+                itemTotal: total,
+                detail: item.action === 'failed' ? 'restore-failed' : item.action,
+              })
+            },
+          )
+          writeJson(gatedRes, 200, available(result))
+        } catch (error) {
+          if (error instanceof SyncV2NotFoundError) {
+            const out = failure('not-found')
+            writeJson(gatedRes, out.status, out.body)
+            return
+          }
+          const answer = failure(reasonFromError(error), undefined, composeEngineDetail(error))
+          writeJson(gatedRes, answer.status, answer.body)
+        }
+      }, { journaled: engine !== undefined })(req, res)
+    }),
+
+    /* ------------------------------------------ 5c. 安全副本生命周期（D3-A） */
+    /**
+     * `GET`：列出保留中的恢复前安全副本（含退回 planId；不返回字节）。
+     * `POST { action:'apply', token, planId }`：按当前盘面重算 planId 后退回一份安全副本（写门）。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/restore-copies', methods: ['GET', 'POST'] }, async (req, res) => {
+      if (req.method === 'GET') {
+        const answer = await runDataPlane(env, {
+          timeoutMs: DATA_READ_TIMEOUT_MS,
+          call: async (engine) => {
+            if (typeof engine.listRestoreCopies !== 'function') {
+              throw Object.assign(new Error('restore-copies-not-wired'), { code: 'capability-missing' })
+            }
+            return { copies: await engine.listRestoreCopies() }
+          },
+        })
+        writeJson(res, answer.status, answer.body)
+        return
+      }
+      const engine = resolveSyncV2Engine(env)
+      await withMutationGate('sync-v2-restore-copy', async (gatedReq, gatedRes) => {
+        const body = await requireJsonObject(gatedReq)
+        const action = body['action']
+        if (action !== 'apply') {
+          rejectInvalid(gatedRes, 'action must be apply')
+          return
+        }
+        const token = body['token']
+        if (typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) {
+          rejectInvalid(gatedRes, 'token must be 32 hex characters')
+          return
+        }
+        const planId = body['planId']
+        if (typeof planId !== 'string' || !/^[0-9a-f]{64}$/.test(planId)) {
+          rejectInvalid(gatedRes, 'planId must be 64 hex characters')
+          return
+        }
+        if (engine === undefined || typeof engine.applyRestoreCopy !== 'function') {
+          const out = failure('engine-not-implemented')
+          writeJson(gatedRes, out.status, out.body)
+          return
+        }
+        try {
+          const result = await engine.applyRestoreCopy(token, planId)
+          writeJson(gatedRes, 200, available(result))
+        } catch (error) {
+          if (error instanceof SyncV2NotFoundError) {
+            const out = failure('not-found')
+            writeJson(gatedRes, out.status, out.body)
+            return
+          }
+          const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+          if (code === 'restore-copy-plan-changed' || code === 'restore-precondition-failed' || code === 'version-precondition-failed') {
+            writeJson(gatedRes, 409, unavailable('invalid-request', { detail: 'plan-changed' }))
+            return
+          }
+          const answer = failure(reasonFromError(error), undefined, composeEngineDetail(error))
+          writeJson(gatedRes, answer.status, answer.body)
+        }
+      }, { journaled: engine !== undefined })(req, res)
+    }),
+
     /* ------------------------------------------------ 6. 冲突列表 / 三方预览 / 三段式裁决 */
     /**
      * - 缺省或 `action === 'preview'`：只读查询单路径三方冲突（含 `planId`），不过写入门；
@@ -810,8 +1008,14 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
     endpoint({ path: '/api/dsh-config-manager/sync/v2/conflict', methods: ['POST'] }, async (req, res) => {
       const body = await requireJsonObject(req)
       const rawAction = body['action']
-      if (rawAction !== undefined && rawAction !== 'preview' && rawAction !== 'list' && rawAction !== 'resolve') {
-        rejectInvalid(res, 'action must be list, preview, or resolve')
+      if (
+        rawAction !== undefined
+        && rawAction !== 'preview'
+        && rawAction !== 'list'
+        && rawAction !== 'resolve'
+        && rawAction !== 'resolve-batch'
+      ) {
+        rejectInvalid(res, 'action must be list, preview, resolve, or resolve-batch')
         return
       }
       const action = rawAction ?? 'preview'
@@ -827,6 +1031,74 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           },
         })
         writeJson(res, answer.status, answer.body)
+        return
+      }
+      if (action === 'resolve-batch') {
+        const batchChoice = body['choice']
+        if (batchChoice !== 'keep-local' && batchChoice !== 'use-remote') {
+          rejectInvalid(res, 'choice must be keep-local or use-remote')
+          return
+        }
+        const rawItems = body['items']
+        if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > SYNC_V2_CONFLICT_BATCH_MAX_ITEMS) {
+          rejectInvalid(res, `items must be an array of 1..${SYNC_V2_CONFLICT_BATCH_MAX_ITEMS} items`)
+          return
+        }
+        const items: Array<{ path: ObjectPath; planId: string }> = []
+        const seenPaths = new Set<string>()
+        for (const raw of rawItems) {
+          if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+            rejectInvalid(res, 'items must contain objects with path and planId')
+            return
+          }
+          const item = raw as Record<string, unknown>
+          const itemPath = item['path']
+          const itemPlanId = item['planId']
+          if (!isObjectPath(itemPath) || !resolveObjectPath(itemPath).ok) {
+            rejectInvalid(res, 'item.path must be a normalized path relative to DSH_HOME')
+            return
+          }
+          if (!isNonEmptyText(itemPlanId)) {
+            rejectInvalid(res, 'item.planId is required')
+            return
+          }
+          if (seenPaths.has(itemPath)) {
+            rejectInvalid(res, 'items must not contain duplicate paths')
+            return
+          }
+          seenPaths.add(itemPath)
+          items.push({ path: itemPath, planId: itemPlanId.trim() })
+        }
+        const engine = resolveSyncV2Engine(env)
+        await withMutationGate('sync-v2-conflict-resolve-batch', async (_gatedReq, gatedRes) => {
+          if (engine === undefined || typeof engine.resolveConflicts !== 'function') {
+            const out = failure('engine-not-implemented', undefined, 'conflict-resolve-batch-not-wired')
+            writeJson(gatedRes, out.status, out.body)
+            return
+          }
+          try {
+            const result = await engine.resolveConflicts({ items, choice: batchChoice })
+            writeJson(gatedRes, 200, available(result))
+          } catch (error) {
+            if (error instanceof SyncV2NotFoundError) {
+              const out = failure('not-found', undefined, 'conflict-not-found')
+              writeJson(gatedRes, out.status, out.body)
+              return
+            }
+            const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+            if (code === 'conflict-plan-changed' || code === 'conflict-precondition-failed') {
+              writeJson(gatedRes, 409, unavailable('invalid-request', { detail: 'plan-changed' }))
+              return
+            }
+            if (code === 'conflict-choice-invalid') {
+              writeJson(gatedRes, 400, unavailable('invalid-request', { detail: composeEngineDetail(error) }))
+              return
+            }
+            const reason = reasonFromError(error)
+            const out = failure(reason, undefined, composeEngineDetail(error))
+            writeJson(gatedRes, out.status, out.body)
+          }
+        }, { journaled: engine !== undefined && typeof engine.resolveConflicts === 'function' })(req, res)
         return
       }
       const targetPath = body['path']
@@ -889,17 +1161,26 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       }, { journaled: engine !== undefined && typeof engine.resolveConflict === 'function' })(req, res)
     }),
 
-    /* ------------------------------------------------ 7. 撤销列表、预览与三段式执行 */
+    /* ------------------------------------------------ 7. 撤销列表、详情、差异、预览与三段式执行 */
     /**
-     * - `action === 'list'`：只读列出最近已提交（含 `.done`）的可撤销事务摘要，不过写入门；
+     * - `action === 'list'`：只读列出已提交（含 `.done`）的可撤销事务摘要（cursor 分页 + 搜索/筛选），不过写入门；
+     * - `action === 'detail'`：只读逐路径动作与当前撤销判定，不过写入门；
+     * - `action === 'diff'`：只读单个事务内路径的 before→after 有界差异，不过写入门；
      * - 缺省或 `action === 'preview'`：只算不做，产出带 `planId` 的 `SyncV2UndoView`，不过写入门；
      * - `action === 'apply'`：必带 `planId`，过写入门并在锁内重算比对；盘面变更返 HTTP 409 (`plan-changed`)。
      */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/undo', methods: ['POST'] }, async (req, res) => {
       const body = await requireJsonObject(req)
       const rawAction = body['action']
-      if (rawAction !== undefined && rawAction !== 'preview' && rawAction !== 'apply' && rawAction !== 'list') {
-        rejectInvalid(res, 'action must be list, preview, or apply')
+      if (
+        rawAction !== undefined
+        && rawAction !== 'preview'
+        && rawAction !== 'apply'
+        && rawAction !== 'list'
+        && rawAction !== 'detail'
+        && rawAction !== 'diff'
+      ) {
+        rejectInvalid(res, 'action must be list, detail, diff, preview, or apply')
         return
       }
       const action = rawAction ?? 'preview'
@@ -913,20 +1194,76 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           }
           limit = rawLimit
         }
+        const rawCursor = body['cursor']
+        let cursor: string | undefined
+        if (rawCursor !== undefined) {
+          if (typeof rawCursor !== 'string' || rawCursor.length > 160 || decodeUndoTxCursor(rawCursor) === null) {
+            rejectInvalid(res, 'cursor is invalid')
+            return
+          }
+          cursor = rawCursor
+        }
+        const rawQuery = body['query']
+        let query: string | undefined
+        if (rawQuery !== undefined) {
+          if (typeof rawQuery !== 'string' || rawQuery.length > 256) {
+            rejectInvalid(res, 'query must be a string up to 256 characters')
+            return
+          }
+          const trimmed = rawQuery.trim()
+          if (trimmed !== '') query = trimmed
+        }
+        const rawSource = body['source']
+        let source: 'local' | 'remote' | 'merge' | 'delete' | undefined
+        if (rawSource !== undefined) {
+          if (rawSource !== 'local' && rawSource !== 'remote' && rawSource !== 'merge' && rawSource !== 'delete') {
+            rejectInvalid(res, 'source must be local, remote, merge, or delete')
+            return
+          }
+          source = rawSource
+        }
+        const rawSectionId = body['sectionId']
+        let sectionId: SectionId | undefined
+        if (rawSectionId !== undefined) {
+          if (!isSectionId(rawSectionId)) {
+            rejectInvalid(res, 'sectionId is invalid')
+            return
+          }
+          sectionId = rawSectionId
+        }
+        const rawSince = body['since']
+        let since: string | undefined
+        if (rawSince !== undefined) {
+          if (typeof rawSince !== 'string' || rawSince.length > 64 || Number.isNaN(Date.parse(rawSince))) {
+            rejectInvalid(res, 'since must be a valid ISO date string')
+            return
+          }
+          since = rawSince
+        }
         const answer = await runDataPlane(env, {
           timeoutMs: DATA_READ_TIMEOUT_MS,
           call: async (port) => {
             if (typeof port.listUndoTxs !== 'function') {
               throw Object.assign(new Error('undo-list-not-wired'), { code: 'capability-missing' })
             }
-            const txs = await port.listUndoTxs(limit)
+            const page = await port.listUndoTxs({
+              ...(limit === undefined ? {} : { limit }),
+              ...(cursor === undefined ? {} : { cursor }),
+              ...(query === undefined ? {} : { query }),
+              ...(source === undefined ? {} : { source }),
+              ...(sectionId === undefined ? {} : { sectionId }),
+              ...(since === undefined ? {} : { since }),
+            })
             return {
-              txs: txs.map((tx) => ({
+              txs: page.txs.map((tx) => ({
                 txId: tx.txId,
                 at: tx.at,
+                sectionId: tx.sectionId,
                 objectCount: tx.objectCount,
+                sourceCounts: tx.sourceCounts,
                 paths: [...tx.paths],
               })),
+              nextCursor: page.nextCursor,
             }
           },
         })
@@ -936,6 +1273,30 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       const txId = body['txId']
       if (!isNonEmptyText(txId)) {
         rejectInvalid(res, 'txId is required')
+        return
+      }
+      if (action === 'detail' || action === 'diff') {
+        const targetPath = body['path']
+        if (action === 'diff' && !isObjectPath(targetPath)) {
+          rejectInvalid(res, 'path must be a normalized path relative to DSH_HOME')
+          return
+        }
+        const answer = await runDataPlane(env, {
+          timeoutMs: DATA_READ_TIMEOUT_MS,
+          call: async (port) => {
+            if (action === 'detail') {
+              if (typeof port.undoDetail !== 'function') {
+                throw Object.assign(new Error('undo-detail-not-wired'), { code: 'capability-missing' })
+              }
+              return await port.undoDetail(txId.trim())
+            }
+            if (typeof port.undoDiff !== 'function') {
+              throw Object.assign(new Error('undo-diff-not-wired'), { code: 'capability-missing' })
+            }
+            return await port.undoDiff(txId.trim(), targetPath as ObjectPath)
+          },
+        })
+        writeJson(res, answer.status, answer.body)
         return
       }
       if (action === 'preview') {
@@ -1107,6 +1468,22 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           }
           const runMaxTasks = rawMaxTasks ?? (sections.length > 10 ? Math.min(sections.length, 64) : undefined)
           const outcome = await host.runOnce(runMaxTasks === undefined ? {} : { maxTasks: runMaxTasks })
+          if (outcome.kind === 'ran' && env.runs !== undefined) {
+            const runId = currentOperationRunId()
+            if (runId !== undefined) {
+              const report = outcome.report
+              const hasFailed = report.failed > 0 || report.retried > 0
+              const failedSections = report.failedSections === undefined ? [] : [...report.failedSections]
+              const conflictCount = hasFailed ? await countOpenConflicts(env.syncDir) : undefined
+              const syncOutcome = {
+                failedSections,
+                ...(conflictCount === undefined ? {} : { conflictCount }),
+              }
+              // 有失败/重试时主动落 failed 并带真实结果；trackOperation 看到 run 已不是 running 就不会再用 { op } 覆写。
+              // 成功轮交给 trackOperation 正常 finish，不额外改写既有结果形状。
+              if (hasFailed) env.runs.fail(runId, 'sync-v2-run-failed', { syncOutcome })
+            }
+          }
           writeJson(
             gatedRes,
             200,
@@ -1339,6 +1716,74 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         writeJson(res, answer.status, answer.body)
       }
     }),
+    /* ------------------------------------------ 12. 账本 + base-blobs 空间与手动清理 */
+    /**
+     * - `GET`：只读返回账本 / base-blobs 占用与当前清理计划摘要（含 planId），不写盘；
+     * - `POST { action: 'preview' }`：只读重算计划并返回带 planId 的预览；
+     * - `POST { action: 'apply', planId }`：过写入门并在锁内按当前盘面重算比对；
+     *   过期回 409 `plan-changed`，blocked 回 409 `cleanup-blocked`，两种都零删除。
+     */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/ledger', methods: ['GET', 'POST'] }, async (req, res) => {
+      if (req.method === 'GET') {
+        try {
+          const space = await withTimeout(
+            readSyncV2LedgerSpace({ syncDir: env.syncDir }),
+            DATA_READ_TIMEOUT_MS,
+            DATA_TIMEOUT_MESSAGE,
+          )
+          writeJson(res, 200, available(space))
+        } catch (error) {
+          const out = failure(reasonFromError(error), undefined, composeEngineDetail(error))
+          writeJson(res, out.status, out.body)
+        }
+        return
+      }
+      const body = await requireJsonObject(req)
+      const rawAction = body['action']
+      if (rawAction !== undefined && rawAction !== 'preview' && rawAction !== 'apply') {
+        rejectInvalid(res, 'action must be preview or apply')
+        return
+      }
+      if ((rawAction ?? 'preview') === 'preview') {
+        try {
+          const preview = await withTimeout(
+            previewSyncV2LedgerCleanup({ syncDir: env.syncDir }),
+            DATA_READ_TIMEOUT_MS,
+            DATA_TIMEOUT_MESSAGE,
+          )
+          writeJson(res, 200, available(preview))
+        } catch (error) {
+          const out = failure(reasonFromError(error), undefined, composeEngineDetail(error))
+          writeJson(res, out.status, out.body)
+        }
+        return
+      }
+      const planId = body['planId']
+      if (!isNonEmptyText(planId)) {
+        rejectInvalid(res, 'planId is required when action is apply')
+        return
+      }
+      await withMutationGate('sync-v2-ledger-cleanup', async (_gatedReq, gatedRes) => {
+        try {
+          const result = await applySyncV2LedgerCleanup({
+            syncDir: env.syncDir,
+            planId: planId.trim(),
+          })
+          writeJson(gatedRes, 200, available(result))
+        } catch (error) {
+          if (error instanceof SyncV2SpaceCleanupError) {
+            if (error.code === 'plan-changed') {
+              writeJson(gatedRes, 409, unavailable('invalid-request', { detail: 'plan-changed' }))
+              return
+            }
+            writeJson(gatedRes, 409, unavailable('state-unreadable', { detail: 'cleanup-blocked' }))
+            return
+          }
+          const out = failure(reasonFromError(error), undefined, composeEngineDetail(error))
+          writeJson(gatedRes, out.status, out.body)
+        }
+      })(req, res)
+    }),
   ]
 }
 
@@ -1358,10 +1803,13 @@ export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
   '/api/dsh-config-manager/sync/v2/diff',
   '/api/dsh-config-manager/sync/v2/devices',
   '/api/dsh-config-manager/sync/v2/restore',
+  '/api/dsh-config-manager/sync/v2/restore-batch',
+  '/api/dsh-config-manager/sync/v2/restore-copies',
   '/api/dsh-config-manager/sync/v2/conflict',
   '/api/dsh-config-manager/sync/v2/undo',
   '/api/dsh-config-manager/sync/v2/run',
   '/api/dsh-config-manager/sync/v2/snapshot-objects',
   '/api/dsh-config-manager/sync/v2/migration',
   '/api/dsh-config-manager/sync/v2/versions',
+  '/api/dsh-config-manager/sync/v2/ledger',
 ]

@@ -16,7 +16,7 @@ import {
   resolveConflictPushPolicy,
 } from './autosync-scheduler.ts';
 import { computeNextRetryIso } from './autosync-backoff.ts';
-import { RunRegistry, isBackgroundAutosyncRun, isIdleAutosyncRun } from '../core/run-registry.ts';
+import { RunRegistry, isHiddenAutosyncRun } from '../core/run-registry.ts';
 import { nullLogger, createLogger } from '../utils/logger.ts';
 import type { LogSink } from '../utils/logger.ts';
 import type { MutationLockPort, MutationLockToken } from '../utils/env-lock.ts';
@@ -2142,7 +2142,7 @@ test('runOnce: reason=remote-poll 且远端无新快照 → 跳过本地导出�
 
   const [only] = runs.listRecent(50);
   assert.ok(only !== undefined);
-  assert.equal(isIdleAutosyncRun(only), true, '空转轮跑完后应是 idle run（运行中心据此过滤卡片）');
+  assert.equal(isHiddenAutosyncRun(only), true, '后台空转轮跑完后终态隐藏');
   assert.equal(
     (only.result as { trigger?: string }).trigger,
     'remote-poll',
@@ -2165,7 +2165,7 @@ test('runOnce: 非远端轮询触发仍要跑本地检测（不能把优化扩�
   assert.equal(result.skipReason, 'upToDate');
   assert.equal(localCalls, 1, '本地改动触发必须真的比对一次');
   const [only] = runs.listRecent(50);
-  assert.equal(isIdleAutosyncRun(only!), true);
+  assert.equal(isHiddenAutosyncRun(only!), true);
 });
 
 test('runOnce: 真有改动时不带 idle（卡片必须留下，它解释刚才发生了什么）', async () => {
@@ -2180,14 +2180,14 @@ test('runOnce: 真有改动时不带 idle（卡片必须留下，它解释刚才
   await scheduler.runOnce('git', { reason: 'local-change' }).catch(() => undefined);
   const recent = runs.listRecent(50);
   assert.ok(recent.length > 0, '有活干必然留下 run 记录');
-  assert.equal(isIdleAutosyncRun(recent[0]!), false, '有改动的轮次不得被当成空转过滤掉');
+  assert.equal((recent[0]!.result as { idle?: unknown }).idle, undefined, '有改动的轮次不得打 idle 标记');
   assert.equal(
     (recent[0]!.result as { trigger?: string }).trigger,
     'local-change',
     'reason 必须落到 result.trigger 上',
   );
-  // 2026-12-14 用户要求：即时同步轮不进运行中心 / 底部状态栏（每存一次配置就跑一轮，属背景噪音）
-  assert.equal(isBackgroundAutosyncRun(recent[0]!), true, 'local-change 轮必须被识别成背景同步');
+  // v1 回退路径没有 worked 字段：终态后台轮仍按隐藏口径（运行中会显示；v2 真改动的终态由 worked 保留）
+  assert.equal(isHiddenAutosyncRun(recent[0]!), true, 'v1 后台轮终态仍隐藏');
 });
 
 

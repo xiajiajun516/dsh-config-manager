@@ -59,6 +59,11 @@ export interface SyncV2GroupsOptions {
    */
   readonly remoteTombstones?: () => RemoteTombstoneFacts | undefined
   /**
+   * 同轮已观察远端清单（2026-12-18-autosync-cheap-poll）：
+   * 供执行器补全 listing refs 的明文域哈希，避免 in-sync 逐对象回读。
+   */
+  readonly remoteManifest?: () => ManifestV2 | undefined
+  /**
    * 对象级并发上限（缺省取 `DSH_CONFIG_MANAGER_SYNC_V2_CONCURRENCY`，再缺省 8）。
    *
    * 生产在这里开并发、执行器本身缺省串行：执行器的串行缺省是给单测与契约断言用的
@@ -99,6 +104,7 @@ export function makeSyncV2Groups(options: SyncV2GroupsOptions): (groupId: string
             },
           } satisfies RemoteTombstoneFacts,
         }),
+    ...(options.remoteManifest === undefined ? {} : { remoteManifest: options.remoteManifest }),
   })
   const groups = new Map<string, SyncGroup>()
   return (groupId: string): SyncGroup => {

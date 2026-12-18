@@ -124,6 +124,10 @@ export interface VersionEvidence {
  *
  * `absent` 只在所有可读证据源都完整且未找到时成立；任一证据源读不出是 `undetermined`，
  * 绝不得折成 `absent` / `false`。`undetermined` 时调用方应抛/映射 `version-undetermined`。
+ *
+ * 账本按保留策略清理后，`absent` 不再证明「历史上从未存在」：`retentionExpired` 为 true 表示
+ * 已发生过保留期淘汰，这个版本可能只是超出了保留窗口；调用方应按 `version-not-retained`
+ * 表述（不在保留范围内），不得说成从未存在过。
  */
 export type VersionResolution =
   | {
@@ -133,7 +137,7 @@ export type VersionResolution =
       readonly sectionId: SectionId;
       readonly evidence: readonly VersionEvidence[];
     }
-  | { readonly kind: 'absent' }
+  | { readonly kind: 'absent'; readonly retentionExpired?: boolean }
   | {
       readonly kind: 'undetermined';
       readonly reason: string;

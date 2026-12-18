@@ -250,6 +250,10 @@ await provider.connect();
 if (mode === 'dirty-batch') {
   await provider.beginBatch();
   await provider.write('staged.json', new TextEncoder().encode('{"staged":true}'));
+  // 模拟旧版/外部流程留下的脏工作树残留（新版批内写只缓冲，不落工作树）
+  const { writeFile: writeRaw } = await import('node:fs/promises');
+  const { join: joinPath } = await import('node:path');
+  await writeRaw(joinPath(workdir, 'objects', 'staged.json'), '{"staged":true}', 'utf8');
   process.stdout.write('READY\\n');
   setInterval(() => {}, 1000);
 } else if (mode === 'commit-then-die') {
@@ -388,8 +392,10 @@ test('S-03 abortBatch 幂等：回滚未推送批改动并清理 objectsRoot，d
 
     await provider.beginBatch();
     await provider.write('tmp.json', enc('{"tmp":true}'));
-    await stat(join(workdir, 'objects', 'tmp.json'));
+    // 批内写只缓冲：flush 之前不触碰工作树
+    await assert.rejects(() => stat(join(workdir, 'objects', 'tmp.json')));
     await provider.abortBatch();
+    // abort 丢弃缓冲，工作树保持干净
     await assert.rejects(() => stat(join(workdir, 'objects', 'tmp.json')));
     await provider.abortBatch(); // 幂等
     assert.deepEqual(provider.defaultReadPin, pin);

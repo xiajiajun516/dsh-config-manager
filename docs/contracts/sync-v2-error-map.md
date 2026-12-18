@@ -58,6 +58,7 @@ interface HostErrorView {
 | `not-found` | 目标不存在 | 404 |
 | `conflict` | 状态冲突，需裁决或重取 | 409 |
 | `client` | 其余 4xx（参数不合法等） | 400 / 418 / … |
+
 | `server` | 服务端失败 | 5xx |
 | `timeout` | 传输层超时（含主动中止） | `TimeoutError` / `ETIMEDOUT` / `ABORT_ERR` |
 | `network` | 其余传输层失败 | 断连 / DNS / 证书 |
@@ -257,3 +258,12 @@ interface HostErrorView {
 ## 13. 引擎级机器码不在本映射
 
 `observation-invalid`、`observation-expired`、`integrity-mismatch`、`integrity-missing`、`integrity-unverified` 等是 Sync V2 引擎/任务级机器码，只经统一信封的 `detail` 或任务错误暴露，不改变本文件定义的宿主 HTTP 错误 `kind` 分类；登记位置见 `docs/contracts/sync-v2-api-v1.md` §8 与 `docs/known-issues/known-limits.md` §36–§37。
+
+## 14. 从某一版恢复对象与安全副本（2026-12-18）
+
+| 场景 | 应答形状 |
+|---|---|
+| 所选版本清单外/不一致的 `(path,hash)` 或版本快照不存在 | 404 `not-found`；批量整批校验失败时零写入 |
+| `snapshotId` / `token` / `planId` 形状非法、批量条目为空/重复/超 200 | 400 `invalid-request` |
+| 安全副本退回时盘面已变化（`restore-copy-plan-changed`） | 409 `invalid-request` + `detail: "plan-changed"`（零写入） |
+| 版本清单读不出 / 加密锁定 / 归属无法判定 / 副本损坏 | 503 `state-unreadable`（detail 只回安全机器码，不含路径/凭据/原文） |

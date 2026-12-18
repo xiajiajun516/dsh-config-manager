@@ -60,7 +60,7 @@ import { installWebPortWhenReady } from './core/web-port-ready.ts'
 import type { RouteEnvInferred, SelectionView } from './routes/context.ts'
 export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'
-import { makeSyncV2Engine, makeSectionScanLocal, makeScanScope, makeHostRestoreVersion, createSyncV2RunHost, makeHostV2AutosyncRunner, makeHostPluginPolicy, makeLocalObjectIndex } from './sync/v2/engine/assemble.ts'
+import { makeSyncV2Engine, makeSectionScanLocal, makeScanScope, makeHostRestoreVersion, createSyncV2RunHost, makeHostV2AutosyncRunner, makeHostPluginPolicy, makeLocalObjectIndex, createHostRemoteChangeProbe } from './sync/v2/engine/assemble.ts'
 import { createHostPinnedRemoteCommitTreeSource } from './sync/v2/engine/remote-commit-tree-source.ts'
 import { configureSyncV2QueueLocks, bindSyncV2LockContext } from './sync/v2/engine/queue-registry.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
@@ -258,7 +258,7 @@ export interface Config {
 /**
  * 本文件保留的 7 条路由的路径（被源码级守卫按文件窗口钉住，见下方 routesList 注释）。
  *
- * 其余 88 条路由的路径**声明在各自的组文件里**（src/routes/*.ts 的 endpoint({ path, methods })）——
+ * 其余 91 条路由的路径**声明在各自的组文件里**（src/routes/*.ts 的 endpoint({ path, methods })）——
  * 新增一条 API 只需那一条声明，不再有「常量表 + 路由对象」两处要同步。
  */
 export const API = {
@@ -718,7 +718,7 @@ export class ConfigManagerHostContext implements HostContext {
     this.plugins = new DshPluginsFacade(homeDir, profile, this.patchFile, undefined, this.msg)
     this.workspace = new DshWorkspaceFacade(ctx, this.msg)
     this.fs = new DshFileSystemFacade(homeDir, this.msg)
-    // 系统 home：一部分第三方插件把数据放在 $DSH_HOME 之外（如 ~/.mnemon …），
+    // 系统 home：一部分第三方插件把数据放在 $DSH_HOME 之外（如 ~/.example …），
     // 那两个分区必须换根读写；门面本身与 $DSH_HOME 门面同一实现、同样被限制在它自己的根内。
     this.osHomeDir = homedir()
     this.homeFs = new DshFileSystemFacade(this.osHomeDir, this.msg)
@@ -1368,6 +1368,12 @@ function makeRoutes(deps: RoutesDeps): {
     host,
     makeSyncEngine: (cfg: SyncConfig) => makeSyncEngine(cfg, { optInSections: selectionOptInSections(channelOf(cfg), true) }),
     runV2Round: makeHostV2AutosyncRunner({ syncDir, runHost: syncV2Run.autoRoundHost, selectedSections: (ch) => (selectionCache[ch] === undefined ? undefined : effectiveSections(selectionCache[ch])) }),
+    probeRemoteChange: createHostRemoteChangeProbe({
+      syncDir,
+      credentials,
+      gitWorkdir: join(syncDir, 'v2', 'work'),
+      selectedSections: (ch) => (selectionCache[ch] === undefined ? undefined : effectiveSections(selectionCache[ch])),
+    }),
     msg,
     runs,
     mutationLock: host.mutationLock,
@@ -1675,7 +1681,7 @@ function makeRoutes(deps: RoutesDeps): {
   /**
    * 路由表：本文件只保留被源码级守卫按**文件窗口**钉住的 7 条（host-entry 审计 F-04 记录的
    * tests/host/**、src/core/model-tools.test.ts、src/core/phase1-wiring.test.ts 的窗口断言）。
-   * 其余 88 条已按域拆到 src/routes/*.ts，由 buildRoutes 组装。
+ * 其余 91 条已按域拆到 src/routes/*.ts，由 buildRoutes 组装。
    * 注册顺序不影响匹配：命名路由必须互不相同（webServer 契约）。
    */
   const routeEnv: RouteEnvInferred = makeRouteEnv()

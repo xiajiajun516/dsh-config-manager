@@ -85,6 +85,46 @@ test('runCards：无 item/itemTotal → percent=null（不编造 0% 或 100%）'
   assert.equal(card?.counts, null, '无日志时不产出空计数对象');
 });
 
+test('runCards：同步类 run 不用截断日志推导 counts，只读宿主结构化 syncOutcome', () => {
+  // 现场形态：500 行截断尾部 = 289 条 ✗ + 211 条 –，不得显示成「失败 289 / 跳过 211」
+  const log = ['✗ skills/a.md — content-conflict', '– skills/b.md'];
+  const withOutcome = run({
+    runId: 'sync-failed',
+    kind: 'operation',
+    op: 'sync-v2-run',
+    status: 'failed',
+    log,
+    result: { syncOutcome: { failedSections: ['skills'], conflictCount: 1604 } },
+  });
+  const card = runCards([withOutcome])[0];
+  assert.equal(card?.counts, null, '同步卡片不得把截断日志当全量计数');
+  assert.equal(card?.status, 'failed');
+  assert.deepEqual(card?.syncOutcome, { failedSections: ['skills'], conflictCount: 1604 });
+
+  const withoutOutcome = run({ runId: 'sync-plain', kind: 'autosync', status: 'done', log });
+  assert.equal(runCards([withoutOutcome])[0]?.counts, null, '没有结构化结果也不回退到日志计数');
+  assert.equal(runCards([withoutOutcome])[0]?.syncOutcome, null);
+});
+
+test('runCards：syncOutcome 只接受合法形状（坏字段忽略，不编数）', () => {
+  const bad = run({
+    runId: 'sync-bad',
+    kind: 'operation',
+    op: 'sync-v2-run',
+    status: 'failed',
+    result: { syncOutcome: { failedSections: 'skills', conflictCount: -1 } },
+  });
+  assert.equal(runCards([bad])[0]?.syncOutcome, null);
+  const sectionsOnly = run({
+    runId: 'sync-sections',
+    kind: 'operation',
+    op: 'sync-v2-run',
+    status: 'failed',
+    result: { syncOutcome: { failedSections: ['skills', '', 3] } },
+  });
+  assert.deepEqual(runCards([sectionsOnly])[0]?.syncOutcome, { failedSections: ['skills'] });
+});
+
 test('runSummary：只统计 running，awaiting 是其中待决策的那部分', () => {
   const summary = runSummary([
     run({ runId: 'a' }),

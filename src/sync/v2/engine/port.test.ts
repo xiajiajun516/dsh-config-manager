@@ -392,7 +392,7 @@ test('restoreVersion resolves first, then restores exactly once', async () => {
     path: 'a.txt',
     hash: HASH_A,
     action: 'restored',
-    safetyCopy: { token: 'safety-1', createdAt: '2026-12-02T00:00:00.000Z' },
+        safetyCopy: { token: 'safety-1', createdAt: '2026-12-02T00:00:00.000Z', existed: true },
   };
   let resolveCalls = 0;
   let restoreCalls = 0;

@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -1554,6 +1554,146 @@ test('M3：真实裸仓+真实 GitProvider batch CAS 冲突重试成功（不调
   } finally {
     resetWorkdirLockChainsForTest()
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('runtime 轮首回收：崩溃残留与超限旧账本被清，base-blobs 按基线根集合回收', async () => {
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: emptyRemoteManifest() })),
+    {
+      ledgerRetention: { maxTxCount: 1, maxBytes: 256 * 1024 * 1024, minBlobAgeMs: 0 },
+      baseBlobMinAgeMs: 0,
+    },
+  )
+  try {
+    harness.provider.seed('manifest.json', writeManifestV2(emptyRemoteManifest()))
+    const root = join(harness.dir, 'v2')
+    const ledger = createSyncV2Ledger({ syncDir: harness.dir })
+    const seed = async (txId: string, before: string, mtimeMs: number): Promise<string> => {
+      const beforeHash = await ledger.putBlob(enc(before))
+      await ledger.appendRecord(txId, {
+        seq: 1,
+        txId,
+        at: new Date(mtimeMs).toISOString(),
+        path: `skills/${txId}.md`,
+        beforeHash,
+        afterHash: hashBytes(enc(`${txId}-after`)),
+        source: 'remote',
+      })
+      await ledger.commitTx(txId)
+      const done = join(root, 'ledger', `${txId}.done`)
+      const seconds = mtimeMs / 1000
+      await utimes(done, seconds, seconds)
+      return beforeHash
+    }
+    const olderBlob = await seed('tx-older', 'older-before', Date.now() - 200_000)
+    const newerBlob = await seed('tx-newer', 'newer-before', Date.now() - 100_000)
+    const crashBlob = await ledger.putBlob(enc('crash-before'))
+    await writeFile(
+      join(root, 'ledger', 'tx-crash.jsonl'),
+      `${JSON.stringify({
+        seq: 1,
+        txId: 'tx-crash',
+        at: '2026-12-18T00:00:00.000Z',
+        path: 'skills/crash.md',
+        beforeHash: crashBlob,
+        afterHash: hashBytes(enc('crash-after')),
+        source: 'remote',
+      })}\n`,
+    )
+    const oldBaseHex = hashBytes(enc('old-ancestor')).slice('sha256:'.length)
+    await mkdir(join(root, 'base-blobs'), { recursive: true })
+    await writeFile(join(root, 'base-blobs', oldBaseHex), enc('old-ancestor'))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'push', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 1, JSON.stringify(report))
+
+    assert.equal((await ledger.listCommittedTxIds()).length, 1, '轮首/轮末回收后只留 1 条最新事务')
+    assert.equal(await ledger.readRecords('tx-older'), null)
+    assert.notEqual(await ledger.readRecords('tx-newer'), null)
+    assert.equal(await ledger.readBlob(olderBlob), null, '被淘汰事务独占的 blob 应回收')
+    assert.notEqual(await ledger.readBlob(newerBlob), null, '保留事务引用的 blob 必须存活')
+    assert.equal(await ledger.readBlob(crashBlob), null)
+    await assert.rejects(() => readFile(join(root, 'ledger', 'tx-crash.jsonl')))
+    await assert.rejects(() => readFile(join(root, 'base-blobs', oldBaseHex)))
+    const liveBaseHex = hashBytes(BODY).slice('sha256:'.length)
+    const liveBase = await readFile(join(root, 'base-blobs', liveBaseHex))
+    assert.equal(hashBytes(new Uint8Array(liveBase)), hashBytes(BODY), '本轮收敛写入的祖先字节必须被当前基线保住')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('runtime 轮末回收：一轮内两条事务时按上限保留 1 条', async () => {
+  const shared = { 'settings/a.md': 'A0', 'skills/p.md': 'P0' }
+  const local = mutableLocalSource(shared)
+  const scopedLocal: LocalSectionSource = {
+    ...local.source,
+    async scan(section: SectionId) {
+      const full = await local.source.scan(section)
+      const prefix = `${section}/`
+      const objects: Record<string, ObjectEntry> = {}
+      for (const [p, entry] of Object.entries(full.manifest.objects)) {
+        if (p.startsWith(prefix)) objects[p] = { ...entry, sectionId: section }
+      }
+      return { manifest: { ...full.manifest, objects }, read: full.read }
+    },
+  }
+  const tagSection = (m: ManifestV2): ManifestV2 => {
+    const objects: Record<string, ObjectEntry> = {}
+    for (const [p, entry] of Object.entries(m.objects)) {
+      const sid = p.startsWith('skills/') ? ('skills' as SectionId) : ('settings' as SectionId)
+      objects[p] = { ...entry, sectionId: sid }
+    }
+    return { ...m, objects }
+  }
+  const baseline = tagSection(snapshotOf(shared))
+  const remoteManifest = tagSection(snapshotOf({ 'settings/a.md': 'A1-remote', 'skills/p.md': 'P1-remote' }))
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
+    {
+      local: scopedLocal,
+      ledgerRetention: { maxTxCount: 1, maxBytes: 256 * 1024 * 1024, minBlobAgeMs: 0 },
+    },
+  )
+  const store = createBaselineStore({ syncDir: harness.dir })
+  await store.write('default', baseline)
+  try {
+    harness.provider.seed('settings/a.md', enc('A1-remote'))
+    harness.provider.seed('skills/p.md', enc('P1-remote'))
+    harness.provider.seed('manifest.json', writeManifestV2(remoteManifest))
+    await runtime.enqueue({ sections: ['settings', 'skills'], direction: 'pull', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 2, JSON.stringify(report))
+    const ledger = createSyncV2Ledger({ syncDir: harness.dir })
+    assert.equal((await ledger.listCommittedTxIds()).length, 1, '轮末 GC 必须把本轮两条事务压回上限 1')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
+  }
+})
+
+test('runtime base-blobs 回收：任一 baseline 读不出则跳过清理', async () => {
+  const { runtime, harness } = await makeHarness(
+    fakeObserver(async () => ({ status: 'ok', manifest: emptyRemoteManifest() })),
+    { baseBlobMinAgeMs: 0 },
+  )
+  try {
+    harness.provider.seed('manifest.json', writeManifestV2(emptyRemoteManifest()))
+    const root = join(harness.dir, 'v2')
+    await mkdir(join(root, 'baseline'), { recursive: true })
+    await writeFile(join(root, 'baseline', 'zz-bad.json'), '{broken')
+    await mkdir(join(root, 'base-blobs'), { recursive: true })
+    const oldHex = hashBytes(enc('stale-ancestor')).slice('sha256:'.length)
+    await writeFile(join(root, 'base-blobs', oldHex), enc('stale-ancestor'))
+
+    await runtime.enqueue({ sections: ['settings'], direction: 'push', trigger: 'manual' })
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 1, JSON.stringify(report))
+    const kept = await readFile(join(root, 'base-blobs', oldHex))
+    assert.equal(new TextDecoder().decode(kept), 'stale-ancestor', 'baseline 读不出时不得清 base-blobs')
+  } finally {
+    await rm(harness.dir, { recursive: true, force: true })
   }
 })
 

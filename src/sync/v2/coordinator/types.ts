@@ -10,6 +10,17 @@
 import type { SectionId } from '../../../schema/types.ts';
 import type { ContentHash, ObjectPath } from '../contracts.ts';
 
+/**
+ * 自动同步的廉价远端变化探测结果（2026-12-18-autosync-cheap-poll）。
+ * `token` 已包含作用域指纹与远端版本摘要；调度器只做不透明字符串比较，不解析。
+ */
+export type RemoteChangeProbeResult =
+  | { readonly kind: 'ok'; readonly token: string }
+  | { readonly kind: 'unknown'; readonly reason: string };
+
+/** 探测端口：一次廉价只读远端版本读；绝不写远端/本机，绝不假报 unchanged。 */
+export type RemoteChangeProbe = (channel: string) => Promise<RemoteChangeProbeResult>;
+
 /** 同步组模式（计划 §7 WS-E：独立 / 镜像 / 主备）。 */
 export type GroupMode = 'independent' | 'mirror' | 'primary-standby';
 

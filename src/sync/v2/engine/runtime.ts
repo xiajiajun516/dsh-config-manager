@@ -38,7 +38,8 @@ import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { createGistObserver } from '../providers/observe-gist.ts'
-import { SYNC_V2_HISTORY_MANIFESTS_PREFIX, SYNC_V2_MANIFEST_KEY, observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
+import { SYNC_V2_MANIFEST_KEY, observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
+import { writeHistoryArchiveVersion } from '../model/history-archive-store.ts'
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
 import type { DetailedListing } from '../providers/listing.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
@@ -67,8 +68,10 @@ import {
 } from './host-diff.ts'
 import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
-import { createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
+import { collectBaselineKeepHashes, createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
+import { SYNC_V2_LEDGER_DEFAULT_MIN_BLOB_AGE_MS } from '../state/ledger-retention.ts'
+import type { SyncV2LedgerRetentionPolicy } from '../state/ledger-retention.ts'
 import { makeAdapterSectionSource } from './executor.ts'
 import type {
   ConflictStatePort,
@@ -151,6 +154,10 @@ export interface SyncV2RuntimeOptions {
   readonly onProgress?: (event: SectionProgressEvent) => void
   /** #178 / #176：插件删除/安装策略提供器（缺省不执行跟随卸载与安装门控）。 */
   readonly pluginPolicy?: SyncV2PluginPolicyProvider
+  /** 测试/定制注入：账本保留策略（缺省 100 条事务 / 256 MiB / 10 分钟保护窗）。 */
+  readonly ledgerRetention?: SyncV2LedgerRetentionPolicy
+  /** 测试/定制注入：base-blobs 清理保护窗（毫秒；缺省沿用 ledgerRetention.minBlobAgeMs 或 10 分钟）。 */
+  readonly baseBlobMinAgeMs?: number
 }
 
 /** 一次同步意图（通道由运行时决定，调用方只说「哪些分区」）。 */
@@ -348,6 +355,7 @@ interface RoundGroupState {
   manifestRequired: boolean;
   sectionDigests: Partial<Record<SectionId, SectionDigest>>;
   deviceId: string;
+  deviceName?: string;
   casAttempts: number;
   pendingRemoteMutation: boolean;
   /** T11：本轮该 group 的请求判定为加密通道（与 `evaluateRemoteSafety` 的 encrypted 同源）。 */
@@ -593,14 +601,45 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   const ledger = createSyncV2Ledger({
     syncDir: options.syncDir,
     ...(ledgerWriteLock === undefined ? {} : { writeLock: ledgerWriteLock }),
+    ...(options.now === undefined ? {} : { now: options.now }),
   })
   const baseBlobs = createSyncV2BaseBlobStore({
     syncDir: options.syncDir,
     ...(encryption === undefined ? {} : { encryption }),
     ...(options.now === undefined ? {} : { now: options.now }),
   })
+  /**
+   * 轮首/轮末的存储维护：账本保留 + 可达性回收，随后按当前基线根集合清理 base-blobs。
+   * 调用方（/run、自动轮 autoRoundHost、手动清理路由）都已持有 GLOBAL；维护失败只留痕，
+   * 绝不把已经成功的数据面拖成失败。
+   */
+  const runRetentionMaintenance = async (): Promise<void> => {
+    try {
+      const ledgerReport = await ledger.collectGarbage(options.ledgerRetention)
+      if (ledgerReport.blocked) {
+        console.warn(`sync-v2-ledger-gc-blocked:${ledgerReport.unreadableTxIds.join(',')}`)
+      }
+    } catch (error) {
+      console.warn(`sync-v2-ledger-gc-failed:${error instanceof Error ? error.message : String(error)}`)
+    }
+    try {
+      const baselines = await collectBaselineKeepHashes(options.syncDir)
+      if (!baselines.ok) {
+        console.warn(`sync-v2-base-blob-gc-skipped:${baselines.unreadableGroups.join(',')}`)
+        return
+      }
+      const minAgeMs = options.baseBlobMinAgeMs
+        ?? options.ledgerRetention?.minBlobAgeMs
+        ?? SYNC_V2_LEDGER_DEFAULT_MIN_BLOB_AGE_MS
+      await baseBlobs.prune(baselines.keepHashes, { minAgeMs })
+    } catch (error) {
+      console.warn(`sync-v2-base-blob-gc-failed:${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
 /** 执行前捕获的远端墓碑事实：`buildRequest` 里绑一次，整个任务期间由执行器按需读取。 */
 let activeRemoteTombstones: RemoteTombstoneFacts | undefined
+/** 同轮远端清单的明文域对象哈希：执行器补全 listing refs，避免 in-sync 逐对象回读。 */
+let activeRemoteManifest: ManifestV2 | undefined
 const groups = makeSyncV2Groups({
     providers: [provider],
     local,
@@ -654,6 +693,7 @@ const groups = makeSyncV2Groups({
     // BUG-04：删除判定的事实来源只能是「执行前捕获的已提交远端清单」（DD-05）。
     // 用 getter 而不是值：组/执行器在装配期就建好，而事实是**每轮**才有的。
     remoteTombstones: () => activeRemoteTombstones,
+    remoteManifest: () => activeRemoteManifest,
   })
   // BUG-09 + BUG-20：队列首开回收 + 写操作统一走 env-lock
   const queue = getSyncV2Queue(options.syncDir, lockSource === undefined ? {} : { mutationLock: lockSource })
@@ -846,6 +886,7 @@ const groups = makeSyncV2Groups({
     // BUG-04：把**执行前**这份已提交远端清单的墓碑事实绑给执行器（DD-05）。
     // 观测不是 ok（missing / corrupt）就不给事实 —— 执行器按「无法证明删除」保守拒绝。
     activeRemoteTombstones = handle.tombstones
+    activeRemoteManifest = remote.status === 'ok' ? remote.manifest : undefined
     const baseline = await readRoundBaseline(task.groupId)
     return {
       groupId: task.groupId,
@@ -893,6 +934,8 @@ const groups = makeSyncV2Groups({
       const deferredLandedSections: SectionId[] = []
       const deferredUnlandedSections: SectionId[] = []
       const roundUnlandedOutcomes: V2SectionLandingOutcome[] = []
+      /** 本轮失败/重试的任务分区（去重）；只进报告的 failedSections，不冒充成功。 */
+      const roundFailedSections = new Set<SectionId>()
       /** 本轮 claim 过的全部任务（finally 兜底：绝不允许残留永久 running）。 */
       const roundTaskIds = new Set<string>()
       activeNotices = runNotices
@@ -949,24 +992,18 @@ const groups = makeSyncV2Groups({
         return { kind: 'hash', hash }
       }
 
-      /** 远端历史清单归档保留上限（仅 S3 / WebDAV；只裁剪 `history/manifests/` 下的过期清单，绝不触碰对象/chunks）。 */
-      const MAX_HISTORY_MANIFESTS = 50
+      /**
+       * 远端历史归档（仅 S3 / WebDAV）：写包装清单 + 归档对象副本（D2-A），只保留 50 版，
+       * 裁剪时回收未被保留清单引用的归档对象；绝不触碰主对象路径与 chunks。
+       * 失败只记 notice（调用方 catch），不回滚已成功提交的主清单。
+       */
       const archiveAndTrimHistoryManifest = async (manifest: ManifestV2): Promise<void> => {
         if (provider.kind !== 's3' && provider.kind !== 'webdav') return
-        const gen = String(Math.max(0, Math.floor(manifest.generation))).padStart(9, '0')
-        const compactAt = manifest.createdAt.replace(/[^0-9TZ]/g, '').slice(0, 16) || '00000000T000000Z'
-        const shortId = randomUUID().replace(/-/g, '').slice(0, 8)
-        const archiveKey = `${SYNC_V2_HISTORY_MANIFESTS_PREFIX}v2-${gen}-${compactAt}-${shortId}.json`
-        await provider.write(archiveKey, writeManifestV2(manifest))
-        if (!provider.capabilities.has('delete') || !provider.capabilities.has('list')) return
-        const refs = await provider.list(SYNC_V2_HISTORY_MANIFESTS_PREFIX).catch(() => [])
-        const archiveKeys = refs
-          .map((ref) => ref.key)
-          .filter((k) => k.startsWith(SYNC_V2_HISTORY_MANIFESTS_PREFIX) && k.endsWith('.json'))
-          .sort((a, b) => (a > b ? -1 : a < b ? 1 : 0))
-        for (const staleKey of archiveKeys.slice(MAX_HISTORY_MANIFESTS)) {
-          await provider.remove(staleKey).catch(() => undefined)
-        }
+        await writeHistoryArchiveVersion({
+          provider,
+          manifest,
+          objectKeyOf: (objectPath) => (prefix === '' ? objectPath : `${prefix}/${objectPath}`),
+        })
       }
 
       /**
@@ -1015,8 +1052,9 @@ const groups = makeSyncV2Groups({
             groupId: targetGroupId,
             observed: observed?.status === 'ok' ? observed.manifest : null,
             baseline: entry.baseline,
-            committed: entry.landed,
-            deviceId: entry.deviceId,
+          committed: entry.landed,
+          deviceId: entry.deviceId,
+          ...(entry.deviceName === undefined ? {} : { deviceName: entry.deviceName }),
             providerId: provider.id,
             capabilitiesUsed: [...provider.capabilities],
             at: nowIso(),
@@ -1081,6 +1119,7 @@ const groups = makeSyncV2Groups({
           txId: currentTaskLedger.txId,
           at: nowIso(),
           path: event.path,
+          ...(event.sectionId === undefined ? {} : { sectionId: event.sectionId }),
           ...(beforeHash === undefined ? {} : { beforeHash }),
           ...(event.afterHash === undefined ? {} : { afterHash: event.afterHash }),
           source: event.source,
@@ -1136,6 +1175,9 @@ const groups = makeSyncV2Groups({
         }
         return failedTaskIds
       }
+      // 轮首回收：在持 GLOBAL 的前提下，上一轮/崩溃留下的未提交事务与超出保留上限的旧事务
+      // 在这里清掉（第一轮即等价于启动恢复）。
+      await runRetentionMaintenance()
       await stack.batch?.beginBatch()
       // SYNC-FAST：摘要缓存按轮重置 —— 收尾只允许用**本轮**扫描的产物，绝不拿上一轮的摘要。
       local.resetSectionDigests?.()
@@ -1165,6 +1207,7 @@ const groups = makeSyncV2Groups({
             const sid = sectionOfTask(task)
             if (sid === null || recordedTaskOutcome.has(task.id)) return
             recordedTaskOutcome.add(task.id)
+            roundFailedSections.add(sid)
             roundUnlandedOutcomes.push({ sectionId: sid, landed: false })
           },
           onTaskFailure: (task) => {
@@ -1172,6 +1215,7 @@ const groups = makeSyncV2Groups({
             const sid = sectionOfTask(task)
             if (sid === null || recordedTaskOutcome.has(task.id)) return
             recordedTaskOutcome.add(task.id)
+            roundFailedSections.add(sid)
             roundUnlandedOutcomes.push({ sectionId: sid, landed: false })
           },
           buildRequest: async (task) => {
@@ -1212,6 +1256,7 @@ const groups = makeSyncV2Groups({
             let groupState = pendingByGroup.get(task.groupId)
             if (groupState === undefined) {
               const baseline = await readRoundBaseline(task.groupId)
+              const currentDeviceName = await localReaders.resolveCurrentDeviceName?.()
               const observed = handle?.remote ?? remoteObs
               groupState = {
                 groupId: task.groupId,
@@ -1224,6 +1269,7 @@ const groups = makeSyncV2Groups({
                 manifestRequired: false,
                 sectionDigests: {},
                 deviceId: (await localReaders.currentDeviceId()) ?? baseline?.deviceId ?? 'local-device',
+                ...(currentDeviceName === undefined ? {} : { deviceName: currentDeviceName }),
                 casAttempts: 1,
                 pendingRemoteMutation: false,
                 encrypted: roundGroupEncrypted.get(task.groupId) === true,
@@ -1256,11 +1302,13 @@ const groups = makeSyncV2Groups({
         })
         const reportExtras = (): {
           readonly notices?: readonly string[]
+          readonly failedSections?: readonly SectionId[]
           readonly pluginRemovals?: readonly PluginRemovalReportItem[]
           readonly pluginRemovalSkipped?: readonly PluginRemovalSkippedItem[]
           readonly pluginRemovalConflicts?: readonly PluginRemovalConflictItem[]
         } => ({
           ...(runNotices.size > 0 ? { notices: [...runNotices] } : {}),
+          ...(roundFailedSections.size > 0 ? { failedSections: [...roundFailedSections] } : {}),
           ...(pluginRemovals.length > 0 ? { pluginRemovals } : {}),
           ...(pluginRemovalSkipped.length > 0 ? { pluginRemovalSkipped } : {}),
           ...(pluginRemovalConflicts.length > 0 ? { pluginRemovalConflicts } : {}),
@@ -1538,6 +1586,8 @@ const groups = makeSyncV2Groups({
         taskPendingRemoteMutation = false
         // BUG-10：最后一条任务若失败或被取消且已改写本机，必须在 finally 落 `.done`。
         await commitTaskLedger()
+        // 轮末回收：本任务刚落 .done 的账本事务已可见，可参与本轮保留/可达性回收。
+        await runRetentionMaintenance()
         // T5 finally 兜底：把仍为 running 的本轮任务落终态（逐任务隔离），绝不允许永久 running。
         for (const taskId of roundTaskIds) {
           try {
@@ -1566,6 +1616,7 @@ const groups = makeSyncV2Groups({
         }
         // 墓碑事实只在「本轮执行前那份观测」有效：留着会被下一轮误当成当前远端。
         activeRemoteTombstones = undefined
+        activeRemoteManifest = undefined
         captureScans = false
         scanSnapshots.clear()
         roundHandles.clear()

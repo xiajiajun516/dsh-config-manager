@@ -124,3 +124,11 @@ test('N-01 运行中心卡片点击跳转：按 card.target 决定可点击性�
   const section = fsSync.readFileSync(path.join(root, 'src/client/ConfigManagerSection.tsx'), 'utf8');
   assert.ok(section.includes('onNavigate={navigateRunCard}'), 'ConfigManagerSection 必须为 RunsCenter 接线 onNavigate');
 });
+
+test('S-07 活动页与底部状态栏在有运行中任务时必须缩短轮询间隔（避免结束后残留约 1s）', () => {
+  assert.ok(source.includes('runsPollIntervalMs(runs)'), 'RunsCenter 必须按 runs 是否有 running 选轮询间隔（纯函数）');
+  assert.equal(source.includes('setInterval(() => { void refresh() }, POLL_MS)'), false, 'RunsCenter 不得继续使用固定 1.5s 轮询');
+  const section = fsSync.readFileSync(path.join(root, 'src/client/ConfigManagerSection.tsx'), 'utf8');
+  assert.ok(section.includes('runsPollIntervalMs(hostRuns)'), '底部状态栏宿主 run 轮询必须共用同一活动态间隔');
+  assert.equal(section.includes('setInterval(poll, ACTIVE_RUNS_POLL_MS)'), false, '状态栏不得继续固定 1.5s 轮询');
+});

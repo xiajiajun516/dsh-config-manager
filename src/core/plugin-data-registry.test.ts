@@ -43,19 +43,19 @@ test('全局唯一来源：id 不重复，且每个来源都如实标注取证�
     assert.ok(['measured', 'fixture', 'documented'].includes(s.evidence), s.id);
     assert.ok(s.areas.length > 0, s.id);
   }
-  // 本机实测的两个来源必须真有 measured 证据（其余是文档取证，不得美化）
-  assert.equal(BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'mnemon')?.evidence, 'measured');
+  // 本机实测的来源必须真有 measured 证据（其余是文档取证，不得美化）
   assert.equal(BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'dsh-storages')?.evidence, 'measured');
 });
 
-test('已移出内置来源：wallpaper-engine / any-background / opencode2dsh 不再由内置表收录', () => {
+test('已移出内置来源：mnemon / wallpaper-engine / any-background / opencode2dsh 不再由内置表收录', () => {
   const ids = BUILTIN_PLUGIN_DATA_SOURCES.map((s) => s.id);
-  for (const removed of ['wallpaper-engine', 'any-background', 'opencode2dsh']) {
+  for (const removed of ['mnemon', 'wallpaper-engine', 'any-background', 'opencode2dsh']) {
     assert.equal(ids.includes(removed), false, `${removed} 不得再出现在 BUILTIN_PLUGIN_DATA_SOURCES`);
   }
   const builtinAreas = [...areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginData'), ...areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginAssets')]
     .map((e) => e.area.relPath);
   for (const rel of builtinAreas) {
+    assert.equal(rel.startsWith('.mnemon'), false, rel);
     assert.equal(rel.startsWith('.dsh-wallpaper-engine'), false, rel);
     assert.equal(rel.startsWith('.dsh/.dsh-any-background-data'), false, rel);
     assert.equal(rel.startsWith('.opencode2dsh'), false, rel);
@@ -63,11 +63,9 @@ test('已移出内置来源：wallpaper-engine / any-background / opencode2dsh �
 });
 
 test('root：osHome 来源逐条标 osHome，dshHome 来源逐条标 dshHome', () => {
-  const legacy = new Set(['mnemon']);
   for (const source of BUILTIN_PLUGIN_DATA_SOURCES) {
     for (const area of source.areas) {
       assert.ok(area.root === 'osHome' || area.root === 'dshHome', `${source.id}/${area.relPath}`);
-      if (legacy.has(source.id)) assert.equal(area.root, 'osHome', `${source.id}/${area.relPath}`);
     }
   }
 
@@ -86,15 +84,123 @@ test('root：osHome 来源逐条标 osHome，dshHome 来源逐条标 dshHome', (
   assert.ok(bot, '必须内置 ds-bot 来源');
   assert.deepEqual(bot?.packages, ['ds-bot']);
   assert.equal(bot?.evidence, 'documented');
-  const botConfig = bot?.areas.find((a) => a.role === 'config');
-  assert.equal(botConfig?.root, 'dshHome');
-  assert.equal(botConfig?.relPath, 'bot');
+  assert.ok(bot?.areas.every((a) => a.root === 'dshHome'), 'ds-bot 团队数据都在 $DSH_HOME 下');
   // 只列 DS_BOT_HOME：该区域的根就是 $DSH_HOME，把 DSH_HOME 也列上会让真机（几乎都设了它）恒判覆盖并跳过
-  assert.deepEqual(botConfig?.envOverrides, ['DS_BOT_HOME']);
-  assert.deepEqual(botConfig?.excludeRel, ['logs', 'state.lock']);
+  for (const area of bot?.areas.filter((a) => a.role === 'config') ?? []) {
+    assert.deepEqual(area.envOverrides, ['DS_BOT_HOME'], `${area.relPath} 只受 DS_BOT_HOME 覆盖`);
+  }
   const botCache = bot?.areas.find((a) => a.role === 'cache');
   assert.equal(botCache?.root, 'dshHome');
   assert.equal(botCache?.relPath, 'bot/chat-index.sqlite');
+});
+
+test('ds-bot 内置来源按 STORAGE_MANIFEST 拆成独立区域，只声明持久团队数据', () => {
+  const bot = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'ds-bot');
+  assert.ok(bot, '必须内置 ds-bot 来源');
+  const configAreas = bot.areas.filter((a) => a.role === 'config');
+  assert.deepEqual(configAreas.map((a) => a.relPath), [
+    'bot/state.json',
+    'bot/script-schedules.json',
+    'bot/segment-notes',
+    'bot/coordination.sqlite',
+    'bot/ledger',
+    'bot/memory',
+    'bot/plugin-data',
+    'bot/browser-profiles',
+    'bot/browser-downloads',
+    'bot/learning',
+    'bot/im',
+    'bot/btw',
+    'bot/side',
+    'bot/avatars',
+    'bot/backgrounds',
+    'bot/handoff-results',
+    'bot/reports',
+    'bot/task-reports',
+    'bot/group-lines',
+    'bot/group-logs',
+  ]);
+  // 每个区域有自己的显示名字典键（内置区域必须走 zh/en 字典，不写中文字面量）
+  const labelKeys = configAreas.map((a) => a.labelKey);
+  assert.ok(labelKeys.every((k) => typeof k === 'string' && k.startsWith('pluginAreaLabel.')));
+  assert.equal(new Set(labelKeys).size, labelKeys.length, '不同区域不得共用显示名键');
+
+  // 目录区域内部继续按清单排除可重建子项/浏览器 cookies
+  const memory = configAreas.find((a) => a.relPath === 'bot/memory');
+  assert.ok(memory);
+  assert.deepEqual(memory.excludeRel, ['reviewed.json']);
+  assert.equal(isExcludedRel(memory, 'bot/memory/reviewed.json'), true, '记忆评审游标可重建');
+  assert.equal(isExcludedRel(memory, 'bot/memory/journal.jsonl'), false);
+  const browser = configAreas.find((a) => a.relPath === 'bot/browser-profiles');
+  assert.ok(browser);
+  assert.deepEqual(browser.excludeRel, ['*/cookies.json']);
+  assert.equal(isExcludedRel(browser, 'bot/browser-profiles/b1/cookies.json'), true, '浏览器 cookies 不收录');
+  assert.equal(isExcludedRel(browser, 'bot/browser-profiles/b1/prefs.json'), false);
+
+  const entries = configAreas.map((area) => ({ source: bot, area }));
+  const excluded = [
+    '.env',
+    'api-tokens.json',
+    'api-uploads/file.bin',
+    'browser-profiles/b1/cookies.json',
+    'chat-index.sqlite',
+    'chat-index.sqlite-wal',
+    'chat-map/x',
+    'chat-tails/b1.json',
+    'connectors/x/grok/auth.json',
+    'inflight.json',
+    'logs/run.log',
+    'mcp.json',
+    'memory/reviewed.json',
+    'ocr.json',
+    'phone.json',
+    'plugin-catalog-cache.json',
+    'plugin-kill-list.json',
+    'secret-files/x',
+    'secret-refs/x',
+    'secrets.json',
+    'secrets.lock',
+    'state.lock',
+    'state.json.123.abc.tmp',
+    'telemetry.json',
+    'transfer-wal/x',
+    'ui-plugin-consent.json',
+    'update.json',
+    'usage.sqlite',
+    'usage.sqlite-shm',
+    'workspace/notes.md',
+    'xai-plan.json',
+  ];
+  for (const rel of excluded) {
+    assert.equal(areaOfPath(entries, 'dshHome', `bot/${rel}`), null, `必须不声明 bot/${rel}`);
+  }
+
+  const kept = [
+    'state.json',
+    'script-schedules.json',
+    'memory/journal.jsonl',
+    'memory/pending.json',
+    'ledger/group.jsonl',
+    'coordination.sqlite',
+    'im/channel.json',
+    'learning/state.json',
+    'plugin-data/pkg/data.json',
+    'browser-profiles/b1/prefs.json',
+    'browser-downloads/file.bin',
+    'avatars/a.png',
+    'backgrounds/b.png',
+    'segment-notes/a.md',
+    'btw/a.json',
+    'side/a.json',
+    'handoff-results/a.bin',
+    'reports/a.md',
+    'task-reports/a.md',
+    'group-lines/a.jsonl',
+    'group-logs/a.jsonl',
+  ];
+  for (const rel of kept) {
+    assert.ok(areaOfPath(entries, 'dshHome', `bot/${rel}`) !== null, `必须声明 bot/${rel}`);
+  }
 });
 
 test('角色 → 分区：config 进 pluginData，assets 进 pluginAssets，cache 两个都不进', () => {
@@ -104,26 +210,19 @@ test('角色 → 分区：config 进 pluginData，assets 进 pluginAssets，cach
 
   const config = areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginData').map((e) => e.area.relPath);
   const assets = areasForSection(BUILTIN_PLUGIN_DATA_SOURCES, 'pluginAssets').map((e) => e.area.relPath);
-  assert.ok(config.includes('.mnemon/runtime'));
-  assert.ok(config.includes('.mnemon/data'), 'mnemon/data 归 pluginData');
-  assert.ok(config.includes('.mnemon/documents'), 'mnemon/documents 归 pluginData');
-  assert.ok(!assets.includes('.mnemon/data'), '记忆不是大资产，不得落 pluginAssets');
-  assert.ok(assets.includes('.mnemon/skills'), 'mnemon 的技能台账（ledger.json）是用户资产');
+  assert.ok(config.includes('storages/schedule.json'), 'storages 配置归 pluginData');
+  assert.ok(config.includes('bot/state.json'), 'ds-bot 团队状态归 pluginData');
+  assert.ok(config.includes('bot/memory'), 'ds-bot 记忆归 pluginData');
+  assert.ok(!config.includes('storages/session_projcache'), 'cache 不进任何分区');
+  assert.deepEqual(assets, [], '内置来源已无 assets 区域（第三方插件资产改由 dsh.dataDirs 声明）');
 });
 
-test('mnemon 的内置区域角色对齐三角色契约：data/documents/runtime 均属 config，skills 属 assets', () => {
-  const areas = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'mnemon')?.areas ?? [];
-  const roleOf = (relPath: string): string | undefined => areas.find((a) => a.relPath === relPath)?.role;
-  assert.equal(roleOf('.mnemon/data'), 'config');
-  assert.equal(roleOf('.mnemon/documents'), 'config');
-  assert.equal(roleOf('.mnemon/runtime'), 'config');
-  assert.equal(roleOf('.mnemon/skills'), 'assets');
-});
-
-test('mnemon skills 与注入来源临时文件的排除（含通配形态）', () => {
-  const skills = BUILTIN_PLUGIN_DATA_SOURCES.find((s) => s.id === 'mnemon')
-    ?.areas.find((a) => a.relPath === '.mnemon/skills');
-  assert.ok(skills, '必须收录 .mnemon/skills');
+test('夹具 mnemon skills 与注入来源临时文件的排除（含通配形态）', () => {
+  const skills = sourceOf('fixture-mnemon', [{
+    root: 'osHome', relPath: '.mnemon/skills', role: 'assets', excludeRel: ['market'],
+  }]).areas[0];
+  assert.ok(skills);
+  assert.equal(skills.role, 'assets');
   assert.ok(!isExcludedRel(skills, '.mnemon/skills/ledger.json'), '技能台账必须进包');
   assert.ok(isExcludedRel(skills, '.mnemon/skills/market/cache/official.json'), '市场清单缓存排除');
 
@@ -492,10 +591,15 @@ test('AU-4：claimedDshHomeTopLevels 按本机前缀把 osHome 区域换算进 d
   assert.ok(customMapped.includes('.foo'), '$DSH_HOME 在 ~/.dsh 时 .dsh/.foo/data 换算到 dshHome 的 .foo');
   assert.ok(mapped.includes('storages'), 'dshHome 区域照旧保留');
 
-  const same = claimedDshHomeTopLevels(undefined, '');
-  assert.ok(same.includes('.mnemon'), '两个根重合时 osHome 区域原样映射');
+  const sameCustom = sourceOf('fixture-same', [{ root: 'osHome', relPath: '.foo/data', role: 'config' }]);
+  const same = claimedDshHomeTopLevels([sameCustom], '');
+  assert.ok(same.includes('.foo'), '两个根重合时 osHome 区域原样映射');
+  assert.equal(claimedDshHomeTopLevels(undefined, '').includes('.mnemon'), false,
+    'mnemon 已不在内置表，两个根重合时也不再凭空映射');
   assert.equal(BUILTIN_PLUGIN_DATA_SOURCES.some((s) => s.id === 'dsh-ops'), false,
     'dsh-ops 的 ~/.fastctx 是已移除组件的遗留态，2026-11-30 按 A 方案整条移除（见表头未收录说明）');
+  assert.equal(BUILTIN_PLUGIN_DATA_SOURCES.some((s) => s.id === 'mnemon'), false,
+    'mnemon 于 2026-12-18 移出内置来源，改由插件自述 dsh.dataDirs 提供');
   assert.equal(claimedDshHomeTopLevels([custom], null).includes('.foo'), false, '未知前缀不换算');
 });
 
@@ -1052,4 +1156,3 @@ test('label 多语言支持：接受单字符串与 DSH 语言键对象，按精
   assert.equal(parsed.areas[1]?.label, undefined);
   assert.ok(parsed.warnings.some((w) => w.path === '.i18n-bad' && w.field === 'label'));
 });
-

@@ -153,70 +153,36 @@ export interface RunRegistryOptions {
  * 所有公开读方法返回状态副本，防止外部直接篡改内部状态。
  */
 /**
- * 自动同步「空转」run：60s 一次的远端探测拿到 upToDate —— 本轮既没上传也没下行、没应用任何分区。
- *
- * 为什么要过滤（2026-11-09 真机）：realtime 通道每轮都会 register('autosync')，于是运行中心每分钟
- * 多一张「自动同步 · 已完成」卡片，与「迁移历史」同一种噪音（那边已由 isAutosyncIdleRound 挡住）。
- * 轮询不是活动；真干活（push/pull/冲突/失败）的卡片必须留着 —— 它们才解释「刚才发生了什么」。
- *
- * 判定只认 run 自己的 result.idle（由调度器收尾时写入），不在 UI 猜 skipReason。
- */
-export function isIdleAutosyncRun(
-  state: Pick<RunState, 'kind' | 'status' | 'result'>,
-): boolean {
-  if (state.kind !== 'autosync' || state.status === 'running') return false
-  const result = state.result
-  if (result === null || typeof result !== 'object') return false
-  return (result as { idle?: unknown }).idle === true
-}
-
-/**
- * 自动同步「本地改动即时同步」触发的一轮（realtime 监听去抖后的 `local-change` 轮）。
- *
- * 为什么要单独认它（2026-12-14 用户要求）：开启「本地改动即时同步」后，每存一次配置就有一轮
- * 自动同步，于是运行中心每分钟多一张「自动同步」卡片、底部状态栏每分钟闪一次「同步执行」。
- * 这些轮次由用户自己的改动**必然**产生，与「轮询不是活动」同理：属于背景噪音，而不是
- * 用户发起（或需要盯着）的操作。
- *
- * 判定认 `trigger`（登记时写入；`result.trigger` 是旧一轮的收尾标记，一并兼容），不在 UI 猜：
- * 定时兜底（interval）/ 远端轮询（remote-poll）/ 手动（manual）等轮次不受本函数影响。
- * 失败与冲突照旧从同步页的自动同步状态、迁移历史与首页健康段透出 —— 这里只是不重复播报。
- */
-export function isLocalChangeAutosyncRun(
-  state: Pick<RunState, 'kind' | 'result' | 'trigger'>,
-): boolean {
-  if (state.kind !== 'autosync') return false
-  if (state.trigger === 'local-change') return true
-  const result = state.result
-  if (result === null || typeof result !== 'object') return false
-  return (result as { trigger?: unknown }).trigger === 'local-change'
-}
-
-/**
  * 用户**亲手发起**的自动同步触发来源；其余（定时兜底 / 远端轮询 / 本地改动即时同步 / 启动 /
- * 锁补偿重试）都是后台自己跑的 —— 它们在运行中心与底部状态栏里一律不出现。
+ * 锁补偿重试）是后台轮次：运行中照常展示，终态只在 `result.worked === true` 时保留。
  */
 export const USER_INITIATED_AUTOSYNC_TRIGGERS: readonly string[] = ['manual', 'enable-toggle', 'unlanded-retry']
 
 /**
- * 运行中心与底部状态栏都**不该**展示的自动同步 run：空转轮 + 一切后台触发的轮次。
+ * 运行中心与底部状态栏都**不该**展示的自动同步 run：**终态**的后台空转/跳过轮次。
+ *
+ * 2026-12-17 用户口径（取代 2026-12-14 的「后台轮一律不展示」）：运行中的同步必须可见，并带真实
+ * 对象进度；结束后只保留用户发起（`manual` / `enable-toggle` / `unlanded-retry`）或真正有改动 /
+ * 失败的轮次 30 分钟。`worked` 由调度器按本轮 outcome 写入（真实 success / partial / failed 为 true，
+ * `upToDate` 与 `skipped` 为 false），不在 UI 猜 `skipReason`。
  *
  * 两处消费方共用本判据（`GET /runs` 的两种 scope 都在宿主侧过滤），保证
  * 「运行中心看不见的，状态栏也不闪」；任何一处单独过滤都会让用户觉得两边对不上。
- *
- * 为什么**运行中**也要滤（2026-12-14 真机第二轮）：只在收尾写标记时，一次后台轮次仍会在
- * 「正在跑」的那几秒占一张卡片、闪一次状态栏。标记改到 register 时写入后，这里对 running 同样成立。
- * 后台轮次的结论照旧进迁移历史、同步页的自动同步状态与首页健康段。
  */
-export function isBackgroundAutosyncRun(
+export function isHiddenAutosyncRun(
   state: Pick<RunState, 'kind' | 'status' | 'result' | 'trigger'>,
 ): boolean {
   if (state.kind !== 'autosync') return false
-  // 空转判据只对终态成立（running 时还没有 result）
-  if (state.status !== 'running' && isIdleAutosyncRun(state)) return true
+  // 运行中的同步一律可见：用户此刻正需要看到它在跑什么、跑到哪了。
+  if (state.status === 'running') return false
+  const result = state.result
+  const resultRecord = result !== null && typeof result === 'object'
+    ? result as { trigger?: unknown; worked?: unknown }
+    : null
   const trigger = state.trigger
-  if (trigger === undefined || trigger === '') return isLocalChangeAutosyncRun(state)
-  return !USER_INITIATED_AUTOSYNC_TRIGGERS.includes(trigger)
+    ?? (typeof resultRecord?.trigger === 'string' ? resultRecord.trigger : undefined)
+  if (trigger !== undefined && USER_INITIATED_AUTOSYNC_TRIGGERS.includes(trigger)) return false
+  return resultRecord?.worked !== true
 }
 
 export class RunRegistry {
@@ -361,12 +327,13 @@ export class RunRegistry {
     return { ...run }
   }
 
-  /** 标记失败并写入错误消息；run 不存在返回 undefined。 */
-  fail(runId: string, error: string): RunState | undefined {
+  /** 标记失败并写入错误消息（可选同时写入结构化业务结果）；run 不存在返回 undefined。 */
+  fail(runId: string, error: string, result?: unknown): RunState | undefined {
     const run = this.runs.get(runId)
     if (run === undefined) return undefined
     run.status = 'failed'
     run.error = error
+    if (result !== undefined) run.result = result
     run.updatedAt = this.now()
     return { ...run }
   }
@@ -412,6 +379,14 @@ export function currentOperationRunId(): string | undefined {
 }
 
 /**
+ * 在指定 runId 的进度上下文里执行：让既有 `updateCurrentOperation` / `appendCurrentOperationLog`
+ * 写进已登记的 run（自动同步轮也经这里复用同一套进度上报，不在路由里另开协议）。
+ */
+export async function withOperationRunContext<T>(runId: string, fn: () => Promise<T>): Promise<T> {
+  return await operationRunStorage.run(runId, fn)
+}
+
+/**
  * 向当前正在执行的 `trackOperation` 上报真实进度。
  * 不在 `trackOperation` 内或未注入 `runs` 时为安全空操作。
  */
@@ -449,6 +424,10 @@ export async function trackOperation<T>(
     runs.fail(runId, error instanceof Error ? error.name : 'Error')
     throw error
   }
+  // handler 内部已按业务结果把 run 落成终态（如手动同步发现任务失败时写 failed + syncOutcome）：
+  // 外层只负责兜底，不能再用 { op } 覆盖掉更真实的状态与结果。
+  const settled = runs.get(runId)
+  if (settled !== undefined && settled.status !== 'running') return result
   const failure = failureOf?.(result) ?? null
   if (failure === null) runs.finish(runId, { op })
   else runs.fail(runId, failure)

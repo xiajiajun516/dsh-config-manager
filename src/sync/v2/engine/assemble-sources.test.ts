@@ -21,6 +21,7 @@ function fakeReaders(overrides: Partial<SyncV2LocalReaders> = {}): SyncV2LocalRe
     countActiveDevices: async () => 1,
     currentDeviceId: () => 'device-a',
     resolveVersion: async () => true,
+    resolveVersionEvidence: async () => ({ kind: 'proven', sourceId: 'fake' }),
     readCurrentHashes: async () => ({}),
     readConflict: async () => null,
     readObjectBytes: async () => null,

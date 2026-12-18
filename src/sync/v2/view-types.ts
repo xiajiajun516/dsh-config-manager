@@ -11,7 +11,7 @@
  */
 
 import type { SectionId } from '../../schema/types.ts'
-import type { ContentHash, DeviceId, MergeConflictReason, ObjectPath, UndoPlan } from './contracts.ts'
+import type { ChangeRecord, ChangeSource, ContentHash, DeviceId, MergeConflictReason, ObjectPath, UndoPlan } from './contracts.ts'
 
 /* -------------------------------------------------------------- Dashboard */
 
@@ -85,8 +85,34 @@ export interface SyncV2ConflictTriple {
   remote: SyncV2ConflictSide
 }
 
-/** 冲突三段式裁决动作（BUG-11）。 */
+/**
+ * 冲突裁决的三种选择（BUG-11）。
+ *
+ * 它表达的是**最终状态**而非一次性命令：
+ * - `keep-local`：本机记录状态胜出（本机有内容→同步到远端；本机 absent→远端也删）；
+ * - `use-remote`：远端记录状态胜出（远端有内容→写回本机；远端 absent→本机也删）；
+ * - `delete`：两边都 absent。
+ */
 export type SyncV2ConflictResolutionChoice = 'keep-local' | 'use-remote' | 'delete'
+
+/**
+ * 某选择对应的目标状态（以内容 hash 表示，`null` = absent）。
+ * 唯一口径：UI 可用性、resolver、conflict-store 收敛判定与 executor 都从这里取值。
+ */
+export function conflictTargetHashOf(
+  choice: SyncV2ConflictResolutionChoice,
+  localHash: ContentHash | null,
+  remoteHash: ContentHash | null,
+): ContentHash | null {
+  switch (choice) {
+    case 'keep-local':
+      return localHash
+    case 'use-remote':
+      return remoteHash
+    case 'delete':
+      return null
+  }
+}
 
 /** 未裁决冲突列表的一条只读摘要（`POST /sync/v2/conflict { action: 'list' }`）。 */
 export interface SyncV2ConflictSummary {
@@ -101,6 +127,31 @@ export interface SyncV2ConflictSummary {
   conflictId?: string
   /** T3：open / resolved-pending（旧响应兼容：可选字段）。 */
   state?: 'open' | 'resolved-pending'
+  /** 所属分区（新记录写入；旧记录缺省 = 未归属）。 */
+  sectionId?: SectionId
+}
+
+/** 批量裁决（`resolve-batch`）的选项：批量不提供删除。 */
+export type SyncV2ConflictBatchChoice = 'keep-local' | 'use-remote'
+
+export const SYNC_V2_CONFLICT_BATCH_MAX_ITEMS = 2000
+
+export interface SyncV2ConflictBatchItem {
+  path: ObjectPath
+  planId: string
+}
+
+export interface SyncV2ConflictBatchFailed {
+  path: ObjectPath
+  /** 形状安全的机器码，不是底层错误文案。 */
+  reason: 'not-found' | 'plan-changed' | 'choice-invalid' | 'unavailable'
+}
+
+export interface SyncV2ConflictBatchResult {
+  choice: SyncV2ConflictBatchChoice
+  requestedAt: string
+  applied: { path: ObjectPath; planId: string }[]
+  failed: SyncV2ConflictBatchFailed[]
 }
 
 /** 冲突裁决执行结果（`POST /sync/v2/conflict { action: 'resolve', path, choice, planId }`）。 */
@@ -159,7 +210,63 @@ export interface SyncV2RestoreResult {
   hash: ContentHash
   /** `restored` = 已写入目标版本；`noop` = 目标内容已经就是这一版（不写盘）。 */
   action: 'restored' | 'noop'
-  safetyCopy: { token: string; createdAt: string } | null
+  safetyCopy: SyncV2RestoreSafetyCopy | null
+}
+
+/** 恢复前安全副本的可见凭证；`existed` 表达「退回时是写回字节还是删除新建对象」。 */
+export interface SyncV2RestoreSafetyCopy {
+  token: string
+  createdAt: string
+  existed: boolean
+}
+
+/** 批量恢复的单项结果：失败项带机器原因码，不以异常中断整批。 */
+export interface SyncV2RestoreBatchItem {
+  path: ObjectPath
+  hash: ContentHash
+  action: 'restored' | 'noop' | 'failed'
+  safetyCopy: SyncV2RestoreSafetyCopy | null
+  /** 仅 `failed` 时的安全原因码（ASCII）。 */
+  reason?: string
+  /** 仅 `failed` 时的安全诊断摘要（无路径/凭据原文）。 */
+  detail?: string | null
+}
+
+export interface SyncV2RestoreBatchRequest {
+  snapshotId: string
+  items: readonly {
+    path: ObjectPath
+    hash: ContentHash
+    /** 写前条件：目标当前 hash 必须等于它（或为 null 表示要求不存在）；缺省 = 不做写前条件。 */
+    expectedCurrentHash?: ContentHash | null
+  }[]
+}
+
+export interface SyncV2RestoreBatchResult {
+  snapshotId: string
+  items: SyncV2RestoreBatchItem[]
+  restored: number
+  noop: number
+  failed: number
+}
+
+/** 保留中的安全副本（只元数据与退回计划指纹，不含字节）。 */
+export interface SyncV2RestoreCopy {
+  token: string
+  createdAt: string
+  path: ObjectPath
+  existed: boolean
+  beforeHash: ContentHash | null
+  targetHash: ContentHash
+  planId: string
+}
+
+/** 退回一份安全副本的结果（`POST /sync/v2/restore-copies { action:'apply' }`）。 */
+export interface SyncV2RestoreCopyApplyResult {
+  token: string
+  path: ObjectPath
+  action: 'reverted' | 'removed' | 'noop'
+  safetyCopy: SyncV2RestoreSafetyCopy | null
 }
 
 /** 精确撤销（`POST /sync/v2/undo { action: 'apply', txId, planId }`）的执行报告。 */
@@ -172,15 +279,288 @@ export interface SyncV2UndoApplyResult {
   failed: Array<{ path: ObjectPath; reason: string }>
 }
 
+export const SYNC_V2_UNDO_LIST_DEFAULT_LIMIT = 20
+export const SYNC_V2_UNDO_LIST_MAX_LIMIT = 50
+
+/** 账本列表查询（`POST /sync/v2/undo { action: 'list' }`）。 */
+export interface SyncV2UndoListRequest {
+  limit?: number
+  /** 上一页返回的 nextCursor；非法形状由路由拒绝。 */
+  cursor?: string
+  /** 全路径子串搜索（大小写不敏感）。 */
+  query?: string
+  /** 按事务内某条路径的最终 source 过滤。 */
+  source?: ChangeSource
+  sectionId?: SectionId
+  /** ISO 时间：at >= since。 */
+  since?: string
+}
+
 /** 一条已提交可撤销同步事务的只读摘要（`POST /sync/v2/undo { action: 'list' }`）。 */
 export interface SyncV2UndoTxSummary {
   txId: string
   /** 事务记录里的最新时间戳（ISO-8601）；读不到时为 null。 */
   at: string | null
+  /** 事务所属分区；旧记录无分区时为 null（未归属）。 */
+  sectionId: SectionId | null
   /** 事务触及的去重对象路径总数。 */
   objectCount: number
-  /** 前几条代表性路径（升序，供列表展示）。 */
+  /** 按路径最终写入 source 聚合的计数；四键齐全，合计等于 objectCount。 */
+  sourceCounts: Record<ChangeSource, number>
+  /** 代表路径：排序后按父目录去重、最多 2 条，不足由剩余路径补足。 */
   paths: ObjectPath[]
+}
+
+export interface SyncV2UndoListPage {
+  txs: SyncV2UndoTxSummary[]
+  /** 还有下一页时给出 opaque cursor；否则 null。 */
+  nextCursor: string | null
+}
+
+/* ── 撤销详情 / 差异（只读；不改变 preview/apply 语义） ── */
+
+export type SyncV2UndoChangeAction = 'create' | 'overwrite' | 'merge' | 'delete'
+
+export interface SyncV2UndoDecision {
+  kind: 'restore' | 'delete' | 'recreate' | 'skip'
+  reason?: 'moved-on' | 'missing' | 'not-recreatable' | 'conflict'
+}
+
+export interface SyncV2UndoDetailEntry {
+  path: ObjectPath
+  /** 该路径在事务里的最终写入来源。 */
+  source: ChangeSource
+  action: SyncV2UndoChangeAction
+  beforeHash: ContentHash | null
+  afterHash: ContentHash | null
+  undo: SyncV2UndoDecision
+}
+
+export interface SyncV2UndoDetail {
+  txId: string
+  at: string | null
+  sectionId: SectionId | null
+  objectCount: number
+  entries: SyncV2UndoDetailEntry[]
+}
+
+export interface SyncV2UndoDiffLine {
+  kind: 'hunk' | 'context' | 'add' | 'del'
+  text: string
+}
+
+export type SyncV2UndoDiffUnavailableReason =
+  | 'binary'
+  | 'missing-before'
+  | 'missing-after'
+  | 'too-large'
+  | 'unreadable'
+
+export type SyncV2UndoDiff =
+  | {
+      path: ObjectPath
+      available: true
+      before: 'present' | 'absent'
+      after: 'present' | 'absent'
+      lines: SyncV2UndoDiffLine[]
+      truncated: boolean
+    }
+  | {
+      path: ObjectPath
+      available: false
+      reason: SyncV2UndoDiffUnavailableReason
+    }
+
+/** 事务最终写入状态的纯聚合（账本摘要与详情共用）。 */
+export interface SyncV2UndoCollapsedPath {
+  path: ObjectPath
+  beforeHash: ContentHash | null
+  afterHash: ContentHash | null
+  source: ChangeSource
+  /** 事务内该路径有既无 beforeHash 也无 afterHash 的坏记录。 */
+  conflicted: boolean
+}
+
+export interface SyncV2UndoRecordSummary {
+  at: string | null
+  sectionId: SectionId | null
+  paths: SyncV2UndoCollapsedPath[]
+}
+
+export function emptyUndoSourceCounts(): Record<ChangeSource, number> {
+  return { local: 0, remote: 0, merge: 0, delete: 0 }
+}
+
+/**
+ * 代表路径：排序 → 每个不同父目录取第一条（最多 max 条）→ 不足时用剩余路径补足。
+ * 纯函数；服务端摘要与测试共用。
+ */
+export function selectRepresentativePaths(paths: readonly ObjectPath[], max = 2): ObjectPath[] {
+  const sorted = [...new Set(paths)].sort()
+  if (sorted.length <= max) return sorted
+  const picked: ObjectPath[] = []
+  const dirs = new Set<string>()
+  for (const path of sorted) {
+    if (picked.length >= max) break
+    const slash = path.lastIndexOf('/')
+    const dir = slash < 0 ? '' : path.slice(0, slash)
+    if (dirs.has(dir)) continue
+    dirs.add(dir)
+    picked.push(path)
+  }
+  for (const path of sorted) {
+    if (picked.length >= max) break
+    if (!picked.includes(path)) picked.push(path)
+  }
+  return picked
+}
+
+/**
+ * 账本记录 → 每路径最终事实（最早 before + 最晚 after/source），以及事务 at 与分区。
+ * 同一路径多次写入时的语义与 `sources.ts` 的 `collapseByPath` 一致。
+ */
+export function summarizeUndoRecords(records: readonly ChangeRecord[]): SyncV2UndoRecordSummary {
+  const ordered = [...records].sort((a, b) => a.seq - b.seq)
+  const facts = new Map<ObjectPath, SyncV2UndoCollapsedPath>()
+  let at: string | null = null
+  const sections = new Set<SectionId>()
+  for (const rec of ordered) {
+    if (at === null || rec.at > at) at = rec.at
+    if (rec.sectionId !== undefined) sections.add(rec.sectionId)
+    const existing = facts.get(rec.path)
+    const conflicted = existing?.conflicted === true || (rec.beforeHash === undefined && rec.afterHash === undefined)
+    if (existing === undefined) {
+      facts.set(rec.path, {
+        path: rec.path,
+        beforeHash: rec.beforeHash ?? null,
+        afterHash: rec.afterHash ?? null,
+        source: rec.source,
+        conflicted,
+      })
+    } else {
+      // 事务有序：后到的记录代表更晚的写入（after/source 取最后一条；before 保留最早一条）。
+      existing.afterHash = rec.afterHash ?? null
+      existing.source = rec.source
+      existing.conflicted = conflicted
+    }
+  }
+  return {
+    at,
+    sectionId: sections.size === 1 ? [...sections][0]! : null,
+    paths: [...facts.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+  }
+}
+
+export function undoSourceCounts(paths: readonly { source: ChangeSource }[]): Record<ChangeSource, number> {
+  const counts = emptyUndoSourceCounts()
+  for (const path of paths) counts[path.source] += 1
+  return counts
+}
+
+export function undoActionOf(fact: Pick<SyncV2UndoCollapsedPath, 'source' | 'beforeHash' | 'afterHash'>): SyncV2UndoChangeAction {
+  if (fact.afterHash === null) return 'delete'
+  if (fact.source === 'merge') return 'merge'
+  return fact.beforeHash === null ? 'create' : 'overwrite'
+}
+
+/* ------------------------------------------------ 账本与祖先缓存的有界保留（环境 › 空间） */
+
+/**
+ * 保留策略的展示值。`maxAgeMs === null` 表示未启用年龄上限（默认）。
+ * 数值由宿主给出，界面不自己重算。
+ */
+export interface SyncV2LedgerRetentionLimits {
+  maxTxCount: number
+  maxBytes: number
+  maxAgeMs: number | null
+  minBlobAgeMs: number
+}
+
+/**
+ * 一次手动清理的计划摘要（`GET/POST /sync/v2/ledger`）。
+ * `blocked` 时零删除：`freedBytes` / 各动作计数均为 0，`blockedReasons` 给出原因。
+ */
+export interface SyncV2SpaceCleanupPreview {
+  planId: string
+  blocked: boolean
+  blockedReasons: readonly string[]
+  baseBlobBlocked: boolean
+  evictTxCount: number
+  removeEmptyTxCount: number
+  removeUncommittedCount: number
+  removeOrphanDoneCount: number
+  removeBlobCount: number
+  removeTmpCount: number
+  removeBaseBlobCount: number
+  freedBytes: number
+  retainedBytes: number
+  overBudget: boolean
+}
+
+/** `GET /sync/v2/ledger`：账本 + base-blobs 的当前占用与只读清理计划。 */
+export interface SyncV2LedgerSpaceStats {
+  limits: SyncV2LedgerRetentionLimits
+  ledger: {
+    committedTxCount: number
+    uncommittedTxCount: number
+    orphanDoneCount: number
+    emptyCommittedTxCount: number
+    blobCount: number
+    recordBytes: number
+    blobBytes: number
+    tempBytes: number
+    uncommittedBytes: number
+    totalBytes: number
+    liveBlobBytes: number
+    oldestCommittedAtMs: number | null
+    overLimit: boolean
+    evictedAny: boolean
+    evictedTxCount: number
+    evictedBlobCount: number
+    lastEvictedAt: string | null
+  }
+  baseBlobs: {
+    count: number
+    bytes: number
+    sealedCount: number
+    baselineOk: boolean
+    unreadableGroups: readonly string[]
+  }
+  totalBytes: number
+  cleanup: SyncV2SpaceCleanupPreview
+}
+
+/** `POST /sync/v2/ledger { action:'apply', planId }` 的成功回执。 */
+export interface SyncV2SpaceCleanupApplyResult {
+  planId: string
+  evictedTxCount: number
+  removeEmptyTxCount: number
+  removeUncommittedCount: number
+  removeOrphanDoneCount: number
+  removeBlobCount: number
+  removeTmpCount: number
+  removeBaseBlobCount: number
+  freedBytes: number
+  retainedBytes: number
+  retention: {
+    evictedAny: boolean
+    evictedTxCount: number
+    evictedBlobCount: number
+    lastEvictedAt: string | null
+  }
+}
+
+/** cursor = `<doneMtimeMs>:<txId>`；只给账本列表分页用。 */
+export function encodeUndoTxCursor(entry: { txId: string; doneMtimeMs: number }): string {
+  return `${entry.doneMtimeMs}:${entry.txId}`
+}
+
+export function decodeUndoTxCursor(cursor: string): { txId: string; doneMtimeMs: number } | null {
+  const match = /^(\d+(?:\.\d+)?):([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/.exec(cursor)
+  if (match === null) return null
+  const doneMtimeMs = Number(match[1])
+  if (!Number.isFinite(doneMtimeMs)) return null
+  return { txId: match[2]!, doneMtimeMs }
 }
 
 /**

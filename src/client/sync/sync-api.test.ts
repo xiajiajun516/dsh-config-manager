@@ -1073,7 +1073,7 @@ test('api.listSyncV2UndoTxs()：POST /sync/v2/undo { action: list, limit } 返�
     });
   });
   const api = new SyncApi(zhUiT, zhSyncT);
-  const res = await api.listSyncV2UndoTxs(8);
+  const res = await api.listSyncV2UndoTxs({ limit: 8 });
   assert.equal(res.available, true);
   if (res.available) {
     assert.equal(res.data.txs.length, 1);
@@ -1319,4 +1319,34 @@ test('issue #178：1 轮不报、2 轮报、缺席落未知（真实判定层口
   // 轮数缺席 ⇒ 未知（undefined），**不是** false —— 这条是 #178 的命门
   assert.equal(verdictOf(['plugins'], undefined), 'undefined');
   assert.equal(verdictOf(['plugins'], unlandedRoundsOf({ ghost: 2 }, ['plugins'])), 'undefined', '陈旧计数不能拿来报过期');
+});
+
+test('api.getSyncV2LedgerSpace/preview/apply：GET 统计、POST preview/apply，并支持 409 plan-changed', async () => {
+  const calls: Array<{ url: string; method: string; body: string }> = [];
+  installFetchMock((call) => {
+    calls.push({
+      url: call.url,
+      method: String(call.init?.method ?? 'GET'),
+      body: typeof call.init?.body === 'string' ? call.init.body : '',
+    });
+    return jsonResponse(200, { available: true, data: { planId: 'sha256:abc', cleanup: { planId: 'sha256:abc' } } });
+  });
+  const api = new SyncApi(zhUiT, zhSyncT);
+  const space = await api.getSyncV2LedgerSpace();
+  assert.equal(space.available, true);
+  const preview = await api.previewSyncV2LedgerCleanup();
+  assert.equal(preview.available, true);
+  const applied = await api.applySyncV2LedgerCleanup('sha256:abc');
+  assert.equal(applied.available, true);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0]?.url, SYNC_V2_API.ledger);
+  assert.equal(calls[0]?.method, 'GET');
+  assert.equal(calls[1]?.url, SYNC_V2_API.ledger);
+  assert.deepEqual(JSON.parse(calls[1]?.body ?? '{}'), { action: 'preview' });
+  assert.deepEqual(JSON.parse(calls[2]?.body ?? '{}'), { action: 'apply', planId: 'sha256:abc' });
+
+  installFetchMock(() => jsonResponse(409, { available: false, reason: 'invalid-request', detail: 'plan-changed' }));
+  const stale = await api.applySyncV2LedgerCleanup('sha256:stale');
+  assert.equal(stale.available, false);
+  if (!stale.available) assert.equal(stale.detail, 'plan-changed');
 });

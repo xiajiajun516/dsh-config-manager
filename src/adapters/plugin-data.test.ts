@@ -28,11 +28,25 @@ const HOME = 'C:\\Users\\alice';
 const bytes = (s: string): Uint8Array => Buffer.from(s, 'utf8');
 
 /**
- * 已移出内置来源的三个插件（wallpaper-engine / any-background / opencode2dsh）的测试夹具。
+ * 已移出内置来源的四个插件（mnemon / wallpaper-engine / any-background / opencode2dsh）的测试夹具。
  * 行为用例显式注入这份来源表，不依赖真实内置表里是否还保留它们。
  */
 const FIXTURE_SOURCES: readonly PluginDataSource[] = [
   ...BUILTIN_PLUGIN_DATA_SOURCES,
+  {
+    id: 'fixture-mnemon',
+    packages: ['dsh-mnemon'],
+    evidence: 'fixture',
+    areas: [
+      { root: 'osHome', relPath: '.mnemon/runtime', role: 'config', envOverrides: ['MNEMON_DATA_DIR'] },
+      { root: 'osHome', relPath: '.mnemon/data', role: 'config', envOverrides: ['MNEMON_DATA_DIR'] },
+      { root: 'osHome', relPath: '.mnemon/documents', role: 'config', envOverrides: ['MNEMON_DATA_DIR'] },
+      {
+        root: 'osHome', relPath: '.mnemon/skills', role: 'assets',
+        envOverrides: ['MNEMON_DATA_DIR'], excludeRel: ['market'],
+      },
+    ],
+  },
   {
     id: 'fixture-wallpaper',
     packages: ['dsh-plugin-wallpaper-engine'],
@@ -372,7 +386,7 @@ test('旧宿主（没有系统 home 门面）：不收集也不导入，并如�
   // 注意：这里**故意**用未接线的上下文（homeFs 缺省 undefined）
   const ctx = makeContext('win32', HOME, 'web');
   await ctx.fs.writeFile('.mnemon/runtime/MEMORY.md', bytes('memory'));
-  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const adapter = fixtureAdapter('pluginData');
 
   const out = await adapter.export(ctx, { includeSecrets: false });
   assert.deepEqual(out.data.files, [], '缺门面时不得在 $DSH_HOME 下按同名相对路径去读');
@@ -637,6 +651,71 @@ test('A 方案 · ds-bot 区域：DSH_HOME 不算覆盖，只有 DS_BOT_HOME 才
   const skipped = await moved.export(ctx, { includeSecrets: false });
   assert.deepEqual(skipped.data.files.map((f) => f.relativePath).filter((r) => r.includes('bot/')), []);
   assert.ok(skipped.warnings.some((w) => w.includes('DS_BOT_HOME')), '必须说明是哪个变量搬走了它');
+});
+
+test('ds-bot 内置来源按 STORAGE_MANIFEST 适配：只带团队持久数据，不带凭据/锁/缓存/临时项', async () => {
+  const ctx = ctxFor(HOME);
+  const keptFiles = [
+    'bot/state.json',
+    'bot/memory/journal.jsonl',
+    'bot/ledger/group.jsonl',
+    'bot/coordination.sqlite',
+    'bot/im/channel.json',
+    'bot/learning/state.json',
+    'bot/plugin-data/pkg/data.json',
+    'bot/browser-profiles/b1/prefs.json',
+    'bot/avatars/a.png',
+  ];
+  const droppedFiles = [
+    'bot/.env',
+    'bot/api-tokens.json',
+    'bot/api-uploads/file.bin',
+    'bot/browser-profiles/b1/cookies.json',
+    'bot/chat-index.sqlite',
+    'bot/chat-index.sqlite-wal',
+    'bot/usage.sqlite',
+    'bot/usage.sqlite-shm',
+    'bot/chat-tails/b1.json',
+    'bot/chat-map/x',
+    'bot/connectors/x/grok/auth.json',
+    'bot/inflight.json',
+    'bot/logs/run.log',
+    'bot/mcp.json',
+    'bot/memory/reviewed.json',
+    'bot/ocr.json',
+    'bot/phone.json',
+    'bot/plugin-catalog-cache.json',
+    'bot/plugin-kill-list.json',
+    'bot/secret-files/x',
+    'bot/secret-refs/x',
+    'bot/secrets.json',
+    'bot/secrets.lock',
+    'bot/state.lock',
+    'bot/state.json.123.abc.tmp',
+    'bot/telemetry.json',
+    'bot/transfer-wal/x',
+    'bot/ui-plugin-consent.json',
+    'bot/update.json',
+    'bot/workspace/notes.md',
+    'bot/xai-plan.json',
+  ];
+  for (const rel of [...keptFiles, ...droppedFiles]) {
+    await ctx.fs.writeFile(rel, bytes('x'));
+  }
+
+  const adapter = new PluginDataAdapter('pluginData', { env: {} });
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(
+    out.data.files.map((f) => f.relativePath).sort(),
+    keptFiles.map((rel) => `@$/${rel}`).sort(),
+  );
+  const unitIds = adapter.listUnits(out).map((u) => u.id).sort();
+  assert.ok(unitIds.includes('pluginData:@$bot/state.json'), '团队状态可单独勾选');
+  assert.ok(unitIds.includes('pluginData:@$bot/memory'), '记忆可单独勾选');
+  assert.ok(unitIds.includes('pluginData:@$bot/coordination.sqlite'), '协调数据库可单独勾选');
+  assert.ok(unitIds.includes('pluginData:@$bot/plugin-data'), '插件存储可单独勾选');
+  assert.ok(unitIds.includes('pluginData:@$bot/browser-profiles'), '浏览器配置可单独勾选');
+  assert.ok(unitIds.every((id) => !id.includes('connectors') && !id.includes('logs')), '敏感/可重建路径不产生单元');
 });
 
 test('AU-1：外部大条目按根内相对路径重映射后写入真实字节（不是空的 file.data）', async () => {

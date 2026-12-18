@@ -39,9 +39,11 @@ export interface DiskUsageCardProps {
   onBackupsChanged?: () => void
   /** 独立「空间」子视图模式：吃满剩余画布高度，消除底部空洞。 */
   fillViewport?: boolean
+  /** 外层清理动作完成后递增：绕过缓存重新扫描（fresh）。 */
+  refreshToken?: number
 }
 
-export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false }: DiskUsageCardProps) {
+export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false, refreshToken }: DiskUsageCardProps) {
   const t = api.t
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
@@ -90,6 +92,13 @@ export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false }: D
     )
   }
   useEffect(load, [api])
+  const lastRefreshToken = useRef(refreshToken)
+  useEffect(() => {
+    if (lastRefreshToken.current === refreshToken) return
+    lastRefreshToken.current = refreshToken
+    if (refreshToken !== undefined) load(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshToken])
 
   const vm = diskUsageViewModel(report, { t, formatBytes })
 

@@ -4,7 +4,7 @@
  * 状态机与异步编排集中在 `use-sync-panel-controller.ts`，弹窗宿主在 `SyncDialogsHost.tsx`，
  * 本组件只负责页面骨架装配（概览带 + 已配置通道卡 + 添加通道 + 弹窗宿主）。
  */
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { Banner, Button, Card } from '../common/primitives/ui.tsx'
@@ -19,6 +19,7 @@ import { AddChannelCard } from './AddChannelCard.tsx'
 import { SyncPageTop } from './SyncPageTop.tsx'
 import { SyncConflictResolveCard } from './v2/SyncConflictResolveCard.tsx'
 import { SyncRecentUndoCard } from './v2/SyncRecentUndoCard.tsx'
+import { SyncSubviews, type SyncSubview } from './v2/SyncSubviews.tsx'
 import { SyncDialogsHost } from './SyncDialogsHost.tsx'
 import { PluginKeptSection } from './SyncRestoreViews.tsx'
 import { formOfSyncUiState, useSyncPanelController, type PushPreviewSlice } from './use-sync-panel-controller.ts'
@@ -34,10 +35,11 @@ export interface SyncPanelProps {
 
 export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   const ctrl = useSyncPanelController(api, t, cmT)
+  const [subview, setSubview] = useState<'main' | SyncSubview>('main')
   const {
     state, uiT, sectionName, channelStateOf, patchChannelOf,
     setClearTarget, syncPhase, githubBusy,
-    loadStatus, loadSnapshots, migrationBlocked, resetMigrationBlocked, openChannelDialogFor, openSyncSettingsFor,
+    loadStatus, loadSnapshots, loadRestoreVersions, migrationBlocked, resetMigrationBlocked, openChannelDialogFor, openSyncSettingsFor,
     runPushPreview, runSync, runSyncSmart, retryUnlanded, switchChannel,
     remoteReadyOf, setDiffOpen, setRestoreOpen,
     isChannelExpanded, toggleChannelExpanded, channelContentId,
@@ -81,7 +83,7 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           onRetryUnlanded: () => { void retryUnlanded(channel) },
           onOpenSettings: (tab?: 'content' | 'settings') => { openSyncSettingsFor(channel, tab) },
           onOpenDiff: () => { switchChannel(channel); setDiffOpen(true) },
-          onOpenRestore: () => { switchChannel(channel); setRestoreOpen(true); void loadSnapshots(undefined, channel) },
+          onOpenRestore: () => { switchChannel(channel); setRestoreOpen(true); void loadRestoreVersions(channel) },
           onSwitchChannel: () => { switchChannel(channel) },
           onPushPreview: () => { void runPushPreview(channel) },
           onRunSnapshot: (id) => { void runSync(id) },
@@ -110,6 +112,10 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   const scopeFallbackNotice = statusNotices.find((notice) => notice.id === 'scopeFallback')
   /** 同档案 / 跨档案都算「现在写会失败」：按钮进入等待态（横幅只在跨档案时出现）。 */
   const workdirWaiting = workdirWaitActive(state.statusInfo, { workdirBusy: state.workdirBusy })
+
+  if (subview !== 'main') {
+    return <SyncSubviews api={api} t={t} cmT={cmT} subview={subview} refreshKey={state.statusInfo?.lastSyncAt ?? ''} onBack={() => { setSubview('main') }} onAfterChange={() => { void loadStatus(); pageTop.reload() }} />
+  }
 
   return (
     <div className={css.viewBody}>
@@ -186,17 +192,21 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
       <SyncConflictResolveCard
         api={api}
         t={t}
+        cmT={cmT}
         refreshKey={`${state.statusInfo?.lastSyncAt ?? ''}|${syncPhase ?? ''}`}
         busy={state.busy !== null || workdirWaiting}
         onAfterResolve={() => { void loadStatus(); pageTop.reload() }}
+        onOpenWorkbench={() => { setSubview('conflicts') }}
       />
 
       <SyncRecentUndoCard
         api={api}
         t={t}
+        cmT={cmT}
         refreshKey={state.statusInfo?.lastSyncAt ?? ''}
         busy={state.busy !== null || workdirWaiting}
         onAfterUndo={() => { void loadStatus(); pageTop.reload() }}
+        onOpenAll={() => { setSubview('undo-all') }}
       />
 
       <SyncDialogsHost api={api} t={t} cmT={cmT} ctrl={ctrl} />

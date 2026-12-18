@@ -18,12 +18,13 @@
 import { createHash } from 'node:crypto'
 
 import type { ConfigAdapter } from '../../../core/types.ts'
-import type { SyncConfig } from '../../sync-config.ts'
+import type { SyncConfig, SyncTransportType } from '../../sync-config.ts'
 import { GIST_PROVIDER, cloudSecretRef, readSyncConfig } from '../../sync-config.ts'
 import { syncScopeFromDir } from '../../sync-scope.ts'
 import type { RemoteObservation } from '../providers/observe.ts'
 import { observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
 import type { SyncDirection } from '../coordinator/types.ts'
+import type { RemoteChangeProbe } from '../coordinator/types.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts'
@@ -618,6 +619,79 @@ export async function resolveHostProviderSpec(options: SyncV2HostDiffOptions): P
   return await specOf(config, options.credentials, options)
 }
 
+export interface HostRemoteChangeProbeOptions {
+  readonly syncDir: string
+  readonly credentials: HostCredentialPort
+  readonly gitWorkdir?: string
+  readonly readConfig?: (dir: string) => Promise<SyncConfig | null>
+  readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
+  /** 当前通道的分区选择（参与作用域指纹；选择变了必须重新观察）。 */
+  readonly selectedSections?: (channel: SyncTransportType) => readonly string[] | undefined
+}
+
+/**
+ * 自动同步的廉价远端变化探测（2026-12-18-autosync-cheap-poll）：
+ *  - Git：一次 `ls-remote` 比较远端分支 tip；
+ *  - WebDAV/S3：一次清单对象版本/ETag 读取（`getVersion('manifest.json')`）；
+ *  - 无法廉价判定（未配置、无版本、异常）一律返回 `unknown`，由调度器回退完整轮。
+ * 返回值 token 已包含通道配置/凭据指纹/分区选择的 scope 摘要与远端版本摘要，调度器只做不透明比较。
+ */
+export function createHostRemoteChangeProbe(options: HostRemoteChangeProbeOptions): RemoteChangeProbe {
+  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const factory = options.providerFactory ?? createProvider
+  return async (channel) => {
+    try {
+      const config = await readConfig(options.syncDir)
+      if (config === null || config.transport !== channel) {
+        return { kind: 'unknown', reason: 'channel-unconfigured' }
+      }
+      const transport = config.transport as SyncTransportType
+      const sections = options.selectedSections?.(transport)
+      const credentialFp = await computeSyncChannelCredentialFingerprint({
+        syncDir: options.syncDir,
+        credentials: options.credentials,
+        readConfig,
+      })
+      const scope = createHash('sha256')
+        .update('dcm-sync-remote-change-scope-v1\u0000')
+        .update(JSON.stringify({ channel: transport, config, sections: sections ?? null }))
+        .update('\u0000')
+        .update(credentialFp)
+        .digest('hex')
+      let remoteVersion: string
+      if (transport === 'git') {
+        const spec = await specOf(config, options.credentials, options)
+        const provider = factory(spec) as SyncProvider & {
+          probeRemoteTip?: () => Promise<{ readonly kind: 'ok'; readonly token: string }>
+        }
+        if (typeof provider.probeRemoteTip !== 'function') {
+          return { kind: 'unknown', reason: 'probe-unsupported' }
+        }
+        const tip = await provider.probeRemoteTip()
+        remoteVersion = tip.token
+      } else if (transport === 'webdav' || transport === 's3') {
+        const spec = await specOf(config, options.credentials, options)
+        const provider = factory(spec)
+        if (typeof provider.connect === 'function') await provider.connect()
+        if (!provider.capabilities.has('object-version')) {
+          return { kind: 'unknown', reason: 'probe-unsupported' }
+        }
+        const version = await provider.getVersion('manifest.json')
+        if (version === undefined) return { kind: 'unknown', reason: 'probe-version-missing' }
+        remoteVersion = `version:${version}`
+      } else {
+        return { kind: 'unknown', reason: 'probe-unsupported' }
+      }
+      const versionDigest = createHash('sha256').update(remoteVersion).digest('hex')
+      return { kind: 'ok', token: `${scope}:${versionDigest}` }
+    } catch (error) {
+      const rawCode = (error as { code?: unknown } | null)?.code
+      const reason = typeof rawCode === 'string' && rawCode !== '' ? rawCode : 'probe-failed'
+      return { kind: 'unknown', reason }
+    }
+  }
+}
+
 /** 远端对象读源（供单对象恢复作为本机快照之后的第二字节来源）。 */
 export interface HostRemoteObjectReader {
   hasObject(path: ObjectPath, hash: ContentHash): Promise<boolean>
@@ -659,11 +733,13 @@ function sha256Prefixed(bytes: Uint8Array): ContentHash {
  *
  * 未配置通道或加密通道（远端密文不可直接当作明文对象字节）返回 `false`/`null`，绝不把错版本或密文写回本机。
  */
-export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRemoteObjectReader {
+/**
+ * 打开通道的**逻辑栈 provider**（分块 → 加密 → inner；与运行时同一层序），供远端读取复用。
+ * 未配置通道 / 加密槽位配了却取不到密码时返回 null（不降级明文）。
+ */
+export async function openHostProviderStack(options: HostRemoteReaderOptions): Promise<SyncProvider | null> {
   const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
   const factory = options.providerFactory ?? createProvider
-
-  async function openProvider(): Promise<SyncProvider | null> {
     const config = await readConfig(options.syncDir)
     if (config === null) return null
     const slots = await localEncryptionSlots(config, options.credentials, options.syncDir)
@@ -693,6 +769,11 @@ export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRe
       await provider.connect()
     }
     return provider
+}
+
+export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRemoteObjectReader {
+  async function openProvider(): Promise<SyncProvider | null> {
+    return await openHostProviderStack(options)
   }
 
   async function findMatchingBytes(path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> {

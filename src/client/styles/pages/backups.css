@@ -110,3 +110,132 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* —— 同步页：可撤销账本 —— */
+.undoRow.rowListItem {
+  display: block; cursor: pointer;
+  transition: background var(--cm-motion-fast) var(--cm-motion-ease);
+}
+.undoRow:hover { background: var(--cm-hover); }
+.undoRow[data-expanded] { background: color-mix(in srgb, var(--cm-accent) 5%, transparent); }
+.undoRowHead { display: flex; align-items: flex-start; gap: var(--cm-sp-4); min-width: 0; }
+.undoRowMain { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--cm-sp-2); min-width: 0; }
+.undoRowActions { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--cm-sp-2); cursor: default; }
+.undoExpandButton {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  padding: 0; border: 0; border-radius: var(--cm-r-1); background: transparent;
+  color: var(--cm-text-3); cursor: pointer;
+}
+.undoExpandButton:hover {
+  background: color-mix(in srgb, var(--cm-text-1) 8%, transparent); color: var(--cm-text-1);
+}
+.undoRowDetail { min-width: 0; cursor: default; }
+.undoRowDetailInner {
+  min-height: 0; overflow: hidden; padding-top: 0;
+  transition: padding var(--cm-motion-base) var(--cm-motion-ease);
+}
+.undoRowDetail[data-open] .undoRowDetailInner { padding-top: var(--cm-sp-3); }
+.undoRowDetailInner > * {
+  opacity: 0;
+  transition: opacity var(--cm-motion-fast) var(--cm-motion-ease-in);
+}
+.undoRowDetail[data-open] .undoRowDetailInner > * {
+  opacity: 1;
+  transition-timing-function: var(--cm-motion-ease-out);
+  transition-delay: 60ms;
+}
+.undoRowDetail:not([data-open]) .undoRowDetailInner > * { transition-delay: 0ms; }
+.undoPaths { display: flex; flex-direction: column; min-width: 0; }
+.undoPath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--cm-fs-table); }
+.undoMetaRow {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0;
+  font-size: var(--cm-fs-meta); line-height: 1.5; color: var(--cm-text-3);
+}
+.undoMetaWhen { color: var(--cm-text-1); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.undoMetaSection { color: var(--cm-text-1); font-weight: 500; white-space: nowrap; }
+.undoDetail {
+  border: 1px solid var(--cm-line-1); border-radius: var(--cm-r-3); background: var(--cm-bg-base);
+  overflow: hidden;
+}
+.undoDetailHead {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: var(--cm-fs-meta);
+  font-weight: 500; color: var(--cm-text-2);
+  background: color-mix(in srgb, var(--cm-text-1) 4%, transparent);
+}
+.undoDetailHead > span:last-child { margin-left: auto; color: var(--cm-text-3); font-weight: 400; }
+.undoDetailScroll { max-height: 220px; overflow: auto; }
+.undoDetailRow + .undoDetailRow { border-top: 0.5px solid var(--cm-line-2); }
+.undoDetailToggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+  padding: 6px 10px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.undoDetailPath { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--cm-fs-table); }
+.undoDetailStatus { flex: none; font-size: var(--cm-fs-meta); color: var(--cm-text-3); white-space: nowrap; }
+.undoDetailStatusWarn { color: var(--cm-warn-label); }
+.undoDiff { border-top: 0.5px solid var(--cm-line-2); padding: 4px 0; background: var(--cm-bg-base); }
+.undoDiffLine {
+  box-sizing: border-box; width: max-content; min-width: 100%;
+  padding: 0 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--cm-fs-table); line-height: 1.5; white-space: pre;
+}
+.undoDiffHunk { color: var(--cm-text-2); }
+.undoDiffContext { color: var(--cm-text-2); }
+.undoDiffAdd { background: color-mix(in srgb, var(--cm-ok) 14%, transparent); color: var(--cm-ok-label); }
+.undoDiffDel { background: color-mix(in srgb, var(--cm-error) 13%, transparent); color: var(--cm-error-label); }
+.undoDetailNote { padding: 4px 10px; font-size: var(--cm-fs-meta); color: var(--cm-text-3); }
+.undoScroll {
+  max-height: 340px; overflow: auto; border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3); background: var(--cm-bg-base);
+}
+.undoFilterSelect { min-width: 108px; }
+.undoLoadMore { display: flex; justify-content: center; }
+
+/* —— 同步页：未裁决冲突工作台 —— */
+.conflictWbList {
+  max-height: 360px; overflow: auto; border: 1px solid var(--cm-line-1);
+  border-radius: var(--cm-r-3); background: var(--cm-bg-base);
+}
+.conflictWbListHead {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  background: var(--cm-surface-2); border-bottom: 0.5px solid var(--cm-line-1);
+  font-size: var(--cm-fs-meta); color: var(--cm-text-2);
+}
+.conflictWbGroupHead {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  background: var(--cm-surface-2); border-bottom: 0.5px solid var(--cm-line-1);
+  border-top: 0.5px solid var(--cm-line-1); font-size: var(--cm-fs-meta); font-weight: 600; color: var(--cm-text-2);
+}
+.conflictWbGroupHead > span:first-child { flex: 1 1 auto; min-width: 0; }
+.conflictWbRowMain { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.conflictWbRowText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.conflictWbPath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--cm-fs-table); }
+.conflictWbEvidence { min-width: 0; cursor: default; }
+.conflictWbEvidenceInner {
+  min-height: 0; overflow: hidden; padding-top: 0;
+  transition: padding var(--cm-motion-base) var(--cm-motion-ease);
+}
+.conflictWbEvidence[data-open] .conflictWbEvidenceInner { padding-top: var(--cm-sp-3); }
+.conflictWbEvidenceInner > * {
+  opacity: 0;
+  transition: opacity var(--cm-motion-fast) var(--cm-motion-ease-in);
+}
+.conflictWbEvidence[data-open] .conflictWbEvidenceInner > * {
+  opacity: 1;
+  transition-timing-function: var(--cm-motion-ease-out);
+  transition-delay: 60ms;
+}
+.conflictWbEvidence:not([data-open]) .conflictWbEvidenceInner > * { transition-delay: 0ms; }
+/* 工作台证据区只保留 `SyncConflictDetail` 内部的 .diffScroll 边框，外层 .conflictDetail 不再叠第二道框。 */
+.conflictWbEvidence .conflictDetail {
+  margin-top: 0; padding: 0; border: 0; border-radius: 0; background: transparent;
+}
+.conflictWbEvidenceLoading { font-size: var(--cm-fs-meta); color: var(--cm-text-3); padding: 4px 0; }
+.conflictWbBatch {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px;
+  border: 1px solid var(--cm-line-1); border-radius: var(--cm-r-3); background: var(--cm-surface-2);
+}
+.conflictWbBatchCount { font-size: var(--cm-fs-table); font-weight: 500; color: var(--cm-text-1); white-space: nowrap; }
+.conflictWbFailedList { margin: 4px 0 0; padding-left: var(--cm-sp-8); font-size: var(--cm-fs-meta); color: var(--cm-text-2); }
+.conflictWbFailedList li { overflow-wrap: anywhere; }
+.conflictCardSummary { display: flex; flex-direction: column; gap: 4px; }
+.conflictCardActions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }

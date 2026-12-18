@@ -202,3 +202,58 @@ grep -rn "\.pull(\|\.applyMerge(" src/client
 | `sync-v2-audit-ui.md` | 2026-11 的能力缺口审计（十项：无 4 / 半 4 / 有 2）。本份不重复其结论，只修正一处时点变化（`mergePreview` 已被主按钮使用），并补上「接线」这一维度 |
 | `docs/plans/2026-12-02-sync-2-rearchitecture/implementation_plan.md` §15 / §16 | 24 行映射表的逐项判定，与本份的 §3.A 对应（A1/A2/B1/A10 卡在 executor） |
 | `AGENTS.md` 同步节 | 本份不新增规则；`/sync/v2/*` 四条端点「界面不接」的现状由 `routes.ts:166` 注释承载 |
+
+## 同步页账本与冲突工作台接线（2026-12-18）
+
+- **同步页**：`SyncConflictResolveCard` 只统计 open 冲突；1–5 条保留逐行动作并提供「打开冲突页」，>5 条只出摘要 + 「处理 N 项冲突」；`SyncConflictWorkbench` 支持路径搜索、类型/分区筛选、分组、逐条与批量裁决、现有 `SyncConflictDetail` 证据（原文读不出时仅哈希）。
+- **账本**：`SyncRecentUndoCard` 请求最近 5 条并只在 `nextCursor` 非空时给「查看全部」；`SyncUndoListPage` 使用 `PageHeader`/`Toolbar`/`SearchInput`/`Select` 做筛选与加载更多；`SyncUndoRow`/`SyncUndoDetail` 负责行内逐路径动作与按需 diff；撤销仍由 `SyncUndoDialog` 三段式确认。
+- **接线**：新增客户端 API 方法均走 `SyncApi`；无新顶层路由；`POST /sync/v2/undo` 与 `POST /sync/v2/conflict` 的 action 契约见 `docs/contracts/sync-v2-api-v1.md`。
+- **实测**：隔离 web 实例真实构建中，冲突卡/工作台/账本卡/账本全量与详情均可渲染、控制台零错误；账本与冲突列表用只读 mock 验证，未对真实数据执行 resolve 或 apply。
+
+## 撤销账本行动作区固定与整行宽详情（2026-12-18）
+
+- **问题**：账本行原先把展开箭头放在左侧内容区、撤销按钮交给 `RowList` 的居中对齐；展开详情把行撑高后，撤销按钮被重新居中发生位移，详情也只能占动作列左侧的内容宽度。
+- **改动**：`SyncUndoRow.tsx` 改为专用 `UndoList`（仍复用 `rowList`/`rowListItem` 外观）；行头 `.undoRowHead` 顶部对齐，右侧 `.undoRowActions` 固定放「撤销」+ 展开/收起箭头按钮；详情放在行头下方 `.undoRowDetail` 中横跨整行，差异行改为 `width: max-content` 由 `.undoDetailScroll` 横向滚动。展开/收起按钮带 `aria-expanded` 与中英 `aria-label`/`title`，去掉行文本区域的整块点击切换。
+- **实测**（真实构建、只读 mock、1280×900）：卡片行展开前后「撤销」按钮 `x=904, y=606.8` 不变，展开按钮位于其右侧（`x=948`）且中心同高；行宽 501、行头内宽 481、详情滚动区 479（面板 1px 边框内），详情已横跨整行。全量子视图同样通过；控制台 errors `[]`。
+- **行点击与动画**：`UndoRow` 把整行（含卡片空白）接为点击展开/收起；`undoRowActions` 与 `undoRowDetailInner` 阻止冒泡，避免点撤销或详情内路径按钮时误收。详情改用既有 `Collapse` 原语（与产物库相同的 `grid-template-rows: 0fr ⇄ 1fr` 0.18s 过渡），内层 `.undoRowDetailInner` 做间距过渡与内容 60ms 延后淡入；`motion.css` 的 reduced-motion 块关闭这些过渡。首次展开前不挂载详情，因此收起行不会提前请求 detail。
+- **实测（补充）**：点击行正文展开/收起、箭头按钮与详情内路径按钮均只切换预期状态；行高 76 → 174.5（采样中）→ 175.5；计算样式 `transition-property: grid-template-rows, visibility`、`duration: 0.18s, 0s`；全量页同样通过；控制台 errors `[]`。
+
+### 临时演示入口与冲突预览数据（2026-12-18，验收后已移除）
+
+- **当前状态**：用户查看真实页面并验收后要求移除临时演示。`src/client/sync/v2/conflict-demo.ts` 已删除；`SyncConflictResolveCard` 不再有 `onOpenDemo` 入口，`SyncSubviews` 不再有 `conflicts-demo` 子视图，`SyncConflictWorkbench` 与 `SyncConflictEvidence` 不再有 `demo` 分支，中英 `v2Conflict.demo*` 文案已删除。冲突卡恢复「open 0 条且无错误时不渲染」，工作台与证据只走真实 `conflict` 接口。
+- **原用途（当时记录）**：真实冲突为 0 时在卡片上提供「预览冲突工作台（演示数据）」按钮，以 8 条 open + 1 条 `resolved-pending` 本地演示数据预览冲突工作台；演示裁决只改内存列表、不发 `conflict` 请求、不写真实冲突库。当时实测入口、工作台、批量与 `pending` 计数均可见且控制台 errors `[]`。
+
+### 撤销确认弹窗对象清单内边距（2026-12-18）
+
+- `SyncUndoDialog` 的计划清单容器同时使用 `diffScroll` 与 `planScrollPadded`；实测计算样式 `padding: 4px 8px`，清单文字不再贴住边框。
+
+### 冲突工作台行：动作固定、证据整行宽与展开动画（2026-12-18）
+
+- **结构**：`RowList` 新增可选 `below`（全宽次级内容）；传入后使用堆叠行头（`.rowListItemStacked` + `.rowListItemHead` + `.rowListItemBelow`），行头在顶部横排、动作固定在右上，`below` 横跨整行。现有未传 `below` 的 `RowList` 用法保持不变。
+- **证据**：冲突工作台把证据从路径文本列移到 `below`，用既有 `Collapse` 原语（`grid-template-rows: 0fr⇄1fr` 0.18s、内容 60ms 淡入）播放展开/收起；`SyncConflictEvidence` 按行持有加载状态，首次展开才请求真实三方证据，收起时保留内容以播放收尾动画。
+- **单边框**：工作台证据内的 `.conflictDetail` 去掉外框/内边距/背景，只保留 `SyncConflictDetail` 内部的 `.diffScroll` 边框。
+- **实测**（真实构建、只读 mock、1280×900）：展开前后「采用远端」`x=902, y=454.3` 与展开按钮 `x=966, y=457.3` 完全不变；行宽 525、证据面板 505（行内左右 10px 内边距）；外层 `.conflictDetail` 边框 `0px`、内层 `.diffScroll` 边框 `1px`；行高 `40 → 287.8（采样中）→ 292.3`，计算样式 `grid-template-rows, visibility`、`0.18s`；收起期间内容仍挂载、动作位置不变；控制台 errors `[]`。
+
+### 工具栏搜索在左、筛选在右（2026-12-18）
+
+- `Toolbar` 新增可选 `searchFirst`：搜索框先渲染、用 `.statusSpacer` 把筛选推到右侧；其它调用方不传该参数，布局不变。
+- 冲突工作台与账本全量页都传 `searchFirst`；实测工作台搜索框 `x=494`、类型筛选 `x=771`、分区筛选 `x=887`，搜索在左、筛选在右，控制台 errors `[]`。
+
+## 冲突裁决按钮目标状态化（2026-12-18）
+
+- **按钮与提示**：`v2Conflict.keepLocal/useRemote/delete` 改为「本机为准 / 远端为准 / 两边都删除」；单侧缺席时 `title` 说明实际后果（本机已删除→删除远端；远端已删除→删除本机）。`SyncConflictResolveCard` 与 `SyncConflictWorkbench` 使用同一 hint 映射；批量条只显示公共的本机/远端为准，始终不含两边都删除。
+- **实测**（真实构建、当时使用的临时演示数据，该演示入口已移除）：`skills/demo-portal/SKILL.md`（本机删除/远端有）与 `settings/model.json`（远端删除/本机有）都显示「本机为准」「远端为准」，无「两边都删除」；`mcp/connectors.json`（两侧都有）显示三个按钮且 `title` 为「删除本机与远端」；在演示工作台点单侧行的「本机为准」后该行消失、pending 从 1 增至 2；选中两行后批量条显示「本机为准 2 项」「远端为准 2 项」且无两边都删除；控制台 errors `[]`。
+
+## 从某一版恢复对象：后台化与恢复副本界面（2026-12-18）
+
+- **入口与弹窗**：同步通道卡 `⋯` 的「从某一版恢复对象」打开 `SyncRestoreDialog`；确认后立即重置并关闭，只发一次 `api.restoreBatch(snapshotId, items)`；进度由 `withMutationGate('sync-v2-restore')` 登记的 operation run 显示在运行中心（`sync-v2-restore` 已在 `KNOWN_RUN_OPS` / `RUNNING_OP_TARGETS` / `runs.op.*`）。
+- **恢复副本**：选快照步骤的「恢复副本」按钮调用 `api.listRestoreCopies()` 显示 `RestoreCopiesBody` 列表；每项「退回」调用 `api.applyRestoreCopy(token, planId)`，成功 toast 并刷新，失败显示脱敏原因；新 op `sync-v2-restore-copy` 已登记运行中心标签。
+- **时间线首开只读**：`loadSnapshots` 传 `api.v2Versions({ fetch: announce })`，首开/切通道不联网，手动刷新（`announce=true`）才 fetch。
+- **验证**：`node --test src/client/sync/sync-restore-wiring.test.ts src/ui/sync-restore.test.ts src/client/common/feedback/progress-indicator-guard.test.ts src/client/sync/sync-api.test.ts src/ui/runs-view.test.ts` 通过；`npm run build` + `src/client/bundle-selfcontained.test.ts` 通过；真实 DSH Web 截图因 `http://127.0.0.1:53013` 需要 Host 登录令牌而 NOT VERIFIED。
+
+## 环境 › 空间：同步账本与祖先缓存卡（2026-12-18）
+
+- **入口**：环境页「空间」子视图在 `DiskUsageCard` 下增加 `SyncLedgerSpaceCard`；`ConfigManagerSection` 把 `syncApi`/`syncT` 经 `EnvironmentPanel` 传入 `EnvironmentSpaceView`。卡片只读 `GET /sync/v2/ledger`；点「清理」时重新取 `preview` 的 `planId`，二次确认后带 `planId` 调 `apply`；成功后刷新本卡并递增 `DiskUsageCard` 的 `refreshToken` 触发 fresh 重扫。
+- **状态**：正常态显示撤销账本/祖先缓存两行（事务数、对象数、占用、上限 100 / 256.0 MB）、可释放量与清理按钮；超限与最新一条超预算显示提示；加载失败显示错误与重试；`blocked` 显示「读不出账本或基线，清理已停用 · 基线清单损坏/账本记录损坏」并禁用清理；确认弹窗写明将删事务数与对象数及释放量。
+- **真实渲染验证**：通过独立预览页（`.tmp/design/real-ui/preview.html`，tsdown 打包真实 `SyncLedgerSpaceCard` 与样式，mock API）用 Chromium 1255 在 900×1000 DPR2 渲染：正常 2 个列表行且清理可用；点击清理出现确认弹窗（「将删除 4 条旧事务和 6 个对象，释放 5.1 MB」），确认后卡片变为 100 条/124 对象/可释放 0 B 且按钮禁用；超预算与阻塞态文案可见、阻塞时按钮禁用；空账本显示 0 条事务/0 个对象/0 B 且按钮禁用；控制台 errors `[]`。截图：`ledger-space-01-normal.png` … `ledger-space-06-empty.png`（`.tmp/design/real-ui/shots/`，未入库）。
+- **未验证**：真实 DSH Web 实例（`http://127.0.0.1:53013`）需要 Host 登录令牌，无法用 Playwright 登录；真实页面的外框/主题与宿主 token 未做整页验收，隔离预览中的 `--dsw-*` 为近似值。

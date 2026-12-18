@@ -36,14 +36,14 @@ export interface TaskShellProps {
    * 视图标识（= `task.kind`）：变化时重建正文容器以归零滚动并播正文切换入场（外壳不重挂）。
    */
   resetKey?: string
-  /** 退场中：播放 taskPanelOut 并在动画结束后调用 onCloseEnd 卸载。 */
+  /** 退场中：面板已立即隐藏（透明面板改用内容互换、不再播退场动画），仅等外壳卸载并回调 onCloseEnd。 */
   closing?: boolean
-  /** 退场动画结束回调（reduced-motion 或超时兜底时也会触发）。 */
+  /** 外壳卸载回调（无退场动画，由兜底定时器触发；reduced-motion 下立即触发）。 */
   onCloseEnd?: () => void
   children: ReactNode
 }
 
-/** 退场动画兜底时长（比 --cm-motion-fast 150ms 略宽，防止动画事件未触发导致面板卡住）。 */
+/** 关闭卸载的兜底时长（无退场动画后由这个定时器负责卸载；保留略宽于一个界面过渡的时值）。 */
 const TASK_CLOSE_FALLBACK_MS = 220
 
 export function TaskShell({

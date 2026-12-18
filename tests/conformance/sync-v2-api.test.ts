@@ -1,8 +1,8 @@
 /**
  * Sync 2.0 API 可执行契约测试（对应 `docs/contracts/sync-v2-api-v1.md`）。
  *
- * 验证 11 条 `/sync/v2/*` 端点的核心对外契约：
- * 1. 客户端 `SYNC_V2_API` 与宿主 `SYNC_V2_ROUTE_PATHS` 一一对应（11/11）；
+ * 验证 12 条 `/sync/v2/*` 端点的核心对外契约：
+ * 1. 客户端 `SYNC_V2_API` 与宿主 `SYNC_V2_ROUTE_PATHS` 一一对应（12/12）；
  * 2. `POST /sync/v2/run` 校验 `direction` 白名单（合法三值通过，非法 400 `invalid-request`）；
  * 3. `POST /sync/v2/undo` 对未提交（缺 `.done`）事务返回 404 `not-found`，对已提交事务返回真实 `UndoPlan`；
  * 4. `POST /sync/v2/conflict` 返回真实对象级三侧摘要，收敛后返回 404 `not-found`。
@@ -59,10 +59,10 @@ function fakeRes(): { res: ServerResponse; status: () => number; json: () => unk
   };
 }
 
-test('conformance: SYNC_V2_API 与 SYNC_V2_ROUTE_PATHS 十一条路径一一对应', () => {
+test('conformance: SYNC_V2_API 与 SYNC_V2_ROUTE_PATHS 十四条路径一一对应', () => {
   const clientSet = new Set(Object.values(SYNC_V2_API));
   const hostSet = new Set(SYNC_V2_ROUTE_PATHS);
-  assert.equal(clientSet.size, 11);
+  assert.equal(clientSet.size, 14);
   assert.deepEqual([...clientSet].sort(), [...hostSet].sort());
 });
 
@@ -176,11 +176,39 @@ test('conformance: /sync/v2/undo（.done 门槛）与 /sync/v2/conflict（对象
     const listed = fakeRes();
     await undoRoute.handler(fakeReq('POST', undoRoute.path, { action: 'list', limit: 10 }), listed.res);
     assert.equal(listed.status(), 200);
-    const listBody = listed.json() as { available: boolean; data: { txs: Array<{ txId: string; objectCount: number; paths: string[] }> } };
+    const listBody = listed.json() as {
+      available: boolean;
+      data: {
+        txs: Array<{
+          txId: string;
+          objectCount: number;
+          paths: string[];
+          sectionId: string | null;
+          sourceCounts: Record<string, number>;
+        }>;
+        nextCursor: string | null;
+      };
+    };
     assert.equal(listBody.available, true);
     assert.equal(listBody.data.txs[0]?.txId, 'tx-conf');
     assert.equal(listBody.data.txs[0]?.objectCount, 1);
     assert.deepEqual(listBody.data.txs[0]?.paths, [path]);
+    assert.equal(listBody.data.txs[0]?.sectionId, null);
+    assert.deepEqual(listBody.data.txs[0]?.sourceCounts, { local: 0, remote: 1, merge: 0, delete: 0 });
+    assert.equal(listBody.data.nextCursor, null);
+
+    const detailRes = fakeRes();
+    await undoRoute.handler(fakeReq('POST', undoRoute.path, { action: 'detail', txId: 'tx-conf' }), detailRes.res);
+    assert.equal(detailRes.status(), 200);
+    const detailBody = detailRes.json() as {
+      available: boolean;
+      data: { entries: Array<{ path: string; source: string; action: string; undo: { kind: string } }> };
+    };
+    assert.equal(detailBody.available, true);
+    assert.equal(detailBody.data.entries[0]?.path, path);
+    assert.equal(detailBody.data.entries[0]?.source, 'remote');
+    assert.equal(detailBody.data.entries[0]?.action, 'overwrite');
+    assert.equal(detailBody.data.entries[0]?.undo.kind, 'restore');
 
     const committed = fakeRes();
     await undoRoute.handler(fakeReq('POST', undoRoute.path, { txId: 'tx-conf' }), committed.res);

@@ -63,6 +63,13 @@
   .artifactDetailWrap > * {
     transition: none;
   }
+  /* 撤销账本行与冲突工作台行的展开/收起：同产物库，高度由 .collapse 关掉过渡；内层间距与内容淡入也一并归位。 */
+  .undoRowDetailInner,
+  .undoRowDetailInner > *,
+  .conflictWbEvidenceInner,
+  .conflictWbEvidenceInner > * {
+    transition: none;
+  }
   /* 这两条的基础类规则关不掉它们（[data-state='closed'] 特异性更高），必须点名 */
   .dialogMask[data-state='closed'],
   .dialogContentCenter[data-state='closed'] {

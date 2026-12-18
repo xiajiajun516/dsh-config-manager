@@ -247,7 +247,7 @@ export interface BackupAreaTreeGroup {
  * 将 pluginData / pluginAssets 的 ExportUnit[] 结合 plugins 预览（relatedAreas）
  * 组织为「插件包名 → 区域叶子」树结构（直接复用导出页 `selection-model.pluginTree()`）。
  *
- * - 已安装插件声明的区域（含 built-in 如 mnemon 及第三方 dsh.dataDirs）：按插件归组并优先显示声明 `label`；
+ * - 已安装插件的区域（内置来源如 ds-bot，或第三方 dsh.dataDirs 自述声明）：按插件归组并优先显示声明 `label`；
  * - 未归属任何已安装插件的磁盘单元（如内置 dsh-storages、已卸载插件残留）：保留在 ungrouped / group 中，绝不静默丢弃。
  */
 export function buildBackupAreaTree(

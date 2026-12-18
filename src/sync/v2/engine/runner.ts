@@ -188,6 +188,8 @@ export interface RunPendingReport {
   /** 交回队列等退避的条数（可重试）。 */
   readonly retried: number;
   readonly stopped: 'idle' | 'limit' | 'aborted';
+  /** 本轮有失败/重试的任务所属分区（去重；仅非空时出现）。供活动页展示真实失败范围。 */
+  readonly failedSections?: readonly SectionId[];
   /**
    * 本轮是否产生真实收敛变化（远端对象/清单提交、或本地收敛/基线推进）。
    * 无变化轮为 false（T5 §2.7：`manifestRequired=false` 且本地基线也未推进）；任务 PASS

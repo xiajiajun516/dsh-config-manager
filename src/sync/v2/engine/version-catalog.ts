@@ -112,6 +112,20 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
   const baselineDir = join(options.syncDir, 'v2', BASELINE_DIR);
   const remoteSource = options.remoteCommitTree ?? createUnavailableRemoteCommitTreeSource();
   const cache = new Map<string, Promise<VersionResolution>>();
+  let remoteTreeMemo: Promise<Awaited<ReturnType<PinnedRemoteCommitTreeSource['readTree']>>> | null = null;
+
+  const proven = (
+    path: ObjectPath,
+    hash: ContentHash,
+    sectionId: SectionId,
+    accumulator: EvidenceAccumulator,
+  ): VersionResolution => ({
+    kind: 'proven',
+    path,
+    hash,
+    sectionId,
+    evidence: [...accumulator.evidence],
+  });
 
   const collectLocalSnapshot = async (
     path: ObjectPath,
@@ -120,11 +134,6 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
     accumulator: EvidenceAccumulator,
   ): Promise<void> => {
     try {
-      if (readers.resolveVersionEvidence === undefined) {
-        const known = await readers.resolveVersion(path, hash);
-        if (known) addEvidence(accumulator, 'local-snapshot', 'local-snapshots', sectionId);
-        return;
-      }
       const result = await readers.resolveVersionEvidence(path, hash);
       if (result.kind === 'proven') {
         addEvidence(accumulator, 'local-snapshot', result.sourceId, sectionId);
@@ -211,7 +220,9 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
   ): Promise<void> => {
     const source = remoteSource;
     try {
-      const tree = await source.readTree();
+      // 同一操作（clearCache 之间）内只列一次固定 pin 树：批量恢复多项时不得每项重读全树。
+      remoteTreeMemo ??= source.readTree();
+      const tree = await remoteTreeMemo;
       if (tree.kind === 'unavailable') {
         addUndetermined(accumulator, source.sourceId, tree.reason);
         return;
@@ -251,18 +262,23 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
       undeterminedReasons: [],
     };
     await collectLocalSnapshot(path, hash, sectionId, accumulator);
+    if (accumulator.evidence.length > 0) return proven(path, hash, sectionId, accumulator);
     await collectCommittedLedger(path, hash, sectionId, accumulator);
+    if (accumulator.evidence.length > 0) return proven(path, hash, sectionId, accumulator);
     await collectBaselineManifest(path, hash, sectionId, accumulator);
+    if (accumulator.evidence.length > 0) return proven(path, hash, sectionId, accumulator);
     await collectRemoteCommitTree(path, hash, sectionId, accumulator);
 
     if (accumulator.evidence.length > 0) {
-      return {
-        kind: 'proven',
-        path,
-        hash,
-        sectionId,
-        evidence: [...accumulator.evidence],
-      };
+      return proven(path, hash, sectionId, accumulator);
+    }
+    let retentionExpired = false;
+    try {
+      const retention = await ledger.readRetention();
+      retentionExpired = retention.evictedAny;
+    } catch (error) {
+      // 水位读不出 = 不知道有没有发生过淘汰；绝不能折成「从未存在」。
+      addUndetermined(accumulator, 'ledger-retention', errorReason(error));
     }
     if (accumulator.undeterminedSources.length > 0) {
       return {
@@ -271,7 +287,7 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
         undeterminedSources: [...accumulator.undeterminedSources],
       };
     }
-    return { kind: 'absent' };
+    return retentionExpired ? { kind: 'absent', retentionExpired: true } : { kind: 'absent' };
   };
 
   return {
@@ -285,6 +301,7 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
     },
     clearCache(): void {
       cache.clear();
+      remoteTreeMemo = null;
     },
   };
 }

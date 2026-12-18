@@ -318,3 +318,24 @@ test('remote-commit-tree 未接入：默认/显式 unavailable 源计 undetermin
     assert.ok(other.undeterminedSources.includes('remote-pin-unwired'))
   }
 })
+
+test('ledger-retention：发生过淘汰后 absent 标 retentionExpired，未淘汰保持普通 absent', async (t) => {
+  const syncDir = await withSyncDir(t)
+  const hash = sha('never-seen-version')
+  const catalog = createSyncV2VersionCatalog({ syncDir, remoteCommitTree: remoteMissing })
+  const before = await catalog.resolve('skills/a.md' as ObjectPath, hash)
+  assert.deepEqual(before, { kind: 'absent' })
+
+  await writeJson(join(syncDir, 'v2', 'ledger', 'retention.json'), {
+    schema: 'dcm-sync-ledger-retention-v1',
+    evictedTxCount: 1,
+    evictedBlobCount: 1,
+    lastEvictedAt: '2026-12-18T00:00:00.000Z',
+  })
+  catalog.clearCache()
+  const after = await catalog.resolve('skills/a.md' as ObjectPath, hash)
+  assert.equal(after.kind, 'absent')
+  if (after.kind === 'absent') {
+    assert.equal(after.retentionExpired, true, '已发生保留期淘汰时不得再把 absent 当成从未存在')
+  }
+})

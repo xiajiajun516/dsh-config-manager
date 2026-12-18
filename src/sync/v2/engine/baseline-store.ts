@@ -19,12 +19,12 @@
  * 落盘走 `src/utils/atomic-write.ts` 的 `atomicWriteFile`（同目录 tmp → fsync → rename），
  * 与队列同一套：半写的基线比没有基线更危险（下一次读会把它判成 corrupt 并卡住整轮）。
  */
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { atomicWriteFile } from '../../../utils/atomic-write.ts'
 import { isENOENT } from '../../../utils/guards.ts'
-import type { ManifestV2 } from '../contracts.ts'
+import type { ContentHash, ManifestV2 } from '../contracts.ts'
 import { validateManifestV2 } from '../model/manifest.ts'
 import type { StateWriteLockGuard } from '../state/state-lock.ts'
 
@@ -165,4 +165,47 @@ export function createBaselineStore(options: BaselineStoreOptions): BaselineStor
       }
     },
   }
+}
+
+export interface BaselineKeepHashes {
+  /** false = 至少有一个 baseline 读不出；调用方必须跳过依赖这个集合的删除。 */
+  readonly ok: boolean
+  readonly keepHashes: ReadonlySet<ContentHash>
+  readonly baselineCount: number
+  readonly unreadableGroups: readonly string[]
+}
+
+/**
+ * base-blobs 的存活根：所有 `v2/baseline/*.json` 清单里 `objects[*].hash`。
+ *
+ * 任一 baseline 损坏/读不出即 `ok:false`（仍返回已读出的 hash，仅供诊断，调用方不得据此删）。
+ * 目录不存在 = 没有基线 = 空根集合（没有三方合并需要任何祖先字节）。
+ */
+export async function collectBaselineKeepHashes(syncDir: string): Promise<BaselineKeepHashes> {
+  const dir = join(syncDir, 'v2', BASELINE_DIR)
+  let names: string[]
+  try {
+    names = await readdir(dir)
+  } catch (error) {
+    if (isENOENT(error)) return { ok: true, keepHashes: new Set(), baselineCount: 0, unreadableGroups: [] }
+    throw error
+  }
+  const store = createBaselineStore({ syncDir })
+  const keepHashes = new Set<ContentHash>()
+  const unreadableGroups: string[] = []
+  let baselineCount = 0
+  for (const name of [...names].sort()) {
+    if (!name.endsWith('.json')) continue
+    const groupId = name.slice(0, -'.json'.length)
+    if (!BASELINE_GROUP_PATTERN.test(groupId)) continue
+    baselineCount += 1
+    try {
+      const manifest = await store.read(groupId)
+      if (manifest === null) continue
+      for (const object of Object.values(manifest.objects)) keepHashes.add(object.hash)
+    } catch {
+      unreadableGroups.push(groupId)
+    }
+  }
+  return { ok: unreadableGroups.length === 0, keepHashes, baselineCount, unreadableGroups }
 }

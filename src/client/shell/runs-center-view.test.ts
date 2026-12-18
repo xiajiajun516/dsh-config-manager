@@ -9,7 +9,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { dialogKeyOf, isDialogStillWaiting, isStaleResponse, pickWaitingRun, pruneDismissed } from './runs-center-view.ts'
+import { dialogKeyOf, isDialogStillWaiting, isStaleResponse, pickWaitingRun, pruneDismissed, runsPollIntervalMs, RUNS_ACTIVE_POLL_MS, RUNS_IDLE_POLL_MS } from './runs-center-view.ts'
 import type { RunState } from '../../core/run-registry.ts'
 
 /** 造一条 run（只写测试关心的字段，其余给稳定默认值）。 */
@@ -125,4 +125,13 @@ test('T-08 现场复现: 旧响应后到不得覆盖新数据（进度回退）'
   land(2, 9) // 新一轮先到
   land(1, 3) // 旧一轮后到
   assert.equal(shown, 9, '进度条不得回退')
+})
+
+test('T-10 runsPollIntervalMs: 有运行中任务时缩短轮询间隔，空闲恢复长间隔', () => {
+  assert.ok(RUNS_ACTIVE_POLL_MS <= 500, '活动态轮询必须有界在 500ms 内，否则结束残留接近 1s')
+  assert.equal(RUNS_IDLE_POLL_MS, 1500)
+  assert.equal(runsPollIntervalMs(null), RUNS_IDLE_POLL_MS, '首次快照未落地时按空闲间隔')
+  assert.equal(runsPollIntervalMs([]), RUNS_IDLE_POLL_MS, '空列表按空闲间隔')
+  assert.equal(runsPollIntervalMs([run({ status: 'done' }), run({ runId: 'r2', status: 'failed' })]), RUNS_IDLE_POLL_MS, '全是终态时按空闲间隔')
+  assert.equal(runsPollIntervalMs([run({ status: 'done' }), run({ runId: 'r2', status: 'running' })]), RUNS_ACTIVE_POLL_MS, '存在任一 running 必须切到活动间隔')
 })

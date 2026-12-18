@@ -10,7 +10,7 @@ import { engineMsg } from './messages.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import type { RunState } from '../core/run-registry.ts'
-import { isBackgroundAutosyncRun } from '../core/run-registry.ts'
+import { isHiddenAutosyncRun } from '../core/run-registry.ts'
 import type { ImportPlan } from '../core/types.ts'
 import { DEFAULT_ROLLBACK_ON_ERROR } from '../core/import-defaults.ts'
 // 导出 / 导入互斥（计划 §3g / §3k.2）：判定在 core，这里只决定 HTTP 形状（409 + 机器码）。
@@ -386,12 +386,12 @@ export function importRoutes(env: RoutesEnv): WebRoute[] {
     endpoint({ path: '/api/dsh-config-manager/runs', methods: ['GET'] }, async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
       const scope = queryParam(url, 'scope')
-      // 空转的自动同步轮次（upToDate）与「本地改动即时同步」触发的轮次都不进运行中心：
-      // 前者 60s 一次轮询，后者每存一次配置就跑一轮 —— 每轮一张「已完成」卡片与迁移历史同属噪音；
-      // running / 真干活的定时轮次照常列出（判据见 core/run-registry.ts 的 isBackgroundAutosyncRun）。
+      // 自动同步轮：运行中一律列出（带真实进度）；终态只保留用户发起（manual / enable-toggle /
+      // unlanded-retry）或真正有改动 / 失败的轮次，后台空转/跳过轮隐藏（判据见
+      // core/run-registry.ts 的 isHiddenAutosyncRun）。两种 scope 必须共用同一判据。
       writeJson(res, 200, scope === 'recent'
-        ? runs.listRecent(50).filter((run) => !isBackgroundAutosyncRun(run))
-        : runs.listActive().filter((run) => !isBackgroundAutosyncRun(run)))
+        ? runs.listRecent(50).filter((run) => !isHiddenAutosyncRun(run))
+        : runs.listActive().filter((run) => !isHiddenAutosyncRun(run)))
     }),
     // ------------------------------------------------------- runs/cancel
     // 运行中心「终止」：只在**计划项边界**生效的协作式取消（abort run 级信号）。

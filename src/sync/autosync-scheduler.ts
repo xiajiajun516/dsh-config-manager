@@ -51,7 +51,7 @@ import { join } from 'node:path';
 import type { Logger } from '../utils/logger.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import type { SectionId } from '../schema/types.ts';
-import type { RunRegistry } from '../core/run-registry.ts';
+import { withOperationRunContext, type RunRegistry } from '../core/run-registry.ts';
 import type { JournalRunContext } from '../core/phase3-host.ts';
 import type { SyncEngine } from './sync-engine.ts';
 import type { SyncSnapshotMeta } from './transport.ts';
@@ -67,6 +67,7 @@ import type { AutosyncConfig, AutosyncInterval } from './autosync-config.ts';
 import { readSyncConfigFor, isGitConfig, isWebDavConfig, isS3Config, isGistConfig, SYNC_CHANNELS } from './sync-config.ts';
 import type { SyncConfig, SyncConfigIssue, SyncTransportType } from './sync-config.ts';
 import type { AutosyncV2RoundFn } from './v2/coordinator/host-autosync.ts';
+import type { RemoteChangeProbe, RemoteChangeProbeResult } from './v2/coordinator/types.ts';
 import { readSyncHistory, appendAutosyncEntry, markAutosyncNotified } from './sync-history.ts';
 import { loadSyncState } from './sync-state.ts';
 // issue #155：未生效项的判据只有一处实现（`sectionId` 才是真分区 id，`adapter` 不是）
@@ -337,6 +338,11 @@ export interface AutoSyncSchedulerOptions {
   makeWatcher?: (opts: WatcherFactoryOptions) => SyncWatcher;
   /** Phase 3：注入 Sync v2 自动同步执行器（提供时非 Gist 通道默认走 Sync v2，不再因 v2 基线自抑）。 */
   runV2Round?: AutosyncV2RoundFn;
+  /**
+   * 廉价远端变化探测（2026-12-18-autosync-cheap-poll）：
+   * 仅提供时启用「检查与执行分离」；缺省（旧调用/测试）保持既有完整轮行为。
+   */
+  probeRemoteChange?: RemoteChangeProbe;
   /** 触发合并窗口（ms）：连续保存/连续远端探测只跑一轮。缺省 3000。 */
   minTriggerGapMs?: number;
   /** J 项：短暂环境锁阻塞后补偿重试基础延迟（ms；缺省 DEFAULT_LOCK_RETRY_BASE_MS=15s，测试可注入小值） */
@@ -399,6 +405,9 @@ export class AutoSyncScheduler {
   private readonly profile: string | undefined;
   private readonly makeWatcher: ((opts: WatcherFactoryOptions) => SyncWatcher) | undefined;
   private readonly runV2Round: AutosyncV2RoundFn | undefined;
+  private readonly probeRemoteChange: RemoteChangeProbe | undefined;
+  /** 每通道上次已确认观察到的远端不透明令牌（内存；scope 已含配置/凭据/分区指纹）。 */
+  private readonly observedRemoteTokens = new Map<SyncTransportType, string>();
   private readonly minTriggerGapMs: number;
   private readonly lockRetryBaseMs: number;
   private readonly readPendingMerge: () => Promise<readonly SectionId[]>;
@@ -449,6 +458,7 @@ export class AutoSyncScheduler {
     this.profile = opts.profile;
     this.makeWatcher = opts.makeWatcher ?? defaultMakeWatcher;
     this.runV2Round = opts.runV2Round;
+    this.probeRemoteChange = opts.probeRemoteChange;
     this.minTriggerGapMs = opts.minTriggerGapMs ?? 3000;
     this.lockRetryBaseMs = opts.lockRetryDelayMs ?? DEFAULT_LOCK_RETRY_BASE_MS;
     this.readPendingMerge = opts.readPendingMerge ?? (async () => {
@@ -780,9 +790,15 @@ export class AutoSyncScheduler {
     nowIso: string,
     historyId: string,
     opts: AutosyncRunOptions,
-    finishRun: (extra?: { idle?: true }) => void,
+    finishRun: (extra?: {
+      idle?: true;
+      worked?: true;
+      failure?: { readonly error: string; readonly failedSections?: readonly string[] };
+    }) => void,
   ): Promise<AutosyncRunResult> {
     let idle = false;
+    let worked = false;
+    let failure: { readonly error: string; readonly failedSections?: readonly string[] } | undefined;
     try {
       if (this.isBlocked?.() === true) {
         return await this.finalizeV2AutosyncRound(channel, cfg, nowIso, historyId, {
@@ -793,6 +809,17 @@ export class AutoSyncScheduler {
       }
       const outcome = await this.runV2Round!(channel, { ...(opts.reason === undefined ? {} : { reason: opts.reason }) });
       idle = outcome.idle === true;
+      // 「真正有改动或失败」由本轮 outcome 判定：空转（upToDate）与各类 skipped 不算；
+      // 只有真实 success（无 skipReason）、partial、failed 才在活动页保留终态卡片。
+      worked = outcome.status === 'partial'
+        || outcome.status === 'failed'
+        || (outcome.status === 'success' && outcome.skipReason === undefined);
+      if (outcome.status === 'failed' || outcome.status === 'partial') {
+        failure = {
+          error: outcome.error ?? `sync-v2-${outcome.status}`,
+          ...(outcome.failedSections === undefined ? {} : { failedSections: outcome.failedSections }),
+        };
+      }
       if (outcome.skipReason === 'mutation-locked') {
         // GLOBAL 被别的进程持有不是失败；保留 dirty 重试触发（与 v1 的锁忙路径同口径）。
         this.scheduleDirtyLockRetry(channel);
@@ -804,7 +831,11 @@ export class AutoSyncScheduler {
       });
     } finally {
       this.watcher?.resume();
-      finishRun(idle ? { idle: true } : {});
+      finishRun({
+        ...(idle ? { idle: true as const } : {}),
+        ...(worked ? { worked: true as const } : {}),
+        ...(failure === undefined ? {} : { failure }),
+      });
     }
   }
 
@@ -910,7 +941,43 @@ export class AutoSyncScheduler {
       return { status: 'skipped', direction: 'none', skipReason: 'disabled', historyId: '', consecutiveFailures: cfg.consecutiveFailures };
     }
 
+    const isV2 = this.runV2Round !== undefined && channel !== 'gist';
+    const isBackgroundCheck = opts.reason === 'remote-poll' || opts.reason === 'interval';
+    const localDirty = this.pendingDirtyChannels.has(channel) || opts.reason === 'local-change';
+    let observedTokenForRound: string | undefined;
+    // 检查与执行分离：无本地 dirty 的后台定时/远端轮询先做一次廉价远端版本探测；
+    // 令牌与上次已确认观察一致时直接收尾，不登记活动 run、不入队任务、不取 GLOBAL、不碰看门狗。
+    if (
+      isV2
+      && this.probeRemoteChange !== undefined
+      && isBackgroundCheck
+      && !localDirty
+      && this.isBlocked?.() !== true
+    ) {
+      let probe: RemoteChangeProbeResult;
+      try {
+        probe = await this.probeRemoteChange(channel);
+      } catch {
+        probe = { kind: 'unknown', reason: 'probe-threw' };
+      }
+      if (probe.kind === 'ok') {
+        const known = this.observedRemoteTokens.get(channel);
+        if (known !== undefined && known === probe.token) {
+          const now = this.now();
+          this.lastRunAtMs.set(channel, now.getTime());
+          const historyId = `autosync-${crypto.randomUUID()}`;
+          return await this.finalizeV2AutosyncRound(channel, cfg, now.toISOString(), historyId, {
+            status: 'success',
+            skipReason: 'upToDate',
+          });
+        }
+        observedTokenForRound = probe.token;
+      }
+      // unknown（探测失败/不支持/版本缺失）→ 回退完整轮；绝不把"不知道"当"没变化"。
+    }
+
     this.lastRunAtMs.set(channel, this.now().getTime());
+    if (isV2 && opts.reason === 'local-change') this.pendingDirtyChannels.add(channel);
     // 本轮会写本机配置（apply）→ 暂停监听，别把自己的写入当成「用户改了配置」（否则自激循环）。
     this.watcher?.suspend();
     const nowIso = this.now().toISOString();
@@ -934,12 +1001,26 @@ export class AutoSyncScheduler {
      * 仍 updatedAt == createdAt；此后每次 autosync 都 `register('autosync')` → RunConflictError
      * → 后台同步静默停摆（正是下面 finally 注释警告的后果），运行中心里那张卡片也「一直在加载」。
      */
-    const finishRun = (extra: { idle?: true } = {}): void => {
+    const finishRun = (extra: {
+      idle?: true;
+      worked?: true;
+      failure?: { readonly error: string; readonly failedSections?: readonly string[] };
+    } = {}): void => {
       if (runId === null) return;
       try {
         // trigger 写进 result 供运行中心/状态栏辨识触发来源（见 core/run-registry 的
-        // isLocalChangeAutosyncRun）：「本地改动即时同步」轮不该占一张卡片与一条状态栏事件。
-        this.runs.finish(runId, { kind: 'autosync', trigger: opts.reason ?? 'manual', ...extra });
+        // isHiddenAutosyncRun）：后台轮终态按 worked 决定是否保留，运行中一律可见。
+        const { failure, ...resultExtra } = extra;
+        const result = {
+          kind: 'autosync',
+          trigger: opts.reason ?? 'manual',
+          ...resultExtra,
+          ...(failure?.failedSections === undefined
+            ? {}
+            : { syncOutcome: { failedSections: [...failure.failedSections] } }),
+        };
+        if (failure !== undefined) this.runs.fail(runId, failure.error, result);
+        else this.runs.finish(runId, result);
       } catch {
         /* 尽力而为：收尾失败不影响同步结果 */
       }
@@ -947,7 +1028,19 @@ export class AutoSyncScheduler {
 
     // Phase 3：注入 Sync v2 自动同步执行器时，非 Gist 通道默认直接走 Sync v2（含定时、实时与重试）。
     if (this.runV2Round !== undefined && channel !== 'gist') {
-      return await this.runV2AutosyncRound(channel, cfg, nowIso, historyId, opts, finishRun);
+      const round = async (): Promise<AutosyncRunResult> =>
+        await this.runV2AutosyncRound(channel, cfg, nowIso, historyId, opts, finishRun);
+      // 把 v2 对象级进度（宿主 onProgress → updateCurrentOperation）绑到本轮登记的 autosync run。
+      const result = runId === null ? await round() : await withOperationRunContext(runId, round);
+      // 只有成功收尾才把「本轮开始前探测到的远端令牌」记为已观察；
+      // 失败/部分失败/被锁跳过一律清掉已知令牌，下一轮必须重新探测并重试完整轮。
+      if (result.status === 'success') {
+        if (observedTokenForRound !== undefined) this.observedRemoteTokens.set(channel, observedTokenForRound);
+        this.pendingDirtyChannels.delete(channel);
+      } else {
+        this.observedRemoteTokens.delete(channel);
+      }
+      return result;
     }
 
 

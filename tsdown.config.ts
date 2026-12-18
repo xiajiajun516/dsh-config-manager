@@ -80,12 +80,17 @@ function cssModulesPlugin(): Plugin {
       const moduleCode = [
         `const css = ${JSON.stringify(css)};`,
         `const tagId = ${JSON.stringify(tagId)};`,
-        `if (typeof document !== "undefined" && document.querySelector("style[data-tag=\\"${tagId}\\"]") === null) {`,
-        `  const tag = document.createElement("style");`,
-        `  tag.dataset.plugin = ${JSON.stringify(LOADER_ID)};`,
-        '  tag.dataset.tag = tagId;',
-        '  tag.textContent = css;',
-        '  document.head.appendChild(tag);',
+        // 插件热重载会重新执行本模块，但不会自动清掉文档里已有的 style 标签。
+        // 只在缺失时插入会让新 DOM 配旧 CSS（组件类已改、样式仍是上一版）；已有标签必须原地更新。
+        'if (typeof document !== "undefined") {',
+        `  let tag = document.querySelector("style[data-tag=\\"${tagId}\\"]");`,
+        '  if (tag === null) {',
+        '    tag = document.createElement("style");',
+        `    tag.dataset.plugin = ${JSON.stringify(LOADER_ID)};`,
+        '    tag.dataset.tag = tagId;',
+        '    document.head.appendChild(tag);',
+        '  }',
+        '  if (tag.textContent !== css) tag.textContent = css;',
         '}',
         `export default ${JSON.stringify(classes)};`,
       ].join('\n')

@@ -177,6 +177,7 @@ export interface LocalBaselineAdvanceInput {
   /** 本轮逐对象落地记录；基线推进的唯一增量来源。 */
   readonly landed: readonly LandedObjectRecord[];
   readonly deviceId: DeviceId;
+  readonly deviceName?: string;
   readonly providerId: string;
   readonly capabilitiesUsed: readonly ProviderCapability[];
   /** 本轮提交时间（ISO-8601），由调用方注入以保证可复现。 */
@@ -279,6 +280,7 @@ export function advanceLocalBaseline(input: LocalBaselineAdvanceInput): Manifest
     parentGeneration: previous?.generation ?? null,
     createdAt: input.at,
     deviceId: input.deviceId,
+    ...(input.deviceName === undefined ? {} : { deviceName: input.deviceName }),
     providerId: input.providerId,
     objects,
     tombstones: enforceTombstoneLimit(tombstones).kept,

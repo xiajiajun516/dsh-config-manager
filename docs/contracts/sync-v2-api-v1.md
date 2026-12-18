@@ -17,7 +17,7 @@
 | `state-unreadable` | 503 | 状态损坏、缺少数据源能力（`capability-missing`）或安全门拒绝 |
 | `timeout` | 503 | 有界读取超时（可重试） |
 
-## 2. 九条端点契约
+## 2. 端点契约
 
 | # | 方法与路径 | 写门 | 请求体 / 查询 | 响应 `data` |
 | --- | --- | --- | --- | --- |
@@ -26,19 +26,27 @@
 | 2 | `GET /api/dsh-config-manager/sync/v2/dashboard` | 否 | — | `SyncV2DashboardView`（五计数 + `total`） |
 | 3 | `POST /api/dsh-config-manager/sync/v2/diff` | 否 | `{ "groupId"?: string \| null, "preferCache"?: boolean }` | `SyncV2DiffView`（六类差异含 `unknown`）。`preferCache:true` 且存在匹配当前通道配置与分区选择的缓存时立即返回上次成功结果，并带 `cacheAgeMs`（先画出来、**必须**再发一次不带 `preferCache` 的 fresh 请求重验；不得把带 `cacheAgeMs` 的结果当已验证结论）；无缓存或指纹不符时按 fresh 计算 |
 | 4 | `GET /api/dsh-config-manager/sync/v2/devices` | 否 | — | `SyncV2DevicesView` |
-| 5 | `POST /api/dsh-config-manager/sync/v2/restore` | 是 | `{ "path": ObjectPath, "hash": ContentHash }` | `SyncV2RestoreResult`（含 `safetyCopy`） |
-| 6 | `POST /api/dsh-config-manager/sync/v2/conflict` | 否 | `{ "path": ObjectPath }` | `SyncV2ConflictView`（`ancestor`/`local`/`remote` 三侧） |
-| 7 | `POST /api/dsh-config-manager/sync/v2/undo` | `list`/`preview` 否 / `apply` 是 | `{ "action"?: "list"\|"preview"\|"apply", "txId"?: string, "planId"?: string, "limit"?: number }` | `list` 返回最近已提交事务摘要 `{ txs }`；`preview` 返回带 `planId` 的 `SyncV2UndoView`（缺 `.done` 报 404）；`apply` 锁内校验 `planId` 后返回 `SyncV2UndoApplyResult`（盘面变更返 409 `plan-changed`） |
+| 5 | `POST /api/dsh-config-manager/sync/v2/restore` | 是 | `{ "path": ObjectPath, "hash": ContentHash, "expectedCurrentHash"?: ContentHash\|null, "snapshotId"?: string }` | `SyncV2RestoreResult`（含 `safetyCopy: { token, createdAt, existed }`）。带 `snapshotId`（仅 `v2git:<sha>` / `v2hist:<file>`；v1 快照目录名 400）时只认该版本清单内的 `(path, hash)`，清单外/不一致返回 404 且零写入；不带时沿用四源版本归属校验 |
+| 5b | `POST /api/dsh-config-manager/sync/v2/restore-batch` | 是 | `{ "snapshotId": string, "items": [{ "path", "hash", "expectedCurrentHash"?: ContentHash\|null }] }`（1–200 项，路径不得重复） | `SyncV2RestoreBatchResult`：`{ snapshotId, items: [{ path, hash, action: 'restored'\|'noop'\|'failed', safetyCopy, reason? }], restored, noop, failed }`；整批只过一次写门、先整批校验所选版本（失败零写入），再逐项写入；某项失败只记该项，已成功项不回滚 |
+| 5c | `GET/POST /api/dsh-config-manager/sync/v2/restore-copies` | GET 否 / POST 是 | GET 无参；POST `{ "action": "apply", "token": <32 hex>, "planId": <64 hex> }` | GET `{ copies: [{ token, createdAt, path, existed, beforeHash, targetHash, planId }] }`（只元数据，不含字节）；POST 在写门内按当前盘面重算 `planId`，一致则写回原本字节（`existed:false` 时删除本次新建对象），不一致返回 409 `invalid-request`（detail=`plan-changed`）且零写入 |
+| 6 | `POST /api/dsh-config-manager/sync/v2/conflict` | `list`/`preview` 否；`resolve`/`resolve-batch` 是 | `preview`: `{ "path": ObjectPath }`；`list`: `{ "action": "list" }`；`resolve`: `{ "action": "resolve", "path", "choice": "keep-local"\|"use-remote"\|"delete", "planId" }`；`resolve-batch`: `{ "action": "resolve-batch", "choice": "keep-local"\|"use-remote", "items": [{ "path", "planId" }] }`（1–2000 项，不得重复） | `preview` 返回 `SyncV2ConflictView`（三侧）；`list` 返回 `{ conflicts }`（每项可带可选 `sectionId`）；`resolve-batch` 返回 `{ choice, requestedAt, applied: [{ path, planId }], failed: [{ path, reason }] }`，整批只做一次远端观察与一次冲突库写入，逐项复核 `planId` 与三侧事实，失败项不写入 |
+| 7 | `POST /api/dsh-config-manager/sync/v2/undo` | `list`/`detail`/`diff`/`preview` 否 / `apply` 是 | `list`: `{ "action": "list", "limit"?: 1..50, "cursor"?: string, "query"?: string, "source"?: "local"\|"remote"\|"merge"\|"delete", "sectionId"?: SectionId, "since"?: ISO }`；`detail`: `{ "action": "detail", "txId" }`；`diff`: `{ "action": "diff", "txId", "path" }`；`preview`: `{ action?: "preview", txId }`；`apply`: `{ "action": "apply", "txId", "planId" }` | `list` 返回 `{ txs, nextCursor }`（摘要含 `txId`/`at`/`sectionId`/`objectCount`/`sourceCounts`/代表路径 `paths`）；`detail` 返回逐路径 `action`/`source`/`beforeHash`/`afterHash`/`undo` 判定；`diff` 返回该事务内路径的 `before→after` 行级差异或 `{ available:false, reason }`；`preview` 返回带 `planId` 的 `SyncV2UndoView`（缺 `.done` 报 404）；`apply` 锁内校验 `planId` 后返回 `SyncV2UndoApplyResult`（盘面变更返 409 `plan-changed`） |
 | 8 | `POST /api/dsh-config-manager/sync/v2/run` | 是 | `{ "action": "enqueue"\|"run", "sections": SectionId[], "direction"?: "pull"\|"push"\|"bidirectional", "maxTasks"?: number }` | `{ "enqueued": string[], "busy": boolean, "report": SyncV2RunReportView \| null }` |
 | 9 | `GET /api/dsh-config-manager/sync/v2/snapshot-objects` | 否 | `?snapshotId=<dirName>` | `SyncV2SnapshotObjects`（含文件类与明文 JSON 分区对象） |
+| 10 | `GET/POST /api/dsh-config-manager/sync/v2/ledger` | `GET` / `preview` 否；`apply` 是 | `GET` 无请求体；`POST { "action": "preview" }`；`apply` 为 `{ "action": "apply", "planId" }` | `GET` 返回 `SyncV2LedgerSpaceStats`（账本/base-blobs 占用、保留上限、当前清理计划摘要含 `planId`）；`preview` 返回 `SyncV2SpaceCleanupPreview`；`apply` 锁内按当前盘面重算并比对 `planId`，返回 `SyncV2SpaceCleanupApplyResult`（盘面变更 409 `plan-changed`；读坏阻塞 409 `cleanup-blocked`，两种都零删除） |
 
 ## 3. 安全与持久化不变量
 
-- **写路径互斥**：`/restore`、`/run` 与 `/undo`（`action: "apply"`）均经过宿主 `withMutationGate`。
+- **写路径互斥**：`/restore`、`/run`、`/undo`（`action: "apply"`）与 `/conflict`（`resolve` / `resolve-batch`）均经过宿主 `withMutationGate`。
+- **冲突批量裁决**：`resolve-batch` 只接受 `keep-local` / `use-remote`（批量不含 `delete`）；锁内一次远端快照、一次 `conflicts.json` 写回；每项带自己的 `planId` 并在写门内重查，失效项只进 `failed`，不写入。
+- **冲突裁决的目标状态语义**：`resolve` 的 `choice` 表示最终状态而不是一次性命令——`keep-local` = 本机记录状态胜出（本机 absent 时删除远端）；`use-remote` = 远端记录状态胜出（远端 absent 时删除本机）；`delete` = 两边都删除。三者都允许单侧 absent；`resolve-batch` 只接受前两项，且这两项现已覆盖单侧删除。UI 只在两侧都有内容时额外显示 `delete`（避免与 absent 一侧的目标重复），按钮文案按最终状态展示为「本机为准 / 远端为准 / 两边都删除」。
+- **账本只读面**：`list`（cursor 分页 + 路径/来源/分区/时间筛选）、`detail`、`diff` 均为只读，不占写门；`diff` 只接受该事务记录过的路径，文本在宿主出口与客户端渲染双重脱敏，二进制/缺内容/超限返回机器可读的不可用原因。
 - **控制动作不过写门**：`POST /tasks` 的 `cancel` / `pause` / `resume` 只改任务队列账本（runner 写同一份账本也不经门），不写用户配置；而 `/run` 在整个一轮期间持着 GLOBAL 环境锁、门取锁非阻塞 —— 过门的取消会被它要取消的那一轮挡成 423。`cancel` 还会先无阻塞中止在飞轮次。
 - **撤销账本硬顺序**：`<syncDir>/v2/ledger/blobs/<hex>` 先写字节 → `<txId>.jsonl` 追加记录 → `<txId>.done` 标记完成；缺 `.done` 整事务不可见（404）。
+- **账本与祖先缓存的有界保留**：撤销账本按 `.done` mtime 倒序保留最新前缀，最多 100 条已提交事务与 256 MiB（保留记录 + 去重后存活 blob；最新一条单独超限仍保留并标 `overBudget`）；年龄上限可选、默认关闭。blob 存活 = 保留事务记录出现的 `beforeHash ∪ afterHash`；不可达 blob 与崩溃临时文件过保护窗（默认 10 分钟）后回收。回收只在 v2 同步轮首/轮末（持 GLOBAL）或 `/ledger` 的 `apply`（写门内）执行；缺 `.done` 的 `.jsonl`、缺 `.jsonl` 的 `.done` 与空事务都是无主垃圾；任一已提交事务记录读坏即整轮零删除并报告。base-blobs 的存活根是当前所有 `v2/baseline/*.json` 的 `objects[*].hash`，任一 baseline 读不出即跳过 base-blob 清理。`v2/ledger/retention.json` 记录固定大小的淘汰水位；发生过淘汰后，不在保留证据中的版本恢复返回 `version-not-retained`（不在保留范围内，可能从未存在或已超出保留期）。
 - **对象级冲突持久化**：`<syncDir>/v2/conflicts.json` 记录未裁决冲突的三侧摘要，对象收敛成功后自动清除。
 - **差异概览缓存**：`<syncDir>/v2/diff-overview-cache.json` 只存 `{path, class}` 投影与通道配置/分区选择的指纹；读不出 / 形状不符 / 指纹不符一律当未命中回退 fresh 计算。缓存命中只服务「先画出来」，不是可执行事实源。
+- **历史版本与安全副本**：带 `snapshotId` 的恢复以所选版本清单为唯一归属证据；`v2git:` 按该提交读字节，`v2hist:` 从历史归档包装的 `objects[path].archiveKey` 经同一加密/分块栈读取（旧格式裸清单仍可列出但无归档对象索引）。安全副本统一存于 `<syncDir>/v2/restore-tx/<token>/{meta.json,before.bin}`，保留上限 50 份 / 14 天（在恢复写路径收尾清理，无定时任务）。
 - **可执行契约副本**：见 `tests/conformance/sync-v2-api.test.ts`。
 
 ## 4. 对象引用的双域哈希与统一包装栈（BUG-14）

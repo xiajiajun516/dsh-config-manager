@@ -194,3 +194,48 @@ test('可重试故障必须抛：503 不能被折叠成 corrupt', async () => {
     },
   );
 });
+
+test('issue #213：父集合不存在（PROPFIND 根 404/409 + GET 清单 409）→ missing，不是 corrupt', async () => {
+  for (const rootPropfind of [404, 409]) {
+    const { request, seen } = scripted((req) => {
+      if (req.method === 'PROPFIND') return { status: rootPropfind };
+      return { status: 409 };
+    });
+    const observation = await observer(request).observe();
+    assert.deepEqual(
+      observation,
+      { status: 'missing', reason: 'not-found', objects: [] },
+      `根 PROPFIND ${rootPropfind} 时首次同步必须放行`,
+    );
+    assert.equal(
+      seen.some((r) => r.method === 'MKCOL'),
+      false,
+      '观测是只读，不得 MKCOL',
+    );
+  }
+
+  // 根 PROPFIND 404，GET 409 后探测父集合也 404（坚果云式）
+  const jianguo = scripted((req) => {
+    if (req.method === 'PROPFIND') return { status: 404 };
+    return { status: 409 };
+  });
+  const observation = await observer(jianguo.request).observe();
+  assert.equal(observation.status, 'missing');
+  assert.equal(observation.reason, 'not-found');
+  assert.ok(jianguo.seen.some((r) => r.method === 'PROPFIND' && r.url === 'http://dav.test/dsh/'));
+});
+
+test('issue #213：GET 清单 409 且父集合存在（207）→ 不伪装成 missing，按结构化冲突上抛', async () => {
+  const { request } = scripted((req) => {
+    if (req.method === 'PROPFIND') return { status: 207, body: encodeText(MULTISTATUS) };
+    return { status: 409 };
+  });
+  await assert.rejects(
+    () => observer(request).observe(),
+    (error: unknown) => {
+      assert.ok(isSyncTransportError(error));
+      assert.equal(/corrupt|unparsable/i.test(error.message), false, '真实冲突不得说成清单损坏');
+      return true;
+    },
+  );
+});

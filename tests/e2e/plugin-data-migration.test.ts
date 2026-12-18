@@ -144,9 +144,23 @@ function diskCtx(osHome: string): MockHostContext {
   return ctx;
 }
 
-/** wallpaper-engine 已移出内置来源：E2E 迁移用例用显式夹具来源保留原有覆盖。 */
+/** mnemon 与 wallpaper-engine 已移出内置来源：E2E 迁移用例用显式夹具来源保留原有覆盖。 */
 const E2E_SOURCES: readonly PluginDataSource[] = [
   ...BUILTIN_PLUGIN_DATA_SOURCES,
+  {
+    id: 'fixture-mnemon',
+    packages: ['dsh-mnemon'],
+    evidence: 'fixture',
+    areas: [
+      { root: 'osHome', relPath: '.mnemon/runtime', role: 'config', envOverrides: ['MNEMON_DATA_DIR'] },
+      { root: 'osHome', relPath: '.mnemon/data', role: 'config', envOverrides: ['MNEMON_DATA_DIR'] },
+      { root: 'osHome', relPath: '.mnemon/documents', role: 'config', envOverrides: ['MNEMON_DATA_DIR'] },
+      {
+        root: 'osHome', relPath: '.mnemon/skills', role: 'assets',
+        envOverrides: ['MNEMON_DATA_DIR'], excludeRel: ['market'],
+      },
+    ],
+  },
   {
     id: 'fixture-wallpaper',
     packages: ['dsh-plugin-wallpaper-engine'],

@@ -28,72 +28,63 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
-> **{{本版主题}}**：同步 2.0 可靠性修复 —— 不丢数据、不假成功、不泄露本机信息
+> **同步 2.0 更可靠、更好查、更省心**：不丢数据、不假成功、不泄露本机信息——未裁决冲突有了工作台，旧版本恢复改为后台批量执行，活动页如实显示同步进度。
 >
-> **Theme**: Sync 2.0 reliability fixes — no lost data, no false success, no leaked local details
+> **Theme**: Sync 2.0 is more reliable, easier to review, and lighter on disk — no lost data, no false success, no leaked local details, plus a conflict workbench, background batch restore, and truthful sync progress in Activity.
 
 ### 🆕 新增 · Added
 
-- **`dsh.dataDirs` 协议英文版**：插件数据目录声明协议重新提供英文规范，方便国际插件作者阅读和接入。
-  **English `dsh.dataDirs` specification**: The plugin data-directory declaration protocol is again available as an English specification for international plugin authors to read and adopt.
-- **插件数据目录支持 DSH 主目录根**：插件作者可以把数据目录声明在 DSH 自己的主目录（`$DSH_HOME`）下（需要把声明协议版本升到 2）；换机恢复时会按新机器的主目录自动落位，不再需要按系统主目录写死路径。
-  **DSH-home-rooted plugin data directories**: Plugin authors can now declare data directories under DSH's own home (`$DSH_HOME`) (with declaration protocol version 2); restoring on another machine places them under that machine's DSH home automatically instead of hard-coding paths relative to the OS home.
-- **同步 2.0 加密通道完整性门**：加密通道在写入远端清单前校验将引用的远端对象，损坏、缺失或无法验证时拒绝提交，原有远端清单与本机基线保持不变。
-  **Integrity check for encrypted Sync 2.0**: Before writing the remote manifest, the encrypted channel verifies the remote objects it would reference and refuses to commit when an object is corrupt, missing, or unverifiable, leaving the remote manifest and local baseline untouched.
-- **残留同步锁显式恢复**：同步 2.0 新增显式回收「可证明已失效」残留队列锁的入口；活跃持有者或无法证明失效的锁不会被删除。
-  **Explicit recovery for stale sync locks**: Sync 2.0 adds an explicit way to reclaim a queue lock that is provably stale; locks held by a live owner or that cannot be proven stale are left in place.
-- **同步通道边界加固**：GitHub REST 多级目录完整列举、损坏元数据不再假成功、恶意 WebDAV 路径被拒、超长对象域不碰撞、Gist 非法 base64 拒绝、跨域重定向不再转发敏感请求头。
-  **Hardened sync channel edges**: GitHub REST lists multi-level trees completely and no longer reports corrupt metadata as success; malicious WebDAV paths are rejected, long object ids no longer collide, invalid Gist base64 is rejected, and cross-origin redirects no longer forward sensitive request headers.
+- **插件数据目录可以声明在 DSH 自己的主目录下**：插件作者把声明协议升级到第 2 版后，可以把数据目录声明在 DSH 自己的主目录下；换机恢复时会按新机器的位置自动落位，不必再按系统主目录写死路径；协议也重新提供了英文规范，方便国际插件作者阅读和接入。
+  **Plugin data directories can live under DSH's own home**: with declaration protocol version 2, plugin authors can declare data directories under DSH's own home, and restoring on another machine places them under that machine's DSH home automatically instead of hard-coding paths relative to the OS home; an English specification of the protocol is available again for international plugin authors.
+- **未裁决冲突改为工作台**：同步页只显示冲突数量和类型摘要；进入工作台后可按路径搜索、按类型和分区筛选（搜索在左、筛选在右），查看本机 / 远端 / 共同祖先三侧证据，再逐条或批量选择结果——本机为准、远端为准，两边都有内容时也可以两边都删除；单侧已删除时同样能选本机为准或远端为准，分别删掉另一端。批量操作先确认，再逐项报告失败。
+  **Unresolved conflicts now have a workbench**: the sync page shows only a count and type summary; the workbench adds path search, type and section filters (search on the left, filters on the right), three-way evidence, and single or batch target-state choices — Local wins, Remote wins, or Delete both when both sides have content; even when one side was already deleted you can pick Local wins or Remote wins to remove the other side. Batch actions confirm first, then report failures item by item.
+- **可撤销的同步操作更易读**：同步页卡片只列最近 5 条，带来源计数和代表路径；点击整行即可展开或收起改动与差异（长内容可横向滚动），撤销和展开按钮固定在每行右上角同一行，展开前后不再位移；撤销确认弹窗里的对象清单留有内边距；全量页支持路径搜索、来源 / 分区 / 时间筛选和分页；撤销仍逐条确认。
+  **Undoable sync actions are easier to inspect**: the sync page card lists the latest 5 with source counts and representative paths; click a row to expand or collapse its changes and diff (long content scrolls horizontally), with the undo and expand buttons staying together at the top-right of each row without shifting; the undo confirmation dialog pads its object list away from the border; the full view adds path search, source/section/time filters, and paging; undo still asks for confirmation per operation.
+- **同步占用的磁盘空间自动清理**：撤销账本和祖先缓存不再无限增长——默认保留最近 100 次同步操作和 256 MiB，超出后自动回收旧记录和不再需要的对象，并清掉崩溃残留；「环境 › 空间」可查看占用并手动立即清理；超出保留范围的旧版本会明确提示已不在保留范围内。
+  **Automatic cleanup for the sync ledger and ancestor cache**: sync no longer lets the undo ledger and ancestor cache grow without bound — it keeps the latest 100 sync operations and 256 MiB by default, then reclaims old records, unneeded objects, and crash leftovers; Environment › Space shows usage and offers manual cleanup; versions outside the retention window clearly report that they are no longer retained.
 
 ### 🔧 变更 · Changed
 
-- **更严格的同步 2.0 参数校验**：版本时间线数量、单轮最大任务数有明确上界，重复、空、未知或不允许同步的分区返回明确错误，不再静默忽略或猜测全部。
-  **Stricter Sync 2.0 request validation**: Version timeline size and per-run task limits are bounded, and duplicate, empty, unknown, or non-syncable sections return a clear error instead of being silently ignored or guessed.
-- **同步 2.0 自动同步统一到既有调度器**：自动同步只走一套带节流、退避与历史记录的调度入口。
-  **Unified autosync entry for Sync 2.0**: Autosync now runs through a single scheduling path with throttling, backoff, and run history.
-- **差异预览与只读查询更稳**：差异预览改一次性观测与有界缓存，并发预览不再串台，过期或伪造的预览请求会被拒绝。
-  **More robust diff preview and read-only queries**: Diff previews now use single-use observations and bounded caching, so concurrent previews no longer mix results and stale or forged preview requests are rejected.
-- **同步 2.0 错误信息不再回显本机细节**：路由错误、快照对象详情与撤销失败原因统一脱敏，保留可判别机器码，不再出现绝对路径、盘符、堆栈或凭据。
-  **Sync 2.0 errors no longer echo local details**: Route errors, snapshot object details, and undo failure reasons are sanitized consistently, keeping machine codes while removing absolute paths, drive letters, stack traces, and credentials.
+- **DS Bot 的数据改为按区域单独勾选**：团队状态、定时任务、分段交接、协调数据库、台账、记忆、插件存储、浏览器配置与下载、学习状态、IM 连接、旁注卡片、侧栏状态、头像、背景、交接结果与报告等可以各自勾选，不再合在一个单元里；原先误写成「工作区」的名称也改为对应的数据名称。
+  **DS Bot data can now be selected area by area**: team state, scheduled tasks, segment notes, the coordination database, ledger, memory, plugin storage, browser profiles and downloads, learning state, IM connections, aside cards, side panel state, avatars, backgrounds, handoff results, and reports can each be selected on their own instead of being one unit, and the old "Workspace" label now names each data area accurately.
+- **DS Bot 数据的备份与同步范围收紧**：dsh-mnemon 不再作为内置插件数据采集，改由插件自身声明的数据目录提供，未声明前不会出现在备份、同步与导入白名单里；内置收录范围按 DS Bot 自己的存储清单收紧，凭据、运行锁、可重建缓存与临时文件不再进入普通备份，记忆、台账、协调库、插件数据、浏览器配置（不含 cookies）、头像与背景等持久团队数据照常收录；DSH 自身与 DS Bot 的数据也照旧收录。
+  **Tighter backup and sync scope for DS Bot data**: dsh-mnemon is no longer collected as built-in plugin data and now relies on directories declared by the plugin itself, staying out of backups, syncs, and import allowlists until then; built-in collection follows DS Bot's own storage manifest, keeping credentials, runtime locks, rebuildable caches, and temporary files out of regular backups while durable team data such as memory, ledgers, the coordination database, plugin data, browser profiles (without cookies), avatars, and backgrounds is still collected; DSH's own and DS Bot data are still included as before.
+- **从某一版恢复对象改为后台批量恢复**：同步页入口如实改名为「从某一版恢复对象」；恢复弹窗只列 Sync 2.0 版本时间线，不再混入旧版快照；新推送的版本会带上设备名，旧记录只存了设备 ID 时显示本机当前设备名，无法识别则显示「设备未知」而不是一串 UUID。确认后弹窗立即关闭，恢复在后台进行：先校验所选版本的清单，再逐项恢复，进度显示在运行中心，失败项不影响其余项；恢复只写入该版本有效归属的路径，校验失败会回滚并报错；恢复前自动留安全副本，可在同一入口查看并退回，并按份数与天数自动清理；打开入口时默认只读本地版本时间线，手动刷新才联网。
+  **Restoring from a version now runs as a background batch**: the sync-page entry is renamed to say it restores objects, the restore dialog lists only the Sync 2.0 timeline and no longer mixes in Sync v1 snapshots, and newly pushed versions carry device names while older records that only stored a device ID show this machine's current device name or "Unknown device" instead of a UUID. On confirm the dialog closes immediately and restoring runs in the background: the chosen version's inventory is checked first, then items are restored one by one, progress shows in the Run Center, and a failed item does not stop the rest; restores write only to paths the version validly owns and roll back with an error if verification fails; pre-restore safety copies can be inspected and reverted from the same entry and are pruned by count and age; opening the entry reads the local timeline first and only fetches remotely on manual refresh.
+- **自动同步更省、更一致**：自动同步统一走一套带节流、退避与历史记录的调度入口；没有变化时只做一次远端版本探测，不再排任务、不显示「正在同步」也不占用同步锁，只有远端或本地确有变化才执行完整同步；一轮里已同步过的对象不再重复回读远端文件；没有变化的轮次不会写入远端、生成新版本，也不会改动后续差异的比较基准；自动同步的历史、失败计数、退避与空轮成功时间也与手动同步一致。
+  **Autosync does less work when nothing changed**: autosync now runs through one scheduling path with throttling, backoff, and run history; when nothing changed it performs a single lightweight remote version probe without queuing tasks, showing a "syncing" card, or taking the sync lock, and only runs a full sync when the remote or local side actually changed; objects already synced in a round are not read back from the remote again; no-change rounds write nothing to the remote, create no new version, and do not advance the comparison baseline; autosync history, failure counts, backoff, and empty-round success time now match manual sync.
+- **S3 / WebDAV 历史版本真正保留旧对象**：每次推送都会归档对象副本（复用未变化内容、按约定保留最近 50 版并回收不再被引用的副本），旧版本对象被后续同步覆盖后仍能按该版本恢复；旧格式的归档清单也仍能正常列出。
+  **S3 / WebDAV history versions now really keep old objects**: each push archives object copies (reusing unchanged content, keeping the latest 50 versions, and reclaiming unreferenced copies), so old objects remain restorable after later syncs overwrite them; legacy archive manifests still list correctly.
 
 ### 🐛 修复 · Fixed
 
-- **冲突裁决真正落地**：保留本机、采用远端、删除等裁决在失败或中断后可恢复并最终收敛，不再清除记录后下轮复现，也不会误动不属于该分区的冲突。
-  **Conflict resolutions now stick**: Keep-local, use-remote, and delete resolutions recover after failures or interruptions and converge for good, no longer reappearing on the next round or touching conflicts that belong to another section.
-- **版本恢复只写合法归属路径**：任意版本哈希都不能写入其他路径、保留路径或未选分区；字节校验失败会回滚并报错。
-  **Version restore writes only to valid owned paths**: An arbitrary version hash can no longer be written to another path, a reserved path, or an unselected section; failed byte verification rolls back and reports an error.
-- **Git 通道只认固定远端提交**：未提交的本地残留、共享工作树或 HEAD 变化不再进入远端真值；连接失败与切换仓库会明确报错或隔离。
-  **Git channel reads only a pinned remote commit**: Uncommitted local leftovers, the shared working tree, or HEAD changes no longer enter the remote truth; connection failures and repository switches report clearly or stay isolated.
-- **并发写入与取消不再互相覆盖**：同步 2.0 写入在统一全局锁与队列锁下串行，两进程只有一个写者；取消只影响目标任务，提交前后竞态不再误报或留下永久运行中的任务。
-  **Concurrent writes and cancels no longer clobber each other**: Sync 2.0 writes serialize under one global lock and queue lock so only one process writes at a time; cancels affect only the target task, and commit-window races no longer misreport or leave tasks running forever.
-- **无变化的同步轮不再产生空写**：不会写入或刷新远端清单、增长代次或刷基线；自动同步的历史、失败计数、退避与空轮成功时间口径与手动同步一致。
-  **Unchanged sync rounds no longer write in vain**: A no-change round does not write or refresh the remote manifest, bump the generation, or advance the baseline; autosync history, failure counts, backoff, and empty-round success time now match manual sync.
-- **状态文件损坏不再被当成空数据覆盖**：队列、未落地分区与冲突库损坏时保留原内容并明确报错；崩溃或中途失败后任务不丢不重、终态一致。
-  **Corrupt state files are no longer overwritten as empty**: When the queue, unlanded sections, or conflict store is corrupt, the original content is preserved and an explicit error is reported; after crashes or partial failures, tasks are neither lost nor duplicated and end states stay consistent.
-- **仅解密模式与改密后的同步行为修正**：仅有解密密码时可以正常拉取明文远端（写入方向仍被拒绝），同槽位改密、无密码与有密码切换会重建运行时；401/403 不再被误判为数据损坏。
-  **Decrypt-only mode and password changes fixed**: With only a decrypt password, plaintext remotes can be pulled normally while writes are still refused; password changes and switching between no-password and password rebuild the runtime; 401/403 responses are no longer misread as corrupt data.
-- **完整性门与加密判定接入真实同步路径**：加密态判定与完整性校验在真实运行时生效，失败会给任务可判别、不可重试的完整性错误，并在报告中留下不含敏感信息的提示。
-  **Integrity gate and encryption decision wired into real sync**: The encryption decision and integrity check now run in the real runtime, and failures mark tasks with a classifiable, non-retryable integrity error plus safe notices in the report.
-- **未裁决冲突的「采用远端」不再被本机旧快照阻断**：本机同步目录里有损坏或读不出的旧快照时，只要远端仍保有可用版本，点「采用远端」仍能恢复；冲突记录已不存在时也会给出明确原因并刷新列表，不再只显示笼统的「裁决失败」。
-  **"Use remote" is no longer blocked by unreadable old local snapshots**: when a local sync snapshot is damaged or unreadable but the remote still has a usable version, choosing "Use remote" restores it; if the conflict record no longer exists, the panel says so and refreshes instead of a generic failure.
-- **从远端合并遇到对象冲突不再中途停住**：同一分区里其余可合并的对象会继续应用，所有冲突都逐条列进「未裁决冲突」面板，操作提示也改为说明有冲突待处理，不再误报为条件写冲突。
-  **Merge-from-remote no longer stops at the first object conflict**: other mergeable objects in the same section are still applied, every conflict is listed in "Unresolved conflicts", and the message now says conflicts need resolving instead of reporting a conditional-write conflict.
-- **非默认档案同步凭据读取修正**：在 `desktop` 等非默认档案下，同步 v2 的差异、推送、拉取与自动同步现在会读取该档案自己的凭据，不再报缺少凭据或误用默认档案的凭据。（[#207](https://github.com/xiajiajun516/dsh-config-manager/issues/207)）
-  **Use each profile's own sync credentials**: In non-default profiles such as `desktop`, Sync v2 diff, push, pull and auto-sync now use that profile's own credentials instead of reporting missing credentials or using the default profile's credentials.
-- **非默认档案升级后继承历史同步配置与凭据**：桌面端等非默认档案首次启动时会正确带入原本共用历史根的同步设置与已保存凭据，且不覆盖该档案已有的配置或用户自己填过的凭据。
-  **Legacy sync settings and saved credentials now carry over to non-default profiles**: desktop and other non-default profiles inherit the historical sync configuration and saved credentials on first launch, without overwriting profile-specific settings or credentials the user already entered.
-
-### 🐛 修复 · Fixed
-
-- **插件背景跟随 DSH 设置面板**：插件页面背景恢复跟随宿主设置面板，深色主题下不再比面板暗一层，页面与卡片仍靠描边区分层次。
-  **Plugin background follows the host DSH settings panel**: the plugin page background again follows the host settings panel, so in dark mode it is no longer one shade darker than the panel while pages and cards stay separated by borders.
+- **同步失败不再假装成功**：远端元数据损坏、恶意的 WebDAV 路径、GitHub 多级目录列举不完整、超长对象标识混淆、Gist 非法编码等异常现在会被识别并拒绝，不再静默忽略或误报成功；重复、空、未知或不允许同步的分区会明确报错；差异预览与只读查询并发时不再串结果，过期或伪造的预览请求会被拒绝；写入串行进行，取消只影响目标任务，提交前后的竞态不再误报失败或留下永远运行中的任务；Git 通道只读取固定的远端提交，不把未提交改动、共享工作树或当前检出的切换当成远端内容；中断后残留且可证明失效的同步锁可以明确回收，仍被占用的锁不会被删除。
+  **Sync failures no longer masquerade as success**: corrupt remote metadata, malicious WebDAV paths, incomplete GitHub multi-level listings, colliding overlong object ids, and invalid Gist encodings are now detected and rejected instead of silently ignored or reported as success; duplicate, empty, unknown, or non-syncable sections return a clear error; concurrent diff previews and read-only queries no longer mix results and stale or forged previews are rejected; writes run one at a time, a cancel affects only its target task, and commit-window races no longer report false failures or leave tasks running forever; the Git channel reads only a pinned remote commit and no longer treats uncommitted changes, a shared working tree, or a changed checkout as remote content; stale sync locks that are provably abandoned can be explicitly reclaimed without touching locks held by a live owner.
+- **同步不再改写换行符**：Git 同步通道按原始字节写入远端，Windows 的 CRLF / LF 差异不再让「本机删除、远端未改」被误判为冲突；写入前核对对象内容与清单记录，不一致就中止且不推送；已有的仅换行差异冲突可以一次性修复。
+  **Sync no longer rewrites line endings**: the Git sync channel stores object bytes exactly as written, so Windows CRLF/LF differences no longer turn a local deletion into a false conflict; writes verify the object contents against the manifest and abort without pushing on mismatch, and existing line-ending-only conflicts can be repaired in one pass.
+- **未裁决冲突的裁决真正落地**：保留本机、采用远端、删除等裁决即使失败或中断也能恢复并最终生效，不再清掉记录后下一轮又冒出来，也不会误动其他分区的冲突；本机旧快照损坏或读不出时，只要远端仍有可用版本，「采用远端」照样能恢复；冲突记录已经不存在时会给出明确原因并刷新列表；从远端合并遇到对象冲突不再停在第一个，同一分区其余可合并对象继续应用，并把所有冲突逐条列进未裁决冲突。
+  **Conflict resolutions now stick**: keep-local, use-remote, and delete resolutions recover after failures or interruptions and converge for good, no longer reappearing next round or touching conflicts from another section; when old local snapshots are damaged or unreadable but the remote still has a usable version, "Use remote" still restores it; a conflict record that no longer exists shows a clear reason and refreshes the list; merging from remote no longer stops at the first object conflict — the rest of the section is applied and every conflict is listed under Unresolved conflicts.
+- **损坏的本地同步状态不再被当成空数据覆盖**：待执行队列、尚未应用的分区数据或冲突记录损坏时保留原内容并明确报错；崩溃或中途失败后任务不丢失、不重复，终态保持一致。
+  **Corrupt local sync state is no longer overwritten as empty**: when the pending queue, unapplied section data, or conflict records are corrupt, the original content is preserved and an explicit error is reported; after crashes or partial failures, tasks are neither lost nor duplicated and end states stay consistent.
+- **加密同步更可靠**：加密通道写入远端记录前会校验要写入的远端对象，损坏、缺失或无法验证时拒绝提交，原有远端版本与本机比对记录保持不变，失败提示明确且不含敏感信息；只有解密密码时也能正常拉取明文远端（写入方向仍会被拒绝）；改密以及有密码与无密码之间切换会重建运行时，被拒绝或无权访问不再被误判为数据损坏。
+  **Encrypted sync is more reliable**: before writing remote records, the encrypted channel verifies the remote objects it will reference and refuses to commit when an object is corrupt, missing, or unverifiable, leaving existing remote records and the local comparison baseline untouched, with a clear failure notice free of sensitive details; with only a decrypt password, plaintext remotes can still be pulled while writes remain refused; password changes and switching between password and no-password rebuild the runtime, and rejected or unauthorized access is no longer misread as data corruption.
+- **非默认档案的同步设置与凭据不再丢失**：在 desktop 等非默认档案下，同步的差异、推送、拉取与自动同步会读取该档案自己的凭据，不再报缺少凭据或误用默认档案的凭据；首次启动会把历史同步设置与已保存凭据带入该档案，且不覆盖它已有的配置或用户自己填过的凭据。（[#207](https://github.com/xiajiajun516/dsh-config-manager/issues/207)）
+  **Sync settings and credentials no longer lost on non-default profiles**: in non-default profiles such as desktop, Sync v2 diff, push, pull, and autosync read that profile's own credentials instead of reporting missing credentials or using the default profile's, and the first launch carries over legacy sync settings and saved credentials without overwriting profile-specific configuration or credentials the user already entered.
+- **空 WebDAV 远端首次同步不再误报清单损坏**：远端同步目录尚未创建时会识别为首次同步并允许继续，首次推送会自动建好远端目录再写入清单，不再把普通目录缺失当成数据损坏；已知的远端读取失败也会给出明确提示。（[#213](https://github.com/xiajiajun516/dsh-config-manager/issues/213)）
+  **First sync on an empty WebDAV remote no longer reports a corrupt manifest**: when the remote sync directory has not been created yet, it is recognized as a first sync and allowed to proceed; the first push creates the remote directory before writing the manifest, so a missing directory is no longer mistaken for data corruption, and known remote read failures show clear messages.
+- **插件背景跟随宿主底色**：页面和任务面板改为透明，直接透出 DSH / DS Bot 自己的背景；打开任务面板时底页连同展开的折叠内容一起隐藏，不再穿透到面板里，关闭后面板消失、底页淡入还原；卡片仍用宿主表面色并靠描边区分层次。
+  **Plugin background follows the host**: the page and task panel are transparent and show the DSH / DS Bot background directly; while a task panel is open, the page underneath, including expanded collapsible content, is hidden so it no longer shows through, and it fades back in after the panel closes; cards keep the host surface color and rely on borders for separation.
+- **列表行项不再撑出卡片边框**：同步页的最近同步操作、未裁决冲突卡片以及迁移历史里，按钮与卡片右边框留出与左侧正文一致的间距，行间分割线收在卡片内，不再贴边或越界。
+  **Row list items no longer overflow their cards**: in the recent sync operations, unresolved conflicts cards, and migration history, action buttons keep the same inset from the right border as body text does from the left, and dividers stay inside the card instead of touching or spilling past the edge.
+- **活动页如实显示同步过程和结果**：同步在跑时显示带对象进度的「自动同步」卡片，结束后只保留手动 / 重试发起、确实有改动或失败的轮次 30 分钟，后台空转轮不占卡片；存在失败分区或未裁决冲突时卡片显示「失败」并列出失败分区与冲突数，不再把截断的同步日志当成成功 / 失败 / 跳过计数，也不再误显示「已完成」；任务结束后卡片与「运行中」提示不再残留约 1 秒。
+  **Activity shows sync progress and outcome truthfully**: while a sync runs, the Activity page shows an Autosync card with live object progress; after it finishes, only manually triggered or retried rounds, or rounds that actually changed data or failed, stay for 30 minutes, while idle background polls leave no card; when a sync has failed sections or unresolved conflicts the card shows "Failed" with the failed sections and conflict count instead of counting truncated logs as success/failure/skip or claiming "Done"; finished tasks clear from cards and the running indicator promptly instead of lingering for about a second.
 
 ### 🔐 安全 · Security
 
-- **禁止把插件数据目录声明到 DSH 控制面**：插件声明不能再认领 DSH 主目录下的配置、会话、凭据、插件档案、本插件控制面或噪声目录；这类声明会在离线校验、导出与导入时被拒绝并给出原因。
-  **DSH control-plane paths can no longer be claimed as plugin data**: Plugin declarations can no longer claim DSH's profiles, sessions, credentials, settings, this plugin's control plane, or noise directories under the DSH home; such declarations are rejected with a reason during offline validation, export, and import.
-- **同步 2.0 错误出口脱敏加固**：撤销执行结果、快照对象详情与路由错误在出口统一拒绝绝对路径、盘符、控制字符、引号与凭据样式，避免内部路径和错误原文泄露到界面。
-  **Hardened sanitization of Sync 2.0 error outputs**: Undo apply results, snapshot object details, and route errors are filtered at the exit, rejecting absolute paths, drive letters, control characters, quotes, and credential-like text so internal paths and raw errors no longer leak into the UI.
+- **同步报错不再带出本机细节**：同步接口报错、快照对象详情、撤销失败原因与界面错误统一脱敏，保留可判别的机器码，不再出现绝对路径、盘符、堆栈或凭据；跨域重定向也不再转发敏感请求头。
+  **Sync errors no longer leak local details**: sync endpoint errors, snapshot object details, undo failure reasons, and UI errors are sanitized at the exit, keeping the machine-readable code while removing absolute paths, drive letters, stack traces, and credentials; cross-origin redirects no longer forward sensitive request headers.
+- **插件数据目录不能再认领 DSH 控制面**：配置、会话、凭据、插件档案、本插件控制面或噪声目录都不能再作为插件数据目录声明；这类声明会在离线校验、导出与导入时被拒绝并给出原因。
+  **Plugin data directories can no longer claim DSH control-plane paths**: configuration, sessions, credentials, plugin profiles, this plugin's control plane, and noise directories can no longer be declared as plugin data directories; such declarations are rejected with a reason during offline validation, export, and import.
 
 ## [0.16.0] - 2026-12-15
 

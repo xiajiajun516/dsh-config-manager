@@ -288,10 +288,10 @@ test('projectRestoreResult：白名单重建，安全副本凭证原样透出', 
     path: 'profile.yml',
     hash: HASH,
     action: 'restored',
-    safetyCopy: { token: 'sc-123', createdAt: '2026-12-02T10:00:00.000Z', extra: 'leak' },
+    safetyCopy: { token: 'sc-123', createdAt: '2026-12-02T10:00:00.000Z', existed: true, extra: 'leak' },
   } as never)
   assert.deepEqual(Object.keys(stripped).sort(), ['action', 'hash', 'path', 'safetyCopy'])
-  assert.deepEqual(stripped.safetyCopy, { token: 'sc-123', createdAt: '2026-12-02T10:00:00.000Z' })
+  assert.deepEqual(stripped.safetyCopy, { token: 'sc-123', createdAt: '2026-12-02T10:00:00.000Z', existed: true })
 
   const noop = projectRestoreResult({ path: 'profile.yml', hash: HASH, action: 'noop', safetyCopy: null })
   assert.equal(noop.safetyCopy, null, '引擎没建副本就是 null，绝不补假 token')

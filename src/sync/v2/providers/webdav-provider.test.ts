@@ -304,3 +304,163 @@ test('S-21：同源绝对 href 与既有合法编码 key 仍兼容（绝对地�
   assert.ok(seen.every((req) => new URL(req.url).origin === 'http://dav.test'));
   assert.ok(seen.every((req) => new URL(req.url).pathname.startsWith('/dsh/')));
 });
+
+/* ------------------------------------------------------------ issue #213：父集合缺失与基集合物化 */
+
+test('读 409：父集合 PROPFIND 404/409 确证缺失 → notfound；207 仍是 conflict；其它故障原样上抛', async () => {
+  for (const parentStatus of [404, 409, 410]) {
+    const { request, seen } = scripted((req) => {
+      if (req.method === 'GET') return { status: 409 };
+      if (req.method === 'PROPFIND') return { status: parentStatus };
+      return { status: 500 };
+    });
+    const provider = makeWebDav(request);
+    await assert.rejects(
+      () => provider.read({ key: 'manifest.json' }),
+      (err: unknown) => {
+        assert.ok(isSyncTransportError(err));
+        assert.equal(err.kind, 'notfound', `父集合 ${parentStatus} 应判对象不存在`);
+        return true;
+      },
+    );
+    const probe = seen.find((r) => r.method === 'PROPFIND');
+    assert.ok(probe, '409 后必须探测父集合');
+    assert.equal(probe.url, 'http://dav.test/dsh/');
+    assert.equal(probe.headers?.Depth, '0');
+  }
+
+  const { request: existingParent } = scripted((req) =>
+    req.method === 'GET' ? { status: 409 } : { status: 207 },
+  );
+  await assert.rejects(
+    () => makeWebDav(existingParent).read({ key: 'objects/a.json' }),
+    (err: unknown) => isSyncTransportError(err) && err.kind === 'conflict' && err.status === 409,
+    '父集合存在时 409 是真实冲突，不得伪装成 missing',
+  );
+
+  const { request: probeForbidden } = scripted((req) =>
+    req.method === 'GET' ? { status: 409 } : { status: 403 },
+  );
+  await assert.rejects(
+    () => makeWebDav(probeForbidden).read({ key: 'manifest.json' }),
+    (err: unknown) => isSyncTransportError(err) && err.kind === 'auth',
+    '探测父集合遇到 403 必须原样上抛',
+  );
+
+  const { request: probeServer } = scripted((req) =>
+    req.method === 'GET' ? { status: 409 } : { status: 503 },
+  );
+  await assert.rejects(
+    () => makeWebDav(probeServer).read({ key: 'manifest.json' }),
+    (err: unknown) => isSyncTransportError(err) && err.kind === 'server' && err.retryable === true,
+    '探测父集合遇到 5xx 必须是可重试故障',
+  );
+});
+
+test('读 409：HEAD 取版本与 DELETE 同样按父集合缺失判「不存在」', async () => {
+  const headProvider = makeWebDav(
+    scripted((req) => (req.method === 'HEAD' ? { status: 409 } : { status: 404 })).request,
+  );
+  assert.equal(await headProvider.getVersion('manifest.json'), undefined);
+
+  const deleteProvider = makeWebDav(
+    scripted((req) => (req.method === 'DELETE' ? { status: 409 } : { status: 404 })).request,
+  );
+  await deleteProvider.remove('manifest.json');
+
+  const deleteConflict = makeWebDav(
+    scripted((req) =>
+      req.method === 'DELETE' ? { status: 409 } : { status: 207 },
+    ).request,
+  );
+  await assert.rejects(
+    () => deleteConflict.remove('manifest.json'),
+    (err: unknown) => isSyncTransportError(err) && err.kind === 'conflict',
+  );
+});
+
+test('listDetailed：根集合 PROPFIND 409 是 missing；子集合 409 仍是错误（不静默丢子树）', async () => {
+  const root = makeWebDav(scripted(() => ({ status: 409 })).request);
+  const outcome = await root.listDetailed('');
+  assert.equal(outcome.kind, 'missing');
+
+  const childXml = `<d:multistatus xmlns:d="DAV:"><d:response>
+    <d:href>/dsh/</d:href>
+    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+  </d:response><d:response>
+    <d:href>/dsh/sub/</d:href>
+    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+  </d:response></d:multistatus>`;
+  const child = makeWebDav(
+    scripted((req) =>
+      req.url.endsWith('/sub/')
+        ? { status: 409 }
+        : { status: 207, body: new TextEncoder().encode(childXml) },
+    ).request,
+  );
+  await assert.rejects(
+    () => child.listDetailed(''),
+    (err: unknown) => isSyncTransportError(err) && err.kind === 'conflict',
+  );
+});
+
+test('写路径：先确保基地址集合存在，再按 key 建父集合并 PUT（含单段 manifest.json）', async () => {
+  const { request, seen } = scripted((req) => {
+    if (req.method === 'MKCOL') return { status: 201 };
+    if (req.method === 'PUT') return { status: 201, headers: { ETag: '"m1"' } };
+    return { status: 404 };
+  });
+  const provider = makeWebDav(request);
+  await provider.write('manifest.json', new TextEncoder().encode('{}'));
+  assert.deepEqual(seen.map((r) => r.method), ['MKCOL', 'PUT']);
+  assert.equal(seen[0]?.url, 'http://dav.test/dsh/');
+
+  const nested = scripted((req) => {
+    if (req.method === 'MKCOL') return { status: 201 };
+    return { status: 201 };
+  });
+  await makeWebDav(nested.request).write('objects/a.json', new TextEncoder().encode('x'));
+  const mkcols = nested.seen.filter((r) => r.method === 'MKCOL').map((r) => r.url);
+  assert.deepEqual(mkcols, ['http://dav.test/dsh/', 'http://dav.test/dsh/objects/']);
+
+  // 同一实例第二次写不再重复 MKCOL 基地址
+  const once = scripted((req) => (req.method === 'MKCOL' ? { status: 201 } : { status: 201 }));
+  const reused = makeWebDav(once.request);
+  await reused.write('manifest.json', new TextEncoder().encode('{}'));
+  await reused.write('manifest.json', new TextEncoder().encode('{}'));
+  assert.equal(
+    once.seen.filter((r) => r.method === 'MKCOL' && r.url === 'http://dav.test/dsh/').length,
+    1,
+  );
+});
+
+test('写路径：基地址 MKCOL 409 用 PROPFIND 确证；已存在可继续，确证不了报明确错误且零 PUT', async () => {
+  const exists = scripted((req) => {
+    if (req.method === 'MKCOL') return { status: 409 };
+    if (req.method === 'PROPFIND') return { status: 207 };
+    return { status: 201 };
+  });
+  await makeWebDav(exists.request).write('manifest.json', new TextEncoder().encode('{}'));
+  assert.deepEqual(exists.seen.map((r) => r.method), ['MKCOL', 'PROPFIND', 'PUT']);
+
+  for (const probeStatus of [404, 409]) {
+    const missing = scripted((req) => {
+      if (req.method === 'MKCOL') return { status: 409 };
+      if (req.method === 'PROPFIND') return { status: probeStatus };
+      return { status: 201 };
+    });
+    await assert.rejects(
+      () => makeWebDav(missing.request).write('manifest.json', new TextEncoder().encode('{}')),
+      (err: unknown) =>
+        isSyncTransportError(err)
+        && err.kind === 'protocol'
+        && err.code === 'webdav-collection-create-failed',
+      `父集合缺失（PROPFIND ${probeStatus}）必须报明确错误`,
+    );
+    assert.equal(
+      missing.seen.some((r) => r.method === 'PUT'),
+      false,
+      '基集合没确认存在前不得 PUT',
+    );
+  }
+});

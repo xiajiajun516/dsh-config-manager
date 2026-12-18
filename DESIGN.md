@@ -76,7 +76,7 @@ v3 删掉了页面级那张绑定「隐式当前通道」的分区卡（它此�
 
 ---
 
-- **流程任务层（Task Mode）补充**：多阶段流程与只读浏览统一由内容区全宽侧滑面板 `.taskPanel` 承载，仅在 `panel === task.origin` 时渲染（切走收起、切回续做），状态住 `runStore.task` 且不持久化；页内子视图切换一律用 `Segmented`。
+- **流程任务层（Task Mode）补充**：多阶段流程与只读浏览统一由内容区全宽侧滑面板 `.taskPanel` 承载，仅在 `panel === task.origin` 时渲染（切走收起、切回续做），状态住 `runStore.task` 且不持久化；页内子视图切换一律用 `Segmented`。`.taskPanel` **不铺底色**（透明透出宿主背景）；打开期间把底页 `.shellMain` 及其全部后代用 `visibility: hidden` 隐藏、不卸载（保留滚动与展开态；后代也必须压住，否则展开态 Collapse 自带的 `visibility: visible` 会穿透），关闭即恢复。
 
 ---
 
@@ -272,7 +272,7 @@ v3 收敛记录：9.5 / 10 / 10.5 → 11；14 → 13；30 随死类删除；11.5
   各处只引用变量，不再各写一遍毫秒值或裸 `ease`/`linear`（仅连续匀速循环如 `spin` 保留 `linear`）。现有动效清单：
   颜色与状态过渡 150ms `--cm-motion-ease`（含状态点 / 步骤条 / 按钮 / 表格行 / 选项卡）、进度条 300ms `--cm-motion-ease`、
   面板滑入与通知入场 180ms `--cm-motion-ease-out`、状态点脉冲 1.2s `--cm-motion-ease-in-out`、
-  **页面入场 180ms**（`.pagePad`：首次打开走 `pageEnter` opacity + 6px 上浮，切页签按左右顺序走 `pageEnterForward`/`pageEnterBackward` opacity + ±14px 轻滑，与顶栏 `.navIndicator` 方向联动；React 侧以 `key={panel}` + `data-dir` 重建节点，换页时重放一次并回顶）、**任务面板开合与换页**（`.taskPanel` 入场 `taskPanelIn` 180ms `--cm-motion-ease-out`，关闭 `[data-state='closed']` 走 `taskPanelOut` 150ms `--cm-motion-ease-in` + `pointer-events: none`；面板内换视图不重挂外壳，正文容器按 `resetKey` 播 `.taskBodyEnter`）、**弹窗入场/退场**（`.dialogMask` 淡入 150ms `--cm-motion-ease-out` + `.dialogContentCenter`
+  **页面入场 180ms**（`.pagePad`：首次打开走 `pageEnter` opacity + 6px 上浮，切页签按左右顺序走 `pageEnterForward`/`pageEnterBackward` opacity + ±14px 轻滑，与顶栏 `.navIndicator` 方向联动；React 侧以 `key={panel}` + `data-dir` 重建节点，换页时重放一次并回顶）、**任务面板开合与换页**（`.taskPanel` 透明，入场 `taskPanelIn` 180ms `--cm-motion-ease-out`；关闭 `[data-state='closed']` 立即 `visibility: hidden` + `pointer-events: none` 让底页占位，底页 `.shellMain` 随即复用 `pageEnterBackward` 180ms `--cm-motion-ease-out` 淡入回场（与入场对称，无退场淡出）；面板内换视图不重挂外壳，正文容器按 `resetKey` 播 `.taskBodyEnter`）、**弹窗入场/退场**（`.dialogMask` 淡入 150ms `--cm-motion-ease-out` + `.dialogContentCenter`
   **纯淡入** 180ms `--cm-motion-ease-out`：`dialogIn` 的 keyframes 只写 opacity（2026-10-21 用户反馈「弹窗出现的时候有时候
   动画会发生形变」后，从「淡入 + 4px 上浮」改掉）—— **入场不得用 scale**（卡片靠 `translate(-50%,-50%)`
   自居中，scale 会改变可见尺寸/位置），**也不得用位移**（上浮让每帧落在非整数像素上，1px 外框与

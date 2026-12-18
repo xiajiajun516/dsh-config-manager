@@ -379,7 +379,7 @@ test('versions：restore 走同一道 mutation gate，resolve 只读不过门', 
     resolveVersion: async () => true,
     restoreVersion: async (path, hash) => {
       calls.push('restore:' + path + '@' + hash)
-      return { path, hash, action: 'restored', safetyCopy: { token: 'copy-1', createdAt: '2026-12-02T00:00:00.000Z' } }
+      return { path, hash, action: 'restored', safetyCopy: { token: 'copy-1', createdAt: '2026-12-02T00:00:00.000Z', existed: true } }
     },
     withMutationGate: async (operation, run) => {
       calls.push('gate:' + operation)

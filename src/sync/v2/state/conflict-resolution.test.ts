@@ -244,7 +244,7 @@ test('远端在检测后变化：use-remote/delete 拒绝；delete 允许单侧�
   }
 });
 
-test('choice 合法性：local 缺席 keep-local、remote 缺席 use-remote 均被拒', async () => {
+test('choice 合法性（目标状态）：local 缺席 keep-local、remote 缺席 use-remote 均接受', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-choice-'));
   try {
     const store = createSyncV2ConflictStore({ syncDir: dir });
@@ -286,12 +286,15 @@ test('choice 合法性：local 缺席 keep-local、remote 缺席 use-remote 均�
     const goneLocal = list.find((c) => c.path === 'skills/gone-local.md')!;
     const goneRemote = list.find((c) => c.path === 'skills/gone-remote.md')!;
 
+    const kept = await resolver.resolve({ path: goneLocal.path, choice: 'keep-local', planId: goneLocal.planId });
+    assert.equal(kept.state, 'pending');
+    assert.equal(kept.choice, 'keep-local');
+    const used = await resolver.resolve({ path: goneRemote.path, choice: 'use-remote', planId: goneRemote.planId });
+    assert.equal(used.state, 'pending');
+    assert.equal(used.choice, 'use-remote');
+    // 未知 choice 仍然拒绝，且不覆盖刚写入的 pending intent
     await assert.rejects(
-      () => resolver.resolve({ path: goneLocal.path, choice: 'keep-local', planId: goneLocal.planId }),
-      (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-choice-invalid',
-    );
-    await assert.rejects(
-      () => resolver.resolve({ path: goneRemote.path, choice: 'use-remote', planId: goneRemote.planId }),
+      () => resolver.resolve({ path: goneLocal.path, choice: 'bogus' as never, planId: goneLocal.planId }),
       (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-choice-invalid',
     );
     // 不存在的冲突路径 → SyncV2NotFoundError
@@ -299,9 +302,8 @@ test('choice 合法性：local 缺席 keep-local、remote 缺席 use-remote 均�
       () => resolver.resolve({ path: 'skills/nope.md', choice: 'delete', planId: 'conflict-0000000000000000' }),
       SyncV2NotFoundError,
     );
-    // 失败路径不写 intent
-    assert.equal((await store.get('skills/gone-local.md'))?.state, 'open');
-    assert.equal((await store.get('skills/gone-remote.md'))?.state, 'open');
+    assert.equal((await store.get('skills/gone-local.md'))?.state, 'resolved-pending');
+    assert.equal((await store.get('skills/gone-remote.md'))?.state, 'resolved-pending');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

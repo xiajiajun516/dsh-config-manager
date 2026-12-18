@@ -421,7 +421,7 @@ test('/diff：合法 groupId 仍走完整链路且成功响应字段向后兼容
 /* ------------------------------------------------------- 只读路径零写盘 */
 
 test('只读 GET/POST 路径不写盘：前后目录树与 mtime 完全一致', async () => {
-  const harness = await makeHarness(fakeEngine({ listUndoTxs: async () => [], listConflicts: async () => [] }))
+  const harness = await makeHarness(fakeEngine({ listUndoTxs: async () => ({ txs: [], nextCursor: null }), listConflicts: async () => [] }))
   try {
     await writeRouteSnapshot(harness.syncDir, 'snap-ok')
     const before = await treeSnapshot(harness.root)

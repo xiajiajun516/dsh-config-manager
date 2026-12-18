@@ -11,7 +11,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -32,6 +32,9 @@ import type { SyncV2EnginePort } from './sync-v2.ts'
 import type { SyncTask } from '../sync/v2/contracts.ts'
 import { createSyncV2Engine } from '../sync/v2/engine/port.ts'
 import { createSyncV2DiffSource } from '../sync/v2/engine/diff-source.ts'
+import { RunRegistry, trackOperation } from '../core/run-registry.ts'
+import { createSyncV2ConflictStore } from '../sync/v2/state/conflict-store.ts'
+import { createSyncV2Ledger } from '../sync/v2/state/ledger.ts'
 
 /* ------------------------------------------------------------------ 工具 */
 
@@ -48,7 +51,7 @@ interface Harness {
 }
 
 /** env 替身：`withMutationGate` 与生产同形（返回 handler，由调用方以 (req,res) 调用并记一笔）。 */
-async function makeHarness(engine?: SyncV2EnginePort, run?: unknown, opts: { gateBlocked?: boolean } = {}): Promise<Harness> {
+async function makeHarness(engine?: SyncV2EnginePort, run?: unknown, opts: { gateBlocked?: boolean; runs?: RunRegistry } = {}): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-cm-sync-v2-'))
   const syncDir = join(root, 'sync')
   await mkdir(syncDir, { recursive: true })
@@ -66,6 +69,7 @@ async function makeHarness(engine?: SyncV2EnginePort, run?: unknown, opts: { gat
     },
     ...(engine === undefined ? {} : { syncV2Engine: engine }),
     ...(run === undefined ? {} : { syncV2Run: run }),
+    ...(opts.runs === undefined ? {} : { runs: opts.runs }),
   }
   return { syncDir, gates, env: env as never, cleanup: () => rm(root, { recursive: true, force: true }) }
 }
@@ -174,21 +178,22 @@ const PATH_RUN = '/api/dsh-config-manager/sync/v2/run'
 const PATH_SNAPSHOT_OBJECTS = '/api/dsh-config-manager/sync/v2/snapshot-objects'
 const PATH_MIGRATION = '/api/dsh-config-manager/sync/v2/migration'
 const PATH_VERSIONS = '/api/dsh-config-manager/sync/v2/versions'
+const PATH_LEDGER = '/api/dsh-config-manager/sync/v2/ledger'
 
 const HASH = 'sha256:' + 'a'.repeat(64)
 
 /* ------------------------------------------------------------ 声明与端口 */
 
-test('11 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
+test('14 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位', () => {
   const routes = syncV2Routes({} as never)
-  assert.equal(routes.length, 11)
+  assert.equal(routes.length, 14)
   assert.deepEqual(routes.map((route) => routeSpecOf(route)?.path), [...SYNC_V2_ROUTE_PATHS])
   for (const route of routes) {
     const spec = routeSpecOf(route)
     assert.ok(spec !== undefined, '必须经 kit 的 endpoint() 声明')
     assert.equal(spec.kind, 'exact')
   }
-  for (const path of [PATH_TASKS, PATH_MIGRATION]) {
+  for (const path of [PATH_TASKS, PATH_MIGRATION, PATH_LEDGER, '/api/dsh-config-manager/sync/v2/restore-copies']) {
     assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['GET', 'POST'])
   }
   for (const path of [PATH_DASHBOARD, PATH_DEVICES, PATH_SNAPSHOT_OBJECTS, PATH_VERSIONS]) {
@@ -948,6 +953,54 @@ test('POST /run：enqueue 只入队；run 再消费一轮，busy 原样带出（
   }
 })
 
+test('POST /run：有失败任务时 handler 内落 failed 并写失败分区与 open 冲突数，trackOperation 不得覆写成 done', async () => {
+  const runs = new RunRegistry()
+  const report = {
+    claimed: 2,
+    succeeded: 1,
+    failed: 1,
+    retried: 0,
+    stopped: 'limit' as const,
+    failedSections: ['skills'],
+  }
+  const run = {
+    enqueue: async (intent: { readonly sections: readonly string[] }) =>
+      intent.sections.map((section, index) => ({ id: `${section}-${index}` })),
+    runOnce: async () => ({ kind: 'ran' as const, report }),
+  }
+  const harness = await makeHarness(undefined, run, { runs })
+  try {
+    const store = createSyncV2ConflictStore({ syncDir: harness.syncDir })
+    for (const path of ['skills/a.md', 'skills/b.md']) {
+      await store.record({
+        path,
+        reason: 'delete-vs-modify',
+        detectedAt: '2026-12-17T20:00:00.000Z',
+        sectionId: 'skills',
+        ancestor: { hash: 'sha256:' + 'a'.repeat(64), modifiedAt: null },
+        local: { hash: null, modifiedAt: null },
+        remote: { hash: 'sha256:' + 'b'.repeat(64), modifiedAt: null },
+      })
+    }
+    const route = routeByPath(syncV2Routes(harness.env), PATH_RUN)
+    const answer = await trackOperation(runs, 'sync-v2-run', async () =>
+      await call(route, fakeRequest({
+        method: 'POST',
+        body: JSON.stringify({ action: 'run', sections: ['settings', 'skills'] }),
+      })))
+    assert.equal(answer.status, 200)
+    const settled = runs.listRecent().find((entry) => entry.op === 'sync-v2-run')
+    assert.ok(settled !== undefined)
+    assert.equal(settled.status, 'failed', '有失败任务时卡片必须不是已完成')
+    assert.equal(settled.error, 'sync-v2-run-failed')
+    assert.deepEqual(settled.result, {
+      syncOutcome: { failedSections: ['skills'], conflictCount: 2 },
+    })
+  } finally {
+    await harness.cleanup()
+  }
+})
+
 test('POST /run：运行时抛 channel-unconfigured → 503，detail 是原因码而不是英文长句', async () => {
   const { SyncTransportError } = await import('../sync/transport.ts')
   const run = {
@@ -1313,6 +1366,254 @@ test('POST /conflict resolve：底层安全失败码沿 detail 链回传，路�
     assert.equal(answer.body['reason'], 'state-unreadable')
     assert.equal(answer.body['detail'], 'conflict-source-failed: resolve: restore-write-failed')
     assert.doesNotMatch(answer.raw, /secret/)
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /undo list/detail/diff：分页筛选参数透传、只读动作不占写门', async () => {
+  let seenList: unknown = null
+  const listed = {
+    txId: 'tx-1',
+    at: '2026-12-14T00:00:00.000Z',
+    sectionId: 'skills' as const,
+    objectCount: 2,
+    sourceCounts: { local: 0, remote: 1, merge: 1, delete: 0 },
+    paths: ['skills/a.md', 'skills/b.md'],
+  }
+  const engine = fakeEngine({
+    listUndoTxs: async (request) => {
+      seenList = request
+      return { txs: [listed], nextCursor: '123:tx-1' }
+    },
+    undoDetail: async (txId) => ({
+      txId,
+      at: listed.at,
+      sectionId: 'skills',
+      objectCount: 1,
+      entries: [{ path: 'skills/a.md', source: 'remote', action: 'overwrite', beforeHash: HASH, afterHash: HASH, undo: { kind: 'restore' } }],
+    }),
+    undoDiff: async (txId, path) => ({ path, available: false, reason: 'binary' }),
+  })
+  const harness = await makeHarness(engine)
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_UNDO)
+    const answer = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'list', limit: 5, cursor: '123:tx-0', query: ' skills ', source: 'remote', sectionId: 'skills',
+        since: '2026-12-14T00:00:00.000Z',
+      }),
+    }))
+    assert.equal(answer.status, 200)
+    assert.deepEqual(seenList, {
+      limit: 5, cursor: '123:tx-0', query: 'skills', source: 'remote', sectionId: 'skills', since: '2026-12-14T00:00:00.000Z',
+    })
+    const data = answer.body['data'] as { txs: unknown[]; nextCursor: string }
+    assert.deepEqual(data.txs, [listed])
+    assert.equal(data.nextCursor, '123:tx-1')
+
+    const badCursor = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'list', cursor: 'nope' }) }))
+    assert.equal(badCursor.status, 400)
+
+    const detail = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'detail', txId: 'tx-1' }) }))
+    assert.equal(detail.status, 200)
+    assert.equal((detail.body['data'] as { entries: unknown[] }).entries.length, 1)
+
+    const diff = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'diff', txId: 'tx-1', path: 'skills/a.md' }) }))
+    assert.equal(diff.status, 200)
+    assert.deepEqual(diff.body['data'], { path: 'skills/a.md', available: false, reason: 'binary' })
+
+    const badPath = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'diff', txId: 'tx-1', path: '../escape' }) }))
+    assert.equal(badPath.status, 400)
+    assert.equal(harness.gates.length, 0, 'list/detail/diff 都是只读，不占写门')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /conflict resolve-batch：校验上限/重复/删除选择，过写门并回传逐项结果', async () => {
+  let seen: unknown = null
+  const engine = fakeEngine({
+    resolveConflicts: async (input) => {
+      seen = input
+      return {
+        choice: input.choice,
+        requestedAt: '2026-12-18T00:00:00.000Z',
+        applied: [{ path: 'skills/a.md', planId: 'conflict-a' }],
+        failed: [{ path: 'skills/b.md', reason: 'plan-changed' }],
+      }
+    },
+  })
+  const harness = await makeHarness(engine)
+  try {
+    const route = routeByPath(syncV2Routes(harness.env), PATH_CONFLICT)
+    const ok = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'resolve-batch',
+        choice: 'use-remote',
+        items: [{ path: 'skills/a.md', planId: 'conflict-a' }, { path: 'skills/b.md', planId: 'conflict-b' }],
+      }),
+    }))
+    assert.equal(ok.status, 200)
+    assert.deepEqual(seen, {
+      items: [{ path: 'skills/a.md', planId: 'conflict-a' }, { path: 'skills/b.md', planId: 'conflict-b' }],
+      choice: 'use-remote',
+    })
+    const data = ok.body['data'] as { applied: unknown[]; failed: unknown[] }
+    assert.equal(data.applied.length, 1)
+    assert.equal(data.failed.length, 1)
+    assert.deepEqual(harness.gates.map((g) => g.op), ['sync-v2-conflict-resolve-batch'])
+
+    const deleteChoice = await call(route, fakeRequest({
+      method: 'POST', body: JSON.stringify({ action: 'resolve-batch', choice: 'delete', items: [{ path: 'skills/a.md', planId: 'x' }] }),
+    }))
+    assert.equal(deleteChoice.status, 400)
+    const duplicate = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'resolve-batch', choice: 'use-remote',
+        items: [{ path: 'skills/a.md', planId: 'a' }, { path: 'skills/a.md', planId: 'b' }],
+      }),
+    }))
+    assert.equal(duplicate.status, 400)
+    const empty = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'resolve-batch', choice: 'use-remote', items: [] }) }))
+    assert.equal(empty.status, 400)
+    const tooMany = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'resolve-batch', choice: 'use-remote',
+        items: Array.from({ length: 2001 }, (_, i) => ({ path: `skills/f${i}.md`, planId: `conflict-${i}` })),
+      }),
+    }))
+    assert.equal(tooMany.status, 400)
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('GET/POST /sync/v2/ledger：统计、预览、过期 planId 409 与按 planId 执行清理', async () => {
+  const harness = await makeHarness()
+  try {
+    const enc = (s: string): Uint8Array => new TextEncoder().encode(s)
+    const root = join(harness.syncDir, 'v2')
+    const ledger = createSyncV2Ledger({ syncDir: harness.syncDir })
+    const ghost = await ledger.putBlob(enc('ghost-before'))
+    const ghostPath = join(root, 'ledger', 'blobs', ghost.slice('sha256:'.length))
+    const old = Date.now() - 20 * 60 * 1000
+    await utimes(ghostPath, old / 1000, old / 1000)
+    await writeFile(join(root, 'ledger', 'tx-crash.jsonl'), '{}\n')
+    await mkdir(join(root, 'base-blobs'), { recursive: true })
+    const oldBaseHex = 'a'.repeat(64)
+    await writeFile(join(root, 'base-blobs', oldBaseHex), enc('old-ancestor'))
+    await utimes(join(root, 'base-blobs', oldBaseHex), old / 1000, old / 1000)
+
+    const route = routeByPath(syncV2Routes(harness.env), PATH_LEDGER)
+    const get = await call(route, fakeRequest({ method: 'GET' }))
+    assert.equal(get.status, 200)
+    assert.equal(get.body['available'], true)
+    const space = get.body['data'] as {
+      limits: { maxTxCount: number; maxBytes: number }
+      ledger: { uncommittedTxCount: number; blobCount: number }
+      baseBlobs: { count: number }
+      cleanup: {
+        planId: string
+        blocked: boolean
+        removeUncommittedCount: number
+        removeBlobCount: number
+        removeBaseBlobCount: number
+      }
+    }
+    assert.equal(space.limits.maxTxCount, 100)
+    assert.equal(space.limits.maxBytes, 256 * 1024 * 1024)
+    assert.equal(space.ledger.uncommittedTxCount, 1)
+    assert.equal(space.baseBlobs.count, 1)
+    assert.equal(space.cleanup.blocked, false)
+    assert.equal(space.cleanup.removeUncommittedCount, 1)
+    assert.equal(space.cleanup.removeBlobCount, 1)
+    assert.equal(space.cleanup.removeBaseBlobCount, 1)
+    assert.match(space.cleanup.planId, /^sha256:[0-9a-f]{64}$/)
+    assert.equal(harness.gates.length, 0, 'GET 只读不占写门')
+
+    const preview = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'preview' }) }))
+    assert.equal(preview.status, 200)
+    const previewData = preview.body['data'] as { planId: string }
+    assert.equal(previewData.planId, space.cleanup.planId, '盘面未变时 planId 稳定')
+    assert.equal(harness.gates.length, 0, 'preview 只读不占写门')
+
+    const stale = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({ action: 'apply', planId: 'sha256:deadbeef' }),
+    }))
+    assert.equal(stale.status, 409)
+    assert.equal(stale.body['detail'], 'plan-changed')
+    assert.equal(await readFile(join(root, 'ledger', 'tx-crash.jsonl'), 'utf8'), '{}\n', 'plan-changed 时零删除')
+    assert.deepEqual(harness.gates.map((g) => g.op), ['sync-v2-ledger-cleanup'])
+
+    const applied = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({ action: 'apply', planId: previewData.planId }),
+    }))
+    assert.equal(applied.status, 200)
+    assert.equal(applied.body['available'], true)
+    const result = applied.body['data'] as {
+      removeUncommittedCount: number
+      removeBlobCount: number
+      removeBaseBlobCount: number
+      freedBytes: number
+    }
+    assert.equal(result.removeUncommittedCount, 1)
+    assert.equal(result.removeBlobCount, 1)
+    assert.equal(result.removeBaseBlobCount, 1)
+    assert.ok(result.freedBytes > 0)
+    await assert.rejects(() => readFile(join(root, 'ledger', 'tx-crash.jsonl')))
+    await assert.rejects(() => readFile(ghostPath))
+    await assert.rejects(() => readFile(join(root, 'base-blobs', oldBaseHex)))
+
+    const missing = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'apply' }) }))
+    assert.equal(missing.status, 400)
+    const badAction = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'nuke' }) }))
+    assert.equal(badAction.status, 400)
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /sync/v2/ledger：任一 baseline 读不出时预览 blocked 且 apply 409 cleanup-blocked、零删除', async () => {
+  const harness = await makeHarness()
+  try {
+    const root = join(harness.syncDir, 'v2')
+    await mkdir(join(root, 'baseline'), { recursive: true })
+    await writeFile(join(root, 'baseline', 'bad.json'), '{broken')
+    await mkdir(join(root, 'base-blobs'), { recursive: true })
+    const oldBaseHex = 'b'.repeat(64)
+    await writeFile(join(root, 'base-blobs', oldBaseHex), 'old')
+    const old = Date.now() - 20 * 60 * 1000
+    await utimes(join(root, 'base-blobs', oldBaseHex), old / 1000, old / 1000)
+
+    const route = routeByPath(syncV2Routes(harness.env), PATH_LEDGER)
+    const preview = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'preview' }) }))
+    assert.equal(preview.status, 200)
+    const data = preview.body['data'] as {
+      planId: string
+      blocked: boolean
+      blockedReasons: string[]
+      baseBlobBlocked: boolean
+      removeBaseBlobCount: number
+    }
+    assert.equal(data.blocked, true)
+    assert.equal(data.baseBlobBlocked, true)
+    assert.deepEqual(data.blockedReasons, ['baseline-unreadable'])
+    assert.equal(data.removeBaseBlobCount, 0)
+
+    const applied = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({ action: 'apply', planId: data.planId }),
+    }))
+    assert.equal(applied.status, 409)
+    assert.equal(applied.body['detail'], 'cleanup-blocked')
+    assert.equal(await readFile(join(root, 'base-blobs', oldBaseHex), 'utf8'), 'old', 'blocked 时零删除')
   } finally {
     await harness.cleanup()
   }

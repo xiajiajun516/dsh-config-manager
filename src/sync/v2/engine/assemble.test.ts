@@ -206,7 +206,7 @@ test('applyUndo 三段式端到端：planId 匹配时执行恢复，过期 planI
   const engine = makeSyncV2Engine(syncDir, {
     restoreVersion: async (path, hash) => {
       restoredCalls.push({ path, hash })
-      return { path, hash, action: 'restored', safetyCopy: { token: 'pre-restore/t1', createdAt: '2026-12-12T10:02:00.000Z' } }
+      return { path, hash, action: 'restored', safetyCopy: { token: 'pre-restore/t1', createdAt: '2026-12-12T10:02:00.000Z', existed: true } }
     },
     withMutationGate: async (_op, run) => await run(),
   })

@@ -18,6 +18,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { loadBundledCss } from '../../../../scripts/css-bundle.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 
@@ -77,4 +78,30 @@ test('L-05 反自检：注入一段内联样式必须被抓到（防止正则失
   assert.match(poisoned, banned, '内联颜色正则失效')
   const poisoned2 = `const s = { fontSize: 12 }`
   assert.match(poisoned2, /\bfontSize\s*:/, '视觉样式键正则失效')
+})
+
+/**
+ * RowList 行项宽度口径：`width: 100%` + 横向 padding 在仓库没有全局 `*{box-sizing:border-box}`
+ * 复位时，`<div>` 行会按 content-box 撑出卡片（同步页最近操作 / 未裁决冲突卡片：按钮贴右边框、
+ * 分割线越界）。`<button>` 行因 UA 默认 border-box 而幸免，所以必须显式声明才不会分叉。
+ * 返回违规列表，供正负向自检共用。
+ */
+function findRowListBoxSizingViolations(css: string): string[] {
+  const rule = /(?:^|\n)\.rowListItem\s*\{([^}]*)\}/.exec(css)
+  if (rule === null) return ['缺少 .rowListItem 规则']
+  if (!/box-sizing:\s*border-box/.test(rule[1] ?? '')) {
+    return ['.rowListItem 必须显式声明 box-sizing: border-box（width:100% + 横向 padding 会撑出卡片）']
+  }
+  return []
+}
+
+test('L-06 RowList 行项必须 border-box：width:100% + 横向 padding 不得撑出卡片边框', () => {
+  // 先剥注释：注释里写有 `*{box-sizing}` 之类反例，`[^}]*` 会在注释的 `}` 处提前截断
+  const css = loadBundledCss(join(HERE, '../../config-manager.module.css')).replace(/\/\*[\s\S]*?\*\//g, '')
+  const violations = findRowListBoxSizingViolations(css)
+  assert.deepEqual(violations, [], violations.join('\n'))
+  // 负向自检：去掉 box-sizing 必须报红
+  const removed = css.replace(/(\.rowListItem\s*\{[^}]*?)box-sizing:\s*border-box;?/, '$1')
+  assert.notEqual(removed, css, '负向自检锚点未命中：.rowListItem 缺少 box-sizing:border-box')
+  assert.ok(findRowListBoxSizingViolations(removed).length > 0, '负向自检：去掉 box-sizing 必须报红')
 })

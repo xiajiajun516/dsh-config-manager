@@ -85,6 +85,8 @@ export interface ManifestV2 {
   parentGeneration: number | null;
   createdAt: string; // ISO-8601
   deviceId: DeviceId;
+  /** 可选的人类可读设备名（缺省 = 旧清单只有 deviceId；不得当身份用）。 */
+  deviceName?: string;
   providerId: string;
   objects: Record<ObjectPath, ObjectEntry>;
   tombstones: Record<ObjectPath, { at: string; deviceId: DeviceId; generation: number }>;
@@ -431,6 +433,9 @@ export interface SnapshotCipher {
   open(blob: SealedBlob): Promise<Uint8Array>; // 校验失败必须抛，不返回半截
 }
 
+/** 变更来源（同步对本机写入的动作）。 */
+export type ChangeSource = 'local' | 'remote' | 'merge' | 'delete';
+
 /** 变更账本的一条记录（seq 单调递增）。 */
 export interface ChangeRecord {
   seq: number; // 单调
@@ -439,7 +444,9 @@ export interface ChangeRecord {
   path: ObjectPath;
   beforeHash?: ContentHash;
   afterHash?: ContentHash;
-  source: 'local' | 'remote' | 'merge' | 'delete';
+  source: ChangeSource;
+  /** 所属分区（新记录写入；旧记录缺省 = 未归属）。 */
+  sectionId?: SectionId;
 }
 
 /**

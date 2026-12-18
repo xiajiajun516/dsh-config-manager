@@ -521,15 +521,25 @@ test('B-09 真实 Git：writeGuarded 单写失败（期望不符 / 写后复核�
   const { root, bare, workdir } = await makeGitEnv('dsh-wg-single-fail-');
   try {
     await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    let tamperBlobOid = '';
     let skipCommit = false;
     const exec: GitExecFn = async (cmd, args, opts) => {
-      if (skipCommit && args.includes('commit')) return { stdout: '', stderr: '', code: 0 };
+      if (skipCommit && args[0] === 'hash-object' && tamperBlobOid !== '') {
+        return { stdout: `${tamperBlobOid}\n`, stderr: '', code: 0 };
+      }
       return await defaultGitExec(cmd, args, opts);
     };
     const provider = gitProviderFor(workdir, bare, { exec });
     await provider.connect();
     const oldPin = provider.defaultReadPin;
     assert.ok(oldPin !== undefined);
+    assert.equal(oldPin.kind, 'git-commit');
+    if (oldPin.kind === 'git-commit') {
+      tamperBlobOid = execFileSync('git', ['rev-parse', `${oldPin.oid}:objects/manifest.json`], {
+        cwd: workdir,
+        encoding: 'utf8',
+      }).trim();
+    }
 
     // 写前期望不符：根本不写
     await assert.rejects(
@@ -543,14 +553,14 @@ test('B-09 真实 Git：writeGuarded 单写失败（期望不符 / 写后复核�
     assert.equal(remoteCommitCount(bare, GIT_V2_DEFAULT_BRANCH), '1');
     assert.deepEqual(provider.defaultReadPin, oldPin);
 
-    // 写后复核：commit 被模拟跳过 ⇒ 新“验证 pin”树里没有该对象 ⇒ conflict，不得谎报成功
+    // 写前校验：hash-object 被模拟成已存在 blob ⇒ 提交树字节与预期不符 ⇒ conflict，不得谎报成功
     skipCommit = true;
     await assert.rejects(
       () => writeGuarded(provider, 'b.json', textEnc('{"b":1}'), { kind: 'absent' }),
       (err: unknown) => {
         assert.ok(isSyncTransportError(err));
         assert.equal(err.kind, 'conflict');
-        assert.match(err.message, /post-write verification/);
+        assert.match(err.message, /pre-write verification/);
         return true;
       },
     );
@@ -630,15 +640,25 @@ test('B-09 真实 Git：批写 flush 的复核失败报 conflict（不静默跳�
   const { root, bare, workdir } = await makeGitEnv('dsh-wg-batch-fail-');
   try {
     await seedGitRemote(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    let tamperBlobOid = '';
     let skipCommit = false;
     const exec: GitExecFn = async (cmd, args, opts) => {
-      if (skipCommit && args.includes('commit')) return { stdout: '', stderr: '', code: 0 };
+      if (skipCommit && args[0] === 'hash-object' && tamperBlobOid !== '') {
+        return { stdout: `${tamperBlobOid}\n`, stderr: '', code: 0 };
+      }
       return await defaultGitExec(cmd, args, opts);
     };
     const provider = gitProviderFor(workdir, bare, { exec });
     await provider.connect();
     const oldPin = provider.defaultReadPin;
     assert.ok(oldPin !== undefined);
+    assert.equal(oldPin.kind, 'git-commit');
+    if (oldPin.kind === 'git-commit') {
+      tamperBlobOid = execFileSync('git', ['rev-parse', `${oldPin.oid}:objects/manifest.json`], {
+        cwd: workdir,
+        encoding: 'utf8',
+      }).trim();
+    }
 
     await provider.beginBatch();
     const staged = await writeGuarded(provider, 'c.json', textEnc('{"c":3}'), { kind: 'absent' });
@@ -649,7 +669,7 @@ test('B-09 真实 Git：批写 flush 的复核失败报 conflict（不静默跳�
       (err: unknown) => {
         assert.ok(isSyncTransportError(err));
         assert.equal(err.kind, 'conflict');
-        assert.match(err.message, /post-batch verification/);
+        assert.match(err.message, /pre-write verification/);
         return true;
       },
     );
@@ -721,15 +741,24 @@ test('B-09 真实 provider stack（chunking:true）：单写成功/失败、批�
       'objects/manifest.json': '{"v":1}',
       'objects/obsolete.json': 'old',
     });
+    let tamperBlobOid = '';
     let skipCommit = false;
     const exec: GitExecFn = async (cmd, args, opts) => {
-      if (skipCommit && args.includes('commit')) return { stdout: '', stderr: '', code: 0 };
+      if (skipCommit && args[0] === 'hash-object' && tamperBlobOid !== '') {
+        return { stdout: `${tamperBlobOid}\n`, stderr: '', code: 0 };
+      }
       return await defaultGitExec(cmd, args, opts);
     };
     const raw = gitProviderFor(workdir, bare, { exec });
     await raw.connect();
     const oldPin = raw.defaultReadPin;
     assert.ok(oldPin !== undefined && oldPin.kind === 'git-commit');
+    if (oldPin.kind === 'git-commit') {
+      tamperBlobOid = execFileSync('git', ['rev-parse', `${oldPin.oid}:objects/manifest.json`], {
+        cwd: workdir,
+        encoding: 'utf8',
+      }).trim();
+    }
 
     const stack = composeProviderStack(raw, { chunking: true });
     const hook = stack.provider as unknown as { openWritePostVerify?: unknown };
@@ -787,8 +816,7 @@ test('B-09 真实 provider stack（chunking:true）：单写成功/失败、批�
       assert.deepEqual(listed.objects.map((o) => o.key), ['a.json', 'b.json', 'b2.json', 'manifest.json']);
     }
 
-    // 单写失败（放在最后，避免人为跳过 commit 后残留的未提交文件影响后续批 flush 夹具）：
-    // commit 被跳过 ⇒ 本次验证 pin 树里没有该对象 ⇒ conflict，零远端变化。
+    // 单写失败（放在最后）：提交树字节被模拟成与预期不符 ⇒ 写前校验 conflict，零远端变化。
     const pinBeforeFailedWrite = raw.defaultReadPin;
     skipCommit = true;
     await assert.rejects(
@@ -796,7 +824,7 @@ test('B-09 真实 provider stack（chunking:true）：单写成功/失败、批�
       (err: unknown) => {
         assert.ok(isSyncTransportError(err));
         assert.equal(err.kind, 'conflict');
-        assert.match(err.message, /post-write verification/);
+        assert.match(err.message, /pre-write verification/);
         return true;
       },
     );

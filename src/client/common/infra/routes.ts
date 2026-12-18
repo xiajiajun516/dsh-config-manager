@@ -177,6 +177,8 @@ export const SYNC_V2_API = {
   conflict: `${API_BASE}/sync/v2/conflict`,
   /** 撤销计划预览（`POST { txId }` → restores / deletions / skipped）。 */
   undo: `${API_BASE}/sync/v2/undo`,
+  /** 账本与 base-blobs 的空间统计 + 三段式手动清理（GET 只读 / POST preview|apply）。 */
+  ledger: `${API_BASE}/sync/v2/ledger`,
   /** 入队 + 消费一轮（`POST { action:'run', sections, direction? }`）：v2 执行路径。 */
   run: `${API_BASE}/sync/v2/run`,
   /**
@@ -187,6 +189,8 @@ export const SYNC_V2_API = {
    */
   snapshotObjects: `${API_BASE}/sync/v2/snapshot-objects`,
   restore: `${API_BASE}/sync/v2/restore`,
+  restoreBatch: `${API_BASE}/sync/v2/restore-batch`,
+  restoreCopies: `${API_BASE}/sync/v2/restore-copies`,
   /** v1 → v2 主动迁移（GET 探测状态 + planId；POST 执行三段式迁移或受控重置）。 */
   migration: `${API_BASE}/sync/v2/migration`,
   /** v2 远端多版本时间线（GET ?limit=&fetch= → `{ versions }`）。 */

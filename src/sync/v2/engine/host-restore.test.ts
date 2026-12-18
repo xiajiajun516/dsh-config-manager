@@ -81,7 +81,8 @@ test('A9 恢复：写后读回 sha256 == 请求 hash', async () => {
     assert.equal(result.action, 'restored');
     const written = await readFile(join(home, REL));
     assert.equal(createHash('sha256').update(written).digest('hex'), DESIRED_HASH.slice('sha256:'.length));
-    assert.ok(result.safetyCopy?.token.startsWith('pre-restore/'));
+    assert.match(result.safetyCopy?.token ?? '', /^[0-9a-f]{32}$/);
+    assert.equal(result.safetyCopy?.existed, true);
   } finally {
     /* temp dirs 保留由 OS 清理；用例各自隔离 */
   }
@@ -208,7 +209,7 @@ test('A9 JSON 分区恢复：通过适配器结构化写回 + 安全副本 + 同
   const first = await restore.restoreVersion('config/settings.json', desiredHash);
   assert.equal(first.action, 'restored');
   assert.deepEqual(currentObj, desiredObj);
-  assert.ok(first.safetyCopy?.token.startsWith('pre-restore/'));
+  assert.match(first.safetyCopy?.token ?? '', /^[0-9a-f]{32}$/);
 
   const second = await restore.restoreVersion('config/settings.json', desiredHash);
   assert.equal(second.action, 'noop');
@@ -456,20 +457,20 @@ test('JSON 分区删除本机：前置校验 + 安全副本 + 适配器结构化
   assert.equal(clearCalls, 1);
   assert.deepEqual(currentObj, {});
 
-  // pre-restore/<section>.json 安全副本必须留下，且是清空前的规范字节
+  // 统一安全副本布局：restore-tx/<token>/{meta.json,before.bin}，before.bin 是清空前的规范字节
   const txRoot = join(syncDir, 'v2', 'restore-tx');
   const txDirs = await readdir(txRoot);
   const safetyCopies = await Promise.all(
     txDirs.map(async (dir) => {
       try {
-        return new Uint8Array(await readFile(join(txRoot, dir, 'pre-restore', 'settings.json')));
+        return new Uint8Array(await readFile(join(txRoot, dir, 'before.bin')));
       } catch {
         return null;
       }
     }),
   );
   const copy = safetyCopies.find((bytes) => bytes !== null);
-  assert.ok(copy !== undefined, '必须留下 pre-restore/settings.json 安全副本');
+  assert.ok(copy !== undefined, '必须留下 restore-tx/<token>/before.bin 安全副本');
   assert.deepEqual([...(copy as Uint8Array)], [...currentBytes]);
 
   // 适配器没有 clearLocal → 明确报不支持，绝不退回裸文件删除或假装成功
@@ -623,4 +624,35 @@ test('BUG-17/T2 双根（生产面 host.homeFs）：@$/storages/x 走 $DSH_HOME�
   assert.deepEqual([...(await readFile(join(home, 'storages', 'x')))], [...dshBytes]);
   await restore.removeLocalObject('@$/storages/x', dshHash);
   assert.equal(await stat(join(home, 'storages', 'x')).then(() => true, () => false), false);
+});
+
+test('版本保留窗口：无证据且发生过淘汰时返回 version-not-retained，未淘汰仍是 version-record-invalid', async () => {
+  const { home, syncDir } = await makeDirs();
+  const noneHash = `sha256:${createHash('sha256').update('never-existed').digest('hex')}`;
+  const restore = makeHostRestoreVersion({
+    fs: homeFs(home),
+    homeDir: home,
+    profile: 'web',
+    syncDir,
+    remoteCommitTree: { sourceId: 'test-pin-missing', readTree: async () => ({ kind: 'missing' }) },
+  });
+  await assert.rejects(
+    () => restore.restoreVersion('skills/none.txt', noneHash),
+    (error: unknown) => (error as { code?: string }).code === 'version-record-invalid',
+  );
+  await mkdir(join(syncDir, 'v2', 'ledger'), { recursive: true });
+  await writeFile(
+    join(syncDir, 'v2', 'ledger', 'retention.json'),
+    JSON.stringify({
+      schema: 'dcm-sync-ledger-retention-v1',
+      evictedTxCount: 1,
+      evictedBlobCount: 1,
+      lastEvictedAt: '2026-12-18T00:00:00.000Z',
+    }),
+    'utf8',
+  );
+  await assert.rejects(
+    () => restore.restoreVersion('skills/none.txt', noneHash),
+    (error: unknown) => (error as { code?: string }).code === 'version-not-retained',
+  );
 });

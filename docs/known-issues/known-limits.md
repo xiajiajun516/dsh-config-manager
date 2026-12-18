@@ -222,13 +222,13 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **判据**：`src/core/backup-plan.ts:409-422`（两条跳过 + 告警）、`:529`（区域内部再筛敏感名与保留内部路径）；`src/core/plugin-data-offline.test.ts` 三条用例钉住「`--sections pluginData` 被接受」「归档名带 root 段」「白名单收窄」；键形在解析期拒绝见 `src/cli/index.ts:415-417`。
 - **怎么绕**：需要完整收录面时用 GUI 导出（按权威 adapter 语义走）；离线包当「保守子集」用，使用前先看 warnings 里被跳过的区域清单。
 
-## 29. `/sync/v2/undo` 已全链路闭环（含同步页「最近同步操作」撤销入口）
+## 29. `/sync/v2/undo` 已全链路闭环（含同步页「可撤销的同步操作」入口）
 
-> **类型：已闭环（记录演进锚点）**。撤销账本（`<syncDir>/v2/ledger/`）、三段式接口（`action: 'list' | 'preview' | 'apply'` + `planId`）与同步页底部「最近同步操作」撤销卡片均已落地。
+> **类型：已闭环（记录演进锚点）**。撤销账本（`<syncDir>/v2/ledger/`）、三段式接口（`action: 'list' | 'detail' | 'diff' | 'preview' | 'apply'` + `planId`）与同步页「可撤销的同步操作」卡片（最近 5 条 + 全量页）均已落地。
 
-- **什么时候会遇到**：在同步页底部「最近同步操作」列表点击「撤销」，或调用 `POST /api/dsh-config-manager/sync/v2/undo`。
-- **行为**：`action: 'list'` 只读列出最近已提交事务摘要；`action: 'preview'`（缺省）返回带 `planId` 的 `SyncV2UndoView`（缺 `.done` 返 404）；`action: 'apply'` 必带 `planId` 并过 `withMutationGate`，盘面变化时返 HTTP 409 `plan-changed`，已人工改动的 `moved-on` 路径进 `skipped` 绝不覆盖。
-- **判据**：`tests/conformance/sync-v2-api.test.ts`、`src/sync/v2/engine/assemble.test.ts`、`src/ui/sync-v2/undo-view.test.ts` 与 `src/client/sync/sync-api.test.ts`。
+- **什么时候会遇到**：在同步页「可撤销的同步操作」卡片或全量页点击「撤销」，或调用 `POST /api/dsh-config-manager/sync/v2/undo`。
+- **行为**：`action: 'list'` 只读列出已提交事务摘要（cursor 分页 + 路径搜索/来源/分区/时间筛选；摘要含 `sectionId`、来源计数与代表路径），`detail` 给出逐路径动作/来源/撤销判定，`diff` 返回事务内路径的 before→after 有界差异（二进制/缺内容/超限返回不可用原因）；`action: 'preview'`（缺省）返回带 `planId` 的 `SyncV2UndoView`（缺 `.done` 返 404）；`action: 'apply'` 必带 `planId` 并过 `withMutationGate`，盘面变化时返 HTTP 409 `plan-changed`，已人工改动的 `moved-on` 路径进 `skipped` 绝不覆盖。
+- **判据**：`tests/conformance/sync-v2-api.test.ts`、`src/sync/v2/engine/assemble.test.ts`、`tests/sync/v2-undo-list-detail.test.ts`、`src/ui/sync-v2/undo-view.test.ts` 与 `src/client/sync/sync-api.test.ts`。
 
 ## 30. `SyncApi.pull()` / `applyMerge()` 已删：客户端死方法清理，不是能力下线
 
@@ -244,21 +244,21 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **判据**：`src/client/sync/sync-api.ts:723` 的注释写明「客户端方法 `SyncApi.applyMerge` 已随死代码清理删除，**宿主端点仍在**」；`src/client/common/infra/routes.ts:165-171` 的 `SYNC_V2_API` 只有 tasks/dashboard/devices/run，也没有这两个常量；后端存活由上面四处 file:line 逐条可证。
 - **将来怎么办**：界面真需要手动拉取/合并时，按 §31 一起接（新增客户端方法与界面入口），**不是**把旧方法恢复回来——旧方法没有界面语义。
 
-## 31. v2 的 `diff` / `conflict` / `restore` 界面入口规划中（数据源已补齐）
+## 31. v2 的 `diff` / `conflict` / `restore` 界面入口部分接入（数据源已补齐）
 
-> **类型：规划中（设计稿就绪，等用户逐屏点头）**。缺的那层数据源已补，界面仍未接。
+> **类型：部分接入**。`conflict` 已有同步页摘要卡与「未裁决冲突」工作台（搜索/筛选/证据/逐条与批量裁决）；`diff` / `restore` 仍无同步页独立界面入口。
 
 - **什么时候会遇到**：想在同步页看「这次会同步什么」「冲突三方是什么」「回到某一版」，或接手实现这三屏。
-- **现状**：三条界面端点在宿主侧**都是活的**——`/sync/v2/diff`、`/sync/v2/restore`、`/sync/v2/conflict`（`src/routes/sync-v2.ts` 里各自搜 `path: '/api/dsh-config-manager/sync/v2/diff'`、`…/restore'`、`…/conflict'`）；`/sync/v2/snapshot-objects`（同文件搜 `snapshot-objects`，声明 + 守卫数组两处）**宿主侧也已活**。但客户端 `SYNC_V2_API`（`src/client/common/infra/routes.ts` 搜 `export const SYNC_V2_API`）现在只有**五**个键 `tasks` / `dashboard` / `devices` / `run` / `snapshotObjects` ⇒ `diff` / `conflict` / `restore` 三条**仍不在本族**，**界面没有入口**，接入属规划中。
+- **现状**：三条界面端点在宿主侧**都是活的**——`/sync/v2/diff`、`/sync/v2/restore`、`/sync/v2/conflict`（`src/routes/sync-v2.ts` 里各自搜 `path: '/api/dsh-config-manager/sync/v2/diff'`、`…/restore'`、`…/conflict'`）；`/sync/v2/snapshot-objects`（同文件搜 `snapshot-objects`，声明 + 守卫数组两处）**宿主侧也已活**。`conflict` 已由 `SyncConflictWorkbench`（同步页摘要卡入口）与 `SyncConflictResolveCard` 接入；客户端 `SYNC_V2_API`（`src/client/common/infra/routes.ts` 搜 `export const SYNC_V2_API`）仍只有五个键 `tasks` / `dashboard` / `devices` / `run` / `snapshotObjects` ⇒ `diff` / `restore` 仍无同步页独立界面入口。冲突三方原文读不出时工作台只显示摘要与哈希，内容级 diff 仍取决于 preview 的 `text` 是否非空。
 - **已补（W62 / `af643553`）**：`restore` 缺的「按 `snapshotId` 列对象 + hash」数据源，已由只读端点 `GET /api/dsh-config-manager/sync/v2/snapshot-objects?snapshotId=<快照目录名>` 补齐：
   - **与 restore 同一份推导**：读的是 v1 同步快照目录 `<snapshotsDir>/<snapshotId>/`，复用 `readSnapshotFacts` + `resolveHomeBase` + `joinObjectPath`（`src/sync/v2/engine/snapshot-objects.ts` 搜 `listSnapshotObjects`），与 `POST /sync/v2/restore` 实际取字节的 `readObjectBytes`（`src/sync/v2/engine/local-readers.ts` 搜 `readObjectBytes`）同源 ⇒ **列得出 = 恢复得回**；`snapshotId` 就是目录名（与 v1 `POST /restore` 的 `join(snapshotsDir, snapshotId)` 同一约定）。
   - **答案形状**：`available:true` + `data = { snapshotId, createdAt, objects: [{ path, hash, size | null }], nonObjectSections, skipped: { redacted, excluded, other } }`（类型 `SyncV2SnapshotObjects`，`src/sync/v2/view-types.ts` 搜 `interface SyncV2SnapshotObjects`）。
   - **文件类分区与明文 JSON 分区均已纳入 `objects`**：明文 JSON 分区（如 `config/settings.json`）在磁盘存在时直接作为可恢复对象列出；仅缺少对象文件或无 JSON 路径声明的分区归入 `nonObjectSections`。
   - **脱敏 / 排除的条目不进 `objects`**，只计入 `skipped.redacted` / `skipped.excluded`：它们的字节已不是本机原件，恢复等于把占位写回本机。
-  - **加密快照回 `snapshot-encrypted-locked`，绝不回空清单**；远端独有对象仍不在支持面内（原说法不变）。
+  - **加密快照回 `snapshot-encrypted-locked`，绝不回空清单**；远端独有对象自 2026-12-18 起支持 `v2git:` / `v2hist:`（见 §39）。
   - **八种失败机器码**（写进 `detail`，形如 `<code>: <cause>`；常量 `SNAPSHOT_OBJECTS_FAILURE_CODES` 在 `snapshot-objects.ts` 搜同名）：`snapshot-id-invalid`（`invalid-request` / 400）、`sync-root-missing` / `snapshot-not-found` / `snapshot-manifest-foreign`（`not-found` / 404）、`snapshot-manifest-corrupt` / `snapshot-encrypted-locked` / `snapshot-unreadable` / `snapshot-hashes-incomplete`（`state-unreadable` / 503）。
   - **历史成因**（已解决）：`/sync/v2/diff` 的条目只有 `path` + `class`、不带 hash（`SyncV2DiffEntry`）；hash 只出现在 `/sync/v2/conflict` 的三侧里；v1 `POST /sync/snapshots-list` 不回对象清单。这三条正是当初「没有数据源」的来源，现由新端点一次性解决。
-- **判据**：`src/routes/sync-v2.ts` 搜 `snapshot-objects`；`src/client/common/infra/routes.ts` 搜 `snapshotObjects`；读取器 `src/sync/v2/engine/snapshot-objects.ts`（`listSnapshotObjects` / `isSnapshotDirName` / `SNAPSHOT_OBJECTS_FAILURE_CODES`）；类型 `src/sync/v2/view-types.ts` 的 `SyncV2SnapshotObjects`；实测 `node --test src/sync/v2/engine/snapshot-objects.test.ts`（11 pass）与 `node --test src/routes/sync-v2.test.ts`（33 pass）。三份设计稿在 `.tmp/design/sync-page/`（`sync-diff.html` / `sync-conflict.html` / `sync-restore.html`），`.tmp/` 不进仓（`.gitignore`），稿子本身不是契约、以端点为契约。
+- **判据**：`src/routes/sync-v2.ts` 搜 `snapshot-objects`；`src/client/common/infra/routes.ts` 搜 `snapshotObjects`；读取器 `src/sync/v2/engine/snapshot-objects.ts`（`listSnapshotObjects` / `isSnapshotDirName` / `SNAPSHOT_OBJECTS_FAILURE_CODES`）；类型 `src/sync/v2/view-types.ts` 的 `SyncV2SnapshotObjects`；实测 `node --test src/sync/v2/engine/snapshot-objects.test.ts`（11 pass）与 `node --test src/routes/sync-v2.test.ts`（44 pass）。三份设计稿在 `.tmp/design/sync-page/`（`sync-diff.html` / `sync-conflict.html` / `sync-restore.html`），`.tmp/` 不进仓（`.gitignore`），稿子本身不是契约、以端点为契约。
 - **将来怎么办**：界面只需消费 `snapshotObjects`，**不要**再新增第二个列对象端点；`restore` 屏仍按**单对象**逐个写、各留安全副本，**不要**画成「整份快照事务」。
 
 ## 32. 回滚点四方法不是断线（已有调用方，别在同步页补重复入口）
@@ -327,3 +327,24 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 
 - **仍存在的非阻断残余**：只读加载期 journal 残行修复/payload 告警仍可能在队列锁下写盘；active task 为队列实例级集合；host-autosync 一轮分 enqueue/runOnce 两次取锁；queue lock/队列实例缓存按传入 syncDir 字符串分键（调用方须传 canonical 路径）；匿名锁上下文须 `bindSyncV2LockContext`。
 - **判据**：`src/sync/v2/state/queue-lock.test.ts`（可证 stale 回收、活跃 owner 保留、`UNKNOWN_STATE` 原字节保留、启发式过期拒绝、常规路径不删锁）。
+
+## 39. Sync 2.0 账本与祖先缓存的保留边界
+
+> **类型：已定的有界保留**。撤销账本与 base-blobs 不再无限增长；超出保留期的版本按「不在保留范围」处理。
+
+- **保留**：最新前缀，最多 100 条已提交事务 + 256 MiB（记录 + 去重后存活 blob）；年龄上限默认关闭；最新一条单独超预算仍保留并显示超预算。
+- **清理**：轮首/轮末（持 GLOBAL）自动执行，或「环境 › 空间」手动执行（预览带 `planId`、锁内重算比对）。缺 `.done` 的崩溃残留、孤立 `.done`、空事务、旧临时文件与不可达 blob（过 10 分钟保护窗）回收；任一已提交事务记录读坏或任一 baseline 读不出时本轮零删除并在界面/日志报告。
+- **保留语义**：已淘汰事务从撤销列表消失、不可再撤销；不在保留证据中的版本恢复返回 `version-not-retained`；base-blobs 只保留当前 baseline 清单引用的祖先字节，下一轮仍可做三方合并。
+- **判据**：`src/sync/v2/state/ledger-retention.test.ts`、`base-blob-store.test.ts`、`src/sync/v2/engine/baseline-store.test.ts`、`runtime.test.ts`、`version-catalog.test.ts`、`host-restore.test.ts`、`src/routes/sync-v2.test.ts`、`src/ui/sync-v2/ledger-space-view.test.ts`。
+
+## 39. 从某一版恢复对象：所选版本证据、单锁批量、归档对象与安全副本
+
+> **类型：已闭环（D1-A / D2-A / D3-A / D5-B / D6-B / D7-B / D8-A，2026-12-18）**。
+
+- **证据与取字节**：带 `snapshotId` 的 `/restore` 与 `/restore-batch` 只认所选版本清单（v1 本机快照 / `v2git:` 提交 / `v2hist:` 归档包装）；清单外 `(path,hash)` 整批 404 且零写入。不带 `snapshotId` 的单对象 `/restore` 仍走四源 `VersionCatalog`（命中即停、远端树同一操作只列一次；修复了每次恢复双重解析与无效缓存）。
+- **2026-12-18 补丁**：`/restore` 与 `/restore-batch` 不再接受 v1 本地快照目录名（400 `invalid-request`）；恢复弹窗只展示 Sync v2 时间线，不再调用 v1 快照列表。v2 清单新增可选 `deviceName`，恢复列表显示设备名；旧清单仅有 `deviceId` 时本机设备映射 `sync-state.json` 的 `deviceName`，未知旧设备显示「设备未知」。
+- **单锁批量**：`/restore-batch` 在一次 `withMutationGate('sync-v2-restore')` 内先校验全部条目，再逐项写入；某项失败只进该项 `failed`，已成功项不回滚；每项支持 `expectedCurrentHash` 写前条件；进度写 operation run（运行中心可见）。
+- **S3 / WebDAV 历史对象**：推送归档改为包装清单 `{ schema, schemaVersion, manifest, objects: { [path]: { archiveKey } } }`，对象字节经同一加密/分块栈写到随机键 `history/objects/<uuid>`，按明文 hash 复用；最近 50 版，裁剪时回收未被保留清单引用的归档对象（某份保留清单读不出则跳过本次回收）。旧格式裸 `ManifestV2` 仍可列出但无归档对象索引（旧版本对象被覆盖后取不回）。
+- **安全副本**：统一 `<syncDir>/v2/restore-tx/<token>/{meta.json,before.bin}`（token 32 hex，随机不可猜），`safetyCopy = { token, createdAt, existed }`；原本不存在也返回凭证（退回 = 删除）。`GET/POST /restore-copies` 列出与按 `planId` 退回；保留 50 份 / 14 天，在恢复写路径收尾清理，无定时任务。
+- **已知边界**：归档对象复制使 S3/WebDAV 每份变化对象多存一份（保留期 50 版）；归档写入/回收失败只记 notice，不阻断已提交主清单，但该版可能缺归档字节；`restore-tx` 的退回写本身也会生成新的安全副本（链式，受上限裁剪）；批量不提供中途取消；`v2hist` 恢复依赖归档清单为包装格式。
+- **判据**：`src/sync/v2/engine/restore-batch.test.ts`、`src/sync/v2/model/history-archive-store.test.ts`、`src/sync/v2/timeline/remote-timeline.test.ts`、`src/sync/v2/engine/host-restore.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。

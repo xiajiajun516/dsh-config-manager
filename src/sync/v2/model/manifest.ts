@@ -222,6 +222,14 @@ export function validateManifestV2(input: unknown): ManifestV2 {
   const groupId = requireNonEmptyString(input['groupId'], 'groupId');
   const providerId = requireNonEmptyString(input['providerId'], 'providerId');
   const deviceId = requireNonEmptyString(input['deviceId'], 'deviceId');
+  const deviceNameRaw = input['deviceName'];
+  let deviceName: string | undefined;
+  if (deviceNameRaw !== undefined) {
+    if (typeof deviceNameRaw !== 'string' || deviceNameRaw.trim() === '' || deviceNameRaw.length > 200) {
+      fail('field-invalid', 'deviceName must be a non-empty string of at most 200 characters');
+    }
+    deviceName = deviceNameRaw;
+  }
   const createdAt = requireIso(input['createdAt'], 'createdAt');
 
   const generation = requireInteger(input['generation'], 'generation', 1);
@@ -309,6 +317,7 @@ export function validateManifestV2(input: unknown): ManifestV2 {
     parentGeneration,
     createdAt,
     deviceId,
+    ...(deviceName === undefined ? {} : { deviceName }),
     providerId,
     objects,
     tombstones,

@@ -16,6 +16,7 @@ import {
   ELAPSED_LABEL_KEYS,
   PHASE_LABEL_KEYS,
   STATE_LABEL_KEYS,
+  STATE_UNREADABLE_ENGINE_KEYS,
   STATE_UNREADABLE_TIER_KEYS,
   UNAVAILABLE_REASON_KEYS,
   conflictFailureKey,
@@ -205,6 +206,31 @@ test('SYNC-DIAG-03：未识别档带 {code} 占位，其余三档不带（占位
     assert.ok(!syncZh[STATE_UNREADABLE_TIER_KEYS[tier]].includes('{code}'), tier + ' 档不该要 code')
     assert.ok(!syncEn[STATE_UNREADABLE_TIER_KEYS[tier]].includes('{code}'))
   }
+})
+
+test('issue #213：已知引擎码（remote-manifest-corrupt / diff-source-failed）有专用文案，不落未识别档', () => {
+  assert.equal(
+    unavailableReasonKey('state-unreadable', 'remote-manifest-corrupt'),
+    STATE_UNREADABLE_ENGINE_KEYS['remote-manifest-corrupt'],
+  )
+  assert.equal(
+    unavailableReasonKey('state-unreadable', 'diff-source-failed'),
+    STATE_UNREADABLE_ENGINE_KEYS['diff-source-failed'],
+  )
+  assert.equal(
+    unavailableReasonKey('state-unreadable', 'diff-source-failed: observe: EACCES'),
+    STATE_UNREADABLE_ENGINE_KEYS['diff-source-failed'],
+    '带后续 detail 的引擎码仍按首个 token 命中',
+  )
+  for (const key of Object.values(STATE_UNREADABLE_ENGINE_KEYS)) {
+    assert.notEqual(key, STATE_UNREADABLE_TIER_KEYS.unknown, '已知引擎码不得落未识别档')
+    assert.ok(!syncZh[key].includes('{code}'), key + ' 的 zh 文案不该要 code')
+    assert.ok(!syncEn[key].includes('{code}'), key + ' 的 en 文案不该要 code')
+    assert.ok(!/未识别/.test(syncZh[key]))
+    assert.ok(!/unrecognized/i.test(syncEn[key]))
+  }
+  assertKeysExist(Object.values(STATE_UNREADABLE_ENGINE_KEYS), 'STATE_UNREADABLE_ENGINE_KEYS')
+  assert.equal(unavailableReasonKey('state-unreadable', 'weird-code'), STATE_UNREADABLE_TIER_KEYS.unknown)
 })
 
 test('unavailableReasonText：detail 必须参与分档并把 code 传入占位，不能统一落「原因未识别」', () => {

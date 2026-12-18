@@ -133,7 +133,7 @@ export function SyncDialogsHost({ api, t, cmT, ctrl }: SyncDialogsHostProps) {
         open={restoreOpen}
         api={api}
         t={t}
-        snapshots={chState.snapshots}
+        snapshots={chState.v2Snapshots}
         onClose={() => { setRestoreOpen(false) }}
       />
     </>

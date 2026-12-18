@@ -418,6 +418,8 @@ export interface ChannelSyncState {
   selectedSnapshotId: string
   /** 该通道远端历史快照列表（「选择历史快照」下拉数据源） */
   snapshots: SyncSnapshotLite[]
+  /** 「从某一版恢复对象」专用：只含 Sync v2 时间线版本（不再混入 v1 快照） */
+  v2Snapshots: SyncSnapshotLite[]
   /**
    * 远端**存在但读不出来**的快照（issue #59；列表跳过是必要防御，但必须可见）。
    * 非空即代表「这个列表不完整」—— 与 `snapshots` 同一次 list 请求的结果。
@@ -459,6 +461,7 @@ export function defaultChannelSyncState(): ChannelSyncState {
     decryptPasswordSaved: false,
     selectedSnapshotId: '',
     snapshots: [],
+    v2Snapshots: [],
     unreadableSnapshots: [],
     loadingSnapshots: false,
     autosync: null,

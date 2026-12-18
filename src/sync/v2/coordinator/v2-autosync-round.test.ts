@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { RunRegistry } from '../../../core/run-registry.ts'
+import { RunRegistry, appendCurrentOperationLog, isHiddenAutosyncRun, updateCurrentOperation } from '../../../core/run-registry.ts'
 import { AutoSyncScheduler } from '../../autosync-scheduler.ts'
 import type { AutosyncConfig } from '../../autosync-config.ts'
 import type { AutosyncHistoryEntry } from '../../sync-history.ts'
@@ -305,6 +305,104 @@ test('M1：真实 host-autosync→AutoSyncScheduler：无变化轮等价 v1 空�
     assert.equal(lastHistory?.status, 'success')
     assert.equal(lastHistory?.skipReason, 'upToDate')
     assert.equal(lastHistory?.failureCountAtRun, 1, '空轮历史携带保留的失败计数')
+  } finally {
+    await rm(syncDir, { recursive: true, force: true })
+  }
+})
+
+test('活动页同步可见性：运行中后台轮可见且带真实进度；终态按 worked 保留，用户触发空转保留', async () => {
+  const syncDir = await mkdtemp(join(tmpdir(), 'dsh-v2-autosync-visible-'))
+  try {
+    const runs = new RunRegistry()
+    let roundRunId = ''
+    let nextOutcome: AutosyncV2RoundOutcome = { status: 'success' }
+    const cfg: AutosyncConfig = {
+      enabled: true,
+      interval: '30m',
+      startupMinIntervalMs: 300_000,
+      realtime: true,
+      remoteCheckMs: 60_000,
+      consecutiveFailures: 0,
+      lastSuccessAt: NOW.toISOString(),
+    }
+    const scheduler = new AutoSyncScheduler({
+      syncDir,
+      now: () => NOW,
+      host: {
+        log: {
+          level: 'info',
+          debug: () => undefined,
+          info: () => undefined,
+          warn: () => undefined,
+          error: () => undefined,
+        },
+      },
+      makeSyncEngine: () => {
+        throw new Error('v1 engine must not be called for v2 rounds')
+      },
+      msg: (key) => key,
+      runs,
+      readConfig: async () => cfg,
+      writeConfig: async () => undefined,
+      appendHistoryFn: async () => undefined,
+      setTimer: () => ({ unref: () => undefined }) as unknown as ReturnType<typeof setTimeout>,
+      clearTimer: () => undefined,
+      runV2Round: async () => {
+        // 真实链路里进度回调要等一轮入队 / 执行之后才触发：跨 await 后上下文仍须有效。
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        const active = runs.listActive().find((run) => run.kind === 'autosync')
+        assert.ok(active !== undefined, '运行中的 autosync run 必须存在')
+        roundRunId = active.runId
+        assert.equal(isHiddenAutosyncRun(active), false, '运行中的后台轮不得被隐藏')
+        updateCurrentOperation(runs, { section: 'skills', item: 3, itemTotal: 10, detail: 'skills/a' })
+        appendCurrentOperationLog(runs, '– skills/a')
+        const mid = runs.get(active.runId)!
+        assert.equal(mid.section, 'skills')
+        assert.equal(mid.item, 3)
+        assert.equal(mid.itemTotal, 10)
+        assert.equal(mid.detail, 'skills/a')
+        assert.deepEqual(mid.log, ['– skills/a'])
+        return nextOutcome
+      },
+    })
+
+    // 1) 后台 timer 真改动（success 无 skipReason）→ 终态保留
+    nextOutcome = { status: 'success' }
+    await scheduler.runOnce('git', { reason: 'timer' })
+    let last = runs.get(roundRunId)!
+    assert.equal(last.status, 'done')
+    assert.equal((last.result as { worked?: unknown }).worked, true)
+    assert.equal(isHiddenAutosyncRun(last), false, '有真实改动的后台轮终态保留')
+    const snapshotItem = last.item
+    updateCurrentOperation(runs, { item: 9, itemTotal: 10 })
+    assert.equal(runs.get(last.runId)!.item, snapshotItem, '离开上下文后的进度不得串写旧 run')
+
+    // 2) 后台 timer 空转 upToDate → 隐藏
+    nextOutcome = { status: 'success', skipReason: 'upToDate', idle: true }
+    await scheduler.runOnce('git', { reason: 'timer' })
+    last = runs.get(roundRunId)!
+    assert.equal((last.result as { worked?: unknown }).worked, undefined)
+    assert.equal(isHiddenAutosyncRun(last), true, '纯轮询空转终态不占活动页')
+
+    // 3) 后台 timer 失败 → 落 failed（卡片不显示已完成）且保留，失败分区透出
+    nextOutcome = { status: 'failed', error: 'sync-v2 failed: 1 failed, 0 retried', failedSections: ['skills'] }
+    await scheduler.runOnce('git', { reason: 'remote-poll' })
+    last = runs.get(roundRunId)!
+    assert.equal(last.status, 'failed', '失败轮必须落 failed 而不是 done')
+    assert.deepEqual(
+      (last.result as { syncOutcome?: { failedSections?: string[] } }).syncOutcome?.failedSections,
+      ['skills'],
+      '失败分区必须写进 result.syncOutcome',
+    )
+    assert.equal(isHiddenAutosyncRun(last), false, '后台失败轮必须保留')
+
+    // 4) 用户触发（manual）空转 → 保留
+    nextOutcome = { status: 'success', skipReason: 'upToDate', idle: true }
+    await scheduler.runOnce('git', { reason: 'manual' })
+    last = runs.get(roundRunId)!
+    assert.equal((last.result as { worked?: unknown }).worked, undefined)
+    assert.equal(isHiddenAutosyncRun(last), false, '用户手动发起的空转轮也保留')
+    scheduler.stop()
   } finally {
     await rm(syncDir, { recursive: true, force: true })
   }

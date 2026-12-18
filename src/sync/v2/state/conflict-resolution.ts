@@ -20,6 +20,10 @@ import {
   computeConflictPlanId,
 } from '../view-types.ts';
 import type {
+  SyncV2ConflictBatchChoice,
+  SyncV2ConflictBatchFailed,
+  SyncV2ConflictBatchItem,
+  SyncV2ConflictBatchResult,
   SyncV2ConflictResolutionChoice,
   SyncV2ConflictResolveResult,
   SyncV2ConflictSummary,
@@ -72,6 +76,11 @@ export type ConflictRemoteObservation =
   | { readonly kind: 'absent' }
   | { readonly kind: 'undetermined'; readonly reason?: string };
 
+/** 一次批量裁决的远端快照：整批只观察一次。 */
+export type ConflictRemoteSnapshot =
+  | { readonly kind: 'ok'; readonly hashes: ReadonlyMap<ObjectPath, string | null> }
+  | { readonly kind: 'undetermined'; readonly reason?: string };
+
 export type ConflictResolvedState = 'pending' | 'converged';
 
 export interface SyncV2ConflictResolverDeps {
@@ -80,6 +89,8 @@ export interface SyncV2ConflictResolverDeps {
   readonly localObjectIndex?: ConflictLocalIndex;
   /** 可选远端观测：给出后 resolve 会校验远端事实仍等于记录 remote 侧。 */
   readonly observeRemote?: (path: ObjectPath) => Promise<ConflictRemoteObservation>;
+  /** 批量远端快照：一次观测覆盖整批路径（resolveMany 优先使用；缺省时退回逐路径 observeRemote）。 */
+  readonly observeRemoteSnapshot?: (paths: readonly ObjectPath[]) => Promise<ConflictRemoteSnapshot>;
   /** 可选写门（T4A 合入后由 lock scope 注入；缺省依赖 route 写门 + store 自身写锁）。 */
   readonly withLock?: <T>(operation: string, run: () => Promise<T>) => Promise<T>;
   readonly now?: () => number;
@@ -97,6 +108,11 @@ export interface SyncV2ConflictResolver {
       readonly conflictId: string;
     }
   >;
+  /** 批量裁决：一次锁/一次远端快照/一次冲突库写；逐项返回 applied/failed。 */
+  resolveMany(input: {
+    readonly items: readonly SyncV2ConflictBatchItem[];
+    readonly choice: SyncV2ConflictBatchChoice;
+  }): Promise<SyncV2ConflictBatchResult>;
 }
 
 export function planIdOfStoredConflict(record: {
@@ -134,28 +150,14 @@ function assertChoiceValid(
   record: StoredConflictRecordV2,
   choice: SyncV2ConflictResolutionChoice,
 ): void {
-  const localHash = record.local?.hash ?? null;
-  const remoteHash = record.remote?.hash ?? null;
-  if (choice === 'keep-local') {
-    if (localHash === null) {
-      throw new SyncV2ConflictResolveError(
-        'conflict-choice-invalid',
-        `${record.path}: cannot keep-local when local side is absent`,
-      );
-    }
-    return;
-  }
-  if (choice === 'use-remote') {
-    if (remoteHash === null) {
-      throw new SyncV2ConflictResolveError(
-        'conflict-choice-invalid',
-        `${record.path}: cannot use-remote when remote side is absent`,
-      );
-    }
-    return;
-  }
-  if (choice === 'delete') return;
-  throw new SyncV2ConflictResolveError('conflict-choice-invalid', `unsupported choice: ${String(choice)}`);
+  // 目标状态语义：keep-local 的目标是本机记录状态（可能是 absent → 删远端），
+  // use-remote 的目标是远端记录状态（可能是 absent → 删本机），delete 的目标恒为 absent。
+  // 单侧缺席不是拒绝理由；三种 choice 都在任意真实冲突上定义了明确目标。
+  if (choice === 'keep-local' || choice === 'use-remote' || choice === 'delete') return;
+  throw new SyncV2ConflictResolveError(
+    'conflict-choice-invalid',
+    `${record.path}: unsupported choice: ${String(choice)}`,
+  );
 }
 
 export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): SyncV2ConflictResolver {
@@ -174,6 +176,7 @@ export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): 
         remoteHash: rec.remote?.hash ?? null,
         conflictId: rec.conflictId,
         state: rec.state,
+        ...(rec.sectionId === undefined ? {} : { sectionId: rec.sectionId }),
       }));
     },
 
@@ -282,6 +285,141 @@ export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): 
 
       if (deps.withLock === undefined) return await execute();
       return await deps.withLock('sync-v2-conflict-resolve', execute);
+    },
+
+    async resolveMany(input) {
+      const execute = async (): Promise<SyncV2ConflictBatchResult> => {
+        const choice = input.choice;
+        if (choice !== 'keep-local' && choice !== 'use-remote') {
+          throw new SyncV2ConflictResolveError('conflict-choice-invalid', `unsupported batch choice: ${String(choice)}`);
+        }
+        if (deps.localObjectIndex === undefined) {
+          throw new SyncV2ConflictResolveError('conflict-resolve-unavailable', 'localObjectIndex is not wired');
+        }
+        const requestedAt = new Date(now()).toISOString();
+        const storedList = await deps.conflictStore.list();
+        const byPath = new Map(storedList.map((record) => [record.path, record] as const));
+        const failed: SyncV2ConflictBatchFailed[] = [];
+
+        // 整批只取一份远端快照；观察失败/不可判定整批 fail-closed，零写入。
+        let remoteHashes: ReadonlyMap<ObjectPath, string | null> | undefined;
+        const needRemote = deps.observeRemoteSnapshot !== undefined || deps.observeRemote !== undefined;
+        if (needRemote) {
+          if (deps.observeRemoteSnapshot !== undefined) {
+            const snapshot = await deps.observeRemoteSnapshot(input.items.map((item) => item.path));
+            if (snapshot.kind !== 'ok') {
+              throw new SyncV2ConflictResolveError(
+                'conflict-resolve-unavailable',
+                `remote object facts are undetermined (${snapshot.reason ?? 'remote-observe-failed'})`,
+              );
+            }
+            remoteHashes = snapshot.hashes;
+          } else if (deps.observeRemote !== undefined) {
+            const map = new Map<ObjectPath, string | null>();
+            for (const item of input.items) {
+              const observation = await deps.observeRemote(item.path);
+              if (observation.kind === 'undetermined') {
+                throw new SyncV2ConflictResolveError(
+                  'conflict-resolve-unavailable',
+                  `${item.path}: remote object facts are undetermined (${observation.reason ?? 'remote-observe-failed'})`,
+                );
+              }
+              map.set(item.path, observation.kind === 'found' ? observation.hash : null);
+            }
+            remoteHashes = map;
+          }
+        }
+
+        const toWrite: Array<{
+          path: ObjectPath;
+          intent: ConflictResolutionIntent;
+          expected: { readonly planId: string };
+          choice: SyncV2ConflictResolutionChoice;
+        }> = [];
+        const seen = new Set<ObjectPath>();
+        for (const item of input.items) {
+          if (seen.has(item.path)) {
+            failed.push({ path: item.path, reason: 'plan-changed' });
+            continue;
+          }
+          seen.add(item.path);
+          const stored = byPath.get(item.path);
+          if (stored === undefined) {
+            failed.push({ path: item.path, reason: 'not-found' });
+            continue;
+          }
+          const currentPlanId = planIdOfStoredConflict(stored);
+          if (currentPlanId !== item.planId) {
+            failed.push({ path: item.path, reason: 'plan-changed' });
+            continue;
+          }
+          try {
+            assertChoiceValid(stored, choice);
+          } catch {
+            failed.push({ path: item.path, reason: 'choice-invalid' });
+            continue;
+          }
+          let observation: ConflictLocalObservation;
+          try {
+            observation = await deps.localObjectIndex.query(item.path);
+          } catch {
+            failed.push({ path: item.path, reason: 'unavailable' });
+            continue;
+          }
+          let currentLocalHash: string | null;
+          try {
+            currentLocalHash = observationHash(observation, item.path);
+          } catch {
+            failed.push({ path: item.path, reason: 'unavailable' });
+            continue;
+          }
+          if (currentLocalHash !== (stored.local?.hash ?? null)) {
+            failed.push({ path: item.path, reason: 'plan-changed' });
+            continue;
+          }
+          if (remoteHashes !== undefined) {
+            const remoteKnown = remoteHashes.has(item.path);
+            const currentRemoteHash = remoteKnown ? (remoteHashes.get(item.path) ?? null) : null;
+            if (!remoteKnown || currentRemoteHash !== (stored.remote?.hash ?? null)) {
+              failed.push({ path: item.path, reason: 'plan-changed' });
+              continue;
+            }
+          }
+          toWrite.push({
+            path: item.path,
+            choice,
+            expected: { planId: currentPlanId },
+            intent: {
+              choice,
+              planId: currentPlanId,
+              conflictId: stored.conflictId,
+              recordedTriple: {
+                reason: stored.reason,
+                ancestor: stored.ancestor,
+                local: stored.local,
+                remote: stored.remote,
+              },
+              requestedAt,
+            },
+          });
+        }
+
+        const applied: Array<{ path: ObjectPath; planId: string }> = [];
+        if (toWrite.length > 0) {
+          const writeResult = await deps.conflictStore.setPendingMany(
+            toWrite.map((entry) => ({ path: entry.path, intent: entry.intent, expected: entry.expected })),
+          );
+          for (const entry of writeResult.applied) {
+            applied.push({ path: entry.path, planId: entry.record.intent?.planId ?? '' });
+          }
+          for (const entry of writeResult.failed) {
+            failed.push({ path: entry.path, reason: entry.reason });
+          }
+        }
+        return { choice, requestedAt, applied, failed };
+      };
+      if (deps.withLock === undefined) return await execute();
+      return await deps.withLock('sync-v2-conflict-resolve-batch', execute);
     },
   };
 }

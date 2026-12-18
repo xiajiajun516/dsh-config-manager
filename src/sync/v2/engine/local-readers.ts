@@ -42,13 +42,15 @@ export interface SyncV2LocalReaders {
   readonly countActiveDevices: () => Promise<number>
   /** 本机 deviceId（`isCurrent` 的唯一依据）；身份还没生成时返回 `undefined`。 */
   readonly currentDeviceId: () => string | undefined
+  /** 本机设备名（`sync-state.json` 的 `deviceName`；旧状态/未生成时 undefined）。 */
+  readonly resolveCurrentDeviceName?: () => Promise<string | undefined>
   /** `(path, hash)` 是否在本机某份可读快照里存在（只读判定，不写任何东西）。 */
   readonly resolveVersion: (path: ObjectPath, hash: ContentHash) => Promise<boolean>
   /**
    * 版本归属证据（T2 VersionCatalog 复用）：区分「有证据」「确认没有」「读不出」。
    * `resolveVersion` 是它的布尔/抛错包装，不另写第二套快照匹配口径。
    */
-  readonly resolveVersionEvidence?: (
+  readonly resolveVersionEvidence: (
     path: ObjectPath,
     hash: ContentHash,
   ) => Promise<LocalVersionEvidenceResult>
@@ -301,6 +303,11 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
       () => undefined,
     )
     return undefined
+  }
+
+  const resolveCurrentDeviceName = async (): Promise<string | undefined> => {
+    const self = await identity()
+    return self.deviceName
   }
 
   const jsonSectionOfPath = (path: ObjectPath): SectionId | null => {
@@ -596,6 +603,7 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     readDeviceRecords,
     countActiveDevices,
     currentDeviceId,
+    resolveCurrentDeviceName,
     resolveVersion,
     resolveVersionEvidence,
     readCurrentHashes,

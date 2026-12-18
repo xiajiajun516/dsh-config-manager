@@ -24,6 +24,7 @@ import { isFileSection, jsonPathOf, SECTION_IDS } from '../../../schema/section-
 import { applyJsonSectionPayload } from './apply/json-apply.ts';
 export { applyJsonSectionPayload } from './apply/json-apply.ts';
 import type { ContentHash, DeviceId, ManifestV2, MergeConflictReason, ObjectEntry, ObjectPath, RemoteObjectRef, SyncProvider } from '../contracts.ts';
+import { conflictTargetHashOf } from '../view-types.ts';
 import type {
   ConflictConvergenceEvidence,
   ConflictOwnershipProof,
@@ -173,6 +174,8 @@ export interface LocalSectionSource {
 /** 本机对象变更事件（供运行时按「先写 blob → 后 append → 最后 .done」写入撤销账本）。 */
 export interface LocalObjectChangeEvent {
   readonly path: ObjectPath;
+  /** 产生这次本机改写的分区（账本据此记录归属）。 */
+  readonly sectionId?: SectionId;
   readonly beforeBytes?: Uint8Array;
   readonly beforeHash?: ContentHash;
   readonly afterHash?: ContentHash;
@@ -190,6 +193,12 @@ export interface SectionExecutorOptions {
    * 由 `runtime.ts` 用「执行前捕获的远端清单」填，执行器只消费。
    */
   readonly remoteTombstones?: RemoteTombstoneFacts;
+  /**
+   * 同轮已观察的远端清单（2026-12-18-autosync-cheap-poll）：
+   * 用清单声明的对象哈希补全 listing refs 缺失的明文域身份，避免 in-sync 对象逐对象回读 blob。
+   * 缺省或清单无该 key 时保留原有回退读取。
+   */
+  readonly remoteManifest?: () => ManifestV2 | undefined;
   /** 读取当前同步组的基线清单（用于三方合并判定单侧改动 / 删除 / 冲突）。 */
   readonly getBaseline?: (groupId: string) => Promise<ManifestV2 | null>;
   /** 可选：按 (path, hash) 读取祖先对象字节（双方均改时供 `mergeObject` 做内容级三方合并）。 */
@@ -560,6 +569,23 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       const local = await opts.local.scan(item.sectionId);
       const remoteListing = await listRemote(lister, prefix);
       const remote = remoteListing.objects;
+      // 同轮清单已声明对象明文域身份（P1-01 同口径）：补全 refs 缺失的 hash，
+      // 让 in-sync 比对不再逐对象 provider.read；已有密文/分块域或 logicalHash 的 ref 不覆盖（BUG-14）。
+      const manifestForRound = opts.remoteManifest?.();
+      if (manifestForRound !== undefined) {
+        for (const key of [...remote.keys()]) {
+          const ref = remote.get(key);
+          if (ref === undefined || ref.hash !== undefined) continue;
+          const path = objectPathFromKey(prefix, key);
+          if (path === null) continue;
+          const declared = manifestForRound.objects[path]?.hash;
+          if (declared === undefined) continue;
+          const annotated = ref as DomainHashRef;
+          if (annotated.logicalHash !== undefined) continue;
+          if (annotated.hashDomain !== undefined && annotated.hashDomain !== 'plaintext') continue;
+          remote.set(key, { ...ref, hash: declared });
+        }
+      }
       const baseline = opts.getBaseline === undefined ? null : await opts.getBaseline(context.groupId);
 
       const localMap = new Map<ObjectPath, ObjectEntry>();
@@ -818,6 +844,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         const pendingKey = objectKeyOf(prefix, path);
         const recordedLocal = intent.recordedTriple.local?.hash ?? null;
         const recordedRemote = intent.recordedTriple.remote?.hash ?? null;
+        const target = conflictTargetHashOf(choice, recordedLocal, recordedRemote);
         const localEntryNow = localMap.get(path);
         const localHashNow = localEntryNow?.hash ?? null;
         const remoteRefNow = remote.get(pendingKey);
@@ -851,6 +878,42 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           }
           throw providerConflict(provider.id, pendingKey, `conflict-reopened: ${detail}`);
         };
+
+        // 目标状态模型：本机为准且本机记录状态为 absent → 保持本机已删，删除远端。
+        if (choice === 'keep-local' && target === null) {
+          if (localHashNow !== recordedLocal) {
+            return await reopen(`local side changed since resolution: ${path}`);
+          }
+          if (remoteHashNow !== recordedRemote && remoteHashNow !== null) {
+            return await reopen(`remote side changed since resolution: ${path}`);
+          }
+          if (remoteHashNow === null) {
+            await converge(path, {
+              localHash: null,
+              remoteHash: null,
+              reason: 'keep-local-converged',
+              pending: true,
+              remoteMayChange: true,
+            });
+            markLanded(path, 'in-sync', null, null);
+            return `\u2013 ${path}`;
+          }
+          if (!provider.capabilities.has('delete')) {
+            throw unsupportedCapability(provider.id, 'delete', 'pending keep-local (local deleted) requires remote delete');
+          }
+          surfaceGuardNotice(
+            await removeGuarded(provider, pendingKey, { kind: 'hash', hash: recordedRemote as ContentHash }),
+          );
+          await converge(path, {
+            localHash: null,
+            remoteHash: null,
+            reason: 'keep-local-remote-deleted',
+            pending: true,
+            remoteMayChange: true,
+          });
+          markLanded(path, 'in-sync', null, null);
+          return `\u2713 ${path}`;
+        }
 
         if (choice === 'keep-local') {
           if (recordedLocal === null || localHashNow !== recordedLocal) {
@@ -894,6 +957,50 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           return `\u2713 ${path}`;
         }
 
+        // 目标状态模型：远端为准且远端记录状态为 absent → 保持远端已删，删除本机。
+        if (choice === 'use-remote' && target === null) {
+          if (remoteHashNow !== recordedRemote) {
+            return await reopen(`remote side changed since resolution: ${path}`);
+          }
+          if (localHashNow !== recordedLocal && localHashNow !== null) {
+            return await reopen(`local side changed since resolution: ${path}`);
+          }
+          if (localHashNow === null) {
+            await converge(path, {
+              localHash: null,
+              remoteHash: null,
+              reason: 'use-remote-converged',
+              pending: true,
+              remoteMayChange: false,
+            });
+            markLanded(path, 'in-sync', null, null);
+            return `\u2013 ${path}`;
+          }
+          const removePendingLocal = opts.local.removeObject?.bind(opts.local);
+          if (removePendingLocal === undefined) {
+            throw unsupportedCapability('local', 'delete', 'pending use-remote (remote deleted) requires local delete');
+          }
+          const beforeBytes = await readLocalChecked(local, path, localHashNow as ContentHash);
+          await opts.onLocalChange?.({
+            path,
+            sectionId: item.sectionId,
+            beforeBytes,
+            beforeHash: localHashNow as ContentHash,
+            source: 'delete',
+            encrypted: sectionEncrypted,
+          });
+          await removePendingLocal(item.sectionId, path, localHashNow as ContentHash);
+          await converge(path, {
+            localHash: null,
+            remoteHash: null,
+            reason: 'use-remote-local-deleted',
+            pending: true,
+            remoteMayChange: false,
+          });
+          markLanded(path, 'in-sync', null, null);
+          return `\u2713 ${path}`;
+        }
+
         if (choice === 'use-remote') {
           if (recordedRemote === null) {
             return await reopen(`use-remote intent carries no remote side: ${path}`);
@@ -932,6 +1039,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
           }
           await opts.onLocalChange?.({
             path,
+            sectionId: item.sectionId,
             ...(beforeBytes === undefined ? {} : { beforeBytes }),
             ...(localHashNow === null ? {} : { beforeHash: localHashNow }),
             afterHash,
@@ -977,6 +1085,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               const beforeBytes = await readLocalChecked(local, path, recordedLocal as ContentHash);
               await opts.onLocalChange?.({
                 path,
+                sectionId: item.sectionId,
                 beforeBytes,
                 beforeHash: recordedLocal as ContentHash,
                 source: 'delete',
@@ -1113,6 +1222,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                     const beforeBytes = await readLocalChecked(local, path, localEntry.hash);
                     await opts.onLocalChange?.({
                       path,
+                      sectionId: item.sectionId,
                       beforeBytes,
                       beforeHash: localEntry.hash,
                       source: 'delete',
@@ -1199,6 +1309,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 const afterHash = hashBytes(remoteBytes);
                 await opts.onLocalChange?.({
                   path,
+                  sectionId: item.sectionId,
                   afterHash,
                   source: 'remote',
                   encrypted: sectionEncrypted,
@@ -1285,6 +1396,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               const afterHash = hashBytes(remoteBytes);
               await opts.onLocalChange?.({
                 path,
+                sectionId: item.sectionId,
                 beforeBytes,
                 beforeHash: localOk.hash,
                 afterHash,
@@ -1405,6 +1517,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
               if (removeLocal !== undefined) {
                 await opts.onLocalChange?.({
                   path,
+                  sectionId: item.sectionId,
                   beforeBytes: localBytes,
                   beforeHash: localOk.hash,
                   source: 'delete',
@@ -1431,6 +1544,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             if (mergedHash !== localOk.hash) {
               await opts.onLocalChange?.({
                 path,
+                sectionId: item.sectionId,
                 beforeBytes: localBytes,
                 beforeHash: localOk.hash,
                 afterHash: mergedHash,

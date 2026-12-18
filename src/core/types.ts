@@ -303,7 +303,7 @@ export interface PluginAreaRef {
   section: 'pluginData' | 'pluginAssets';
   /** 区域所在的根（缺省按 osHome）：dshHome 区域的单元 id 必须带 `@$` 前缀，否则树里恒判 absent */
   root?: 'osHome' | 'dshHome' | 'absolute';
-  /** home 相对 POSIX 路径 —— 就是该分区单元的 id 后缀（\`pluginData:.mnemon/runtime\` 的末段） */
+  /** home 相对 POSIX 路径 —— 就是该分区单元的 id 后缀（\`pluginData:storages/schedule.json\` 的末段） */
   relPath: string;
   /** 区域角色：config 归 pluginData，assets 归 pluginAssets */
   role: 'config' | 'assets';
@@ -769,7 +769,7 @@ export interface HostContext {
   /**
    * **系统 home 的绝对路径**（宿主解析；缺省 = 进程 `homedir()`）。
    *
-   * 为什么需要：一部分第三方插件把数据放在 **$DSH_HOME 之外**（`~/.mnemon/` 等），
+   * 为什么需要：一部分第三方插件把数据放在 **$DSH_HOME 之外**（`~/.example/` 等），
    * 而 `fs` 被**限制在 $DSH_HOME 内**（越界即抛
    * `host.fsPathEscape`）。`pluginData` / `pluginAssets` 两个分区的 ref 因此以**系统 home 为根**
    * （见 `core/backup.ts` 的 `OS_HOME_FILE_SECTIONS`）。

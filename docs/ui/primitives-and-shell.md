@@ -320,12 +320,18 @@
     `height:100%` 会退化成 auto。`shell.css` 用只匹配 `#dsh-config-manager-root` 的 `:has`
     规则把外层滚动交给插件的 `.shellMain`，使列表内滚与底部状态栏在 DS Bot 中同样成立；
     DSH 原生设置壳没有这些 class，规则不命中。
-  - **插件背景跟随 DSH 设置面板（2026-12-16）**：`871b5116` 曾让 `.section` 显式铺
+  - **插件背景跟随宿主（2026-12-16 起）**：`871b5116` 曾让 `.section` 显式铺
     `--cm-bg-base`（`#151517`）并把 `--cm-surface-2` 改成 `bg-base`，导致插件比宿主设置面板
-    （暗色 `#2c2c2e` = layer-2）暗一档。现 `.section` 不铺背景，直接透出宿主面板底色；
+    暗一档。现 `.section` 不铺背景，直接透出宿主面板底色；
     `--cm-surface-2` 恢复为 `--dsw-alias-bg-layer-2`（兜底 `--dsw-alias-bg-base`），
-    卡片/表格/面板与宿主设置面板同底、只靠 `border-l1` 分界。
-    `.taskPanel` 仍**必须不透明**（底下的页面不卸载，透明会露出下层页面）。
+    卡片/表格与宿主表面同层、只靠 `border-l1` 分界。
+    **`.taskPanel` 也不铺底色**（2026-12-17）：透明直接透出宿主背景（DSH / DS Bot 都一致）；
+    底下的页面不卸载，所以任务打开（`[data-state='open']`）期间用
+    `.shellContent:has(> .taskPanel[data-state='open']) > .shellMain { visibility: hidden }`
+    把底页及**全部后代**一起藏起来（只藏不卸载，保留滚动与展开态；只藏 `.shellMain` 自身会被
+    展开态 `.collapse[data-open]` 的 `visibility: visible` 覆盖而穿透）；关闭（`[data-state='closed']`）后底页立刻可见，
+    并由 `.shellContent:has(> .taskPanel[data-state='closed']) > .shellMain` 复用 `pageEnterBackward`
+    做 180ms 淡入回场（reduced-motion 下关掉）。
     **深色「井」不清除**：`.logScroll/.diffScroll/.reportScroll` 等 `bg-base` 滚动区是**卡内局部**，
     宿主自己也这么做（`TaskManagerPage` / `ToolRow` / `FilesBody`），与页面级表面是两件事。
 - Dialog：`.dialogMask/.dialogCard([data-size=sm|lg])/.dialogHeaderRow/.dialogHeader/.dialogBody(.dialogBodyScroll)
@@ -381,9 +387,14 @@
      层叠 `z-index: 90`（Modal 是 101）。
   ② **它不是模态**：不带遮罩、`role="region"`（**不是** `dialog`/`aria-modal`），
      导航条 / 全局横幅 / 状态栏全部保持可点 —— 横幅可见是急救可达性的硬要求。
-  ③ **底下的页面保持挂载**：关闭是瞬时的，滚动位置、展开的那一行、已拉到的数据都还在。
-  ④ **入场只做 24px 轻位移**（`.taskPanelIn`，180ms）：面板本身满宽（564px），
-     「整幅滑入」要在 180ms 内扫过整屏，看着像闪一下。
+  ③ **底下的页面保持挂载**：面板透明后，打开期间用 `visibility: hidden` 把 `.shellMain` 及其后代
+     一起藏起来（不卸载；后代一起压住是因为 `.collapse[data-open]` 等会显式 `visibility: visible`），
+     关闭即恢复；滚动位置、展开的那一行、已拉到的数据都还在，也不会透出下层内容。
+  ④ **入场只做 24px 轻位移 + 淡入**（`.taskPanelIn`，180ms）：面板本身满宽（564px），
+     「整幅滑入」要在 180ms 内扫过整屏，看着像闪一下。关闭走“内容互换”：`[data-state='closed']`
+     立即 `visibility: hidden` + `pointer-events: none`，底页立刻占位并复用 `pageEnterBackward`
+     以 180ms 淡入回场（与面板入场对称；reduced-motion 下关掉），面板不再播退场淡出
+     （透明面板淡出会与底页叠字）。
   ④.1 **换视图不重挂外壳**：`TaskShell` 不按 `kind` 加 `key` —— 按 kind 重挂会「先卸载旧面板、
      再让新面板从 `opacity: 0` 入场」，两步之间露出的那一帧就是用户报告的闪烁。
      外壳只在「无面板 ⇄ 有面板」时挂载/卸载，`.taskPanelIn` 因此每次开面板只放一次；
@@ -453,6 +464,15 @@
     IO/权限）渲染为 `Badge kind="warn"`「需要处理」+ 主按钮「回收残留锁」；失败/被拒必须如实提示
     （`runs.lock.recoverRefused` / `recoverFailed`），**不得**报成功。回收动作 `userConfirmed=true`
     只由用户点击表达。
+  - **自动同步轮在活动页的可见口径（2026-12-17）**：运行中的同步轮（含定时 / 远端轮询 / 本地改动
+    触发的后台轮）一律显示，卡片带真实对象进度与阶段；终态只保留用户发起（手动 / 重试 / 启用触发）
+    或真正有改动 / 失败的轮次 30 分钟，后台空转与跳过轮不占卡片。`/runs` 两种 scope 共用
+    `isHiddenAutosyncRun` 一个判据，活动页与底部状态栏不得各自过滤。
+  - **同步卡片的结果口径（2026-12-17）**：同步类 run 的卡片不显示由 `run.log` 解析出的
+    `counts`（日志有 500 行上限，截断尾部不是全量结果）；真实结果只读宿主
+    `result.syncOutcome`。有失败分区 / 已重试任务时宿主把 run 落为 `failed`，卡片徽章显示
+    「失败」并在进度行下给出「失败分区：… · 未裁决冲突 N 条」；未读出冲突数时只写失败分区，
+    不编造 0。成功轮仍为 `done`。
   - **每张卡片带相对时间**（`.runsCardTime`，右贴）：没有它，「正在跑」与「几小时前就结束的僵尸卡片」
     在界面上完全一样。保留期说明（`runs.retentionHint`）属可悬停类（机制怎么工作 + 省事提示），
     挂成列表头部摘要行的 `title`（`runsSummaryTitle`）；空列表「为什么什么都没有」的**常驻**解释由

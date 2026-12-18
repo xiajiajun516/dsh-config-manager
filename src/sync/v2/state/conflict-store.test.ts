@@ -538,3 +538,67 @@ test('ADR-014：v2 文件中的非法 sectionId 视为 conflicts-corrupt', async
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('pending 目标收敛：单侧缺席时 keep-local / use-remote 目标为 absent，两侧都空才清', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-v2-conflicts-single-side-'));
+  try {
+    const store = createSyncV2ConflictStore({ syncDir: dir });
+    const localGone = openRecord({
+      path: 'skills/local-gone.md',
+      reason: 'delete-vs-modify',
+      local: { hash: null, modifiedAt: null },
+      remote: { hash: h('remote'), modifiedAt: null },
+    });
+    await store.record(localGone);
+    const rec1 = (await store.get('skills/local-gone.md'))!;
+    await store.setPending('skills/local-gone.md', intentOf(localGone, rec1.conflictId, 'keep-local'), {
+      planId: rec1.conflictId,
+    });
+    assert.equal(
+      (await store.convergePath('skills/local-gone.md', {
+        localHash: null,
+        remoteHash: h('remote'),
+        reason: 'unchanged',
+      })).cleared,
+      false,
+    );
+    assert.equal(
+      (await store.convergePath('skills/local-gone.md', {
+        localHash: null,
+        remoteHash: null,
+        reason: 'done',
+      })).cleared,
+      true,
+    );
+
+    const remoteGone = openRecord({
+      path: 'skills/remote-gone.md',
+      reason: 'delete-vs-modify',
+      local: { hash: h('local'), modifiedAt: null },
+      remote: { hash: null, modifiedAt: null },
+    });
+    await store.record(remoteGone);
+    const rec2 = (await store.get('skills/remote-gone.md'))!;
+    await store.setPending('skills/remote-gone.md', intentOf(remoteGone, rec2.conflictId, 'use-remote'), {
+      planId: rec2.conflictId,
+    });
+    assert.equal(
+      (await store.convergePath('skills/remote-gone.md', {
+        localHash: h('local'),
+        remoteHash: null,
+        reason: 'unchanged',
+      })).cleared,
+      false,
+    );
+    assert.equal(
+      (await store.convergePath('skills/remote-gone.md', {
+        localHash: null,
+        remoteHash: null,
+        reason: 'done',
+      })).cleared,
+      true,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

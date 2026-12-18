@@ -6,7 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -289,7 +290,7 @@ test('S-03 AUDIT-G1：commit 失败后的未提交工作树残留不出现在 li
     });
     let failCommit = false;
     const exec: GitExecFn = async (cmd, args, opts) => {
-      if (failCommit && args.includes('commit')) {
+      if (failCommit && args.includes('commit-tree')) {
         return { stdout: '', stderr: 'simulated pre-commit failure', code: 1 };
       }
       return await defaultGitExec(cmd, args, opts);
@@ -306,8 +307,8 @@ test('S-03 AUDIT-G1：commit 失败后的未提交工作树残留不出现在 li
       return true;
     });
 
-    // 失败发生在 commit：文件确实留在工作树里（证明不是靠工作树碰巧为空通过）
-    assert.equal(await readFile(join(workdir, 'objects', 'ghost.json'), 'utf8'), '{"ghost":true}');
+    // 新写路径走对象库 plumbing：提交失败发生在触碰工作树之前，不得留下未提交对象文件
+    assert.equal(existsSync(join(workdir, 'objects', 'ghost.json')), false);
 
     const outcome = await provider.listDetailed('');
     assert.equal(outcome.kind, 'ok');

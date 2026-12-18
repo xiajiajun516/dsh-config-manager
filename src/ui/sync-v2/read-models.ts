@@ -39,6 +39,8 @@ export type {
   SyncV2DiffEntry,
   SyncV2Device,
   SyncV2RestoreResult,
+  SyncV2UndoListPage,
+  SyncV2UndoListRequest,
 } from '../../sync/v2/view-types.ts'
 
 /* ------------------------------------------------------------------ 工具 */
@@ -381,6 +383,6 @@ export function projectRestoreResult(result: SyncV2RestoreResult): SyncV2Restore
     path: result.path,
     hash: result.hash,
     action: result.action,
-    safetyCopy: copy === null ? null : { token: copy.token, createdAt: copy.createdAt },
+    safetyCopy: copy === null ? null : { token: copy.token, createdAt: copy.createdAt, existed: copy.existed },
   }
 }

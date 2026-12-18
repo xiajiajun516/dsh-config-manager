@@ -23,7 +23,7 @@ import type { RecoveryLockStatus } from '../../ui/types.ts'
 import { cancelDialogModel, runCards, runLogLineKind, runSummary, runsCenterState } from '../../ui/runs-view.ts'
 import type { CancelDecision, CancelDialogModel, RunCardModel, RunCardTarget } from '../../ui/runs-view.ts'
 import { runStateProgress } from '../common/feedback/run-progress.ts'
-import { dialogKeyOf, isDialogStillWaiting, isStaleResponse, pickWaitingRun, pruneDismissed } from './runs-center-view.ts'
+import { dialogKeyOf, isDialogStillWaiting, isStaleResponse, pickWaitingRun, pruneDismissed, runsPollIntervalMs } from './runs-center-view.ts'
 import type { DialogKey } from './runs-center-view.ts'
 import { Badge, Banner, Button, Card, Empty, FoldToggle } from '../common/primitives/ui.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
@@ -40,9 +40,6 @@ import css from '../config-manager.module.css'
  * 单列成一行：plan-text-redaction.test.ts 的「按渲染点」登记表需要一个唯一锚点。
  */
 const redactErrorText = (err: unknown): string => redact(err instanceof Error ? err.message : String(err))
-
-/** 轮询间隔：与状态栏的观感一致（比导入向导的 500ms 慢，因为这里不是主工作区）。 */
-const POLL_MS = 1500
 
 /** t() 的键类型：动态 key（runs.kind.* / runs.status.*）只能经此断言传入（与壳里 nav 标签同一写法）。 */
 type CmKey = Parameters<TranslateNS<'config-manager'>>[0]
@@ -152,9 +149,15 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError, onNavi
 
   useEffect(() => {
     void refresh()
-    const timer = setInterval(() => { void refresh() }, POLL_MS)
-    return () => { clearInterval(timer) }
   }, [refresh])
+
+  // 有运行中任务时用更短的轮询间隔（纯函数判档），结束后尽快收敛；空闲保持 1.5s。
+  // 拆成独立 effect（只依赖间隔档位），不会因每轮响应换新数组而重置定时器。
+  const pollMs = runsPollIntervalMs(runs)
+  useEffect(() => {
+    const timer = setInterval(() => { void refresh() }, pollMs)
+    return () => { clearInterval(timer) }
+  }, [refresh, pollMs])
 
   // now 每轮渲染取一次：轮询本身就每 1.5s 触发一次重渲染，相对时间因此自然更新
   const cards = runs === null ? [] : runCards(runs, { now: Date.now() })
@@ -407,6 +410,24 @@ export function RunsCenter({ api, recoveryApi, t, defaultRollbackOnError, onNavi
                   : card.status === 'failed' ? 'runs.progress.failed' : 'runs.progress.done')}
               </span>
             </div>
+            {card.syncOutcome !== null && (
+              <div className={css.runsWarnNote}>
+                <span>
+                  {card.syncOutcome.failedSections.length > 0
+                    ? (card.syncOutcome.conflictCount === undefined
+                        ? t('runs.syncOutcomeSections', {
+                            sections: card.syncOutcome.failedSections.join(t('common.listSeparator')),
+                          })
+                        : t('runs.syncOutcomeSectionsConflicts', {
+                            sections: card.syncOutcome.failedSections.join(t('common.listSeparator')),
+                            conflicts: String(card.syncOutcome.conflictCount),
+                          }))
+                    : (card.syncOutcome.conflictCount === undefined
+                        ? null
+                        : t('runs.syncOutcomeConflicts', { conflicts: String(card.syncOutcome.conflictCount) }))}
+                </span>
+              </div>
+            )}
             {card.counts !== null && (
               <div className={css.runsCounts}>
                 {t('runs.counts', {

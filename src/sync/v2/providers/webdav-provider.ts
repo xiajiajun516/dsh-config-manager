@@ -85,6 +85,8 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
   private readonly username: string | undefined;
   private readonly credentials: WebDavCredentials | undefined;
   private password: string | undefined;
+  /** 基地址集合已确证存在（只记成功，避免每次写入都多一个 MKCOL）。 */
+  private baseCollectionEnsured = false;
 
   constructor(options: WebDavProviderOptions) {
     super(CAPABILITIES, { ...options, id: options.id ?? `webdav:${options.baseUrl}` });
@@ -188,6 +190,10 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
         if (current.isRoot) return { kind: 'missing' };
         continue;
       }
+      // 部分 WebDAV 服务端（如坚果云）对父集合不存在的路径回 409 而不是 404。
+      // 根集合的 409 只能说明「列不出来」；后续清单读取会按父集合探测定案，矛盾观测由 observe 守卫拒绝。
+      // 子集合 409 仍按错误上抛：不能静默跳过子树丢对象（R-03）。
+      if (res.status === 409 && current.isRoot) return { kind: 'missing' };
       if (res.status !== 207 && !isSuccessStatus(res.status)) {
         throw httpFailure(this.id, `list ${prefix === '' ? '<root>' : prefix}`, res);
       }
@@ -253,6 +259,10 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
     if (isDefiniteMissingStatus(res.status)) {
       throw objectMissing(this.id, ref.key);
     }
+    // GET 409 是二义：父集合不存在（部分网盘行为）或真实冲突。用父集合 PROPFIND 确证后再归类。
+    if (res.status === 409 && await this.parentCollectionMissing(ref.key)) {
+      throw objectMissing(this.id, ref.key);
+    }
     if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read ${ref.key}`, res);
     return res.body;
   }
@@ -305,6 +315,8 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
       throw providerConflict(this.id, key, 'WebDAV DELETE returned 207 Multi-Status (partial failure)');
     }
     if (isDefiniteMissingStatus(res.status)) return;
+    // 父集合缺失时对象必然不存在：删除按幂等成功后处理，不把 409 误报成冲突。
+    if (res.status === 409 && await this.parentCollectionMissing(key)) return;
     if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `delete ${key}`, res);
   }
 
@@ -312,6 +324,7 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
   async getVersion(key: string): Promise<string | undefined> {
     const res = await this.req('HEAD', this.objectUrl(key), { headers: this.authHeaders() });
     if (isDefiniteMissingStatus(res.status)) return undefined;
+    if (res.status === 409 && await this.parentCollectionMissing(key)) return undefined;
     if (!isSuccessStatus(res.status)) throw httpFailure(this.id, `read version of ${key}`, res);
     const etag = headerValue(res.headers, 'etag');
     if (etag === undefined) return undefined;
@@ -358,21 +371,74 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
     return this.assertUnderBase(`${this.baseUrl}${path}/`, 'collection URL');
   }
 
-  /** 逐级 MKCOL（已存在时服务端回 405/301，忽略）。 */
+  /**
+   * 逐级 MKCOL（已存在时服务端回 405/301/409，忽略）。
+   *
+   * 先确保基地址集合本身存在：v2 基地址是 `<配置根>/v2/`，首次同步时它不存在，
+   * 单段 key（如 `manifest.json`）不会派生任何父集合，最终 PUT 会 409。
+   * 所有请求都留在基地址以下（S-21），不向上创建配置根以外的目录。
+   */
   private async ensureParentCollections(key: string): Promise<void> {
-    const segments = key.split('/').filter((s) => s !== '');
-    if (segments.length <= 1) return;
-    let prefix = '';
-    for (const segment of segments.slice(0, -1)) {
-      prefix = prefix === '' ? segment : `${prefix}/${segment}`;
+    // 先校验 key 安全性：恶意 key 必须在发出任何请求（包括基地址 MKCOL）前被拒。
+    assertSafeWebDavKey(this.id, key);
+    await this.ensureBaseCollection();
+    for (const prefix of collectionPrefixesOf(key).slice(1)) {
       const res = await this.req('MKCOL', this.collectionUrl(prefix), {
         headers: this.authHeaders(),
       });
       if (isSuccessStatus(res.status)) continue;
-      // 405 = 已存在；301/302 = 已存在且服务端要求尾斜杠；409 = 父级刚被别人建好。
-      if (res.status === 405 || res.status === 301 || res.status === 302 || res.status === 409) continue;
+      // 405 = 已存在；301/302/303 = 已存在且服务端要求尾斜杠；409 = 父级已存在（坚果云等对已存在目录回 409）。
+      if (res.status === 405 || res.status === 301 || res.status === 302 || res.status === 303 || res.status === 409) continue;
       throw httpFailure(this.id, `create collection ${prefix}`, res);
     }
+  }
+
+  /** 确保 provider 基地址集合存在（仅写路径调用；观测路径必须保持只读）。 */
+  private async ensureBaseCollection(): Promise<void> {
+    if (this.baseCollectionEnsured) return;
+    const res = await this.req('MKCOL', this.baseUrl, { headers: this.authHeaders() });
+    if (isSuccessStatus(res.status) || res.status === 405 || res.status === 301 || res.status === 302 || res.status === 303) {
+      this.baseCollectionEnsured = true;
+      return;
+    }
+    if (res.status === 409) {
+      // MKCOL 409 二义：父目录缺失，或服务端对已存在目录回 409。用 PROPFIND 确证集合是否真的存在。
+      const probe = await this.req('PROPFIND', this.baseUrl, {
+        headers: { ...this.authHeaders(), Depth: '0', 'Content-Type': 'application/xml; charset=utf-8' },
+        body: PROPFIND_BODY,
+      });
+      if (probe.status === 207 || isSuccessStatus(probe.status)) {
+        this.baseCollectionEnsured = true;
+        return;
+      }
+      if (isDefiniteMissingStatus(probe.status) || probe.status === 409) {
+        throw collectionCreateFailed(
+          this.id,
+          this.baseUrl,
+          `collection cannot be verified after HTTP 409 (MKCOL ${res.status}, PROPFIND ${probe.status}); parent collection may be missing`,
+        );
+      }
+      throw httpFailure(this.id, `verify base collection ${this.baseUrl}`, probe);
+    }
+    throw httpFailure(this.id, `create base collection ${this.baseUrl}`, res);
+  }
+
+  /**
+   * GET / HEAD / DELETE 返回 409 时确证父集合是否缺失（仅用于错误分支的一次探测）。
+   *
+   * 返回 true 只当父集合 PROPFIND 给出 404/409/410 的明确缺失证据；207/2xx 表示父集合存在，
+   * 409 是真实冲突；其它状态（鉴权 / 5xx / 网络）原样上抛，绝不折成「不存在」。
+   */
+  private async parentCollectionMissing(key: string): Promise<boolean> {
+    const prefixes = collectionPrefixesOf(key);
+    const parentPrefix = prefixes[prefixes.length - 1] ?? '';
+    const res = await this.req('PROPFIND', this.collectionUrl(parentPrefix), {
+      headers: { ...this.authHeaders(), Depth: '0', 'Content-Type': 'application/xml; charset=utf-8' },
+      body: PROPFIND_BODY,
+    });
+    if (isDefiniteMissingStatus(res.status) || res.status === 409) return true;
+    if (res.status === 207 || isSuccessStatus(res.status)) return false;
+    throw httpFailure(this.id, `probe parent collection of ${key}`, res);
   }
 
   /**
@@ -452,6 +518,20 @@ function pathOfUrl(url: string): string {
   }
 }
 
+/**
+ * key 的集合链（prefix 列表）：`['']` 是 provider 基地址，随后是 key 的各级父集合，由外到内。
+ *
+ * 读写共用这一份定义：读路径按链末判父集合是否存在，写路径按链逐级 MKCOL。
+ */
+function collectionPrefixesOf(key: string): string[] {
+  const segments = key.split('/').filter((segment) => segment !== '');
+  const prefixes: string[] = [''];
+  for (let depth = 1; depth < segments.length; depth += 1) {
+    prefixes.push(segments.slice(0, depth).join('/'));
+  }
+  return prefixes;
+}
+
 /** 解码后的逻辑路径段是否安全：不得为 `.`/`..`、不得含路径分隔符或 NUL。 */
 function isSafeDecodedSegment(segment: string): boolean {
   if (segment === '' || segment === '.' || segment === '..') return false;
@@ -509,6 +589,15 @@ function objectMissing(providerId: string, key: string): SyncTransportError {
   return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
     kind: 'notfound',
     retryable: false,
+  });
+}
+
+/** 写路径无法创建/确证目标集合（父目录缺失或服务端拒绝）。 */
+function collectionCreateFailed(providerId: string, url: string, detail: string): SyncTransportError {
+  return new SyncTransportError(`provider ${providerId}  create collection failed: ${url} —— ${detail}`, {
+    kind: 'protocol',
+    retryable: false,
+    code: 'webdav-collection-create-failed',
   });
 }
 

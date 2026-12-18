@@ -158,7 +158,11 @@ test('t42: 组件按职责物理拆分成独立文件（各自导出 + 主文件
   //   · runPushPreview / runPush / runSyncSmart 各加一处 busy 重入守卫（控制器状态机入口，无法下沉到 ui 层）；
   //   · 删除提前的 startedInBackground toast，净增约 7 行。
   //   三处守卫都是装配层对在途状态的短路，没有可再下沉的纯逻辑，故按仓库惯例抬上限并记录理由。
-  assert.ok(viewLines <= 1610, '主文件行数必须保持在拆分后的量级（实际 ' + viewLines + ' 行）')
+  // 1610 → 1625（同步 2.0 收尾：恢复入口只读 v2 时间线、冲突工作台 / 撤销全量页子视图装配）：
+  //   · loadRestoreVersions 是打开恢复入口前的 API 编排（控制器内，调用处无法下沉到 ui 层）；
+  //   · SyncPanel 增加 subview 状态与 SyncSubviews 挂载，卡片增加两个进入子视图的回调入参；
+  //   · 其余是把恢复弹窗数据源从 v1 快照列表切到 v2Snapshots 的接线，没有可再下沉的纯逻辑。
+  assert.ok(viewLines <= 1625, '主文件行数必须保持在拆分后的量级（实际 ' + viewLines + ' 行）')
 })
 
 test('t42: 通道卡必须是渲染函数（内联组件 = 每次渲染新类型 → 子树重挂、Select 展开态清零）', () => {

@@ -29,8 +29,9 @@ import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2Runtime } from './runtime.ts'
 import type { DetailedLister, LocalSectionSource } from './executor.ts'
 import { createBaselineStore } from './baseline-store.ts'
-import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
+import { createSyncV2ConflictStore, type StoredConflictRecord } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
+import { createSyncV2Ledger } from '../state/ledger.ts'
 import type { LocalObjectObservation } from '../repair-contracts.ts'
 import { syncV2Routes } from '../../../routes/sync-v2.ts'
 import { routeSpecOf } from '../../../routes/kit.ts'
@@ -1008,5 +1009,216 @@ test('ADR-014 共享根归属：非属主 root Section 不消费/不清理/不 s
         await rm(dir, { recursive: true, force: true })
       }
     }
+  }
+})
+
+interface SingleSideScenario {
+  readonly dir: string
+  readonly remote: SharedRemote
+  readonly device: LocalDevice
+  readonly runtime: SyncV2Runtime
+  readonly conflictStore: ReturnType<typeof createSyncV2ConflictStore>
+  readonly removedRemoteKeys: readonly string[]
+}
+
+async function seedSingleSidePendingScenario(options: {
+  readonly local: string | null
+  readonly remoteHash: string | null
+  readonly choice: 'keep-local' | 'use-remote' | 'delete'
+  readonly capabilities?: readonly ProviderCapability[]
+  readonly omitLocalRemove?: boolean
+}): Promise<SingleSideScenario> {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-single-side-'))
+  const remote = makeSharedRemote()
+  // remote 侧对象被删时，保留几个同基线对象，避免触发 R-01「远端对象骤降」安全门
+  // （这不是本用例要验证的对象；只负责把远端对象数量维持在基线降幅阈值内）。
+  const fillerPaths = options.remoteHash === null
+    ? ['skills/keep-1.md', 'skills/keep-2.md', 'skills/keep-3.md']
+    : []
+  const fillerBytes = enc('keep')
+  const remoteFiles: Record<string, Uint8Array> = {}
+  if (options.remoteHash !== null) remoteFiles[PATH] = enc(options.remoteHash)
+  for (const filler of fillerPaths) remoteFiles[filler] = fillerBytes
+  remote.store.set('manifest.json', writeManifestV2(manifestOf(remoteFiles)))
+  if (options.remoteHash !== null) remote.store.set(PATH, enc(options.remoteHash))
+  for (const filler of fillerPaths) remote.store.set(filler, fillerBytes)
+  const localFiles: Record<string, Uint8Array> = {}
+  if (options.local !== null) localFiles[PATH] = enc(options.local)
+  for (const filler of fillerPaths) localFiles[filler] = fillerBytes
+  const device = makeLocalDevice(dir, localFiles)
+  const baselineFiles: Record<string, Uint8Array> = { [PATH]: enc('base') }
+  for (const filler of fillerPaths) baselineFiles[filler] = fillerBytes
+  await createBaselineStore({ syncDir: dir }).write(
+    'default',
+    manifestOf(baselineFiles, { deviceId: 'device-local' }),
+  )
+  const conflictStore = createSyncV2ConflictStore({ syncDir: dir })
+  const ancestorHash = hashBytes(enc('base'))
+  const record: StoredConflictRecord = {
+    path: PATH,
+    reason: 'delete-vs-modify',
+    detectedAt: '2026-12-18T00:00:00.000Z',
+    sectionId: 'skills' as SectionId,
+    ancestor: { hash: ancestorHash, modifiedAt: null },
+    ...(options.local === null ? {} : { local: { hash: hashBytes(enc(options.local)), modifiedAt: null } }),
+    ...(options.remoteHash === null ? {} : { remote: { hash: hashBytes(enc(options.remoteHash)), modifiedAt: null } }),
+  }
+  await conflictStore.record(record)
+  const stored = (await conflictStore.get(PATH))!
+  const pending = await conflictStore.setPending(
+    PATH,
+    {
+      choice: options.choice,
+      planId: stored.conflictId,
+      conflictId: stored.conflictId,
+      recordedTriple: {
+        reason: stored.reason,
+        ancestor: stored.ancestor,
+        local: stored.local,
+        remote: stored.remote,
+      },
+      requestedAt: '2026-12-18T00:00:01.000Z',
+    },
+    { planId: stored.conflictId },
+  )
+  assert.equal(pending.kind, 'ok')
+  const runtimeDevice = options.omitLocalRemove === true
+    ? { ...device, source: { ...device.source, removeObject: undefined } }
+    : device
+  const removedRemoteKeys: string[] = []
+  const runtime = await makeRuntime(
+    runtimeDevice,
+    remote,
+    {
+      ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
+      beforeRemove: (key) => { removedRemoteKeys.push(key) },
+    },
+  )
+  return { dir, remote, device, runtime, conflictStore, removedRemoteKeys }
+}
+
+test('S-01 keep-local（本机已删除、远端有修改）：下一轮删除远端并清冲突', async () => {
+  const s = await seedSingleSidePendingScenario({ local: null, remoteHash: 'remote-R', choice: 'keep-local' })
+  try {
+    assert.equal(s.device.store.has(PATH), false)
+    assert.ok(s.remote.store.has(PATH))
+    await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report = await s.runtime.runOnce()
+    assert.equal(report.succeeded, 1)
+    assert.equal(s.remote.store.has(PATH), false, '远端对象被删除')
+    assert.equal(s.device.store.has(PATH), false, '本机保持已删除')
+    const manifest = remoteManifestOf(s.remote)
+    assert.equal(manifest.objects[PATH], undefined)
+    assert.ok(manifest.tombstones[PATH] !== undefined, '远端 manifest 落墓碑')
+    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    assert.equal(baseline?.objects[PATH], undefined)
+    assert.equal(await s.conflictStore.get(PATH), null)
+    assert.equal(s.device.removeCalls.size, 0, '本机无内容可删，不应调用本地删除')
+    assert.equal(s.removedRemoteKeys.filter((key) => key === PATH).length, 1)
+    assert.deepEqual(await createSyncV2Ledger({ syncDir: s.dir }).listCommittedTxEntries(), [], '远端删除不产生本机变更账本')
+  } finally {
+    await rm(s.dir, { recursive: true, force: true })
+  }
+})
+
+test('S-01 use-remote（远端已删除、本机有修改）：下一轮删除本机并清冲突', async () => {
+  const s = await seedSingleSidePendingScenario({ local: 'local-L', remoteHash: null, choice: 'use-remote' })
+  try {
+    assert.equal(s.remote.store.has(PATH), false)
+    assert.ok(s.device.store.has(PATH))
+    await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report = await s.runtime.runOnce()
+    assert.equal(report.succeeded, 1)
+    assert.equal(s.device.store.has(PATH), false, '本机对象被删除')
+    assert.equal(s.remote.store.has(PATH), false, '远端保持已删除')
+    const manifest = remoteManifestOf(s.remote)
+    assert.equal(manifest.objects[PATH], undefined)
+    assert.ok(manifest.tombstones[PATH] !== undefined, '远端 manifest 落墓碑')
+    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    assert.equal(baseline?.objects[PATH], undefined)
+    assert.equal(await s.conflictStore.get(PATH), null)
+    assert.equal(s.device.removeCalls.get(PATH), 1)
+    assert.equal(s.device.writeCalls.size, 0, '走删除路径，不应写本机')
+    const ledger = createSyncV2Ledger({ syncDir: s.dir })
+    const txs = await ledger.listCommittedTxEntries()
+    assert.equal(txs.length, 1, '本机删除应进入已提交账本')
+    const records = (await ledger.readRecords(txs[0]!.txId)) ?? []
+    const change = records.find((record) => record.path === PATH)
+    assert.equal(change?.source, 'delete')
+    assert.equal(change?.beforeHash, hashBytes(enc('local-L')))
+    assert.equal(change?.afterHash, undefined)
+    assert.equal(change?.sectionId, 'skills')
+  } finally {
+    await rm(s.dir, { recursive: true, force: true })
+  }
+})
+
+test('单侧缺席 pending：apply 前出现新内容会 reopen，不误删', async () => {
+  const localCase = await seedSingleSidePendingScenario({ local: null, remoteHash: 'remote-R', choice: 'keep-local' })
+  try {
+    localCase.device.store.set(PATH, enc('local-new'))
+    await localCase.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report = await localCase.runtime.runOnce()
+    assert.notEqual(report.succeeded, 1)
+    assert.ok(localCase.remote.store.has(PATH), '远端不得被误删')
+    assert.ok(localCase.device.store.has(PATH), '本机新文件保留')
+    const reopened = await localCase.conflictStore.get(PATH)
+    assert.equal(reopened?.state, 'open')
+    assert.equal(reopened?.intent, undefined)
+  } finally {
+    await rm(localCase.dir, { recursive: true, force: true })
+  }
+
+  const remoteCase = await seedSingleSidePendingScenario({ local: 'local-L', remoteHash: null, choice: 'use-remote' })
+  try {
+    remoteCase.remote.store.set(PATH, enc('remote-new'))
+    const driftManifest = remoteManifestOf(remoteCase.remote)
+    driftManifest.objects[PATH] = objectEntry(PATH, enc('remote-new'))
+    remoteCase.remote.store.set('manifest.json', writeManifestV2(driftManifest))
+    await remoteCase.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report = await remoteCase.runtime.runOnce()
+    assert.notEqual(report.succeeded, 1)
+    assert.ok(remoteCase.device.store.has(PATH), '本机不得被误删')
+    assert.ok(remoteCase.remote.store.has(PATH), '远端新内容保留')
+    const reopened = await remoteCase.conflictStore.get(PATH)
+    assert.equal(reopened?.state, 'open')
+    assert.equal(reopened?.intent, undefined)
+  } finally {
+    await rm(remoteCase.dir, { recursive: true, force: true })
+  }
+})
+
+test('单侧缺席 pending：缺少远端 delete / 本地删除能力时失败且保持待重试', async () => {
+  const noRemoteDelete = await seedSingleSidePendingScenario({
+    local: null,
+    remoteHash: 'remote-R',
+    choice: 'keep-local',
+    capabilities: ['list', 'read', 'write'],
+  })
+  try {
+    await noRemoteDelete.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report = await noRemoteDelete.runtime.runOnce()
+    assert.notEqual(report.succeeded, 1, '缺 provider delete 能力不得假成功')
+    assert.ok(noRemoteDelete.remote.store.has(PATH), '远端对象仍在')
+    assert.equal((await noRemoteDelete.conflictStore.get(PATH))?.state, 'resolved-pending')
+    assert.equal(noRemoteDelete.removedRemoteKeys.length, 0)
+  } finally {
+    await rm(noRemoteDelete.dir, { recursive: true, force: true })
+  }
+
+  const noLocalDelete = await seedSingleSidePendingScenario({
+    local: 'local-L',
+    remoteHash: null,
+    choice: 'use-remote',
+    omitLocalRemove: true,
+  })
+  try {
+    await noLocalDelete.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+    const report = await noLocalDelete.runtime.runOnce()
+    assert.notEqual(report.succeeded, 1, '缺本地 removeObject 能力不得假成功')
+    assert.ok(noLocalDelete.device.store.has(PATH), '本机对象仍在')
+    assert.equal((await noLocalDelete.conflictStore.get(PATH))?.state, 'resolved-pending')
+  } finally {
+    await rm(noLocalDelete.dir, { recursive: true, force: true })
   }
 })

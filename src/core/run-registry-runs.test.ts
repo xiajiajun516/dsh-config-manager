@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { RunRegistry, appendCurrentOperationLog, currentOperationRunId, isBackgroundAutosyncRun, isIdleAutosyncRun, isLocalChangeAutosyncRun, trackOperation, updateCurrentOperation } from './run-registry.ts';
+import { RunRegistry, appendCurrentOperationLog, currentOperationRunId, isHiddenAutosyncRun, trackOperation, updateCurrentOperation, withOperationRunContext } from './run-registry.ts';
 import { failureOfOkResult, runTrackedMutation } from './env-lock-lifecycle.ts';
 import { EnvironmentLockUnavailableError } from '../utils/env-lock.ts';
 import type { MutationLockContext, MutationLockPort, MutationLockToken } from '../utils/env-lock.ts';
@@ -74,64 +74,58 @@ test('requestCancel：记录首个请求时刻（重复请求不刷新，界面�
 });
 
 /**
- * 2026-11-09：空转的自动同步轮次不进运行中心。
- *
- * 现场：realtime 开着时每 60s 一轮远端探测，每轮都 register('autosync') → 运行中心每分钟一张
- * 「自动同步 · 已完成」卡片（与迁移历史同一种噪音）。判据只认调度器写入的 result.idle，
- * 不在 UI 猜 skipReason；running 与真干活的轮次必须照常显示。
+ * 2026-12-17 用户口径：活动页运行中的同步必须可见（带真实进度）；结束后只保留用户发起
+ * （manual / enable-toggle / unlanded-retry）或真正有改动 / 失败的轮次 30 分钟，纯后台空转轮不占卡片。
  */
-test('isIdleAutosyncRun：只认 result.idle（running / 其它 kind / 无 result 一律不算）', () => {
+test('isHiddenAutosyncRun：运行中永不隐藏；终态按触发来源与 worked 判定', () => {
   const runs = new RunRegistry({ now: () => 1000 });
-  const idle = runs.register('autosync');
-  runs.finish(idle.runId, { kind: 'autosync', idle: true });
-  assert.equal(isIdleAutosyncRun(runs.get(idle.runId)!), true);
 
-  const real = runs.register('autosync');
-  runs.finish(real.runId, { kind: 'autosync' });
-  assert.equal(isIdleAutosyncRun(runs.get(real.runId)!), false, '真推/真拉的轮次必须留卡片');
+  for (const trigger of ['local-change', 'remote-poll', 'timer', 'startup']) {
+    const running = runs.register('autosync', { trigger });
+    assert.equal(isHiddenAutosyncRun(runs.get(running.runId)!), false, `运行中的 ${trigger} 轮必须可见`);
+    runs.finish(running.runId, { kind: 'autosync', trigger, idle: true });
+  }
 
-  const running = runs.register('autosync');
-  assert.equal(isIdleAutosyncRun(runs.get(running.runId)!), false, '进行中的轮次不得被过滤（否则看不到在跑的任务）');
+  const idle = runs.register('autosync', { trigger: 'timer' });
+  runs.finish(idle.runId, { kind: 'autosync', trigger: 'timer', idle: true });
+  assert.equal(isHiddenAutosyncRun(runs.get(idle.runId)!), true, '后台空转轮终态隐藏');
 
-  const other = runs.register('import');
-  runs.finish(other.runId, { idle: true });
-  assert.equal(isIdleAutosyncRun(runs.get(other.runId)!), false, '标志只对 autosync 生效');
+  const worked = runs.register('autosync', { trigger: 'timer' });
+  runs.finish(worked.runId, { kind: 'autosync', trigger: 'timer', worked: true });
+  assert.equal(isHiddenAutosyncRun(runs.get(worked.runId)!), false, '真正有改动的后台轮必须保留');
+
+  const failed = runs.register('autosync', { trigger: 'remote-poll' });
+  runs.finish(failed.runId, { kind: 'autosync', trigger: 'remote-poll', worked: true });
+  assert.equal(isHiddenAutosyncRun(runs.get(failed.runId)!), false, '失败的轮次必须保留');
+
+  for (const trigger of ['manual', 'enable-toggle', 'unlanded-retry']) {
+    const userRun = runs.register('autosync', { trigger });
+    runs.finish(userRun.runId, { kind: 'autosync', trigger, idle: true });
+    assert.equal(isHiddenAutosyncRun(runs.get(userRun.runId)!), false, `用户发起的 ${trigger} 轮必须保留`);
+  }
+
+  const other = runs.register('import', { trigger: 'local-change' });
+  runs.finish(other.runId, { kind: 'import', idle: true });
+  assert.equal(isHiddenAutosyncRun(runs.get(other.runId)!), false, '判据只对 autosync 生效');
 });
 
-/**
- * 2026-12-14 用户要求：「本地改动即时同步」触发的自动同步轮次不进运行中心、也不进底部状态栏。
- *
- * 现场：开了「本地改动即时同步」后，每存一次配置就有 `local-change` 轮 —— 运行中心每分钟一张
- * 「自动同步」卡片，底部状态栏每分钟闪一次「同步执行」。判据只认调度器写入的 result.trigger；
- * 定时兜底 / 远端轮询 / 手动轮次必须照常显示（它们解释「刚才发生了什么」）。
- */
-test('isLocalChangeAutosyncRun / isBackgroundAutosyncRun：后台轮次（含运行中）一律不展示', () => {
+test('withOperationRunContext：进度与日志写入指定 run，离开上下文后不串写到旧 run', async () => {
   const runs = new RunRegistry({ now: () => 1000 });
-
-  // 关键回归：**运行中**的即时同步轮也必须被认出来（旧实现只在收尾写标记，跑到一半的那几秒照样露脸）
-  const runningLocalChange = runs.register('autosync', { trigger: 'local-change' });
-  assert.equal(isLocalChangeAutosyncRun(runs.get(runningLocalChange.runId)!), true, '登记时就要带标记');
-  assert.equal(isBackgroundAutosyncRun(runs.get(runningLocalChange.runId)!), true, '运行中的即时同步轮不得展示');
-  runs.finish(runningLocalChange.runId, { kind: 'autosync', idle: true });
-  assert.equal(isBackgroundAutosyncRun(runs.get(runningLocalChange.runId)!), true);
-
-  const poll = runs.register('autosync', { trigger: 'remote-poll' });
-  assert.equal(isBackgroundAutosyncRun(runs.get(poll.runId)!), true, '远端轮询轮同样是后台行为');
-  runs.finish(poll.runId, { kind: 'autosync' });
-  assert.equal(isBackgroundAutosyncRun(runs.get(poll.runId)!), true);
-
-  const manual = runs.register('autosync', { trigger: 'manual' });
-  assert.equal(isBackgroundAutosyncRun(runs.get(manual.runId)!), false, '用户手动跑的一轮必须看得见');
-  runs.finish(manual.runId, { kind: 'autosync' });
-  assert.equal(isBackgroundAutosyncRun(runs.get(manual.runId)!), false);
-
-  const retry = runs.register('autosync', { trigger: 'unlanded-retry' });
-  assert.equal(isBackgroundAutosyncRun(runs.get(retry.runId)!), false, '手动重试未落地必须看得见');
-  runs.finish(retry.runId, { kind: 'autosync', idle: true });
-  assert.equal(isBackgroundAutosyncRun(runs.get(retry.runId)!), true, '没有实际动作的轮次仍旧按空转隐藏');
-
-  const sub = runs.register('import', { trigger: 'local-change' });
-  assert.equal(isLocalChangeAutosyncRun(runs.get(sub.runId)!), false, '标志只对 autosync 生效');
+  const run = runs.register('autosync', { trigger: 'timer' });
+  await withOperationRunContext(run.runId, async () => {
+    assert.equal(currentOperationRunId(), run.runId);
+    updateCurrentOperation(runs, { section: 'skills', item: 3, itemTotal: 10, detail: 'skills/a' });
+    appendCurrentOperationLog(runs, '– skills/a');
+  });
+  const after = runs.get(run.runId)!;
+  assert.equal(after.section, 'skills');
+  assert.equal(after.item, 3);
+  assert.equal(after.itemTotal, 10);
+  assert.equal(after.detail, 'skills/a');
+  assert.deepEqual(after.log, ['– skills/a']);
+  assert.equal(currentOperationRunId(), undefined, '离开上下文后不残留 runId');
+  updateCurrentOperation(runs, { item: 9, itemTotal: 10 });
+  assert.equal(runs.get(run.runId)!.item, 3, '上下文外的进度不得写回上一轮的 run');
 });
 
 function makeFakeLock(mode: 'free' | 'locked' = 'free'): {
@@ -233,6 +227,23 @@ test('trackOperation：failureOf 返回非 null 时记 failed；runs 缺省时�
 
   const passthrough = await trackOperation(undefined, 'sync-push', async () => 'ok');
   assert.equal(passthrough, 'ok');
+});
+
+test('trackOperation：handler 内已把 run 落为 failed 并带 result 时，外层不得覆盖成 done', async () => {
+  const runs = new RunRegistry();
+  const out = await trackOperation(runs, 'sync-v2-run', async () => {
+    const runId = currentOperationRunId()!;
+    const settled = runs.fail(runId, 'sync-v2-run-failed', {
+      syncOutcome: { failedSections: ['skills'], conflictCount: 1604 },
+    });
+    assert.equal(settled?.status, 'failed');
+    return 'ok';
+  });
+  assert.equal(out, 'ok');
+  const run = runs.listRecent()[0]!;
+  assert.equal(run.status, 'failed', '内部已落失败终态时外层不能覆写成 done');
+  assert.equal(run.error, 'sync-v2-run-failed');
+  assert.deepEqual(run.result, { syncOutcome: { failedSections: ['skills'], conflictCount: 1604 } });
 });
 
 test('runTrackedMutation：被锁挡住时不留卡片；拿到锁后在运行中可见且嵌套复用不重复登记', async () => {

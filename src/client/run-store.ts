@@ -203,6 +203,8 @@ export type PersistedChannelSyncState = Omit<
   | 'encryptPassword' | 'encryptPasswordConfirm' | 'decryptPassword' | 'encryptPasswordSaved' | 'decryptPasswordSaved'
   // issue #59：读失败诊断是远端**当下**的状态，不是用户配置 —— 不落盘（下次 list 重新得到）
   | 'unreadableSnapshots'
+  // 恢复对象页的时间线列表是远端当下事实（首开重新读取），不落盘。
+  | 'v2Snapshots'
 >
 
 /** 同步面板的持久化切片 = 运行时切片剔除敏感字段（顶层凭据 + byChannel 密码类）与瞬态字段。 */

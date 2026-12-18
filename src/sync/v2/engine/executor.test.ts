@@ -96,6 +96,7 @@ interface StubOptions {
 
 interface StubProvider extends SyncProvider, DetailedLister {
   readonly writeCalls: () => number
+  readonly readCalls: () => number
 }
 
 function stubProvider(options: StubOptions = {}): StubProvider {
@@ -108,6 +109,7 @@ function stubProvider(options: StubOptions = {}): StubProvider {
     kind: 'rest',
     capabilities,
     writeCalls: () => writes,
+    readCalls: () => reads,
     async connect() {
       return
     },
@@ -1322,4 +1324,62 @@ test('T3/S-17：双方都不存在分支调用 onPathConverged 并带收敛证�
       sectionId: 'skills',
     },
   ])
+})
+
+test('h) 执行轮复用同轮清单哈希：in-sync 对象不再逐对象回读远端 blob，缺哈希才回退读取', async () => {
+  const texts = {
+    'skills/a.md': '# a',
+    'skills/b.md': '# b',
+    'skills/c.md': '# c',
+  }
+  const remoteStore = new Map<string, Uint8Array>(Object.entries(texts).map(([path, text]) => [path, enc(text)]))
+  const local = writableLocalOf(texts)
+  const baseline = manifestFor(texts)
+  const remoteManifest = manifestFor(texts)
+
+  const provider = stubProvider({ store: remoteStore })
+  const executor = createSectionExecutor({
+    providers: [provider],
+    local: local.source,
+    getBaseline: async () => baseline,
+    remoteManifest: () => remoteManifest,
+  })
+  const result = await executor.execute(
+    { sectionId: 'skills', providerId: 'provider-a' },
+    { groupId: 'group-a', mode: 'independent', direction: 'bidirectional', trigger: 'manual' },
+  )
+  assert.equal(result.status, 'succeeded')
+  assert.equal(provider.readCalls(), 0, '清单已给出明文域哈希的 in-sync 对象不得再 provider.read')
+  assert.equal(provider.writeCalls(), 0)
+
+  // 对照：没有同轮清单哈希时保留回退读取（旧行为），确保测试真的钉住哈希复用而不是碰巧没走读路径。
+  const legacyProvider = stubProvider({ store: remoteStore })
+  const legacyExecutor = createSectionExecutor({
+    providers: [legacyProvider],
+    local: local.source,
+    getBaseline: async () => baseline,
+  })
+  const legacy = await legacyExecutor.execute(
+    { sectionId: 'skills', providerId: 'provider-a' },
+    { groupId: 'group-a', mode: 'independent', direction: 'bidirectional', trigger: 'manual' },
+  )
+  assert.equal(legacy.status, 'succeeded')
+  assert.equal(legacyProvider.readCalls(), 3, '缺清单哈希时必须维持旧回退行为')
+
+  // 清单缺某个 key：只有该对象回退读取，其余命中复用。
+  const partialManifest = manifestFor(texts)
+  delete partialManifest.objects['skills/b.md']
+  const partialProvider = stubProvider({ store: remoteStore })
+  const partialExecutor = createSectionExecutor({
+    providers: [partialProvider],
+    local: local.source,
+    getBaseline: async () => baseline,
+    remoteManifest: () => partialManifest,
+  })
+  const partial = await partialExecutor.execute(
+    { sectionId: 'skills', providerId: 'provider-a' },
+    { groupId: 'group-a', mode: 'independent', direction: 'bidirectional', trigger: 'manual' },
+  )
+  assert.equal(partial.status, 'succeeded')
+  assert.equal(partialProvider.readCalls(), 1, '仅缺哈希的那一条回退读取')
 })

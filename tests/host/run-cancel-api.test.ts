@@ -69,15 +69,14 @@ test('H-05 /runs 支持 scope=recent，缺省仍只列 running', () => {
   const runs = block(routesSource, RUNS, 1400);
   assert.ok(runs.includes('runs.listRecent(50)'), 'recent 走 listRecent');
   assert.ok(runs.includes('runs.listActive()'), '缺省（非 recent）仍走 listActive');
-  // 2026-11-09：空转的自动同步轮次不进运行中心（realtime 每 60s 一轮就是一张「已完成」卡片）；
-  // 2026-12-14：本地改动即时同步触发的轮次同样不进 —— 两种 scope 必须用同一判据过滤，
-  // 否则运行中心看不见、底部状态栏却每分钟闪一次。
+  // 2026-12-17：自动同步运行中一律可见；终态只保留用户发起或真正有改动 / 失败的轮次，
+  // 后台空转/跳过轮隐藏 —— 两种 scope 必须用同一判据过滤，否则运行中心与底部状态栏对不上。
   assert.equal(
-    runs.split('!isBackgroundAutosyncRun(run)').length - 1,
+    runs.split('!isHiddenAutosyncRun(run)').length - 1,
     2,
-    'recent 与 active 两条路径都必须过滤背景自动同步轮',
+    'recent 与 active 两条路径都必须过滤应隐藏的自动同步轮',
   );
-  assert.ok(!runs.includes('isIdleAutosyncRun'), '路由层只用合并判据（空转判据封在 core 里）');
+  assert.ok(!runs.includes('isIdleAutosyncRun'), '路由层只用合并判据（空转/worked 判据封在 core 里）');
 });
 
 test('H-06 宿主 env 暴露终止通道与审计', () => {

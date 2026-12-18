@@ -278,7 +278,8 @@ function findEasingAndDurationViolations(css: string): string[] {
   }
 
   // 退场动画必须使用 --cm-motion-ease-in
-  for (const animName of ['maskOut', 'dialogOut', 'dialogOutTop', 'drawerOut', 'taskPanelOut']) {
+  // taskPanelOut 已移除（2026-12-17）：透明任务面板改用「内容互换」，关闭即隐藏底页，不再淡出。
+  for (const animName of ['maskOut', 'dialogOut', 'dialogOutTop', 'drawerOut']) {
     const re = new RegExp(`animation:\\s*${animName}\\s+([^;]+);`);
     const m = re.exec(clean);
     if (m === null) {

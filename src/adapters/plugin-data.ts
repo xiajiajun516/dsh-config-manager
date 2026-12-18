@@ -3,7 +3,7 @@
  *
  * 数据来源 = `src/core/plugin-data-registry.ts` 的来源注册表：内置已取证来源 + 已安装插件在
  * 自己 package.json 里声明的 `dsh.dataDirs`。每个「区域（area）」在备份里是**一个可勾选单元**，
- * 单元 id = 区域的根内相对 POSIX 路径（如 `.mnemon/data`）——
+ * 单元 id = 区域的根内相对 POSIX 路径（如 `storages/schedule.json` 或第三方声明路径）——
  * 用户能在导出选择器里逐区域看到「几个文件 / 多大」，也能只带走配置、不带几百 MB 的上传壁纸。
  *
  * 为什么两个分区而不是一个：
@@ -13,7 +13,7 @@
  *    就是既有的 `defaultIncluded=false` 语义，不需要动共享选择模型，也不会与导入/市场两处选择语义打架。
  *
  * 两个根（2026-11 起）：区域自带 `root`
- *  - `osHome`（缺省）= 系统主目录（`ctx.homeFs`，如 `~/.mnemon/data`）；
+ *  - `osHome`（缺省）= 系统主目录（`ctx.homeFs`，如第三方声明的 `~/.example/data`）；
  *  - `dshHome` = `$DSH_HOME`（`ctx.fs`，如 `storages/schedule.json`、`bot/state.json`、`plugin-data/<pkg>`）。
  * 包内身份必须带根：osHome 的 ref 就是根内相对路径，dshHome 的 ref 是 `@$/` + 相对路径
  * （`@$` 是保留前缀，声明层出现即整条丢弃）。**同一个 ref 只落一个根**，否则两边同名的
@@ -1353,7 +1353,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   /**
    * 区域是否被环境变量覆盖（覆盖 → 返回变量名；未覆盖 / 未声明 → null）。
    *
-   * 判定口径：变量**存在且解析结果与默认位置不同**才算覆盖 —— 仅仅 `MNEMON_DATA_DIR=~/.mnemon`
+   * 判定口径：变量**存在且解析结果与默认位置不同**才算覆盖 —— 仅仅 `EXAMPLE_DATA_DIR=~/.example`
    * 这种「设成同一个值」的写法不该让区域凭空消失（那会让用户以为「没有数据」）。
    * 解析只做 `~` 展开与分隔符归一（不做 realpath：不读盘、不猜）。
    */

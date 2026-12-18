@@ -142,6 +142,140 @@ test('token-07 根节点不另铺背景、页面表面跟随宿主 layer-2（与
   }
 })
 
+/**
+ * 任务面板不得自铺底色，打开时隐藏底页、关闭时立即隐藏（2026-12-17 用户要求：
+ * 页面统一透视宿主底色，任务面板也透明，不能再刷一层 `--cm-surface-2`）。
+ * 返回违规列表，供正负向自检共用。
+ */
+function findTaskPanelSurfaceViolations(css: string): string[] {
+  const violations: string[] = []
+  const panel = /(?:^|\n)\.taskPanel\s*\{([^}]*)\}/.exec(css)
+  if (panel === null) {
+    violations.push('缺少 .taskPanel 规则')
+  } else if (/(?:^|;|\n)\s*background(?:-color)?\s*:/.test(panel[1] ?? '')) {
+    violations.push('.taskPanel 仍自铺背景：应透明透出宿主底色')
+  }
+  const hideRule = /\.shellContent:has\(>\s*\.taskPanel\[data-state='open'\]\)\s*>\s*\.shellMain\s*\{([^}]*)\}/.exec(css)
+  if (hideRule === null) {
+    violations.push('缺少任务打开时隐藏 .shellMain 的规则')
+  } else if (!/visibility:\s*hidden/.test(hideRule[1] ?? '')) {
+    violations.push('任务打开时 .shellMain 必须 visibility: hidden（不卸载、保留滚动位置）')
+  }
+  // visibility 会被后代显式 visibility: visible 覆盖（如 `.collapse[data-open]`），
+  // 所以必须连底页后代一起压住，否则展开的折叠体会穿透到任务面板上。
+  const hideDescRule = /\.shellContent:has\(>\s*\.taskPanel\[data-state='open'\]\)\s*>\s*\.shellMain\s+\*\s*\{([^}]*)\}/.exec(css)
+  if (hideDescRule === null) {
+    violations.push('缺少任务打开时隐藏底页后代的规则（.shellMain *）')
+  } else if (!/visibility:\s*hidden/.test(hideDescRule[1] ?? '')) {
+    violations.push('底页后代也必须 visibility: hidden（.collapse[data-open] 会显式 visible 穿透）')
+  }
+  const closed = /\.taskPanel\[data-state='closed'\]\s*\{([^}]*)\}/.exec(css)
+  if (closed === null) {
+    violations.push('缺少 .taskPanel[data-state=closed] 规则')
+  } else {
+    if (!/visibility:\s*hidden/.test(closed[1] ?? '')) {
+      violations.push('关闭态 .taskPanel 必须立即不可见（visibility: hidden）')
+    }
+    const closedAnimation = /(?:^|;|\n)\s*animation\s*:\s*([^;]+);/.exec(closed[1] ?? '')
+    if (closedAnimation !== null && closedAnimation[1]?.trim() !== 'none') {
+      violations.push('关闭态 .taskPanel 不再播放退场动画')
+    }
+  }
+  return violations
+}
+
+test('token-08 任务面板不铺底色、打开时隐藏底页、关闭时立即隐藏（透明透出宿主底色）', () => {
+  const violations = findTaskPanelSurfaceViolations(STRIPPED)
+  assert.deepEqual(violations, [], '任务面板底色/底页隐藏口径不合规：\n' + violations.join('\n'))
+
+  // 负向自检：注入背景必须被抓到
+  const withBg = STRIPPED.replace(
+    /((?:^|\n)\.taskPanel\s*\{)/,
+    '$1\n  background: var(--cm-surface-2);',
+  )
+  assert.ok(
+    findTaskPanelSurfaceViolations(withBg).some((v) => v.includes('自铺背景')),
+    '负向自检：给 .taskPanel 注入背景必须报红',
+  )
+  // 负向自检：把「任务打开时隐藏底页」的规则整条去掉必须被抓到
+  const withoutHideRule = STRIPPED.replace(
+    /\.shellContent:has\(>\s*\.taskPanel\[data-state='open'\]\)\s*>\s*\.shellMain\s*\{[^}]*\}/,
+    '',
+  )
+  assert.notEqual(withoutHideRule, STRIPPED, '负向自检锚点未命中（隐藏规则不存在？）')
+  assert.ok(
+    findTaskPanelSurfaceViolations(withoutHideRule).some((v) => v.includes('隐藏 .shellMain')),
+    '负向自检：去掉底页隐藏规则必须报红',
+  )
+  // 负向自检：去掉「连后代一起隐藏」的规则必须被抓到
+  const withoutDescRule = STRIPPED.replace(
+    /\.shellContent:has\(>\s*\.taskPanel\[data-state='open'\]\)\s*>\s*\.shellMain\s+\*\s*\{[^}]*\}/,
+    '',
+  )
+  assert.notEqual(withoutDescRule, STRIPPED, '负向自检锚点未命中（底页后代隐藏规则不存在？）')
+  assert.ok(
+    findTaskPanelSurfaceViolations(withoutDescRule).some((v) => v.includes('隐藏底页后代')),
+    '负向自检：去掉底页后代隐藏规则必须报红',
+  )
+})
+
+/**
+ * 关闭任务面板时底页的入场动画（2026-12-17 用户选方案 3）：
+ * 面板立即消失，底页随即占位淡入，必须复用已有入场关键帧并在 reduced-motion 下关掉。
+ * 返回违规列表，供正负向自检共用。
+ */
+function findTaskCloseReturnViolations(css: string): string[] {
+  const violations: string[] = []
+  const returnRule = /\.shellContent:has\(>\s*\.taskPanel\[data-state='closed'\]\)\s*>\s*\.shellMain\s*\{([^}]*)\}/.exec(css)
+  if (returnRule === null) {
+    violations.push('缺少关闭态底页入场动画规则（.shellContent:has(> .taskPanel[data-state=closed]) > .shellMain）')
+  } else {
+    const body = returnRule[1] ?? ''
+    const anim = /animation:\s*([\w-]+)\s+var\(--cm-motion-base\)\s+var\(--cm-motion-ease-out\)/.exec(body)
+    if (anim === null) {
+      violations.push('关闭态底页必须按 --cm-motion-base + --cm-motion-ease-out 播入场动画（不要裸时长/缓动）')
+    } else {
+      const name = anim[1] ?? ''
+      if (!new RegExp('@keyframes\\s+' + name + '\\s*\\{').test(css)) {
+        violations.push('底页回场动画 ' + name + ' 必须复用已有关键帧（当前未找到）')
+      }
+    }
+  }
+  const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(css)
+  if (reduced === null) {
+    violations.push('缺少 reduced-motion 块')
+  } else if (!/\.shellContent:has\(>\s*\.taskPanel\[data-state='closed'\]\)\s*>\s*\.shellMain\b/.test(reduced[1] ?? '')) {
+    violations.push('reduced-motion 下必须关掉关闭态底页入场动画（把该 .shellMain 规则并入 animation: none 组）')
+  }
+  return violations
+}
+
+test('token-09 关闭任务面板时底页淡入回场（复用已有入场动画 + reduced-motion 禁用）', () => {
+  const violations = findTaskCloseReturnViolations(STRIPPED)
+  assert.deepEqual(violations, [], '关闭态底页回场动画不合规：\n' + violations.join('\n'))
+
+  // 负向自检：改成裸缓动必须报红
+  const bareEase = STRIPPED.replace(
+    /(\.shellContent:has\(>\s*\.taskPanel\[data-state='closed'\]\)\s*>\s*\.shellMain\s*\{[^}]*?)animation:\s*pageEnterBackward\s+var\(--cm-motion-base\)\s+var\(--cm-motion-ease-out\);/,
+    '$1animation: pageEnterBackward 180ms ease-out;',
+  )
+  assert.notEqual(bareEase, STRIPPED, '负向自检锚点未命中（关闭态底页入场动画尚未实现？）')
+  assert.ok(
+    findTaskCloseReturnViolations(bareEase).some((v) => v.includes('--cm-motion-base')),
+    '负向自检：底页回场用裸时长/缓动必须报红',
+  )
+  // 负向自检：把 reduced-motion 里的该 .shellMain 选择器去掉必须报红
+  const noReduced = STRIPPED.replace(
+    /(@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?)\s*(?:,\s*)?\.shellContent:has\(>\s*\.taskPanel\[data-state='closed'\]\)\s*>\s*\.shellMain(\s*,?\s*\{)/,
+    '$1$2',
+  )
+  assert.notEqual(noReduced, STRIPPED, '负向自检锚点未命中（reduced-motion 块缺失？）')
+  assert.ok(
+    findTaskCloseReturnViolations(noReduced).some((v) => v.includes('reduced-motion 下必须关掉关闭态底页入场动画')),
+    '负向自检：reduced-motion 未禁用底页回场必须报红',
+  )
+})
+
 /* ================================================================
  * TSX 内联样式扫描（tech-debt #11）
  *

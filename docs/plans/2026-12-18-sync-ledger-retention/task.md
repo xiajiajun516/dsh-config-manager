@@ -1,0 +1,22 @@
+# 任务清单 — 同步账本与祖先缓存的有界保留与可达性回收
+
+- [x] T1 账本保留规划与回收（state 层）｜验证：新增/更新 `src/sync/v2/state/ledger-retention.test.ts` 与 `src/sync/v2/state/ledger.test.ts`，覆盖 AC1/AC2/AC3 的核心与边界；`npm run typecheck` 通过
+  - 接口：Consumes `createSyncV2Ledger`、`LEDGER_TX_ID_PATTERN`、`listCommittedTxEntries`、`readRecords`、`atomicWriteFile`；Produces `SyncV2LedgerRetentionPolicy`、纯规划函数（保留前缀/可达 blob/planId）、`SyncV2Ledger.collectGarbage`、`SyncV2Ledger.inspectSpace`、`v2/ledger/retention.json` 水位类型
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 提交
+- [x] T2 同步轮接入自动回收与 base-blobs 清理｜验证：`src/sync/v2/engine/runtime.test.ts` 新增轮首/轮末/崩溃残留/损坏/超限用例，`src/sync/v2/state/base-blob-store.test.ts` 新增基线根集合与保护窗用例；相关测试与 `npm run typecheck` 通过
+  - 接口：Consumes T1 的 `collectGarbage`/`inspectSpace`、`createSyncV2BaseBlobStore.prune`、`createBaselineStore.read` 与 `ManifestV2.objects`；Produces 轮首/轮末 `runMaintenance`（账本 + base-blobs，失败记 notice）、`baselineKeepHashes`（目录枚举 + 损坏即 blocking）
+  - 阻塞：T1
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 提交
+- [x] T3 手动清理 API 与客户端方法｜验证：`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`、`tests/route/route-fence.test.ts`、`tests/route/route-parity.test.ts`、`src/client/sync/sync-api.test.ts` 通过；`docs/contracts/sync-v2-api-v1.md` 已更新
+  - 接口：Consumes T1/T2 的统计与回收、`withMutationGate`、`SYNC_V2_ROUTE_PATHS`；Produces `GET/POST /api/dsh-config-manager/sync/v2/ledger`（GET 统计；POST `preview`/`apply` + `planId`；过期回 409 `plan-changed`）、`SyncApi.v2LedgerSpace`/`v2LedgerCleanupPreview`/`v2LedgerCleanupApply`
+  - 阻塞：T1, T2
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 更新契约与路由登记 → 提交
+- [x] T4 「环境 › 空间」账本统计与手动清理入口｜验证：空间卡单测与接线测试、i18n 硬编码守卫通过；真实渲染截图覆盖正常/超限/确认/空态且控制台零错误
+  - 接口：Consumes T3 的客户端方法、`Card/Badge/Button/ConfirmDialog` 与现有空间视图样式；Produces `SyncLedgerSpaceCard`（统计、上限、超限提示、确认弹窗、结果与刷新）并挂入 `EnvironmentSpaceView`，中英文文案与清理后 `DiskUsageCard` fresh 刷新
+  - 阻塞：T3
+  - 步骤：写失败测试（视图模型/文案/接线）→ 跑失败 → 最小实现 → 跑通过 → 真机渲染截图 → 提交
+- [x] T5 版本保留语义、文档与收尾验证｜验证：`version-catalog`/`host-restore` 新增用例、`npm run typecheck`、相关测试、`npm run build`、`npm run check:all` 通过；`walkthrough.md` 状态为 `done`
+  - 接口：Consumes T1 的保留水位、`VersionCatalog` 三态与 `VersionResolution`、`version-record-invalid` 文案映射；Produces `version-not-retained` 错误码与路由/UI 映射、保留窗口契约文档、`CHANGELOG.md` 与验收结论
+  - 阻塞：T2, T3, T4
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 更新文档与 CHANGELOG → 全量验证 → 写 walkthrough

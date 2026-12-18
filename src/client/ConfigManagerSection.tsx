@@ -28,7 +28,7 @@ import { AboutPanel } from './about/AboutPanel.tsx'
 import { EnvironmentPanel } from './environment/EnvironmentPanel.tsx'
 import { HistoryPanel } from './history/HistoryPanel.tsx'
 import { RunsCenter } from './shell/RunsCenter.tsx'
-import { isStaleResponse } from './shell/runs-center-view.ts'
+import { isStaleResponse, runsPollIntervalMs } from './shell/runs-center-view.ts'
 import type { RunState } from '../core/run-registry.ts'
 import { statusBarRunningModel, type RunCardTarget } from '../ui/runs-view.ts'
 import { recoveryBannerSpec, toRecoveryView } from './recovery/recovery-view.ts'
@@ -55,8 +55,6 @@ export type ConfigManagerSectionProps =
   & { t: TranslateNS<'config-manager'> }
 
 const NAV_PANEL_ORDER: readonly PanelId[] = NAV_ITEMS.map((item) => item.id)
-/** 底部状态栏宿主 `/runs` 轮询间隔（与运行中心一致，保证状态栏与运行中心同源同步）。 */
-const ACTIVE_RUNS_POLL_MS = 1500
 type CmKey = Parameters<TranslateNS<'config-manager'>>[0]
 
 export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigsApi, marketT, recoveryApi, recoveryT, historyApi, historyT, incidentApi, uiT, t }: ConfigManagerSectionProps) {
@@ -100,6 +98,8 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
     return () => { runStore.stopResume() }
   }, [api])
 
+  /** 底部状态栏宿主 `/runs` 轮询间隔：与运行中心共用活动/空闲档位（有运行中任务时 500ms）。 */
+  const hostRunsPollMs = runsPollIntervalMs(hostRuns)
   useEffect(() => {
     let cancelled = false
     let seq = 0
@@ -121,7 +121,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') poll()
     }
     poll()
-    const timer = setInterval(poll, ACTIVE_RUNS_POLL_MS)
+    const timer = setInterval(poll, hostRunsPollMs)
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange)
     }
@@ -132,7 +132,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
         document.removeEventListener('visibilitychange', onVisibilityChange)
       }
     }
-  }, [api])
+  }, [api, hostRunsPollMs])
 
   useEffect(() => {
     runStore.setSaveErrorNotifier(() => { toast.warn(t('common.saveFailed')) })
@@ -285,6 +285,8 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
           recoveryApi={recoveryApi}
           recoveryT={recoveryT}
           incidentApi={incidentApi}
+          syncApi={syncApi}
+          syncT={syncT}
         />
       )
       break

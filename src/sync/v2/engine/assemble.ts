@@ -42,7 +42,7 @@ import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
 import type { LocalObjectIndex as FrozenLocalObjectIndex, SyncV2LockScope } from '../repair-contracts.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
-import type { ConflictRemoteObservation } from '../state/conflict-resolution.ts'
+import type { ConflictRemoteObservation, ConflictRemoteSnapshot } from '../state/conflict-resolution.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
@@ -53,10 +53,20 @@ import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
 
 // 供宿主组合根（src/index.ts）一行内取用：index 行数有棘轮，这里 re-export 不新增 index 行。
 export { makeHostRestoreVersion } from './host-restore.ts'
+export { createHostRemoteChangeProbe } from './host-diff.ts'
 export type { HostRestore, HostRestoreFs, HostRestoreOptions } from './host-restore.ts'
 export { makeHostV2AutosyncRunner } from '../coordinator/host-autosync.ts'
 export { makeHostPluginPolicy } from './apply/plugin-policy.ts'
-import type { SyncV2RestoreResult, SyncV2UndoTxSummary } from '../view-types.ts'
+import {
+  SYNC_V2_UNDO_LIST_DEFAULT_LIMIT,
+  SYNC_V2_UNDO_LIST_MAX_LIMIT,
+  decodeUndoTxCursor,
+  encodeUndoTxCursor,
+  selectRepresentativePaths,
+  summarizeUndoRecords,
+  undoSourceCounts,
+} from '../view-types.ts'
+import type { SyncV2RestoreResult, SyncV2UndoListPage, SyncV2UndoListRequest, SyncV2UndoTxSummary } from '../view-types.ts'
 
 const engines = new Map<string, SyncV2Engine>()
 
@@ -94,7 +104,11 @@ export interface SyncV2AssembleOptions {
   /** 冲突源：按对象路径取未裁决冲突；缺省时 `conflicts` 报 `capability-missing`。 */
   readonly readConflict?: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>
   /** 版本写路径（恢复某一版）；缺省时 `versions.restore` 报 `version-restore-unavailable`。 */
-  readonly restoreVersion?: (path: ObjectPath, hash: ContentHash) => Promise<SyncV2RestoreResult>
+  readonly restoreVersion?: (
+    path: ObjectPath,
+    hash: ContentHash,
+    options?: { readonly preverified?: boolean; readonly snapshotId?: string },
+  ) => Promise<SyncV2RestoreResult>
   /** 精确撤销删除写路径；缺省时撤销仅允许不含 deletions 的计划。 */
   readonly removeLocalObject?: (path: ObjectPath, expectedHash: ContentHash) => Promise<void>
   /** 与路由同一道写门；缺省时 `restore` 不可用（读侧不受影响）。 */
@@ -218,37 +232,56 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     const records = await ledger.readRecords(txId)
     return records ?? []
   }
-  const defaultListUndoTxs = async (limit = 20): Promise<readonly SyncV2UndoTxSummary[]> => {
-    const cap = Math.max(1, Math.min(50, Math.floor(limit)))
-    const txIds = await ledger.listCommittedTxIds()
-    const out: SyncV2UndoTxSummary[] = []
-    for (const txId of txIds) {
-      if (out.length >= cap) break
+  const defaultListUndoTxs = async (request: SyncV2UndoListRequest = {}): Promise<SyncV2UndoListPage> => {
+    const rawLimit = request.limit ?? SYNC_V2_UNDO_LIST_DEFAULT_LIMIT
+    const limit = Math.max(1, Math.min(SYNC_V2_UNDO_LIST_MAX_LIMIT, Math.floor(rawLimit)))
+    const entries = await ledger.listCommittedTxEntries()
+    const cursor = request.cursor === undefined ? null : decodeUndoTxCursor(request.cursor)
+    if (request.cursor !== undefined && cursor === null) {
+      throw new SyncV2SourceError('undo-ledger-invalid', 'invalid undo list cursor')
+    }
+    const query = typeof request.query === 'string' ? request.query.trim().toLowerCase() : ''
+    const sinceMs = request.since === undefined ? null : Date.parse(request.since)
+    if (request.since !== undefined && (sinceMs === null || Number.isNaN(sinceMs))) {
+      throw new SyncV2SourceError('undo-ledger-invalid', 'invalid undo list since')
+    }
+    const txs: SyncV2UndoTxSummary[] = []
+    let nextCursor: string | null = null
+    let lastReturned: { txId: string; doneMtimeMs: number } | null = null
+    for (const entry of entries) {
+      if (cursor !== null) {
+        if (entry.doneMtimeMs > cursor.doneMtimeMs) continue
+        if (entry.doneMtimeMs === cursor.doneMtimeMs && entry.txId <= cursor.txId) continue
+      }
       let records: readonly ChangeRecord[] | null
       try {
-        records = await ledger.readRecords(txId)
+        records = await ledger.readRecords(entry.txId)
       } catch {
         // 单条损坏账本不拖垮其余可撤销事务列表（R-14）
         continue
       }
       if (records === null || records.length === 0) continue
-      const uniquePaths = new Set<ObjectPath>()
-      let latestAt: string | null = null
-      for (const rec of records) {
-        uniquePaths.add(rec.path)
-        if (typeof rec.at === 'string' && rec.at !== '' && (latestAt === null || rec.at > latestAt)) {
-          latestAt = rec.at
-        }
+      const summary = summarizeUndoRecords(records)
+      const sourceCounts = undoSourceCounts(summary.paths)
+      if (request.sectionId !== undefined && summary.sectionId !== request.sectionId) continue
+      if (request.source !== undefined && sourceCounts[request.source] === 0) continue
+      if (sinceMs !== null && (summary.at === null || Date.parse(summary.at) < sinceMs)) continue
+      if (query !== '' && !summary.paths.some((fact) => fact.path.toLowerCase().includes(query))) continue
+      if (txs.length >= limit) {
+        nextCursor = lastReturned === null ? null : encodeUndoTxCursor(lastReturned)
+        break
       }
-      const sortedPaths = [...uniquePaths].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-      out.push({
-        txId,
-        at: latestAt,
-        objectCount: sortedPaths.length,
-        paths: sortedPaths.slice(0, 3),
+      txs.push({
+        txId: entry.txId,
+        at: summary.at,
+        sectionId: summary.sectionId,
+        objectCount: summary.paths.length,
+        sourceCounts,
+        paths: selectRepresentativePaths(summary.paths.map((fact) => fact.path)),
       })
+      lastReturned = entry
     }
-    return out
+    return { txs, nextCursor }
   }
   const sources = createSyncV2Sources({
     readDeviceRecords: readers.readDeviceRecords,
@@ -286,10 +319,29 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
             ? { kind: 'absent' }
             : { kind: 'found', hash: entry.hash }
         })
+  const observeConflictRemoteSnapshot: ((paths: readonly ObjectPath[]) => Promise<ConflictRemoteSnapshot>) | undefined =
+    hostDiff === undefined
+      ? undefined
+      : async (paths) => {
+          const observation = await hostDiff.observe(null)
+          const remote = observation.remote
+          if (remote.status === 'missing') {
+            return { kind: 'ok' as const, hashes: new Map(paths.map((path) => [path, null] as const)) }
+          }
+          if (remote.status !== 'ok') {
+            return { kind: 'undetermined' as const, reason: remote.reason ?? 'remote-observe-failed' }
+          }
+          const hashes = new Map<ObjectPath, string | null>()
+          for (const path of paths) {
+            hashes.set(path, remote.manifest.objects[path]?.hash ?? null)
+          }
+          return { kind: 'ok' as const, hashes }
+        }
   const conflictResolver = createSyncV2ConflictResolver({
     conflictStore,
     ...(options.localObjectIndex === undefined ? {} : { localObjectIndex: options.localObjectIndex }),
     ...(observeConflictRemote === undefined ? {} : { observeRemote: observeConflictRemote }),
+    ...(observeConflictRemoteSnapshot === undefined ? {} : { observeRemoteSnapshot: observeConflictRemoteSnapshot }),
     ...(options.lockScope === undefined
       ? {}
       : {
@@ -303,6 +355,7 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     listUndoTxs: defaultListUndoTxs,
     listConflicts: () => conflictResolver.list(),
     resolveConflict: (input) => conflictResolver.resolve(input),
+    resolveConflicts: (input) => conflictResolver.resolveMany(input),
     ...(options.removeLocalObject === undefined ? {} : { removeLocalObject: options.removeLocalObject }),
     ...(options.groups === undefined ? {} : { groups: options.groups }),
     ...sources,

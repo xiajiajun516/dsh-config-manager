@@ -515,7 +515,11 @@ export function useSyncPanelController(
     }
   }
 
-  const loadSnapshots = async (urlOverride?: string, channelOverride?: SyncChannel, announce = false): Promise<void> => {
+  const loadSnapshots = async (
+    urlOverride?: string,
+    channelOverride?: SyncChannel,
+    announce = false,
+  ): Promise<void> => {
     const ch = channelOverride ?? stateRef.current.channel
     if (loadingSnapshotsRef.current[ch]) return
     loadingSnapshotsRef.current[ch] = true
@@ -526,8 +530,9 @@ export function useSyncPanelController(
         ? { ...formOfSyncUiState(s), channel: 'webdav', webdavUrl: urlOverride }
         : { ...formOfSyncUiState(s), channel: ch }
       if (!channelRemoteReady(form)) return
+      // D7-B：首开/切通道只读本地时间线；只有手动刷新（announce=true）才联网 fetch 远端。
       const v2VersionsPromise = ch !== 'gist' && typeof api.v2Versions === 'function'
-        ? api.v2Versions().catch(() => null)
+        ? api.v2Versions({ fetch: announce }).catch(() => null)
         : Promise.resolve(null)
       const [v2Res, v1Result] = await Promise.all([
         v2VersionsPromise,
@@ -543,7 +548,7 @@ export function useSyncPanelController(
       const seenIds = new Set(v2List.map((item) => item.id))
       const merged = [...v2List, ...v1List.filter((item) => !seenIds.has(item.id))]
       const unreadable = v1Result.ok ? (v1Result.value.unreadable ?? []) : []
-      patchChannelState(ch, { snapshots: merged, unreadableSnapshots: unreadable })
+      patchChannelState(ch, { snapshots: merged, v2Snapshots: v2List, unreadableSnapshots: unreadable })
       announceUnreadable(unreadable)
       if (announce) toast.ok(t('toast.snapshotsRefreshed'))
     } catch (err) {
@@ -551,6 +556,22 @@ export function useSyncPanelController(
     } finally {
       loadingSnapshotsRef.current[ch] = false
       patchChannelState(ch, { loadingSnapshots: false })
+    }
+  }
+
+  /**
+   * 「从某一版恢复对象」打开前的专用加载：只读 Sync v2 时间线，不请求 v1 快照列表。
+   * 首开不联网（fetch:false）；失败保留上一份列表（不伪造空列表）。
+   */
+  const loadRestoreVersions = async (channelOverride?: SyncChannel): Promise<void> => {
+    const ch = channelOverride ?? stateRef.current.channel
+    if (ch === 'gist' || typeof api.v2Versions !== 'function') {
+      patchChannelState(ch, { v2Snapshots: [] })
+      return
+    }
+    const res = await api.v2Versions({ fetch: false }).catch(() => null)
+    if (res !== null && res.available && Array.isArray(res.data.versions)) {
+      patchChannelState(ch, { v2Snapshots: res.data.versions })
     }
   }
 
@@ -1193,6 +1214,7 @@ export function useSyncPanelController(
     dropPendingSave,
     loadStatus,
     loadSnapshots,
+    loadRestoreVersions,
     migrationBlocked: migration.blocked,
     resetMigrationBlocked: migration.reset,
     onChannelCleared,

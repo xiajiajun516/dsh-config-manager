@@ -39,6 +39,8 @@ export interface AutosyncV2RoundOutcome {
   readonly skipReason?: string;
   readonly error?: string;
   readonly idle?: boolean;
+  /** partial / failed 时本轮有失败或重试的任务分区（真实范围，不靠日志猜）。 */
+  readonly failedSections?: readonly string[];
 }
 
 export type AutosyncV2RoundFn = (
@@ -70,7 +72,7 @@ export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): Autosy
     );
     return next;
   };
-  return async (channel): Promise<AutosyncV2RoundOutcome> => {
+  return async (channel, opts?: { readonly reason?: string }): Promise<AutosyncV2RoundOutcome> => {
     if (channel === 'gist') {
       return { status: 'skipped', skipReason: 'v2-unsupported', idle: true };
     }
@@ -84,9 +86,16 @@ export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): Autosy
     }
     try {
       return await serial(async () => {
+        // 把自动轮触发来源如实带入任务载荷：远端轮询 = remote-change，本地改动 = local-change，
+        // 其余（间隔/启动/重试）仍走 timer 语义；调度门控不依赖这里，仅保留任务诊断口径。
+        const trigger = opts?.reason === 'remote-poll'
+          ? 'remote-change'
+          : opts?.reason === 'local-change'
+            ? 'local-change'
+            : 'timer';
         await options.runHost.enqueue({
           sections,
-          trigger: 'timer',
+          trigger,
           direction: 'bidirectional',
         });
         const outcome = await options.runHost.runOnce({
@@ -97,10 +106,18 @@ export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): Autosy
         }
         const { report } = outcome;
         if (report.failed > 0 && report.succeeded > 0) {
-          return { status: 'partial', error: `sync-v2 partial: ${String(report.succeeded)} ok, ${String(report.failed)} failed` } as AutosyncV2RoundOutcome;
+          return {
+            status: 'partial',
+            error: `sync-v2 partial: ${String(report.succeeded)} ok, ${String(report.failed)} failed`,
+            ...(report.failedSections === undefined ? {} : { failedSections: report.failedSections }),
+          } as AutosyncV2RoundOutcome;
         }
         if (report.failed > 0 || report.retried > 0) {
-          return { status: 'failed', error: `sync-v2 failed: ${String(report.failed)} failed, ${String(report.retried)} retried` } as AutosyncV2RoundOutcome;
+          return {
+            status: 'failed',
+            error: `sync-v2 failed: ${String(report.failed)} failed, ${String(report.retried)} retried`,
+            ...(report.failedSections === undefined ? {} : { failedSections: report.failedSections }),
+          } as AutosyncV2RoundOutcome;
         }
         if (report.remoteMissing === true) {
           return { status: 'skipped', skipReason: 'remote-missing', idle: true } as AutosyncV2RoundOutcome;

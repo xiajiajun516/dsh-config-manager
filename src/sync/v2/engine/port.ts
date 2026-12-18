@@ -24,6 +24,9 @@ import type { ObservationError } from '../../transport.ts';
 import { SyncV2NotFoundError, computeUndoPlanId } from '../view-types.ts';
 import { redact } from '../../../security/redaction.ts';
 import type {
+  SyncV2ConflictBatchChoice,
+  SyncV2ConflictBatchItem,
+  SyncV2ConflictBatchResult,
   SyncV2ConflictResolutionChoice,
   SyncV2ConflictResolveResult,
   SyncV2ConflictSummary,
@@ -32,8 +35,16 @@ import type {
   SyncV2DiffEntry,
   SyncV2Device,
   SyncV2RestoreResult,
+  SyncV2RestoreBatchItem,
+  SyncV2RestoreBatchRequest,
+  SyncV2RestoreBatchResult,
+  SyncV2RestoreCopy,
+  SyncV2RestoreSafetyCopy,
   SyncV2UndoApplyResult,
-  SyncV2UndoTxSummary,
+  SyncV2UndoDetail,
+  SyncV2UndoDiff,
+  SyncV2UndoListPage,
+  SyncV2UndoListRequest,
 } from '../view-types.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 
@@ -80,18 +91,42 @@ export interface SyncV2EnginePort {
     readonly choice: SyncV2ConflictResolutionChoice
     readonly planId: string
   }): Promise<SyncV2ConflictResolveResult>
+  /** 批量冲突裁决（单次锁/远端快照/库写；逐项 applied/failed）。 */
+  resolveConflicts?(input: {
+    readonly items: readonly SyncV2ConflictBatchItem[]
+    readonly choice: SyncV2ConflictBatchChoice
+  }): Promise<SyncV2ConflictBatchResult>
   /** 审计 §3.3 第 5 项：按 `(path, hash)` 恢复一版内容，并交出恢复前安全副本的凭证（可选带写前条件）。 */
   restoreVersion(
     path: ObjectPath,
     hash: ContentHash,
     expected?: { readonly current: ContentHash | null },
+    snapshotId?: string,
   ): Promise<SyncV2RestoreResult>
+  /** D6-B：单写门内批量恢复（整批先校验所选版本，逐项结果，失败不中断）。 */
+  restoreVersions?(
+    request: SyncV2RestoreBatchRequest,
+    onItem?: (item: SyncV2RestoreBatchItem, done: number, total: number) => void,
+  ): Promise<SyncV2RestoreBatchResult>
+  /** D3-A：列出保留中的安全副本（含退回 planId）。 */
+  listRestoreCopies?(): Promise<readonly SyncV2RestoreCopy[]>
+  /** D3-A：按 planId 退回安全副本。 */
+  applyRestoreCopy?(token: string, planId: string): Promise<{
+    readonly token: string
+    readonly path: ObjectPath
+    readonly action: 'reverted' | 'removed' | 'noop'
+    readonly safetyCopy: SyncV2RestoreSafetyCopy | null
+  }>
   /** 计划 §10 A10 `planUndo`；tx 不存在抛 `SyncV2NotFoundError`。 */
   planUndo(txId: string): Promise<UndoPlan>
   /** 精确撤销执行（三段式：锁内按当前盘面重算 planId 比对，不符即拒）。 */
   applyUndo?(txId: string, planId: string): Promise<SyncV2UndoApplyResult>
-  /** 列出最近已提交（含 `.done`）的可撤销事务摘要（供同步历史「撤销」入口使用）。 */
-  listUndoTxs?(limit?: number): Promise<readonly SyncV2UndoTxSummary[]>
+  /** 账本只读详情：逐路径当时动作 + 当前撤销判定（不返回内容字节）。 */
+  undoDetail?(txId: string): Promise<SyncV2UndoDetail>
+  /** 账本只读差异：仅接受该事务记录过的路径，返回 before→after 的有界行级差异。 */
+  undoDiff?(txId: string, path: ObjectPath): Promise<SyncV2UndoDiff>
+  /** 列出已提交（含 `.done`）的可撤销事务摘要（cursor 分页 + 筛选；供账本卡与全量页使用）。 */
+  listUndoTxs?(request?: SyncV2UndoListRequest): Promise<SyncV2UndoListPage>
 }
 
 /** 端口自身的失败码。安全门拒绝时直接用 `SafetyRefusal.code`（远程清空/骤降/加密等）。 */
@@ -377,11 +412,15 @@ export interface SyncV2VersionSource {
     path: ObjectPath,
     hash: ContentHash,
     expected?: { readonly current: ContentHash | null },
+    snapshotId?: string,
+    preverified?: boolean,
   ): Promise<SyncV2RestoreResult>;
 }
 
 export interface SyncV2UndoSource {
   plan(txId: string): Promise<UndoPlan | null>;
+  detail?(txId: string): Promise<SyncV2UndoDetail | null>;
+  diff?(txId: string, path: ObjectPath): Promise<SyncV2UndoDiff | null>;
 }
 
 export interface SyncV2EngineOptions {
@@ -397,10 +436,28 @@ export interface SyncV2EngineOptions {
     readonly choice: SyncV2ConflictResolutionChoice;
     readonly planId: string;
   }) => Promise<SyncV2ConflictResolveResult>;
+  /** 批量冲突裁决；缺省时 `resolve-conflicts` 报 `capability-missing`。 */
+  readonly resolveConflicts?: (input: {
+    readonly items: readonly SyncV2ConflictBatchItem[];
+    readonly choice: SyncV2ConflictBatchChoice;
+  }) => Promise<SyncV2ConflictBatchResult>;
   readonly versions?: SyncV2VersionSource;
+  /** D6-B：批量恢复执行器（宿主注入；缺省时 `restoreVersions` 报 `capability-missing`）。 */
+  readonly restoreVersions?: (
+    request: SyncV2RestoreBatchRequest,
+    onItem?: (item: SyncV2RestoreBatchItem, done: number, total: number) => void,
+  ) => Promise<SyncV2RestoreBatchResult>;
+  /** D3-A：安全副本查询与退回（宿主注入；缺省时报 `capability-missing`）。 */
+  readonly listRestoreCopies?: () => Promise<readonly SyncV2RestoreCopy[]>;
+  readonly applyRestoreCopy?: (token: string, planId: string) => Promise<{
+    readonly token: string;
+    readonly path: ObjectPath;
+    readonly action: 'reverted' | 'removed' | 'noop';
+    readonly safetyCopy: SyncV2RestoreSafetyCopy | null;
+  }>;
   readonly undo?: SyncV2UndoSource;
-  /** 列出最近已提交可撤销事务摘要；缺省时 `listUndoTxs` 报 `capability-missing`。 */
-  readonly listUndoTxs?: (limit?: number) => Promise<readonly SyncV2UndoTxSummary[]>;
+  /** 列出已提交可撤销事务摘要；缺省时 `listUndoTxs` 报 `capability-missing`。 */
+  readonly listUndoTxs?: (request?: SyncV2UndoListRequest) => Promise<SyncV2UndoListPage>;
   /** 撤销删除写路径（校验 expectedCurrentHash 后删除）；缺省时仅允许不含 deletions 的撤销。 */
   readonly removeLocalObject?: (path: ObjectPath, expectedHash: ContentHash) => Promise<void>;
   /** groupId → SyncGroup（`createSyncGroup` 的产物）；只给 runSync 用。 */
@@ -751,20 +808,50 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
       }
     },
 
-    async restoreVersion(path, hash, expected) {
-      const versions = requireSource(options.versions, 'versions');
-      let known: boolean;
-      try {
-        known = await versions.resolve(path, hash);
-      } catch (error) {
-        wrapSourceError(error, 'restore-source-failed', 'resolve');
+    async resolveConflicts(input) {
+      const resolver = options.resolveConflicts;
+      if (typeof resolver !== 'function') {
+        throw new SyncV2EngineError('capability-missing', 'conflict-resolve-batch-not-wired');
       }
-      if (!known) throw new SyncV2NotFoundError(`sync-v2-engine:version-not-found: ${path}`);
       try {
-        return expected === undefined
-          ? await versions.restore(path, hash)
-          : await versions.restore(path, hash, expected);
+        return await resolver(input);
       } catch (error) {
+        if (error instanceof SyncV2NotFoundError || error instanceof SyncV2EngineError) throw error;
+        const code = errorCodeOf(error);
+        if (code === 'conflict-plan-changed') {
+          throw new SyncV2EngineError('conflict-plan-changed', describeError(error), { cause: error });
+        }
+        if (code === 'conflict-choice-invalid') {
+          throw new SyncV2EngineError('conflict-choice-invalid', describeError(error), { cause: error });
+        }
+        if (code === 'conflict-resolve-unavailable') {
+          throw new SyncV2EngineError('conflict-resolve-unavailable', describeError(error), { cause: error });
+        }
+        if (code === 'version-precondition-failed' || code === 'restore-precondition-failed') {
+          throw new SyncV2EngineError('conflict-precondition-failed', describeError(error), { cause: error });
+        }
+        wrapSourceError(error, 'conflict-source-failed', 'resolveMany');
+      }
+    },
+
+    async restoreVersion(path, hash, expected, snapshotId) {
+      const versions = requireSource(options.versions, 'versions');
+      if (snapshotId === undefined) {
+        let known: boolean;
+        try {
+          known = await versions.resolve(path, hash);
+        } catch (error) {
+          wrapSourceError(error, 'restore-source-failed', 'resolve');
+        }
+        if (!known) throw new SyncV2NotFoundError(`sync-v2-engine:version-not-found: ${path}`);
+      }
+      try {
+        if (expected === undefined && snapshotId === undefined) return await versions.restore(path, hash, undefined, undefined, true);
+        if (snapshotId === undefined) return await versions.restore(path, hash, expected, undefined, true);
+        if (expected === undefined) return await versions.restore(path, hash, undefined, snapshotId);
+        return await versions.restore(path, hash, expected, snapshotId);
+      } catch (error) {
+        if (error instanceof SyncV2NotFoundError) throw error;
         if (errorCodeOf(error) === 'version-precondition-failed') {
           throw new SyncV2EngineError('restore-precondition-failed', `${path}@${hash}: ${safeFailureReason(error)}`, {
             cause: error,
@@ -774,6 +861,50 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
         throw new SyncV2EngineError('restore-aborted', `${path}@${hash}: ${safeFailureReason(error)}`, {
           cause: error,
         });
+      }
+    },
+
+    async restoreVersions(request, onItem) {
+      const run = options.restoreVersions;
+      if (run === undefined) throw new SyncV2EngineError('capability-missing', 'restore-batch-not-wired');
+      try {
+        return await run(request, onItem);
+      } catch (error) {
+        if (error instanceof SyncV2NotFoundError) throw error;
+        const code = errorCodeOf(error);
+        if (code === 'restore-copy-plan-changed') {
+          throw new SyncV2EngineError('restore-copy-plan-changed', safeFailureReason(error), { cause: error });
+        }
+        throw new SyncV2EngineError('restore-aborted', `${request.snapshotId}: ${safeFailureReason(error)}`, {
+          cause: error,
+        });
+      }
+    },
+
+    async listRestoreCopies() {
+      const run = options.listRestoreCopies;
+      if (run === undefined) throw new SyncV2EngineError('capability-missing', 'restore-copies-not-wired');
+      try {
+        return await run();
+      } catch (error) {
+        throw new SyncV2EngineError('restore-copies-unreadable', safeFailureReason(error), { cause: error });
+      }
+    },
+
+    async applyRestoreCopy(token, planId) {
+      const run = options.applyRestoreCopy;
+      if (run === undefined) throw new SyncV2EngineError('capability-missing', 'restore-copies-not-wired');
+      try {
+        return await run(token, planId);
+      } catch (error) {
+        const code = errorCodeOf(error);
+        if (code === 'restore-copy-plan-changed') {
+          throw new SyncV2EngineError('restore-copy-plan-changed', safeFailureReason(error), { cause: error });
+        }
+        if (code === 'restore-copy-token-invalid' || code === 'restore-copy-not-found') {
+          throw new SyncV2NotFoundError(`sync-v2-engine:restore-copy-not-found: ${token}`);
+        }
+        throw new SyncV2EngineError('restore-copy-apply-failed', safeFailureReason(error), { cause: error });
       }
     },
 
@@ -787,6 +918,36 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
       }
       if (plan === null) throw new SyncV2NotFoundError(`sync-v2-engine:undo-not-found: ${txId}`);
       return plan;
+    },
+
+    async undoDetail(txId) {
+      const undo = requireSource(options.undo, 'undo');
+      if (typeof undo.detail !== 'function') {
+        throw new SyncV2EngineError('capability-missing', 'undo-detail-not-wired');
+      }
+      let detail: SyncV2UndoDetail | null;
+      try {
+        detail = await undo.detail(txId);
+      } catch (error) {
+        wrapSourceError(error, 'undo-source-failed', 'detail');
+      }
+      if (detail === null) throw new SyncV2NotFoundError(`sync-v2-engine:undo-not-found: ${txId}`);
+      return detail;
+    },
+
+    async undoDiff(txId, path) {
+      const undo = requireSource(options.undo, 'undo');
+      if (typeof undo.diff !== 'function') {
+        throw new SyncV2EngineError('capability-missing', 'undo-diff-not-wired');
+      }
+      let diff: SyncV2UndoDiff | null;
+      try {
+        diff = await undo.diff(txId, path);
+      } catch (error) {
+        wrapSourceError(error, 'undo-source-failed', 'diff');
+      }
+      if (diff === null) throw new SyncV2NotFoundError(`sync-v2-engine:undo-diff-not-found: ${txId}:${path}`);
+      return diff;
     },
 
     async applyUndo(txId, planId) {
@@ -851,10 +1012,10 @@ export function createSyncV2Engine(options: SyncV2EngineOptions): SyncV2Engine {
       };
     },
 
-    async listUndoTxs(limit?: number) {
+    async listUndoTxs(request?: SyncV2UndoListRequest) {
       const reader = requireSource(options.listUndoTxs, 'undo');
       try {
-        return await reader(limit);
+        return await reader(request);
       } catch (error) {
         wrapSourceError(error, 'undo-source-failed', 'listUndoTxs');
       }

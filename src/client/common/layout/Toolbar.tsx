@@ -8,7 +8,7 @@
  * 三个槽位的分工：
  *   - `children` = 动作按钮组（主操作在前，危险操作在后）。
  *   - `filters`  = 页内筛选（通常是一个 `<Segmented>`），**左对齐**、跟在按钮组后面。
- *   - `search`   = 搜索框，**推到最右**（内部用 `.statusSpacer` 推右，调用方不用管）。
+ *   - `search`   = 搜索框，默认**推到最右**；传 `searchFirst` 时改为左对齐、筛选推到右侧。
  *
  * 类名复用既有 `.actionRow` / `.statusSpacer` —— 零新 CSS。
  */
@@ -22,6 +22,8 @@ export interface ToolbarProps {
   filters?: ReactNode
   /** 搜索框（推到最右） */
   search?: ReactNode
+  /** 搜索框放左侧、筛选/尾随控件推到右侧（默认是筛选在左、搜索在右） */
+  searchFirst?: boolean
   /** 右侧尾随控件（排序 / 刷新等，与 search 一同推到最右） */
   trailing?: ReactNode
   /** `inline`：去掉下外边距（用于已经处在 `.actionRow[dra]` 容器内的场景） */
@@ -31,18 +33,29 @@ export interface ToolbarProps {
 }
 
 /** 工具条（动作 + 筛选 + 右侧搜索/尾随控件）。 */
-export function Toolbar({ children, filters, search, trailing, inline, className }: ToolbarProps) {
+export function Toolbar({ children, filters, search, searchFirst = false, trailing, inline, className }: ToolbarProps) {
   const cls = [css.actionRow, className].filter((c) => c !== undefined).join(' ')
-  const hasRight = search !== undefined || trailing !== undefined
+  const hasAfterFilters = search !== undefined || trailing !== undefined
   return (
     <div className={cls} {...(inline === true ? { 'data-inline': '' } : {})}>
       {children}
-      {filters}
-      {hasRight && (
+      {searchFirst ? (
         <>
-          <span className={css.statusSpacer} />
           {search}
+          {(filters !== undefined || trailing !== undefined) && <span className={css.statusSpacer} />}
+          {filters}
           {trailing}
+        </>
+      ) : (
+        <>
+          {filters}
+          {hasAfterFilters && (
+            <>
+              <span className={css.statusSpacer} />
+              {search}
+              {trailing}
+            </>
+          )}
         </>
       )}
     </div>

@@ -731,6 +731,9 @@
   align-items: center;
   gap: 8px;
   width: 100%;
+  /* 仓库没有全局 *{box-sizing} 复位：不写 border-box 时 <div> 行的 100% 宽会把横向 padding 撑出卡片，
+     按钮被顶到右边框、分割线越界（<button> 行靠 UA 默认值幸免，两分支必须同口径）。 */
+  box-sizing: border-box;
   padding: 8px 10px;
   border: 0;
   border-bottom: 0.5px solid var(--cm-line-2);
@@ -778,6 +781,23 @@ button.rowListItem:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   gap: var(--cm-sp-1);
+}
+
+/* 带全宽次级内容（below）的行：行头横排、动作固定在顶部，below 横跨整行。
+   常用于行内展开的详情/证据；行高变化时动作位置不随之居中下移。 */
+.rowListItem.rowListItemStacked {
+  display: block;
+}
+
+.rowListItemHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rowListItemBelow {
+  min-width: 0;
 }
 
 /* 独占一行的分段/页签行：与上方说明文案分行，自身作为独立行块。

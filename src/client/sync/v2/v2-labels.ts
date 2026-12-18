@@ -115,6 +115,13 @@ export function unavailableReasonKey(reason: string, detail?: string): SyncKey {
   // 只有 state-unreadable 才按 detail 细分：别的 reason 的 detail 与「读不出本机状态」无关，
   // 传了也不改键（旧的单参调用行为逐字不变，向后兼容）。
   if (reason !== 'state-unreadable') return base
+  const head = detailHead(detail)
+  if (head !== undefined) {
+    const engineKey = Object.hasOwn(STATE_UNREADABLE_ENGINE_KEYS, head)
+      ? STATE_UNREADABLE_ENGINE_KEYS[head]
+      : undefined
+    if (engineKey !== undefined) return engineKey
+  }
   const tier = stateUnreadableTier(detail)
   return tier === null ? base : STATE_UNREADABLE_TIER_KEYS[tier]
 }
@@ -215,6 +222,19 @@ export const STATE_UNREADABLE_TIER_KEYS: Readonly<Record<StateUnreadableTier, Sy
 }
 
 /**
+ * `state-unreadable` 的 detail 是已知引擎机器码时的专用文案键。
+ *
+ * 这些码来自宿主透传的 `describeUnreadableDetail()`（kebab 小写，不是 errno）：
+ * `remote-manifest-corrupt` 是被 R-03 拒绝的真实远端清单损坏，`diff-source-failed`
+ * 是读远端差异失败。两者都该给出人话与处置方向，不再落「未识别的读取失败」。
+ */
+export const STATE_UNREADABLE_ENGINE_KEYS: Readonly<Record<string, SyncKey>> = {
+  'remote-manifest-corrupt': 'v2.unavailable.reason.remoteManifestCorrupt',
+  'diff-source-failed': 'v2.unavailable.reason.diffSourceFailed',
+  'version-not-retained': 'v2.unavailable.reason.versionNotRetained',
+}
+
+/**
  * errno → 档（大小写不敏感；**只列判据里点名的码**，别的码不许猜）。
  *
  * - 超时：`ETIMEDOUT` / `TIMEOUT` / `ABORT` / `ERR_CANCELED`
@@ -232,6 +252,14 @@ const STATE_UNREADABLE_CODES: Readonly<Record<string, StateUnreadableTier>> = {
   enotdir: 'path',
 }
 
+/** detail 的首个 ASCII token（小写，含连字符/下划线）；空或非字符串返回 undefined。 */
+function detailHead(detail: string | undefined): string | undefined {
+  if (typeof detail !== 'string') return undefined
+  const trimmed = detail.trim()
+  if (trimmed === '') return undefined
+  return /^[A-Za-z_][A-Za-z0-9_-]*/.exec(trimmed)?.[0].toLowerCase()
+}
+
 /**
  * `detail` → 分档；`undefined` / 空串 / 全空白 → `null`（调用方回落到不分档的原键）。
  *
@@ -240,11 +268,9 @@ const STATE_UNREADABLE_CODES: Readonly<Record<string, StateUnreadableTier>> = {
  * 首 token 是 `state`，按判据落 `unknown` 档 —— 不猜。
  */
 export function stateUnreadableTier(detail: string | undefined): StateUnreadableTier | null {
-  if (typeof detail !== 'string') return null
-  const trimmed = detail.trim()
-  if (trimmed === '') return null
-  const head = /^[A-Za-z_][A-Za-z0-9_]*/.exec(trimmed)?.[0]
-  const tier = head === undefined ? undefined : STATE_UNREADABLE_CODES[head.toLowerCase()]
+  const head = detailHead(detail)
+  if (head === undefined) return null
+  const tier = Object.hasOwn(STATE_UNREADABLE_CODES, head) ? STATE_UNREADABLE_CODES[head] : undefined
   return tier ?? 'unknown'
 }
 

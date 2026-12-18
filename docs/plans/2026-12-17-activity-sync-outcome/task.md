@@ -1,0 +1,22 @@
+# 任务清单 — 活动页同步卡片按真实结果显示
+
+- [x] T1 `src/core/run-registry.ts`：先写失败测试，给 `fail` 增加可选 `result` 并让 `trackOperation` 不覆盖已落定 run；补 `src/core/run-registry-runs.test.ts`
+  - 接口：Consumes 现有 `RunRegistry.fail/finish` 与 `trackOperation`；Produces `fail(runId, error, result?)` 与已落定保护
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过
+- [x] T2 `src/sync/v2/engine/runner.ts` / `runtime.ts` / `coordinator/host-autosync.ts` / `autosync-scheduler.ts`：透出本轮 `failedSections`，`partial`/`failed` 自动同步轮落 `failed` 并保留 result；补 `v2-autosync-round.test.ts` 等待定测试
+  - 接口：Consumes `RunPendingReport`、`onTaskFailure`/`onTaskResult`、`AutosyncV2RoundOutcome`；Produces `report.failedSections`、`AutosyncV2RoundOutcome.failedSections`、`result.syncOutcome`
+  - 阻塞：T1
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过
+- [x] T3 `src/routes/sync-v2.ts` + `src/index.ts`：`/sync/v2/run` 在 handler 内落定 operation run（失败写 `failedSections` + open 冲突数；成功保持 done），并补路由测试
+  - 接口：Consumes `currentOperationRunId`、`SyncV2RouteEnv.runs`、`RunPendingReport.failedSections`、conflict-store；Produces `result.syncOutcome` 与真实 run 状态
+  - 阻塞：T2
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过
+- [x] T4 `src/ui/runs-view.ts` + `RunsCenter.tsx` + `locales/shell.ts`：同步 run 停用日志 counts，读 `result.syncOutcome` 并在卡片渲染失败分区/冲突数；补 `runs-view.test.ts`
+  - 接口：Consumes `RunState.result`；Produces `RunCardModel.syncOutcome` 与活动页失败摘要（zh/en）
+  - 阻塞：T3
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过
+- [x] T5 更新 `CHANGELOG.md`、`docs/ui/primitives-and-shell.md`、`docs/evidence/sync-channel.md` 并重生成审计清单；跑 `npm run typecheck`、相关测试、全量 `npm test`、build（TEMP/TMP→`.tmp/buildtmp`）、`bundle-selfcontained.test.ts`、`npm run check:all`；回填 `walkthrough.md`
+  - 接口：Consumes T1–T4 产物；Produces 验证证据与 AC 判定
+  - 阻塞：T4
+  - 步骤：基线检查 → 修改 → 复验

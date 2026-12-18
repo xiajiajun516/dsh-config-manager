@@ -62,8 +62,11 @@ const LEGACY_FLAT = new Map([
   // Sync V2 修复（2026-12-17，W7）：T1–T11 在 engine/ 新增受管模块与专项测试，
   // 实测 75（T7 +3 计划测试、T11 integrity-gate.test.ts）；providers 43（T9/T8 白名单模块与测试）。
   // 只登记当前真实值，不虚构切割；后续若按职责拆分，逐条划掉登记行。
-  ['sync/v2/engine', 75],
-  ['sync/v2/providers', 43],
+  // 2026-12-17 字节透明计划：engine 新增 eol-conflict-repair.ts 与其测试（75 → 77）；
+  // providers 新增 git-byte-transparency.test.ts（43 → 44）。
+  // 2026-12-18 回到某一版后端闭环：version-selection.ts + restore-batch.test.ts（77 → 79）。
+  ['sync/v2/engine', 79],
+  ['sync/v2/providers', 44],
 ])
 
 /**

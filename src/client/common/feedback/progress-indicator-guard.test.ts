@@ -53,10 +53,10 @@ test('P-03 SyncActivityBar 与 LibraryActions 使用原生 HTML <progress>（且
   assert.doesNotMatch(LIBRARY_ACTIONS, /css\.progressTrack/, 'LibraryActions 不得退回假 span 轨道')
 })
 
-test('P-04 SyncRestoreDialog 在总量已知时使用确定态 ProgressRing，未知时回落 Spinner', () => {
-  assert.match(RESTORE_DIALOG, /progressPercentFromRatio\(progress\.done, progress\.total\)/)
-  assert.match(RESTORE_DIALOG, /<ProgressRing value=\{percent\} label=\{runningLabel\} showPercent \/>/)
-  assert.match(RESTORE_DIALOG, /<Spinner label=\{runningLabel\} \/>/)
+test('P-04 SyncRestoreDialog 不再有弹窗内进度：只在加载对象/副本清单时用 Spinner', () => {
+  assert.doesNotMatch(RESTORE_DIALOG, /ProgressRing/)
+  assert.doesNotMatch(RESTORE_DIALOG, /progressPercentFromRatio/)
+  assert.match(RESTORE_DIALOG, /<Spinner label=\{t\('syncflow\.restoreLoading'\)\} \/>/)
 })
 
 test('P-05 底部 28px 紧凑状态栏（未知剩余工作）使用不定态 Spinner 而非迷你假轨道', () => {

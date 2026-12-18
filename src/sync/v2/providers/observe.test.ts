@@ -145,3 +145,35 @@ test('ADR-007：协议类观测错误保持 protocol + 不可重试', async () =
     },
   );
 });
+
+test('issue #213：列表说集合缺失、清单却能读出 → 矛盾观测 fail-closed 成 corrupt，不返回 ok+空对象', async () => {
+  const manifest = JSON.stringify({
+    schema: 'dsh-sync-manifest',
+    schemaVersion: 2,
+    groupId: 'group-golden',
+    generation: 1,
+    parentGeneration: null,
+    createdAt: '2026-12-03T00:00:00.000Z',
+    deviceId: 'device-a',
+    providerId: 'webdav:http://dav.test/dsh/',
+    objects: {},
+    tombstones: {},
+    sections: {},
+    capabilitiesUsed: [],
+  });
+  const observation = await observeRemote({
+    source: {
+      id: 'fake:listing-missing-manifest-present',
+      async listDetailed(): Promise<ObjectListOutcome> {
+        return { kind: 'missing' };
+      },
+      async read(): Promise<Uint8Array> {
+        return encodeText(manifest);
+      },
+    },
+    capabilities: ['list', 'read'],
+  });
+  assert.equal(observation.status, 'corrupt');
+  assert.equal(observation.manifest, undefined);
+  assert.deepEqual(observation.objects, []);
+});

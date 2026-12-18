@@ -272,9 +272,11 @@ export async function observeRemote(options: ObserveOptions): Promise<RemoteObse
   if (!capabilitySet.has('list')) return { status: 'corrupt', reason: 'unsupported' };
 
   let objects: readonly RemoteObjectRef[] | undefined;
+  let listingMissing = false;
   try {
     const listing = await withDeadline(options.source.listDetailed(prefix), deadline, 'list');
     if (listing.kind === 'corrupt') return { status: 'corrupt', reason: 'unparsable' };
+    listingMissing = listing.kind === 'missing';
     // `missing` 与 `ok([])` 都是「确知为空」，差别只在清单那边 —— 对象清单同样可信。
     // 排除主清单与 `history/manifests/` 历史归档清单，绝不把它们当成用户同步对象。
     objects = listing.kind === 'ok'
@@ -326,6 +328,11 @@ export async function observeRemote(options: ObserveOptions): Promise<RemoteObse
 
   const parsed = readManifestV2(plaintext);
   if (parsed.kind === 'ok') {
+    // 矛盾观测（集合列表说缺失、清单却能读出）绝不能返回 `ok + objects: []`：
+    // 那会让差异把本机对象全判成 local-only。证据互相冲突时按 corrupt 兜底。
+    if (listingMissing) {
+      return withObjects({ status: 'corrupt', reason: 'unparsable' }, objects);
+    }
     // P1-01：各通道 listDetailed() 仅返回元数据（不读每个对象正文算 sha256），
     // 当远端 manifest.json 已通过校验时，用 manifest.objects[key].hash 补全缺省 hash，
     // 否则 diff-source 会把全部已同步对象判成 unknown、dashboard 计数恒为 0。
