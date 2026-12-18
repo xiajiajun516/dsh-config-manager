@@ -1,6 +1,6 @@
 # Sync 2.0 数据面与执行 API 契约（sync-v2-api-v1）
 
-- 适用插件版本：`dsh-config-manager@0.16.0`（与 `package.json` 的 `version` 一致）
+- 适用插件版本：`dsh-config-manager@0.17.0`（与 `package.json` 的 `version` 一致）
 
 ## 1. 统一信封与状态码
 

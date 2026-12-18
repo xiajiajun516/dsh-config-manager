@@ -28,6 +28,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+> **{{本版主题}}**：{{一句话中文主题}}
+>
+> **Theme**: {{one-line English theme}}
+
+## [0.17.0] - 2026-12-18
+
 > **同步 2.0 更可靠、更好查、更省心**：不丢数据、不假成功、不泄露本机信息——未裁决冲突有了工作台，旧版本恢复改为后台批量执行，活动页如实显示同步进度。
 >
 > **Theme**: Sync 2.0 is more reliable, easier to review, and lighter on disk — no lost data, no false success, no leaked local details, plus a conflict workbench, background batch restore, and truthful sync progress in Activity.
