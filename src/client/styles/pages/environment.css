@@ -183,25 +183,34 @@
   color: var(--cm-text-1);
 }
 
-/* —— 独立「空间」子视图：双卡分区（上「磁盘占用」自适应滚动 + 下「释放空间」固定贴底） —— */
-.envSpaceBody {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
+/* —— 独立「空间」子视图：两块布局（上「磁盘占用」自适应内滚 + 下「清理」合并卡） —— */
 .envSpaceCard {
-  flex: 1 1 auto;
+  /* 空间不足时先压缩磁盘卡（直到 min-height:240px），再由底部合并卡收缩并内部滚动 */
+  flex: 1 100 auto;
+  box-sizing: border-box;
   height: auto;
   min-height: 240px;
   max-height: none;
 }
 
+/* 底部只有一张合并卡（释放空间 + 同步账本与祖先缓存）：
+   按内容占高；窗口变矮时在自身内部滚动，两区按钮全部可达，不裁切也不盖住上方磁盘卡。 */
 .envCleanupCard {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
   margin-bottom: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* 同步账本区嵌在合并卡内，不再自带边框；保留独立分区容器 */
+.envCleanupSection {
+  min-width: 0;
+}
+
+.envCleanupDivider {
+  margin: 10px 0;
+  border-top: 1px solid var(--cm-line-1);
 }
 
 /* —— 「档案」子视图视觉对齐 —— */

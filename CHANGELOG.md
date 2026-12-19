@@ -32,6 +32,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+### 🐛 修复 · Fixed
+
+- **环境空间页卡片不再重叠**：「释放空间」与「同步账本与祖先缓存」合并为同一张底部清理卡的两个分区，窗口变矮时卡片内部滚动，两套清理按钮都可达，不再被上方磁盘占用卡遮挡。
+  **Space page cards no longer overlap**: "Reclaim space" and "Sync ledger and ancestor cache" now share one bottom card split by a divider; on shorter windows the card scrolls internally so both cleanup actions stay reachable instead of being covered.
+
 ## [0.17.0] - 2026-12-18
 
 > **同步 2.0 更可靠、更好查、更省心**：不丢数据、不假成功、不泄露本机信息——未裁决冲突有了工作台，旧版本恢复改为后台批量执行，活动页如实显示同步进度。

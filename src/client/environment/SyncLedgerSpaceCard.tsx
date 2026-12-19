@@ -15,7 +15,7 @@ import {
   ledgerSpaceViewOf,
   type SyncV2LedgerSpaceView,
 } from '../../ui/sync-v2/ledger-space-view.ts'
-import { Banner, Button, Card, IconButton } from '../common/primitives/ui.tsx'
+import { Banner, Button, IconButton } from '../common/primitives/ui.tsx'
 import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
 import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import { SkeletonRows } from '../common/feedback/Skeleton.tsx'
@@ -154,7 +154,10 @@ export function SyncLedgerSpaceCard({ syncApi, syncT, onCleaned }: SyncLedgerSpa
 
   return (
     <>
-      <Card className={css.envCleanupCard} busy={status === 'loading' || busy}>
+      <div
+        className={css.envCleanupSection}
+        aria-busy={status === 'loading' || busy ? 'true' : undefined}
+      >
         <div className={css.duHeader}>
           <span className={css.groupLabel}>{syncT('ledgerSpace.title')}</span>
           <span className={css.statusSpacer} />
@@ -232,7 +235,7 @@ export function SyncLedgerSpaceCard({ syncApi, syncT, onCleaned }: SyncLedgerSpa
             </div>
           </>
         )}
-      </Card>
+      </div>
 
       <ConfirmDialog
         open={confirmOpen}

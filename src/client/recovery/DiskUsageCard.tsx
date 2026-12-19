@@ -17,7 +17,7 @@
  * 没有可 `git show` 的版本。还原时按编译产物逐段翻译 —— 逻辑、文案键、CSS 类与调用顺序
  * 与原实现一致，**排版与注释措辞是重建的**。教训见 AGENTS.md「常见坑」的通配套。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cleanupOutcome, diskUsageViewModel } from '../../ui/disk-usage-view.ts'
 import { formatBytes } from '../../ui/report.ts'
 import { redact } from '../../security/redaction.ts'
@@ -41,9 +41,14 @@ export interface DiskUsageCardProps {
   fillViewport?: boolean
   /** 外层清理动作完成后递增：绕过缓存重新扫描（fresh）。 */
   refreshToken?: number
+  /**
+   * 空间页底部合并卡的第二分区（同步账本与祖先缓存）。
+   * 只挂在同一张 `.envCleanupCard` 内、由分隔线隔开，不再作为独立第三张卡参与高度竞争。
+   */
+  cleanupExtra?: ReactNode
 }
 
-export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false, refreshToken }: DiskUsageCardProps) {
+export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false, refreshToken, cleanupExtra }: DiskUsageCardProps) {
   const t = api.t
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
@@ -345,13 +350,18 @@ export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false, ref
 
   if (!fillViewport) return usageCard
 
+  const showCleanup = status === 'ready' && vm !== null
   return (
-    <div className={css.envSpaceBody}>
+    <>
       {usageCard}
 
-      {status === 'ready' && vm !== null && (
-        <Card className={css.envCleanupCard}>
-          {cleanupBlock}
+      {(showCleanup || cleanupExtra !== undefined) && (
+        <Card className={css.envCleanupCard} busy={status === 'loading' || busy}>
+          {showCleanup && cleanupBlock}
+          {showCleanup && cleanupExtra !== undefined && (
+            <div className={css.envCleanupDivider} role="separator" />
+          )}
+          {cleanupExtra}
         </Card>
       )}
 
@@ -366,6 +376,6 @@ export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false, ref
         onConfirm={runCleanup}
         onCancel={() => { if (!cleanupBusy) setConfirmOpen(false) }}
       />
-    </div>
+    </>
   )
 }

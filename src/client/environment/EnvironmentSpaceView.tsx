@@ -20,14 +20,16 @@ export function EnvironmentSpaceView({ api, syncApi, syncT }: EnvironmentSpaceVi
   const [refreshToken, setRefreshToken] = useState(0)
   return (
     <div className={css.pageContent}>
-      <DiskUsageCard api={api} fillViewport refreshToken={refreshToken} />
-      {syncApi !== undefined && syncT !== undefined && (
-        <SyncLedgerSpaceCard
-          syncApi={syncApi}
-          syncT={syncT}
-          onCleaned={() => { setRefreshToken((count) => count + 1) }}
-        />
-      )}
+      <DiskUsageCard api={api} fillViewport
+        refreshToken={refreshToken}
+        cleanupExtra={syncApi !== undefined && syncT !== undefined ? (
+          <SyncLedgerSpaceCard
+            syncApi={syncApi}
+            syncT={syncT}
+            onCleaned={() => { setRefreshToken((count) => count + 1) }}
+          />
+        ) : undefined}
+      />
     </div>
   )
 }
