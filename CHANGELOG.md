@@ -41,6 +41,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **环境空间页卡片不再重叠**：「释放空间」与「同步账本与祖先缓存」合并为同一张底部清理卡的两个分区，窗口变矮时卡片内部滚动，两套清理按钮都可达，不再被上方磁盘占用卡遮挡。
   **Space page cards no longer overlap**: "Reclaim space" and "Sync ledger and ancestor cache" now share one bottom card split by a divider; on shorter windows the card scrolls internally so both cleanup actions stay reachable instead of being covered.
+- **含本地插件的大备份现在可以正常导入**：包含本地插件的大备份不再因为内容体积超过旧上限而导入失败；导出预览也会把本地插件的体积计入，显示的预计大小与真实导出更接近。（issue #219）
+  **Large backups with local plugins now import normally**: backups that bundle local plugins no longer fail to import for exceeding the old size limit, and the export preview now includes local plugin size so its estimate is closer to what is actually exported. (issue #219)
 
 ## [0.17.0] - 2026-12-18
 

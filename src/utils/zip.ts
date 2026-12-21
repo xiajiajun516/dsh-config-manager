@@ -1102,9 +1102,14 @@ export class ZipArchive {
     return Buffer.from(this.readEntry(name)).toString('utf8');
   }
 
-  /** 读取并深度保护解析 JSON 条目 */
-  readEntryJson(name: string): unknown {
-    return parseJsonSafe(this.readEntryText(name));
+  /**
+   * 读取并深度保护解析 JSON 条目。
+   *
+   * `maxBytes` 缺省不传 ⇒ `parseJsonSafe` 仍用 `DEFAULT_MAX_JSON_BYTES`（64 MiB，外部不可信输入）；
+   * 备份包自产 JSON 分区（`SECTION_JSON_PATHS`）调用方显式传 `MAX_OWN_PAYLOAD_JSON_BYTES`（512 MiB）。
+   */
+  readEntryJson(name: string, maxBytes?: number): unknown {
+    return parseJsonSafe(this.readEntryText(name), maxBytes === undefined ? {} : { maxBytes });
   }
 }
 

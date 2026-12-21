@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { sha256Hex } from '../utils/hashing.ts';
 import { isBundlesOnlyEntry, mergeBundleDeclaration, pluginInstallTarget, resolveProcessProfileName } from '../core/plugin-cli.ts';
-import { classifyPluginSpec, LOCAL_PLUGIN_DIR, resolveLocalPluginPath } from '../core/local-plugin-pack.ts';
+import { classifyPluginSpec, LOCAL_PLUGIN_DIR, resolveLocalPluginPath, tarballNameFor } from '../core/local-plugin-pack.ts';
 import type { PackLocalPluginsResult } from '../core/local-plugin-pack.ts';
 import { msgOf, zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
@@ -259,7 +259,10 @@ async function relatedAreasOf(ctx: HostContext): Promise<Map<string, PluginAreaR
  * 零 spawn 推导本地源插件的体积（预览专用）。
  *
  * 两条路径，都是**只读度量**、都不 spawn 打包进程：
- *  - `file:` 源 → 一次 stat：源 tarball 本身就是 gzip 容器，字节数与 `npm pack` 产物同量级；
+ *  - `file:` 源（指向 tarball）→ 一次 stat：源 tarball 本身就是 gzip 容器，字节数与
+ *    `npm pack` 产物同量级；
+ *  - `file:` 源（指向目录，合法形态）→ `statSize` 对目录返回 null，回退 `fs.dirSizeBytes`
+ *    的目录体积上界（与 `link:` 同口径；仍零 spawn/零打包）；
  *  - `link:` 源 → 目录体积上界（`fs.dirSizeBytes`）：这是 `npm pack` 的输入目录，体积比
  *    pack 产物大（真机约 3.4 倍，pack 产物是 gzip），用来展示「量级」足够。
  *    绝不在这里手写递归（见 local-plugin-pack.ts 安全约束：node_modules 由 npm pack 自己排除，
@@ -284,9 +287,16 @@ async function measureLocalSources(plugins: PluginEntry[], ctx: HostContext): Pr
     try {
       const abs = resolveLocalPluginPath(pl.spec ?? '', { homeDir: ctx.homeDir, profileDir });
       // 宿主未实现对应度量 → null → 按 0（旧行为，只少一个数字）
-      const size = kind === 'link'
-        ? (dirSize !== undefined ? await dirSize.call(ctx.fs, abs) : null)
-        : (statSize !== undefined ? await statSize.call(ctx.fs, abs) : null);
+      let size: number | null;
+      if (kind === 'link') {
+        size = dirSize !== undefined ? await dirSize.call(ctx.fs, abs) : null;
+      } else {
+        // `file:` 优先按 tarball stat（不无谓调目录度量）；文件不存在/为目录 → statSize 返回 null/≤0
+        size = statSize !== undefined ? await statSize.call(ctx.fs, abs) : null;
+        if (!(size !== null && size > 0) && dirSize !== undefined) {
+          size = await dirSize.call(ctx.fs, abs);
+        }
+      }
       sizes.set(pl.name, size !== null && size > 0 ? size : 0);
     } catch {
       // 越界 / 读不到：按 0 处理（预览不因此失败），但仍算「随包携带一个文件」
@@ -294,6 +304,43 @@ async function measureLocalSources(plugins: PluginEntry[], ctx: HostContext): Pr
     }
   }
   return sizes;
+}
+
+/**
+ * 本地源插件 tarball 进入 `plugins` JSON 载荷（`localTarballs[].base64`）时的体积估算。
+ *
+ * 真实导出把 tarball 字节 base64 后写进 `localTarballs[].base64`（`collect(pack=true)`），
+ * 预览不打包、产物里没有该字段，所以这里按 `measureLocalSources` 量到的源体积估算：
+ * `ceil(bytes/3)*4` 个 base64 字符 + 单条 JSON 元数据（包名/版本/归档路径）+ `localTarballs`
+ * 属性与条目间逗号开销。只计入 `measured > 0` 的存活插件；量不到（0）时不伪造体积。
+ *
+ * 口径边界：`link:` 源与 `file:` 目录形态量的是源码目录体积（`npm pack` 的输入上界，未 gzip，
+ * 真机约产物 3.4 倍），`file:` tarball 形态量的是 tarball 自身；两者都保持预览零 spawn/零打包。
+ * 最终与真实导出 JSON 同量级。
+ */
+export function estimateLocalTarballPayloadBytes(
+  plugins: readonly PluginEntry[] | undefined,
+  measured: ReadonlyMap<string, number>,
+): number {
+  let count = 0;
+  let entriesBytes = 0;
+  const encoder = new TextEncoder();
+  for (const pl of plugins ?? []) {
+    const raw = measured.get(pl.name) ?? 0;
+    if (!(raw > 0)) continue;
+    const base64Chars = Math.ceil(raw / 3) * 4;
+    const metaObject = {
+      packageName: pl.name,
+      version: pl.version,
+      relativePath: tarballNameFor(pl.name, pl.version),
+      base64: '',
+    };
+    entriesBytes += base64Chars + encoder.encode(JSON.stringify(metaObject)).length;
+    count += 1;
+  }
+  if (count === 0) return 0;
+  // 紧凑 JSON 新增 `,"localTarballs":[]`（键 + 数组括号）以及条目间逗号
+  return encoder.encode(',"localTarballs":[]').length + entriesBytes + (count - 1);
 }
 /**
  * issue #136 A：读目标机**当前生效**的 patch 行原文（写回守卫的「本机现值」）。
@@ -472,10 +519,13 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
    * 插件 spawn 一次 `npm pack`（真机 12 个本地源插件 ≈12 s）。「总览」页只想知道条目数与体积，
    * 却因此每次都要打包一遍全部本地插件 —— 预览是纯只读路径，不该有任何进程副作用。
    *
-   * 与 `export()` 的**唯一**差异：
-   * - 不注入 `localTarballs`（没有字节），故清单 spec 保持原样（不做 `file:<tarball>` 改写）；
-   * - 插件单元体积改为 `file:` 源的一次 stat（`measureLocalSources`），`link:` 目录按 0；
-   * - 体积用一次 `stringify` 算 UTF-8 字节数（与 /export-preview 对 JSON 分区的口径一致）。
+    * 与 `export()` 的**唯一**差异：
+    * - 不注入 `localTarballs`（没有字节），故清单 spec 保持原样（不做 `file:<tarball>` 改写）；
+     * - 插件单元体积改为本地源只读度量（`measureLocalSources`：`file:` tarball 一次 stat；
+     *   `file:` 指向目录或 `link:` 回退 `dirSizeBytes` 目录上界；度不到按 0）；
+    * - 体积用一次 `stringify` 算 UTF-8 字节数（与 /export-preview 对 JSON 分区的口径一致），
+    *   **并计入**导出时会写进 `localTarballs[].base64` 的本地源 tarball 载荷估算
+    *   （`estimateLocalTarballPayloadBytes`；量不到的按 0，不打包、不伪造）。
    * 其余（清单过滤、patch 行、pnpm-workspace、patchFiles、条目级白名单、告警文案、单元分组）逐字相同。
    */
   async preview(ctx: HostContext, options: ExportOptions): Promise<SectionPreview<PluginsSection>> {
@@ -485,8 +535,9 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
     if (tarballBytes.size > 0) previewTarballBytes.set(data, tarballBytes);
     return {
       section: collected,
-      // 与 src/index.ts 对 JSON 分区现算体积的口径一致（utf8 字节数）
-      sizeBytes: new TextEncoder().encode(stringifyJsonSafe(data)).length,
+      // 与 src/index.ts 对 JSON 分区现算体积的口径一致（utf8 字节数）+ 本地 tarball base64 载荷估算
+      sizeBytes: new TextEncoder().encode(stringifyJsonSafe(data)).length
+        + estimateLocalTarballPayloadBytes(data.plugins, tarballBytes),
       items: unitsOf(data, tarballBytes, relatedAreasByData.get(data)),
     };
   }

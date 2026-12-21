@@ -12,10 +12,13 @@ import path from 'node:path';
 import { Exporter } from './exporter.ts';
 import { createAdapters } from '../adapters/index.ts';
 import { makeContext } from '../adapters/test-helpers.ts';
-import { readExportZipSource, buildLocalSnapshotSource, CONSULT_SOURCE_ZIP_LIMITS } from './consult-source.ts';
+import {
+  readExportZipSource, buildLocalSnapshotSource, CONSULT_SOURCE_ZIP_LIMITS, SECTION_JSON_MAX_BYTES,
+} from './consult-source.ts';
 import { BUNDLE_ZIP_LIMITS, DEFAULT_ZIP_SAFETY_LIMITS, writeZip } from '../utils/zip.ts';
 import { buildManifest } from '../schema/manifest.ts';
 import { buildChecksums } from '../utils/hashing.ts';
+import { DEFAULT_MAX_JSON_BYTES, MAX_OWN_PAYLOAD_JSON_BYTES } from '../utils/json.ts';
 import type { SectionId } from '../schema/types.ts';
 import type { ConsultSourceRef } from './migration-consult.ts';
 
@@ -122,6 +125,61 @@ test('consult-source: 损坏 ZIP → zipParseFailure 捕获（不冒充路径越
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
+});
+
+test('issue #219：咨询的分区 JSON 读取/解析上限 = 自产载荷 512 MiB，可注入验证', async () => {
+  assert.equal(SECTION_JSON_MAX_BYTES, MAX_OWN_PAYLOAD_JSON_BYTES);
+  assert.equal(SECTION_JSON_MAX_BYTES, 512 * 1024 * 1024);
+  assert.ok(SECTION_JSON_MAX_BYTES > DEFAULT_MAX_JSON_BYTES, '必须高于外部输入的 64 MiB 缺省上限');
+
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-cm-consult-json-limit-'));
+  try {
+    const sectionFlags = {} as Record<string, boolean>;
+    for (const sid of ['settings', 'plugins', 'skills']) sectionFlags[sid] = false;
+    sectionFlags.settings = true;
+    const manifest = buildManifest({
+      exporterVersion: '0.1.0',
+      dshVersion: '0.1.54',
+      platform: 'win32',
+      arch: 'x64',
+      sections: sectionFlags as Record<SectionId, boolean>,
+      containsSecrets: false,
+      encrypted: false,
+      encryption: null,
+    });
+    const settingsJson = JSON.stringify({ version: 1, namespaces: { general: { value: { theme: 'dark' } } } });
+    const entries = [
+      { name: 'config/settings.json', data: Buffer.from(settingsJson, 'utf8') },
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest), 'utf8') },
+    ];
+    const checksums = buildChecksums(entries);
+    entries.push({ name: 'integrity/checksums.json', data: Buffer.from(JSON.stringify(checksums), 'utf8') });
+    const zipPath = path.join(tmp, 'consult-limit.zip');
+    await writeZip(zipPath, entries);
+    const ref: ConsultSourceRef = { type: 'export-zip', id: zipPath };
+
+    const tight = await readExportZipSource(ref, zipPath, { sectionJsonMaxBytes: settingsJson.length - 1 });
+    assert.equal(tight.missingSections.includes('settings'), true, '超过注入上限 → 按既有语义进 missingSections');
+    assert.equal(tight.sections.has('settings'), false);
+    assert.equal(tight.zipParseFailure, null);
+
+    const justEnough = await readExportZipSource(ref, zipPath, { sectionJsonMaxBytes: settingsJson.length });
+    assert.equal(justEnough.missingSections.includes('settings'), false);
+    assert.ok(justEnough.sections.has('settings'), '上限内必须能解析分区 JSON');
+
+    const byDefault = await readExportZipSource(ref, zipPath);
+    assert.ok(byDefault.sections.has('settings'), '默认走 512 MiB 自产载荷上限');
+    assert.equal(byDefault.missingSections.includes('settings'), false);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('issue #219：源码守卫——咨询读取与解析都使用同一个分区上限常量', async () => {
+  const src = await fs.readFile(new URL('./consult-source.ts', import.meta.url), 'utf8');
+  assert.match(src, /export const SECTION_JSON_MAX_BYTES = MAX_OWN_PAYLOAD_JSON_BYTES/);
+  assert.match(src, /session\.text\(jsonPath,\s*sectionJsonMaxBytes\)/);
+  assert.match(src, /parseJsonSafe\([^\n]*maxBytes:\s*sectionJsonMaxBytes/);
 });
 
 test('consult-source: 默认限额 = BUNDLE（自产包不按市场包口径拒读）', () => {

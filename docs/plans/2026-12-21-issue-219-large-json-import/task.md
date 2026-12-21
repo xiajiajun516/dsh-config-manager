@@ -1,0 +1,22 @@
+# 任务清单 — issue #219 大备份 JSON 上限与导出预览体积
+
+- [x] T1 建计划三件套并复核根因/改动边界｜验证：`node scripts/check-plans.mjs` 对本计划通过
+  - 接口：Consumes 派工口径与已核实代码事实；Produces `implementation_plan.md`/`task.md`/`walkthrough.md`
+  - 阻塞：无
+  - 步骤：基线检查 → 写三件套 → 跑计划守卫
+- [x] T2 先写失败测试（导入/咨询 512 MiB 上限与注入边界、zip `readEntryJson` maxBytes、预览本地 tarball 载荷估算/过滤/度量不可用），运行确认红色｜验证：`node --test` 出现预期失败
+  - 接口：Consumes 目标 API（`BACKUP_SECTION_JSON_MAX_BYTES`、`MergedExtractionInput.jsonMaxBytes`、`SECTION_JSON_MAX_BYTES`、`sectionJsonMaxBytes`、`estimateLocalTarballPayloadBytes`）；Produces 核心/适配器回归测试
+  - 阻塞：T1
+  - 步骤：写失败测试 → 跑失败并记录关键输出
+- [x] T3 最小实现：`src/utils/zip.ts` 可选 `maxBytes`、`src/core/analyzer-integrity.ts` 两处 512 MiB 解析、`src/core/consult-source.ts` 读取+解析同口径、`src/adapters/plugins.ts` 预览计入 tarball base64 估算｜验证：新增测试与相关既有测试转绿
+  - 接口：Consumes `MAX_OWN_PAYLOAD_JSON_BYTES`、`parseJsonSafe`、`ZipArchive.readEntryJson`、`measureLocalSources`/`tarballNameFor`；Produces 导入/咨询上限与预览体积修复
+  - 阻塞：T2
+  - 步骤：最小实现 → 跑通过 → 相关回归
+- [x] T4 更新文档与 CHANGELOG（`bundle-format-v1.md`、`backup-restore.md`、`CHANGELOG.md` Unreleased Fixed 双语条目）｜验证：markdownlint/doc-paths/doc-versions/prose 等文档守卫通过（或记录并行阻塞归属）
+  - 接口：Consumes 最终行为；Produces 对外契约/架构说明与用户可见变更记录
+  - 阻塞：T3
+  - 步骤：文档修订 → 守卫复验
+- [x] T5 收尾验证与 walkthrough：相关测试、`npm run typecheck`、`npm run check:docs`、`npm run check:all`（如实记录停点）、`node scripts/check-plans.mjs`、`git remote -v`/暂存区/改动清单｜验证：walkthrough 状态 done、AC 逐条判定、证据贴真实命令与数字
+  - 接口：Consumes 全部改动；Produces `walkthrough.md`
+  - 阻塞：T4
+  - 步骤：跑验证 → 记录证据 → 写 walkthrough

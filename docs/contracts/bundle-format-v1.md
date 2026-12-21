@@ -133,10 +133,15 @@ manifest.json
 | 单条目解压后 `maxSingleBytes` | 100 MiB | `src/utils/zip.ts` 的 `DEFAULT_ZIP_SAFETY_LIMITS.maxSingleBytes` |
 | 单条目压缩比 `maxRatio` | 200 | `src/utils/zip.ts:41` |
 | JSON 嵌套深度 | 64 | `src/utils/json.ts:9` |
-| JSON 单文档字节 | 64 MiB | `src/utils/json.ts:10` |
+| JSON 单文档字节（`parseJsonSafe` 缺省，外部/不可信输入） | 64 MiB | `src/utils/json.ts:10` |
+| 备份包 JSON 分区读取/解析上限（`SECTION_JSON_PATHS`，自产载荷） | 512 MiB（`MAX_OWN_PAYLOAD_JSON_BYTES`） | `src/utils/json.ts:24`；导入 `src/core/analyzer-integrity.ts`（captured 字节与 `readEntryJson` 回退两处）、咨询 `src/core/consult-source.ts`（单条目读取与解析） |
 | HTTP JSON 请求体 | 4 MiB | `src/routes/kit.ts:120`（超限 `:129` → 400；`POST /execute` 的 plan 也在其中） |
 | HTTP 上传 ZIP（上传体硬上限） | 2 GiB | `src/routes/import.ts:37`（`MAX_UPLOAD_BYTES = BUNDLE_MAX_BYTES`），超限 413（`:115`）；请求体经 `writeRequestBodyToFile` 流式落盘，不整读内存 |
 | 市场条目 `config.zip` 字节上限 | 64 MiB（**仅市场通道**，普通导入不受此限） | `src/market/types.ts:30` |
+
+> **备份包 JSON 分区上限（issue #219）**：含本地插件 `localTarballs[].base64` 的 `plugins` 等 JSON 分区在读侧按 `MAX_OWN_PAYLOAD_JSON_BYTES`（512 MiB）读取与解析，与同步自产载荷同档；`DEFAULT_MAX_JSON_BYTES`（64 MiB）仍是外部/不可信输入的缺省值（市场包、审计等不改）。JSON 深度保护（64 层）不变，整包 2 GiB 与 ZIP 安全上限不变。
+>
+> 注：导入侧 `parseJsonSafe` 的 `maxBytes` 判据沿既有实现按 `text.length`（UTF-16 码元）计数，并非 UTF-8 字节严格上限；咨询侧 `session.text` 按实际解压字节计数，极端多字节 JSON 下两条路径的触发点可能略有先后。上限数值（512 MiB）仍按该既有口径生效。
 
 **本插件备份包专用限额（2026-11 起，读侧与写侧同一份）**：GUI 导入/导出、`import` 执行、agent 的 `config_import_plan/apply`、加密凭据解密（`tryDecryptCredentials`）与 CLI 的「解锁/列表加密备份」只对**本插件自己产出的备份包**使用 `BUNDLE_ZIP_LIMITS`（`src/utils/zip.ts`）：`maxSingleBytes` = 2 GiB（单条目）、`maxTotalBytes` = `maxCompressedBytes` = 2 GiB + 64 MiB；`maxEntries`（10000）与 `maxRatio`（200）仍取上表的默认值，**压缩比与条目数两道防爆闸不放宽**。
 

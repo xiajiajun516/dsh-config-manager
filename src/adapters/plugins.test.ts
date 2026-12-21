@@ -692,6 +692,218 @@ test('plugins: preview 的条目级白名单与 export 一致（含原子组全�
   assert.equal(dropped.section.data.patchFiles, undefined);
 });
 
+/* ---------------- issue #219：导出预览计入本地插件 tarball 的 base64 JSON 载荷 ---------------- */
+
+test('issue #219：preview 的 sizeBytes 计入本地源 tarball 载荷（与真实导出 JSON 同量级，仍零打包）', async () => {
+  const onWindows = process.platform === 'win32';
+  const src = makeContext(onWindows ? 'win32' : 'linux', onWindows ? 'C:\\Users\\alice' : '/home/alice', 'web');
+  await src.fs.writeFile('profiles/web/pkgs/local.tgz', new Uint8Array(4096));
+  src.plugins.installed.set('file-pkg', {
+    name: 'file-pkg', version: '1.0.0', enabled: true, spec: 'file:pkgs/local.tgz',
+  });
+  src.plugins.installed.set('link-pkg', {
+    name: 'link-pkg', version: '1.0.0', enabled: true, spec: 'link:../outside/link-pkg',
+  });
+  src.plugins.installed.set('registry-pkg', {
+    name: 'registry-pkg', version: '1.0.0', enabled: true, spec: '^1.2.3',
+  });
+  src.fs.dirSizeBytes = async (absPath: string) => (absPath.endsWith('link-pkg') ? 24_576 : null);
+  let hookCalls = 0;
+  const adapter = new PluginsAdapter('dsh-config-manager', async () => {
+    hookCalls += 1;
+    return {
+      packed: [
+        {
+          packageName: 'file-pkg', version: '1.0.0',
+          relativePath: 'local-plugins/file-pkg-1.0.0.tgz',
+          rewrittenSpec: 'file:local-plugins/file-pkg-1.0.0.tgz',
+          data: new Uint8Array(4096),
+        },
+        {
+          packageName: 'link-pkg', version: '1.0.0',
+          relativePath: 'local-plugins/link-pkg-1.0.0.tgz',
+          rewrittenSpec: 'file:local-plugins/link-pkg-1.0.0.tgz',
+          data: new Uint8Array(24_576),
+        },
+      ],
+      rewritten: {
+        'file-pkg': 'file:local-plugins/file-pkg-1.0.0.tgz',
+        'link-pkg': 'file:local-plugins/link-pkg-1.0.0.tgz',
+      },
+      warnings: [],
+      oversize: [],
+    };
+  });
+
+  const previewed = await adapter.preview(src, { includeSecrets: false });
+  assert.equal(hookCalls, 0, 'preview 仍零打包（不调用 localPack）');
+  const base = new TextEncoder().encode(JSON.stringify(previewed.section.data)).length;
+  const base64Sum = Math.ceil(4096 / 3) * 4 + Math.ceil(24_576 / 3) * 4;
+  const extra = previewed.sizeBytes - base;
+  assert.ok(extra >= base64Sum, `sizeBytes 必须计入 base64 展开后的 tarball 体积（extra=${extra}, base64=${base64Sum}）`);
+  assert.ok(extra < base64Sum + 1024, '只加元数据余量，不把 registry 插件或其它字段算进来');
+  // 单元体积保持原测量口径（不是 base64 后的大小）
+  assert.equal(previewed.items.find((u) => u.id === 'plugin:file-pkg')?.sizeBytes, 4096);
+  assert.equal(previewed.items.find((u) => u.id === 'plugin:link-pkg')?.sizeBytes, 24_576);
+  assert.equal(previewed.items.find((u) => u.id === 'plugin:registry-pkg')?.sizeBytes, 0);
+  assert.deepEqual(previewed.items, adapter.listUnits(previewed.section), 'items 与 listUnits 仍恒等');
+  assert.equal(previewed.section.data.localTarballs, undefined, '预览仍不携带 tarball 字节');
+
+  const exported = await adapter.export(src, { includeSecrets: false });
+  assert.equal(hookCalls, 1, '真实导出仍然调用 localPack');
+  const exportedJsonBytes = new TextEncoder().encode(JSON.stringify(exported.data)).length;
+  const relativeGap = Math.abs(previewed.sizeBytes - exportedJsonBytes) / exportedJsonBytes;
+  assert.ok(
+    relativeGap < 0.01,
+    `预览估算应与真实导出 JSON 载荷同量级（preview=${previewed.sizeBytes}, export=${exportedJsonBytes}, gap=${relativeGap}）`,
+  );
+  assert.equal(exported.data.localTarballs?.length, 2, '导出格式不变：localTarballs 仍随 plugins JSON 携带');
+});
+
+test('issue #219：预览的 tarball 载荷估算只计 includeItems 存活的本地插件', async () => {
+  const onWindows = process.platform === 'win32';
+  const src = makeContext(onWindows ? 'win32' : 'linux', onWindows ? 'C:\\Users\\alice' : '/home/alice', 'web');
+  await src.fs.writeFile('profiles/web/pkgs/local.tgz', new Uint8Array(4096));
+  src.plugins.installed.set('file-pkg', {
+    name: 'file-pkg', version: '1.0.0', enabled: true, spec: 'file:pkgs/local.tgz',
+  });
+  src.plugins.installed.set('link-pkg', {
+    name: 'link-pkg', version: '1.0.0', enabled: true, spec: 'link:../outside/link-pkg',
+  });
+  const dirMeasureCalls: string[] = [];
+  src.fs.dirSizeBytes = async (absPath: string) => {
+    dirMeasureCalls.push(absPath);
+    return 24_576;
+  };
+  const adapter = new PluginsAdapter('dsh-config-manager', undefined);
+
+  const onlyFile = await adapter.preview(src, {
+    includeSecrets: false,
+    includeItems: { plugins: ['plugin:file-pkg'] },
+  });
+  assert.deepEqual(onlyFile.section.data.plugins?.map((p) => p.name), ['file-pkg']);
+  assert.equal(dirMeasureCalls.length, 0, '被过滤掉的 link 插件连度量都不做');
+  const baseOnly = new TextEncoder().encode(JSON.stringify(onlyFile.section.data)).length;
+  const fileBase64 = Math.ceil(4096 / 3) * 4;
+  const extraOnly = onlyFile.sizeBytes - baseOnly;
+  assert.ok(extraOnly >= fileBase64, '存活本地插件仍计入载荷估算');
+  assert.ok(extraOnly < fileBase64 + 512, '未存活的 link 插件不得计入');
+
+  const both = await adapter.preview(src, { includeSecrets: false });
+  const baseBoth = new TextEncoder().encode(JSON.stringify(both.section.data)).length;
+  const extraBoth = both.sizeBytes - baseBoth;
+  assert.ok(
+    extraBoth >= fileBase64 + Math.ceil(24_576 / 3) * 4,
+    '未过滤时两个本地插件的 base64 体积都计入',
+  );
+  assert.ok(extraBoth > extraOnly + Math.ceil(24_576 / 3) * 4 - 1);
+});
+
+test('issue #219：file: 指向目录的本地插件回退 dirSizeBytes，预览估算与真实导出同量级', async () => {
+  const onWindows = process.platform === 'win32';
+  const src = makeContext(onWindows ? 'win32' : 'linux', onWindows ? 'C:\\Users\\alice' : '/home/alice', 'web');
+  await src.fs.writeFile('profiles/web/pkgs/local.tgz', new Uint8Array(4096));
+  src.plugins.installed.set('file-tarball-pkg', {
+    name: 'file-tarball-pkg', version: '1.0.0', enabled: true, spec: 'file:pkgs/local.tgz',
+  });
+  src.plugins.installed.set('file-dir-pkg', {
+    name: 'file-dir-pkg', version: '1.0.0', enabled: true, spec: 'file:../outside/file-dir-pkg',
+  });
+  src.plugins.installed.set('link-pkg', {
+    name: 'link-pkg', version: '1.0.0', enabled: true, spec: 'link:../outside/link-pkg',
+  });
+  const dirMeasured: string[] = [];
+  src.fs.dirSizeBytes = async (absPath: string) => {
+    dirMeasured.push(absPath);
+    if (absPath.endsWith('file-dir-pkg')) return 12_000;
+    if (absPath.endsWith('link-pkg')) return 24_576;
+    return null;
+  };
+  let hookCalls = 0;
+  const packedSizes: Record<string, number> = {
+    'file-tarball-pkg': 4096,
+    'file-dir-pkg': 12_000,
+    'link-pkg': 24_576,
+  };
+  const adapter = new PluginsAdapter('dsh-config-manager', async () => {
+    hookCalls += 1;
+    return {
+      packed: Object.keys(packedSizes).map((name) => ({
+        packageName: name,
+        version: '1.0.0',
+        relativePath: `local-plugins/${name}-1.0.0.tgz`,
+        rewrittenSpec: `file:local-plugins/${name}-1.0.0.tgz`,
+        data: new Uint8Array(packedSizes[name]!),
+      })),
+      rewritten: Object.fromEntries(Object.keys(packedSizes).map((name) => [name, `file:local-plugins/${name}-1.0.0.tgz`])),
+      warnings: [],
+      oversize: [],
+    };
+  });
+
+  const previewed = await adapter.preview(src, { includeSecrets: false });
+  assert.equal(hookCalls, 0, '预览仍零打包（file: 目录也不调用 localPack）');
+  assert.equal(
+    previewed.items.find((u) => u.id === 'plugin:file-dir-pkg')?.sizeBytes,
+    12_000,
+    'file: 目录回退目录度量后，items 与 link: 目录同口径（目录上界）',
+  );
+  assert.equal(previewed.items.find((u) => u.id === 'plugin:file-tarball-pkg')?.sizeBytes, 4096);
+  assert.equal(previewed.items.find((u) => u.id === 'plugin:link-pkg')?.sizeBytes, 24_576);
+  assert.ok(
+    !dirMeasured.some((p) => p.endsWith('file-tarball-pkg') || p.endsWith('local.tgz')),
+    'file: tarball 已有 statSize，不得无谓调用 dirSizeBytes',
+  );
+  assert.equal(dirMeasured.filter((p) => p.endsWith('file-dir-pkg')).length, 1, 'file: 目录回退调用一次目录度量');
+
+  const base = new TextEncoder().encode(JSON.stringify(previewed.section.data)).length;
+  const base64Sum = [4096, 12_000, 24_576]
+    .map((n) => Math.ceil(n / 3) * 4)
+    .reduce((a, b) => a + b, 0);
+  const extra = previewed.sizeBytes - base;
+  assert.ok(extra >= base64Sum, `sizeBytes 应包含 file: 目录的 base64 估算（extra=${extra}, base64=${base64Sum}）`);
+  assert.ok(extra < base64Sum + 2048, '只含元数据余量');
+
+  const exported = await adapter.export(src, { includeSecrets: false });
+  assert.equal(hookCalls, 1);
+  const exportedJsonBytes = new TextEncoder().encode(JSON.stringify(exported.data)).length;
+  const relativeGap = Math.abs(previewed.sizeBytes - exportedJsonBytes) / exportedJsonBytes;
+  assert.ok(
+    relativeGap < 0.01,
+    `file: 目录形态预览也应与真实导出同量级（preview=${previewed.sizeBytes}, export=${exportedJsonBytes}, gap=${relativeGap}）`,
+  );
+});
+
+test('issue #219：file: 目录的目录度量不可用/抛错时按 0，不失败、无告警、不打包', async () => {
+  for (const mode of ['missing', 'throws'] as const) {
+    const onWindows = process.platform === 'win32';
+    const src = makeContext(onWindows ? 'win32' : 'linux', onWindows ? 'C:\\Users\\alice' : '/home/alice', 'web');
+    src.plugins.installed.set('file-dir-pkg', {
+      name: 'file-dir-pkg', version: '1.0.0', enabled: true, spec: 'file:../outside/file-dir-pkg',
+    });
+    if (mode === 'missing') {
+      Object.defineProperty(src.fs, 'dirSizeBytes', { value: undefined, configurable: true });
+    } else {
+      src.fs.dirSizeBytes = async () => {
+        throw new Error('host.fsPathEscape');
+      };
+    }
+    let hookCalls = 0;
+    const adapter = new PluginsAdapter('dsh-config-manager', async () => {
+      hookCalls += 1;
+      return { packed: [], rewritten: {}, warnings: [], oversize: [] };
+    });
+    const previewed = await adapter.preview(src, { includeSecrets: false });
+    assert.equal(hookCalls, 0, `${mode}: preview 不调用 localPack`);
+    assert.equal(previewed.section.warnings.length, 0, `${mode}: 体积度量失败不得产生告警`);
+    const item = previewed.items.find((u) => u.id === 'plugin:file-dir-pkg');
+    assert.equal(item?.sizeBytes, 0, `${mode}: 度量不可用按 0`);
+    assert.equal(item?.fileCount, 1, `${mode}: 仍算随包携带一个 tarball`);
+    const base = new TextEncoder().encode(JSON.stringify(previewed.section.data)).length;
+    assert.equal(previewed.sizeBytes, base, `${mode}: 不伪造体积`);
+  }
+});
+
 
 /* ---------------- ui-F3（t23 回归）：plugins.validate 的条目级形状校验 ---------------- */
 

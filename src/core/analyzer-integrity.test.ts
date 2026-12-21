@@ -18,11 +18,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { extractSectionsMerged, readChecksumsTable } from './analyzer-integrity.ts';
+import {
+  BACKUP_SECTION_JSON_MAX_BYTES, extractSectionsMerged, readChecksumsTable,
+} from './analyzer-integrity.ts';
 import { CHECKSUMS_FILE, MANIFEST_FILE, buildManifest } from '../schema/manifest.ts';
 import { SECTION_FILE_PREFIXES, SECTION_IDS, SECTION_JSON_PATHS } from '../schema/config.ts';
 import { zhMsg } from './messages.ts';
 import { buildChecksums, sha256Hex } from '../utils/hashing.ts';
+import { DEFAULT_MAX_JSON_BYTES, MAX_OWN_PAYLOAD_JSON_BYTES, parseJsonSafe } from '../utils/json.ts';
 import { parseZip, writeZip } from '../utils/zip.ts';
 import type { ZipArchive } from '../utils/zip.ts';
 import type { FilesSection, Manifest, SectionId } from '../schema/types.ts';
@@ -156,7 +159,7 @@ function run(
   archive: ZipArchive,
   manifest: Manifest,
   checksums: Record<string, string> | null,
-  extra: { yieldEvery?: number; syncInflateMax?: number } = {},
+  extra: { yieldEvery?: number; syncInflateMax?: number; jsonMaxBytes?: number } = {},
 ) {
   return extractSectionsMerged({
     archive,
@@ -406,4 +409,52 @@ test('T3/⑩ readChecksumsTable：缺失 → null；非法 JSON → 照旧当场
   const table = readChecksumsTable((await open(ok)).archive);
   assert.ok(table && typeof table === 'object', '合法表应解析成对象');
   assert.equal(table![SECTION_JSON_PATHS['settings']!], sha256Hex(Buffer.from(SETTINGS, 'utf8')), '表项应是内容摘要');
+});
+
+/* ---------------- ⑦ issue #219：备份 JSON 分区解析上限 ---------------- */
+
+test('issue #219：备份 JSON 分区解析上限 = 自产载荷 512 MiB，不是外部输入默认 64 MiB', () => {
+  assert.equal(BACKUP_SECTION_JSON_MAX_BYTES, MAX_OWN_PAYLOAD_JSON_BYTES);
+  assert.equal(BACKUP_SECTION_JSON_MAX_BYTES, 512 * 1024 * 1024);
+  assert.equal(DEFAULT_MAX_JSON_BYTES, 64 * 1024 * 1024);
+  assert.ok(BACKUP_SECTION_JSON_MAX_BYTES > DEFAULT_MAX_JSON_BYTES);
+});
+
+test('issue #219：JSON 分区解析上限可注入——超过上限拒绝、上限内成功（captured 路径）', async () => {
+  const fx = await buildFixture();
+  const manifest = manifestOf(fx);
+  const checksums = readChecksumsTable((await open(fx)).archive);
+  await assert.rejects(
+    async () => run((await open(fx)).archive, manifest, checksums, { jsonMaxBytes: SETTINGS.length - 1 }),
+    /体积超过上限/,
+    '超过注入上限必须拒绝（证明解析确实使用了备份分区上限）',
+  );
+  const ok = await run((await open(fx)).archive, manifest, checksums, { jsonMaxBytes: SETTINGS.length });
+  assert.equal((ok.sections.get('settings' as SectionId) as { version: number }).version, 1);
+});
+
+test('issue #219：ZipArchive.readEntryJson 的 maxBytes 透传，缺省仍保持旧行为', async () => {
+  const fx = await buildFixture();
+  const { archive } = await open(fx);
+  const jsonPath = SECTION_JSON_PATHS['settings']!;
+  const len = archive.readEntryText(jsonPath).length;
+  assert.throws(() => archive.readEntryJson(jsonPath, len - 1), /体积超过上限/);
+  assert.deepEqual(archive.readEntryJson(jsonPath, len), JSON.parse(SETTINGS));
+  assert.deepEqual(archive.readEntryJson(jsonPath), JSON.parse(SETTINGS), '缺省参数语义不变');
+});
+
+test('issue #219：放宽字节上限后深度保护仍生效', () => {
+  const deep = '['.repeat(70) + '0' + ']'.repeat(70);
+  assert.throws(
+    () => parseJsonSafe(deep, { maxBytes: BACKUP_SECTION_JSON_MAX_BYTES }),
+    /嵌套深度/,
+    '字节上限放宽不得绕过默认深度保护',
+  );
+});
+
+test('issue #219：源码守卫——备份 JSON 分区两处解析均显式使用自产载荷上限', async () => {
+  const src = await fs.readFile(new URL('./analyzer-integrity.ts', import.meta.url), 'utf8');
+  assert.match(src, /BACKUP_SECTION_JSON_MAX_BYTES\s*=\s*MAX_OWN_PAYLOAD_JSON_BYTES/);
+  assert.match(src, /parseJsonSafe\([^\n]*\{ maxBytes: jsonMaxBytes \}\)/);
+  assert.match(src, /archive\.readEntryJson\(jsonPath,\s*jsonMaxBytes\)/);
 });

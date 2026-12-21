@@ -28,7 +28,7 @@ import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../sch
 import { BUNDLE_ZIP_LIMITS, openZipFile, type ZipArchive, type ZipSafetyLimits } from '../utils/zip.ts';
 import { parseChecksumsTable } from '../security/integrity.ts';
 import { verifyChecksumsByDigest } from '../utils/hashing.ts';
-import { parseJsonSafe } from '../utils/json.ts';
+import { MAX_OWN_PAYLOAD_JSON_BYTES, parseJsonSafe } from '../utils/json.ts';
 import { utilsMsg } from '../utils/messages-utils.ts';
 import { scanAndRedact } from '../security/secret-scanner.ts';
 import { assertBundlePeakBytes, estimateStreamedImportPeakBytes, type BundleMemoryBudget } from './bundle-memory.ts';
@@ -56,10 +56,15 @@ export const CONSULT_SOURCE_ZIP_LIMITS: ZipSafetyLimits = BUNDLE_ZIP_LIMITS;
  */
 export const CONSULT_SOURCE_READ_TIMEOUT_MS = 10 * 60_000;
 
-/** manifest / checksums / 分区 JSON 的**单条目**读取上限（超限即降级，不当成硬失败）。 */
+/** manifest / checksums 的**单条目**读取上限（超限即降级，不当成硬失败）。 */
 const MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
 const CHECKSUMS_MAX_BYTES = 32 * 1024 * 1024;
-const SECTION_JSON_MAX_BYTES = 64 * 1024 * 1024;
+/**
+ * 分区 JSON（`SECTION_JSON_PATHS`）单条目读取 **与解析** 上限。
+ * 备份包是本插件自产载荷（含本地插件 `localTarballs[].base64`），与同步自产载荷同档用
+ * `MAX_OWN_PAYLOAD_JSON_BYTES`（512 MiB）；外部不可信输入的缺省仍是 64 MiB。
+ */
+export const SECTION_JSON_MAX_BYTES = MAX_OWN_PAYLOAD_JSON_BYTES;
 
 /** 探测文案模板用的哨兵条目名（见 `isUnsafeEntryName`）。 */
 const PROBE_ENTRY_NAME = '@@consult-probe@@';
@@ -89,6 +94,8 @@ export interface ConsultSourceReaderOptions {
   limits?: ZipSafetyLimits;
   /** 读取总时长上限毫秒（缺省 `CONSULT_SOURCE_READ_TIMEOUT_MS`） */
   timeoutMs?: number;
+  /** 分区 JSON 读取与解析上限（缺省 `SECTION_JSON_MAX_BYTES`；测试注入小值用） */
+  sectionJsonMaxBytes?: number;
   /**
    * 融合分析（`Importer.analyzeForConsult`）交出的「同一次 pass 副产物」。
    *
@@ -297,7 +304,7 @@ export async function readExportZipSource(
     // 6.2 s + 17.7 s + 34.2 s），而 analyze 的「提取 + 摘要同一次 inflate」只要 2.5 s。
     const manifest = await readManifest(session);
     const checksums = await readChecksums(session);
-    const sections = await readSections(session, manifest.manifest);
+    const sections = await readSections(session, manifest.manifest, opts.sectionJsonMaxBytes ?? SECTION_JSON_MAX_BYTES);
     // 摘要与文本扫描：融合分析已经交出同一次 pass 的副产物时直接用，绝不重读第二遍整包。
     const pass = preloaded !== undefined
       ? { digests: preloaded.digests, sensitiveHits: preloaded.sensitiveHits }
@@ -428,6 +435,7 @@ function checksumVerdict(
 async function readSections(
   session: ReadSession,
   manifest: Manifest | null,
+  sectionJsonMaxBytes: number = SECTION_JSON_MAX_BYTES,
 ): Promise<{
   sections: Map<SectionId, unknown>;
   sectionFiles: Map<string, ConsultSectionFileSummary>;
@@ -466,7 +474,7 @@ async function readSections(
       continue;
     }
     try {
-      sections.set(sid, parseJsonSafe(await session.text(jsonPath, SECTION_JSON_MAX_BYTES)));
+      sections.set(sid, parseJsonSafe(await session.text(jsonPath, sectionJsonMaxBytes), { maxBytes: sectionJsonMaxBytes }));
     } catch (err) {
       if (session.expired()) throw err;
       missingSections.push(sid);

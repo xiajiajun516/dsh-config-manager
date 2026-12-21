@@ -99,6 +99,8 @@ CLI 破坏性命令的门禁与 GUI 同源：SAFE MODE → 残留环境锁 → D
 
 `executeImportPlan` 内部固定顺序：`confirm !== true` 直接抛（`:899`）→ 加密包缺凭据密码抛（`:906`）→ 建快照（`:927`）→ WAL 预登记 planned + beforeFp（`:947`）→ 按相位执行 → 分区/全局收尾 → 结果或回滚。
 
+导入/咨询读取备份包内 JSON 分区（`SECTION_JSON_PATHS`）时，单条目读取与 JSON 解析上限都用 `MAX_OWN_PAYLOAD_JSON_BYTES`（512 MiB，`src/utils/json.ts`；实现落点 `src/core/analyzer-integrity.ts` 的 captured 字节与 `readEntryJson` 回退两处、`src/core/consult-source.ts` 的读取与解析）；`DEFAULT_MAX_JSON_BYTES`（64 MiB）保持为外部/不可信输入缺省值，JSON 深度保护（64）与 2 GiB/ZIP 安全上限不变。导出预览的 `plugins` 分区 `sizeBytes` 计入本地源插件 tarball 进入 `localTarballs[].base64` 的估算体积（`src/adapters/plugins.ts`，不打包、不写盘；`file:` 指向 tarball 时 stat 实际字节，`file:` 指向目录与 `link:` 源按目录上界估算）。
+
 ### 3.5 离线备份与自检
 
 `dsh-config-manager backup` → `collectBackupEntries`（`src/core/backup-plan.ts:289`）→ 空集合即失败（`src/cli/index.ts:1340`）→ `--dry-run` 只打印计划并在建目录前返回 0（`:1356`、`:1369`）→ 组装 entries（含 checksums 与 manifest，`:1388`）→ `writeZip`（`:1396`）→ 立刻 `verifyBackupZip` 自检（`:1407`）。

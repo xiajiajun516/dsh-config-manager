@@ -38,7 +38,7 @@ import type { FilesSection, Manifest, SectionId } from '../schema/types.ts';
 import { scanUnverifiedEntries } from '../security/unverified-file-blocks.ts';
 import { sha256Hex, verifyChecksumsByDigest } from '../utils/hashing.ts';
 import type { ChecksumVerifyResult } from '../utils/hashing.ts';
-import { parseJsonSafe } from '../utils/json.ts';
+import { MAX_OWN_PAYLOAD_JSON_BYTES, parseJsonSafe } from '../utils/json.ts';
 import type { ZipArchive, ZipEntryMeta } from '../utils/zip.ts';
 import { STREAM_CHUNK_BYTES } from '../utils/zip.ts';
 import { EXTERNAL_ENTRY_THRESHOLD, ResidentBudget } from './bundle-memory.ts';
@@ -91,6 +91,15 @@ const JSON_PATH_ENTRIES: readonly (readonly [SectionId, string])[] = Object.entr
 )
   .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')
   .map(([id, jsonPath]) => [id as SectionId, jsonPath] as const);
+
+/**
+ * 备份包 JSON 分区（`SECTION_JSON_PATHS`）的解析上限。
+ *
+ * 备份包是本插件**自己产出**的载荷（例如 plugins 分区的 `localTarballs[].base64`），
+ * 与同步自产载荷同档用 `MAX_OWN_PAYLOAD_JSON_BYTES`（512 MiB），不是外部不可信输入的
+ * 缺省 64 MiB；导入侧两处解析（captured 字节 / `readEntryJson` 回退）都必须用它。
+ */
+export const BACKUP_SECTION_JSON_MAX_BYTES = MAX_OWN_PAYLOAD_JSON_BYTES;
 
 /** 校验表读取所需的归档子集（结构子集，`ZipArchive` 可赋值）。 */
 export interface ChecksumsSource {
@@ -145,6 +154,8 @@ export interface MergedExtractionInput {
   tap?: EntryByteTap | null;
   /** 可选已知分区白名单注入点（缺省 = `SECTION_IDS`；用于模拟旧版本读新分区包） */
   knownSectionIds?: readonly string[];
+  /** JSON 分区解析上限（缺省 `BACKUP_SECTION_JSON_MAX_BYTES`；测试可注入小值验证边界） */
+  jsonMaxBytes?: number;
 }
 
 /** 合并扫描的产出：分区提取结果 + 完整性结论 + 反向覆盖名单。 */
@@ -329,6 +340,7 @@ export async function extractSectionsMerged(input: MergedExtractionInput): Promi
   const { archive, manifest, checksums, externalDir, externalizable, msg } = input;
   const yieldEvery = input.yieldEvery ?? YIELD_EVERY;
   const syncInflateMax = input.syncInflateMax ?? SYNC_INFLATE_MAX;
+  const jsonMaxBytes = input.jsonMaxBytes ?? BACKUP_SECTION_JSON_MAX_BYTES;
   const knownIds: ReadonlySet<string> = new Set<string>(input.knownSectionIds ?? SECTION_IDS);
   const entries = archive.entries();
   const plan = planScan(entries, manifest, externalDir, externalizable, knownIds);
@@ -454,12 +466,12 @@ export async function extractSectionsMerged(input: MergedExtractionInput): Promi
     captured.delete(jsonPath); // 解析后立刻释放（大 settings.json 不留在内存里等下一次遍历）
     let data: unknown;
     if (bytes !== undefined) {
-      data = parseJsonSafe(Buffer.from(bytes).toString('utf8'));
+      data = parseJsonSafe(Buffer.from(bytes).toString('utf8'), { maxBytes: jsonMaxBytes });
     } else {
       // 只有「同一条目已被落盘旁路消费」这种理论上不可达的形态才会走到这里：退回整条读取，
       // 错误文案与旧实现一致（读失败 ⇒ `import.sectionParseFailed`）。
       try {
-        data = archive.readEntryJson(jsonPath);
+        data = archive.readEntryJson(jsonPath, jsonMaxBytes);
       } catch (err) {
         throw new Error(msg('import.sectionParseFailed', {
           section: id, reason: err instanceof Error ? err.message : String(err),
