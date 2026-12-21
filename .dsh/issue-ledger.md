@@ -6,6 +6,9 @@
 
 | issue | 症状 | 状态 | 修复提交 | 更新 |
 |---|---|---|---|---|
+| 219 | 导出大备份因 JSON 分区超 64MiB 无法导入 | awaiting-release | a32212fa | 2026-12-21 |
+| 220 | sync-v2 skills 服务侧虚拟技能必现 conditional write conflict | awaiting-release | d23dee31 | 2026-12-21 |
+| 221 | DSH 0.3.0 局域网访问内嵌面板被 requestRejection 已移除而 403 | awaiting-release | add77006 | 2026-12-21 |
 
 ## 环境页 backlog（非 GitHub issue，待立项）
 
