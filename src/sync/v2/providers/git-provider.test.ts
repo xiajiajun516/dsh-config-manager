@@ -13,7 +13,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -387,8 +387,9 @@ test('HTTP(S) 远端网络命令经 GIT_CONFIG_COUNT 注入认证头，token 不
       credentials: { getToken: async () => secretToken },
       exec: async (_cmd, args, opts) => {
         calls.push({ args: [...args], env: opts?.env });
-        if (args.includes('rev-parse') && args.includes('--is-inside-work-tree')) {
-          return { stdout: 'true\n', stderr: '', code: 0 };
+        if (args.includes('rev-parse') && args.includes('--show-toplevel')) {
+          // workdir 本身就是仓库根：返回带正斜杠的路径，顺带覆盖分隔符归一。
+          return { stdout: `${workdir.replace(/\\/g, '/')}\n`, stderr: '', code: 0 };
         }
         if (args.includes('get-url')) {
           return { stdout: 'https://github.com/acme/private-sync.git\n', stderr: '', code: 0 };
@@ -421,6 +422,174 @@ test('HTTP(S) 远端网络命令经 GIT_CONFIG_COUNT 注入认证头，token 不
   } finally {
     resetWorkdirLockChainsForTest();
     await rm(workdir, { recursive: true, force: true });
+  }
+});
+
+/* -------------------------------------------------- 回归：子目录 workdir 不得误改父仓 origin */
+
+/** 规范化目录路径（用于断言 rev-parse --show-toplevel 与 workdir 是同一目录）。 */
+async function canonicalDir(dir: string): Promise<string> {
+  const resolved = await realpath(dir);
+  const normalized = resolved.replace(/\\/g, '/').replace(/\/+$/, '');
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+/**
+ * 夹具：系统临时目录里的父仓库（自带独立 origin）+ 独立测试 bare 远端。
+ * 父仓 origin 与 provider 的目标远端不同，才能证明 provider 没有改写父仓 remote。
+ */
+async function makeNestedFixture(prefix: string): Promise<{
+  root: string;
+  parent: string;
+  bare: string;
+  parentOrigin: string;
+  parentHead: string;
+  parentConfig: Buffer;
+}> {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  const bare = join(root, 'test-remote.git');
+  const parent = join(root, 'parent-repo');
+  const parentOrigin = 'https://example.invalid/parent-origin.git';
+  try {
+    execFileSync('git', ['init', '--bare', '-q', bare], { stdio: 'ignore' });
+    await mkdir(parent, { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: parent, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'parent@example.com'], { cwd: parent, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'Parent'], { cwd: parent, stdio: 'ignore' });
+    execFileSync('git', ['remote', 'add', 'origin', parentOrigin], { cwd: parent, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'parent init'], { cwd: parent, stdio: 'ignore' });
+    const parentHead = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: parent, encoding: 'utf8' }).trim();
+    const parentConfig = await readFile(join(parent, '.git', 'config'));
+    return { root, parent, bare, parentOrigin, parentHead, parentConfig };
+  } catch (err) {
+    await rm(root, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+test('回归：workdir 位于已有父仓工作树内（非托管）→ 独立 init、父仓 origin/config 逐字节不变、只推自己的远端', async () => {
+  const { root, parent, bare, parentOrigin, parentHead, parentConfig } =
+    await makeNestedFixture('dcm-git-nested-plain-');
+  const workdir = join(parent, 'nested', 'work');
+  try {
+    await mkdir(workdir, { recursive: true });
+    const p = new GitProvider({
+      workdir,
+      repoUrl: bare,
+      branch: 'main',
+      id: 'git:nested-nonmanaged',
+    });
+    const error = await p.connect().then(() => null, (e: unknown) => e);
+
+    assert.deepEqual(
+      await readFile(join(parent, '.git', 'config')),
+      parentConfig,
+      'connect 不得改写父仓 .git/config（包括 origin fetch/push URL）',
+    );
+    assert.equal(
+      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: parent, encoding: 'utf8' }).trim(),
+      parentOrigin,
+    );
+    assert.equal(
+      execFileSync('git', ['remote', 'get-url', '--push', 'origin'], { cwd: parent, encoding: 'utf8' }).trim(),
+      parentOrigin,
+    );
+    assert.equal(
+      error,
+      null,
+      `connect 必须成功：${error instanceof Error ? error.message : String(error)}`,
+    );
+    assert.equal(existsSync(join(workdir, '.git')), true, 'workdir 必须被初始化为独立仓库');
+    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: workdir, encoding: 'utf8' }).trim();
+    assert.equal(await canonicalDir(top), await canonicalDir(workdir), 'workdir 的仓库根必须就是 workdir 自己');
+    assert.equal(
+      execFileSync('git', ['rev-parse', 'HEAD'], { cwd: parent, encoding: 'utf8' }).trim(),
+      parentHead,
+      '父仓 HEAD 不得被 provider 提交推进',
+    );
+
+    await p.write('skills/a.md', enc('alpha'));
+    const remoteFiles = execFileSync(
+      'git',
+      ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'main'],
+      { cwd: root, encoding: 'utf8' },
+    ).trim().split('\n').filter(Boolean);
+    assert.deepEqual(remoteFiles, ['objects/skills/a.md'], '写入只推送到 provider 自己的远端');
+    assert.equal(existsSync(join(parent, 'objects')), false, '父仓工作树不得出现 objects/');
+    assert.deepEqual(
+      await readFile(join(parent, '.git', 'config')),
+      parentConfig,
+      '写入后父仓 config 仍逐字节不变',
+    );
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('回归：托管 v2 workdir（<parent>/sync/v2/work）位于已有父仓工作树内 → 独立 init、父仓 origin/config 逐字节不变', async () => {
+  const { root, parent, bare, parentOrigin, parentHead, parentConfig } =
+    await makeNestedFixture('dcm-git-nested-managed-');
+  const workdir = join(parent, 'sync', 'v2', 'work');
+  try {
+    const p = new GitProvider({
+      workdir,
+      repoUrl: bare,
+      branch: GIT_V2_DEFAULT_BRANCH,
+      isolatedBranch: true,
+      id: 'git:nested-managed',
+    });
+    const error = await p.connect().then(() => null, (e: unknown) => e);
+
+    assert.deepEqual(
+      await readFile(join(parent, '.git', 'config')),
+      parentConfig,
+      'connect 不得改写父仓 .git/config（包括 origin fetch/push URL）',
+    );
+    assert.equal(
+      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: parent, encoding: 'utf8' }).trim(),
+      parentOrigin,
+    );
+    assert.equal(
+      execFileSync('git', ['remote', 'get-url', '--push', 'origin'], { cwd: parent, encoding: 'utf8' }).trim(),
+      parentOrigin,
+    );
+    assert.equal(
+      error,
+      null,
+      `connect 必须成功：${error instanceof Error ? error.message : String(error)}`,
+    );
+    assert.equal(existsSync(join(workdir, '.git')), true, 'workdir 必须被初始化为独立仓库');
+    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: workdir, encoding: 'utf8' }).trim();
+    assert.equal(await canonicalDir(top), await canonicalDir(workdir), 'workdir 的仓库根必须就是 workdir 自己');
+    assert.equal(
+      execFileSync('git', ['rev-parse', 'HEAD'], { cwd: parent, encoding: 'utf8' }).trim(),
+      parentHead,
+      '父仓 HEAD 不得被 provider 提交推进',
+    );
+    assert.equal(
+      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
+      bare,
+      'provider 自己的 origin 必须跟随测试目标远端',
+    );
+    assert.equal(p.defaultReadPin?.kind, 'git-commit', '空远端 pin 必须正常建立');
+
+    await p.write('skills/a.md', enc('alpha'));
+    const remoteFiles = execFileSync(
+      'git',
+      ['--git-dir', bare, 'ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH],
+      { cwd: root, encoding: 'utf8' },
+    ).trim().split('\n').filter(Boolean);
+    assert.deepEqual(remoteFiles, ['objects/skills/a.md'], '写入只推送到 provider 自己的远端');
+    assert.equal(existsSync(join(parent, 'objects')), false, '父仓工作树不得出现 objects/');
+    assert.deepEqual(
+      await readFile(join(parent, '.git', 'config')),
+      parentConfig,
+      '写入后父仓 config 仍逐字节不变',
+    );
+  } finally {
+    resetWorkdirLockChainsForTest();
+    await rm(root, { recursive: true, force: true });
   }
 });
 

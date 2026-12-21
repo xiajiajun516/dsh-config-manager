@@ -23,7 +23,7 @@
  *   分类抛出；只有 `ls-remote` 确证远端完全为空才初始化空仓（本地空根提交作为 pin）。
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type {
   ContentHash,
@@ -497,8 +497,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     } catch (err) {
       throw this.fsFailure('mkdir workdir', err);
     }
-    const inside = await this.tryGit(['rev-parse', '--is-inside-work-tree']);
-    if (inside?.stdout.trim() !== 'true') {
+    if (!(await this.isWorkdirRepoRootLocked())) {
       const init = await this.git(['init']);
       if (init.code !== 0) throw this.gitFailure('init', init.stderr);
     }
@@ -643,13 +642,26 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     }
   }
 
-  /** 专属 v2 workdir 的最小健康检查（.git 目录可读 + HEAD 形状合法）。 */
+  /**
+   * workdir 本身是否就是 git 仓库根（决定是否需要在 workdir 内 `git init`）。
+   *
+   * 不能用 `rev-parse --is-inside-work-tree`：它沿父目录命中任意外层仓库，未初始化的子目录
+   * （例如测试临时目录落在本仓工作树内）会被误判为已初始化，随后 `remote set-url` / push
+   * 会改坏父仓。`--show-toplevel` 给出真实仓库根，与 workdir 规范化后比对才算已初始化。
+   */
+  private async isWorkdirRepoRootLocked(): Promise<boolean> {
+    const probe = await this.tryGit(['rev-parse', '--show-toplevel']);
+    const toplevel = probe?.stdout.trim();
+    if (toplevel === undefined || toplevel === '') return false;
+    return await sameDirectoryPath(this.workdir, toplevel);
+  }
+
+  /** 专属 v2 workdir 的最小健康检查（.git 目录可读 + 仓库根就是该目录 + HEAD 形状合法）。 */
   private async managedGitHealthyLocked(): Promise<boolean> {
     const gitPath = join(this.workdir, '.git');
     const info = await stat(gitPath).catch(() => null);
     if (info === null || !info.isDirectory()) return false;
-    const probe = await this.tryGit(['rev-parse', '--is-inside-work-tree']);
-    if (probe?.stdout.trim() !== 'true') return false;
+    if (!(await this.isWorkdirRepoRootLocked())) return false;
     try {
       const head = (await readFile(join(gitPath, 'HEAD'), 'utf8')).trim();
       return /^ref:\s*refs\/heads\/.+$/.test(head) || GIT_OID_RE.test(head);
@@ -2083,6 +2095,24 @@ function normalizeListPrefix(prefix: string): string | null {
 function normalizeRelDir(raw: string): string {
   const cleaned = raw.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
   return cleaned === '' ? GIT_DEFAULT_OBJECTS_ROOT : cleaned;
+}
+
+/**
+ * 两个路径是否指向同一目录：realpath 解析符号链接后统一分隔符与尾斜杠，Windows 下大小写不敏感。
+ * realpath 失败（例如目标尚未创建）时回落 path.resolve 再做同样的归一。
+ */
+async function sameDirectoryPath(a: string, b: string): Promise<boolean> {
+  const canonical = async (raw: string): Promise<string> => {
+    let abs: string;
+    try {
+      abs = await realpath(raw);
+    } catch {
+      abs = resolve(raw);
+    }
+    const normalized = abs.replace(/\\/g, '/').replace(/\/+$/, '');
+    return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+  };
+  return (await canonical(a)) === (await canonical(b));
 }
 
 /** 是否 ENOENT。 */
