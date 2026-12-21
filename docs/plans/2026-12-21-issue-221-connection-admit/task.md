@@ -1,0 +1,22 @@
+# 任务清单 — issue #221 request-trust 兼容 connection.admit
+
+- [x] T1 读规则/代码/宿主类型并建计划三件套｜验证：`node scripts/check-plans.mjs` 对本计划通过
+  - 接口：Consumes 派工口径与现状代码；Produces `implementation_plan.md`/`task.md`/`walkthrough.md`
+  - 阻塞：无
+  - 步骤：基线检查 → 写三件套 → 跑计划守卫
+- [x] T2 先写失败测试：`tests/route/request-trust.test.ts` 增加 admit 矩阵/优先级/fail-closed/端点 401/403/503/回环不调 resolver/warn 不泄密；`src/core/access-mode.test.ts` 增加新码常量与不属三码断言｜验证：`node --test` 在旧实现上出现预期失败
+  - 接口：Consumes 目标常量 `HOST_TRUST_UNAVAILABLE_CODE`、`HostConnectionLike.admit`；Produces 双栈/503 回归测试
+  - 阻塞：T1
+  - 步骤：写失败测试 → 跑失败并记录关键输出
+- [x] T3 最小实现：`src/core/access-mode.ts` 新常量、`src/routes/kit.ts` 状态联合类型、`src/routes/request-trust.ts` admit 优先+严格校验+503 映射+脱敏 warn｜验证：新增与既有 request-trust/access-mode/kit/route-fence 测试转绿
+  - 接口：Consumes `RequestRejection`/`RequestTrustResolver`/`redact`；Produces 双栈 resolver
+  - 阻塞：T2
+  - 步骤：最小实现 → 跑通过 → 回归
+- [x] T4 更新文档与 CHANGELOG（`docs/architecture/core.md`、`docs/known-issues/known-limits.md`、`CHANGELOG.md` Unreleased Fixed 双语条目）｜验证：markdownlint/doc-paths/doc-versions/budget/prose 通过（inventory 过期如实记录）
+  - 接口：Consumes 最终行为；Produces 文档与变更记录
+  - 阻塞：T3
+  - 步骤：最小修订 → 守卫复验
+- [x] T5 收尾验证与 walkthrough：相关测试、`npm run typecheck`、`npm run arch:check`、文档守卫、`npm run check:docs`、`npm run check:all`（记录停点）、`node scripts/check-plans.mjs`、`git remote -v`/暂存区/改动清单｜验证：walkthrough 状态 done、AC 逐条判定、证据真实
+  - 接口：Consumes 全部改动；Produces `walkthrough.md`
+  - 阻塞：T4
+  - 步骤：跑验证 → 记录证据 → 写 walkthrough

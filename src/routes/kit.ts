@@ -242,9 +242,10 @@ export function isLoopbackRequest(request: IncomingMessage): boolean {
  * 401 与 403 必须分开：403 是「这个地址我不认」（换地址 / 换启动参数就能好），
  * 401 是「地址认了但没登录会话」（重开 dsh web 打印的链接就能好）—— 两者给用户的
  * 下一步完全不同，客户端要能按 code 分别说清。
+ * 503 是宿主信任校验服务暂不可用（`host-trust-unavailable`，可重试；不属于访问方式码）。
  */
 export interface RequestRejection {
-  status: 401 | 403
+  status: 401 | 403 | 503
   message: string
   code: string
 }

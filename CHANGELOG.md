@@ -45,6 +45,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Large backups with local plugins now import normally**: backups that bundle local plugins no longer fail to import for exceeding the old size limit, and the export preview now includes local plugin size so its estimate is closer to what is actually exported. (issue #219)
 - **同步 2.0 的 skills 分区不再因服务侧虚拟技能反复失败**：v2 只同步 `$DSH_HOME/skills/` 下的真实文件；远端已有的旧虚拟技能条目会按普通远端技能落成实体副本，不再自动删除或误标为双侧冲突，本机写入前文件被外部改动/缺失也如实报为本地状态错误。（issue #220）
   **Sync 2.0 skills no longer fail repeatedly on service-side virtual skills**: v2 now syncs only real files under `$DSH_HOME/skills/`; existing remote virtual-skill entries are treated as ordinary remote skills and materialized locally instead of being auto-deleted or mislabeled as two-sided conflicts, and local precondition failures during writes are reported as local state errors. (issue #220)
+- **在 DSH 0.3.0 上通过局域网打开内嵌面板不再被 403 拒绝**：已适配新版宿主信任校验，同时兼容旧版 DSH；宿主信任校验服务暂不可用时会给出可重试的明确错误。（issue #221）
+  **The embedded panel is no longer rejected with 403 over LAN on DSH 0.3.0**: the plugin now uses the new host trust check while remaining compatible with older DSH versions, and reports a clear retryable error when the host trust service is temporarily unavailable. (issue #221)
 
 ## [0.17.0] - 2026-12-18
 

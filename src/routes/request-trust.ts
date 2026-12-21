@@ -2,25 +2,38 @@
  * 宿主信任面委托（issue #126）：把「回环之外还能不能访问内嵌面板」交给 DSH 自己的判定。
  *
  * 为什么不是本插件自建一套局域网判据：宿主已经有一份**权威**答案 ——
- * `HostConnectionService.requestRejection(request)`（dsh-client-connection）先判
- * isTrustedApiRequest（Host 属于 trustedHosts / 回环 + 非 cross-site + Origin 同源），
- * 再判 browserAuth.isAuthenticated（按 authority 命名、HMAC 签名的 dsh-auth cookie）。
+ * DSH 0.3.0+ 的 `HostConnectionHandle.admit(request)`（返回 `{peer}` 或 `{rejection: 401|403|503}`；
+ * 先判 Host 属于 trustedHosts / 回环 + 非 cross-site + Origin 同源，再判 browserAuth 会话）；
+ * 旧宿主则是 `HostConnectionService.requestRejection(request)`（返回 401 / 其它 / undefined）。
  * `--host` 绑定的接口字面量、`--trusted-host`、cookie 过期与轮换全在宿主里，
  * 插件复刻一份必然分叉（也拿不到签名密钥）。
  *
  * 只委托、不接管：
  * - 回环请求根本不会走到这里（kit 先放行），所以本机 curl / 脚本 / 单测行为不变；
+ * - `admit` 存在时优先走 `admit`（DSH 0.3.0 起已移除 `requestRejection`）；`admit` 不是函数时
+ *   才回退旧的 `requestRejection`；两者都没有 → 严格回环；
+ * - `admit` 的 503 映射为 HTTP 503 + `host-trust-unavailable`（可重试的服务错误，不是访问方式码）；
+ * - `admit` 抛错 / 返回畸形结果 / 未知 rejection → 记不泄密的 warn 并 fail-closed；
  * - 服务缺失（老宿主 / 独立 CLI 救急台）或判定抛错 → 退回严格回环（fail-closed）。
  *
  * 边界：本模块只做**结构窄化 + 错误码映射**，不 import @deepseek-ai/*（架构边界测试）。
  */
 import type { IncomingMessage } from 'node:http'
 
-import { BROWSER_SESSION_CODE, LOOPBACK_ONLY_CODE, UNTRUSTED_AUTHORITY_CODE } from '../core/access-mode.ts'
+import {
+  BROWSER_SESSION_CODE,
+  HOST_TRUST_UNAVAILABLE_CODE,
+  LOOPBACK_ONLY_CODE,
+  UNTRUSTED_AUTHORITY_CODE,
+} from '../core/access-mode.ts'
+import { redact } from '../security/redaction.ts'
 import { clearRequestTrustResolver, setRequestTrustResolver, type RequestRejection, type RequestTrustResolver } from './kit.ts'
 
-/** 宿主 connection 服务的结构化窄化（只取围栏判定这一个方法）。 */
+/** 宿主 connection 服务的结构化窄化（只取围栏判定的两个候选方法）。 */
 export interface HostConnectionLike {
+  /** DSH 0.3.0+：同步返回 `{ peer }` 或 `{ rejection: 401 | 403 | 503 }` */
+  admit?: (request: unknown) => unknown
+  /** 旧宿主：返回 401 / 其它（视为 403）/ undefined */
   requestRejection?: (request: unknown) => unknown
 }
 
@@ -40,6 +53,45 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function browserSessionRejection(): RequestRejection {
+  return { status: 401, message: 'unauthorized: browser-session', code: BROWSER_SESSION_CODE }
+}
+
+function untrustedAuthorityRejection(): RequestRejection {
+  return { status: 403, message: 'forbidden: untrusted-authority', code: UNTRUSTED_AUTHORITY_CODE }
+}
+
+const HOST_TRUST_UNAVAILABLE_REJECTION: RequestRejection = Object.freeze({
+  status: 503,
+  message: 'service unavailable: host-trust-unavailable',
+  code: HOST_TRUST_UNAVAILABLE_CODE,
+})
+
+/**
+ * 解释 `connection.admit(request)` 的同步返回值。
+ * 返回 `'malformed'` 表示非预期形状/未知 rejection（调用方记 warn 并 fail-closed）。
+ */
+function interpretAdmission(verdict: unknown): RequestRejection | undefined | 'malformed' {
+  if (verdict === null || typeof verdict !== 'object' || Array.isArray(verdict)) return 'malformed'
+  const record = verdict as Record<string, unknown>
+  // Promise/thenable：宿主类型是同步返回，绝不等待/放行
+  if (typeof record['then'] === 'function') return 'malformed'
+  const hasPeer = Object.prototype.hasOwnProperty.call(record, 'peer')
+  const hasRejection = Object.prototype.hasOwnProperty.call(record, 'rejection')
+  if (hasPeer === hasRejection) return 'malformed'
+  if (hasPeer) {
+    const peer = record['peer']
+    // PeerScope 是对象接口：非 null、非数组的 object 才放行（false/0/字符串等畸形值 fail-closed）
+    if (typeof peer !== 'object' || peer === null || Array.isArray(peer)) return 'malformed'
+    return undefined
+  }
+  const rejection = record['rejection']
+  if (rejection === 401) return browserSessionRejection()
+  if (rejection === 403) return untrustedAuthorityRejection()
+  if (rejection === 503) return HOST_TRUST_UNAVAILABLE_REJECTION
+  return 'malformed'
+}
+
 /**
  * 构造「非回环请求」的信任判定。
  *
@@ -54,24 +106,58 @@ export function createHostRequestTrust(readConnection: () => unknown, log?: Trus
       // endpoint 的 try/catch 落到 webserver 的空体 400，所以这里自己接住。
       service = readConnection()
     } catch (error) {
-      log?.warn('reading the connection service threw; falling back to loopback-only: ' + describe(error))
+      log?.warn('reading the connection service threw; falling back to loopback-only: ' + redact(describe(error)))
       return LOOPBACK_ONLY
     }
     if (service === null || typeof service !== 'object') return LOOPBACK_ONLY
     const candidate = service as HostConnectionLike
-    if (typeof candidate.requestRejection !== 'function') return LOOPBACK_ONLY
+    let admitFn: unknown
+    try {
+      admitFn = candidate.admit
+    } catch (error) {
+      log?.warn('reading connection.admit threw; falling back to loopback-only: ' + redact(describe(error)))
+      return LOOPBACK_ONLY
+    }
+    if (typeof admitFn === 'function') {
+      let verdict: unknown
+      try {
+        // 成员调用：宿主的方法依赖 this（browserAuth / trustedHosts），抽出来单独调会丢绑定。
+        verdict = admitFn.call(candidate, request as unknown)
+      } catch (error) {
+        log?.warn('connection.admit threw; falling back to loopback-only: ' + redact(describe(error)))
+        return LOOPBACK_ONLY
+      }
+      let admission: RequestRejection | undefined | 'malformed'
+      try {
+        admission = interpretAdmission(verdict)
+      } catch {
+        admission = 'malformed'
+      }
+      if (admission === 'malformed') {
+        log?.warn('connection.admit returned an unexpected result; falling back to loopback-only')
+        return LOOPBACK_ONLY
+      }
+      return admission
+    }
+    // 只有 admit 不是函数时才读取旧方法（避免未来宿主对已移除属性定义抛错 getter 时误伤可用的 admit）
+    let legacyFn: unknown
+    try {
+      legacyFn = candidate.requestRejection
+    } catch (error) {
+      log?.warn('reading connection.requestRejection threw; falling back to loopback-only: ' + redact(describe(error)))
+      return LOOPBACK_ONLY
+    }
+    if (typeof legacyFn !== 'function') return LOOPBACK_ONLY
     let verdict: unknown
     try {
       // 成员调用：宿主的方法依赖 this（browserAuth / trustedHosts），抽出来单独调会丢绑定。
-      verdict = candidate.requestRejection(request as unknown)
+      verdict = legacyFn.call(candidate, request as unknown)
     } catch (error) {
-      log?.warn('connection.requestRejection threw; falling back to loopback-only: ' + describe(error))
+      log?.warn('connection.requestRejection threw; falling back to loopback-only: ' + redact(describe(error)))
       return LOOPBACK_ONLY
     }
     if (verdict === undefined) return undefined
-    return verdict === 401
-      ? { status: 401, message: 'unauthorized: browser-session', code: BROWSER_SESSION_CODE }
-      : { status: 403, message: 'forbidden: untrusted-authority', code: UNTRUSTED_AUTHORITY_CODE }
+    return verdict === 401 ? browserSessionRejection() : untrustedAuthorityRejection()
   }
 }
 

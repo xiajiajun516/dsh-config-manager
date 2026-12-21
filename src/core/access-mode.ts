@@ -24,6 +24,14 @@ export const UNTRUSTED_AUTHORITY_CODE = 'untrusted-authority' as const
 /** 地址可信，但请求没有有效的 dsh web 登录会话。 */
 export const BROWSER_SESSION_CODE = 'browser-session' as const
 
+/**
+ * 宿主信任校验服务暂不可用（DSH 0.3.0 `connection.admit` 返回 rejection 503）。
+ *
+ * 语义：可重试的服务端失败，**不是**三种访问方式拒绝之一 —— 不加入 `AccessModeCode` /
+ * `isAccessModeCode`，客户端按普通请求失败展示，不误报「访问方式不受支持」。
+ */
+export const HOST_TRUST_UNAVAILABLE_CODE = 'host-trust-unavailable' as const
+
 export type AccessModeCode =
   | typeof LOOPBACK_ONLY_CODE
   | typeof UNTRUSTED_AUTHORITY_CODE

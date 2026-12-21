@@ -229,3 +229,338 @@ test('安装器：旧实例清理不抹掉新实例的委托（插件重载 / bu
   assert.match(res.body, /untrusted-authority/, '应仍是新实例的判定，而不是被旧实例清理抹回 loopback-only');
   disposers[1]!();
 });
+
+/* ---------------- issue #221：DSH 0.3.0 `connection.admit` 双栈兼容 ---------------- */
+
+function secretLanRequest(): IncomingMessage {
+  const req = lanRequest();
+  (req.headers as Record<string, string>)['cookie'] = 'dsh-auth=super-secret-cookie';
+  (req.headers as Record<string, string>)['authorization'] = 'Bearer super-secret-token';
+  return req;
+}
+
+test('issue #221：只有 admit 时按 PeerAdmission 映射（peer 放行、401/403/503 精确）', () => {
+  const peer = createHostRequestTrust(() => ({ admit: () => ({ peer: { id: 'p1' } }) }));
+  assert.equal(peer(lanRequest()), undefined, '{peer} → 放行');
+
+  const unauthorized = createHostRequestTrust(() => ({ admit: () => ({ rejection: 401 }) }));
+  assert.deepEqual(unauthorized(lanRequest()), {
+    status: 401,
+    message: 'unauthorized: browser-session',
+    code: 'browser-session',
+  });
+
+  const forbidden = createHostRequestTrust(() => ({ admit: () => ({ rejection: 403 }) }));
+  assert.deepEqual(forbidden(lanRequest()), {
+    status: 403,
+    message: 'forbidden: untrusted-authority',
+    code: 'untrusted-authority',
+  });
+
+  const unavailable = createHostRequestTrust(() => ({ admit: () => ({ rejection: 503 }) }));
+  assert.deepEqual(unavailable(lanRequest()), {
+    status: 503,
+    message: 'service unavailable: host-trust-unavailable',
+    code: 'host-trust-unavailable',
+  });
+});
+
+test('issue #221：admit 收到原 IncomingMessage，且成员调用保留 this', () => {
+  const req = lanRequest();
+  let seenThis: unknown;
+  let seenReq: unknown;
+  const service = {
+    marker: 'service',
+    admit(this: { marker: string }, request: unknown) {
+      seenThis = this;
+      seenReq = request;
+      return { peer: { id: this.marker } };
+    },
+  };
+  const resolver = createHostRequestTrust(() => service);
+  assert.equal(resolver(req), undefined);
+  assert.equal(seenThis, service, 'admit 的 this 必须仍是 service');
+  assert.equal(seenReq, req, 'admit 必须收到原 IncomingMessage 对象');
+});
+
+test('issue #221：两者都有时优先 admit，旧 requestRejection 绝不被调用', () => {
+  let legacyCalls = 0;
+  const legacy = () => {
+    legacyCalls += 1;
+    return 401;
+  };
+  const admitted = createHostRequestTrust(() => ({
+    admit: () => ({ peer: { id: 'p' } }),
+    requestRejection: legacy,
+  }));
+  assert.equal(admitted(lanRequest()), undefined, 'admit 放行时不得再问旧方法');
+  assert.equal(legacyCalls, 0);
+
+  const denied = createHostRequestTrust(() => ({
+    admit: () => ({ rejection: 401 }),
+    requestRejection: () => undefined,
+  }));
+  assert.equal(denied(lanRequest())?.status, 401, 'admit 拒绝时以 admit 为准');
+});
+
+test('issue #221：admit 抛错/畸形/未知 rejection → warn 且 fail-closed LOOPBACK_ONLY', () => {
+  const badVerdicts: unknown[] = [
+    null,
+    'peer',
+    42,
+    [],
+    {},
+    { peer: {}, rejection: 401 },
+    { rejection: 418 },
+    { rejection: '503' },
+    { rejection: 401.5 },
+    { peer: undefined },
+    { peer: null },
+    Promise.resolve({ peer: {} }),
+    { then: () => undefined },
+  ];
+  for (const verdict of badVerdicts) {
+    const warnings: string[] = [];
+    const resolver = createHostRequestTrust(
+      () => ({ admit: () => verdict }),
+      { warn: (message) => { warnings.push(message) } },
+    );
+    const result = resolver(secretLanRequest());
+    assert.deepEqual(result, { status: 403, message: 'forbidden: loopback-only', code: 'loopback-only' });
+    assert.equal(warnings.length, 1, '畸形返回必须记一条 warn');
+    const warning = warnings[0] ?? '';
+    assert.ok(!warning.includes('super-secret-cookie'), 'warn 不得带请求 cookie');
+    assert.ok(!warning.includes('super-secret-token'), 'warn 不得带请求 authorization');
+    assert.ok(!warning.includes('dsh-auth'), 'warn 不得带请求头值');
+  }
+
+  const warnings: string[] = [];
+  const throwing = createHostRequestTrust(
+    () => ({ admit: () => { throw new Error('cookie: dsh-auth=super-secret-cookie') } }),
+    { warn: (message) => { warnings.push(message) } },
+  );
+  assert.equal(throwing(secretLanRequest())?.code, 'loopback-only');
+  assert.equal(warnings.length, 1);
+  const warning = warnings[0] ?? '';
+  assert.match(warning, /admit threw/);
+  assert.match(warning, /falling back to loopback-only/);
+  assert.ok(!warning.includes('super-secret-cookie'), '抛错文案也要脱敏，不能回显 cookie 值');
+});
+
+test('issue #221：旧 requestRejection 路径保留（非 401 的其它非 undefined 值仍映射 untrusted-authority）', () => {
+  for (const verdict of [403, 418, 'anything', null]) {
+    const resolver = createHostRequestTrust(() => ({ requestRejection: () => verdict }));
+    assert.deepEqual(resolver(lanRequest()), {
+      status: 403,
+      message: 'forbidden: untrusted-authority',
+      code: 'untrusted-authority',
+    });
+  }
+  const allowed = createHostRequestTrust(() => ({ requestRejection: () => undefined }));
+  assert.equal(allowed(lanRequest()), undefined);
+});
+
+test('issue #221：connection 非对象/数组/原始值或两者都无方法 → LOOPBACK_ONLY', () => {
+  for (const service of ['x', 42, [], {}, { admit: 'not-a-function', requestRejection: 'not-a-function' }]) {
+    const resolver = createHostRequestTrust(() => service as HostConnectionLike);
+    assert.deepEqual(resolver(lanRequest()), {
+      status: 403,
+      message: 'forbidden: loopback-only',
+      code: 'loopback-only',
+    });
+  }
+});
+
+test('issue #221：端点级 admit 映射——401/403/503 响应形状正确且 handler 不执行；peer 放行', async () => {
+  const cases = [
+    {
+      verdict: { rejection: 401 },
+      status: 401,
+      body: { error: 'unauthorized: browser-session', code: 'browser-session' },
+    },
+    {
+      verdict: { rejection: 403 },
+      status: 403,
+      body: { error: 'forbidden: untrusted-authority', code: 'untrusted-authority' },
+    },
+    {
+      verdict: { rejection: 503 },
+      status: 503,
+      body: { error: 'service unavailable: host-trust-unavailable', code: 'host-trust-unavailable' },
+    },
+  ] as const;
+  for (const item of cases) {
+    setRequestTrustResolver(createHostRequestTrust(() => ({ admit: () => item.verdict })));
+    try {
+      let called = 0;
+      const route = endpoint({ path: '/admit-x', methods: ['GET'] }, async () => { called++ });
+      const res = fakeResponse();
+      await route.handler(lanRequest(), res.res);
+      assert.equal(res.status, item.status);
+      assert.deepEqual(JSON.parse(res.body), item.body);
+      assert.equal(called, 0, '被拒的请求不得进入 handler');
+    } finally {
+      setRequestTrustResolver(undefined);
+    }
+  }
+
+  setRequestTrustResolver(createHostRequestTrust(() => ({ admit: () => ({ peer: { id: 'p' } }) })));
+  try {
+    let called = 0;
+    const route = endpoint({ path: '/admit-ok', methods: ['GET'] }, async (_req, res) => {
+      called += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const res = fakeResponse();
+    await route.handler(lanRequest(), res.res);
+    assert.equal(res.status, 200);
+    assert.equal(res.body, '{"ok":true}');
+    assert.equal(called, 1);
+  } finally {
+    setRequestTrustResolver(undefined);
+  }
+});
+
+test('issue #221：回环请求在 kit 先放行，不调用 admit/resolver', async () => {
+  let admitCalls = 0;
+  setRequestTrustResolver(createHostRequestTrust(() => ({
+    admit: () => {
+      admitCalls += 1;
+      return { rejection: 503 };
+    },
+  })));
+  try {
+    let called = 0;
+    const route = endpoint({ path: '/loopback-admit', methods: ['GET'] }, async (_req, res) => {
+      called += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    const res = fakeResponse();
+    await route.handler(fakeRequest({ address: '127.0.0.1', host: '127.0.0.1:3080' }), res.res);
+    assert.equal(res.status, 200);
+    assert.equal(called, 1);
+    assert.equal(admitCalls, 0, '回环请求不触发宿主 admit');
+  } finally {
+    setRequestTrustResolver(undefined);
+  }
+});
+
+test('issue #221：安装器在仅有 admit 的新宿主上也能装上委托（无 requestRejection）', async () => {
+  let dispose: (() => void) | undefined;
+  const ctx = {
+    effect(callback: () => () => void) {
+      dispose = callback();
+      return {};
+    },
+    get(name: string) {
+      assert.equal(name, 'connection');
+      return { admit: () => ({ peer: { id: 'p' } }) };
+    },
+  };
+  installHostRequestTrust(ctx);
+  try {
+    let called = 0;
+    const res = fakeResponse();
+    await endpoint({ path: '/admit-installer', methods: ['GET'] }, async (_req, res) => {
+      called += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    }).handler(lanRequest(), res.res);
+    assert.equal(called, 1, '仅 admit 的新宿主安装后应放行局域网请求');
+    assert.equal(res.status, 200);
+  } finally {
+    dispose?.();
+  }
+});
+
+/* ---------------- issue #221 审查小加固：peer 形状与属性读取顺序 ---------------- */
+
+test('issue #221 加固：admit 的 peer 必须是非 null 非数组对象；空对象与真实对象放行', () => {
+  for (const peer of [false, 0, 'x', [], 123, null, undefined]) {
+    const warnings: string[] = [];
+    const resolver = createHostRequestTrust(
+      () => ({ admit: () => ({ peer }) }),
+      { warn: (message) => { warnings.push(message) } },
+    );
+    const result = resolver(secretLanRequest());
+    assert.deepEqual(
+      result,
+      { status: 403, message: 'forbidden: loopback-only', code: 'loopback-only' },
+      `peer=${JSON.stringify(peer)} 必须 fail-closed`,
+    );
+    assert.equal(warnings.length, 1, `peer=${JSON.stringify(peer)} 必须记一条 warn`);
+    assert.ok(!warnings[0]!.includes('super-secret-cookie'));
+  }
+  for (const peer of [{}, { id: 'p' }, { scopes: ['read'] }]) {
+    const resolver = createHostRequestTrust(() => ({ admit: () => ({ peer }) }));
+    assert.equal(resolver(lanRequest()), undefined, `对象 peer=${JSON.stringify(peer)} 应放行`);
+  }
+});
+
+test('issue #221 加固：admit 优先时不读取 requestRejection 属性；仅 admit 非函数才读取旧属性', () => {
+  let legacyReads = 0;
+  const warnings: string[] = [];
+  const allowed = createHostRequestTrust(
+    () => ({
+      admit: () => ({ peer: { id: 'p' } }),
+      get requestRejection(): never {
+        legacyReads += 1;
+        throw new Error('removed');
+      },
+    }),
+    { warn: (message) => { warnings.push(message) } },
+  );
+  assert.equal(allowed(lanRequest()), undefined, 'admit 放行时不得因读取旧属性抛错而 fail-closed');
+  assert.equal(legacyReads, 0, 'admit 优先时不得读取 requestRejection 属性');
+  assert.equal(warnings.length, 0, '未读取旧属性 → 不应有 warn');
+
+  const denied = createHostRequestTrust(
+    () => ({
+      admit: () => ({ rejection: 503 }),
+      get requestRejection(): never {
+        legacyReads += 1;
+        throw new Error('removed');
+      },
+    }),
+    { warn: (message) => { warnings.push(message) } },
+  );
+  assert.equal(denied(lanRequest())?.status, 503, 'admit 拒绝时也只看 admit');
+  assert.equal(legacyReads, 0);
+  assert.equal(warnings.length, 0);
+
+  // admit 非函数（undefined / 非函数值）才回退旧方法
+  const fallback = createHostRequestTrust(() => ({
+    admit: undefined,
+    requestRejection: () => 401,
+  }));
+  assert.equal(fallback(lanRequest())?.code, 'browser-session');
+  const fallbackNonFn = createHostRequestTrust(() => ({
+    admit: 123,
+    requestRejection: () => undefined,
+  }));
+  assert.equal(fallbackNonFn(lanRequest()), undefined);
+
+  // admit 缺失且读取 requestRejection getter 抛错 → 脱敏 warn + LOOPBACK_ONLY，不向外抛
+  const legacyReadWarnings: string[] = [];
+  let legacyGetters = 0;
+  const legacyGetterThrows = createHostRequestTrust(
+    () => ({
+      get requestRejection(): never {
+        legacyGetters += 1;
+        throw new Error('cookie: dsh-auth=super-secret-cookie');
+      },
+    }),
+    { warn: (message) => { legacyReadWarnings.push(message) } },
+  );
+  assert.deepEqual(legacyGetterThrows(secretLanRequest()), {
+    status: 403,
+    message: 'forbidden: loopback-only',
+    code: 'loopback-only',
+  });
+  assert.equal(legacyGetters, 1);
+  assert.equal(legacyReadWarnings.length, 1);
+  assert.match(legacyReadWarnings[0]!, /reading|requestRejection/);
+  assert.ok(!legacyReadWarnings[0]!.includes('super-secret-cookie'), '读取旧属性抛错的 warn 必须脱敏');
+});

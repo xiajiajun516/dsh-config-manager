@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import {
   BROWSER_SESSION_CODE,
+  HOST_TRUST_UNAVAILABLE_CODE,
   isAccessModeCode,
   LOOPBACK_ONLY_CODE,
   UNTRUSTED_AUTHORITY_CODE,
@@ -47,5 +48,13 @@ test('access-mode: isAccessModeCode 只认三码', () => {
   ] as const;
   for (const [value, expected] of candidates) {
     assert.equal(isAccessModeCode(value), expected, `${value} → ${expected}`);
+  }
+});
+
+test('access-mode: host-trust-unavailable 是独立机器码，不属于三码/访问方式判定', () => {
+  assert.equal(HOST_TRUST_UNAVAILABLE_CODE, 'host-trust-unavailable');
+  assert.equal(isAccessModeCode(HOST_TRUST_UNAVAILABLE_CODE), false, '503 可重试错误不得被当作访问方式拒绝');
+  for (const code of [LOOPBACK_ONLY_CODE, UNTRUSTED_AUTHORITY_CODE, BROWSER_SESSION_CODE]) {
+    assert.notEqual(HOST_TRUST_UNAVAILABLE_CODE, code);
   }
 });
