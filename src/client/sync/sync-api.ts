@@ -101,6 +101,7 @@ import type { SyncV2TaskAction } from '../../ui/sync-v2/task-actions.ts';
 import type { ExportPreviewResponse } from '../api.ts';
 import type { UiT } from '../../ui/i18n.ts';
 import { repoCreateBody } from '../../ui/sync-repository-picker.ts';
+import type { SyncLedgerWipeApplyResult, SyncLedgerWipePreview } from '../../ui/environment/space-delete-view.ts';
 
 /** 同步端点常量：**唯一来源** = `common/routes.ts`（W4 单点化），此处重导出保持既有导入面。 */
 export { SYNC_API };
@@ -1856,6 +1857,24 @@ export class SyncApi {  readonly t: UiT
   async applySyncV2LedgerCleanup(planId: string): Promise<SyncV2Result<SyncV2SpaceCleanupApplyResult>> {
     return syncV2Answer<SyncV2SpaceCleanupApplyResult>(
       await postJsonAnswer<unknown>(SYNC_V2_API.ledger, { action: 'apply', planId }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：统一「占用与删除」页的账本整块 wipe 预览（`POST /sync/v2/ledger { action: 'wipe-preview' }`，只读）。 */
+  async previewSyncV2LedgerWipe(): Promise<SyncV2Result<SyncLedgerWipePreview>> {
+    return syncV2Answer<SyncLedgerWipePreview>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.ledger, { action: 'wipe-preview' }, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** Sync 2.0：统一「占用与删除」页的账本整块 wipe 执行（`POST /sync/v2/ledger { action: 'wipe-apply', planId }`，过写门）。 */
+  async applySyncV2LedgerWipe(planId: string): Promise<SyncV2Result<SyncLedgerWipeApplyResult>> {
+    return syncV2Answer<SyncLedgerWipeApplyResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.ledger, { action: 'wipe-apply', planId }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );

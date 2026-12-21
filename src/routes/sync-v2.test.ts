@@ -11,7 +11,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -1575,6 +1575,112 @@ test('GET/POST /sync/v2/ledger：统计、预览、过期 planId 409 与按 plan
     assert.equal(missing.status, 400)
     const badAction = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'nuke' }) }))
     assert.equal(badAction.status, 400)
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /sync/v2/ledger wipe-preview/wipe-apply：独立 planId、写门 op、整块删除且不碰其它 v2 状态', async () => {
+  const harness = await makeHarness()
+  try {
+    const root = join(harness.syncDir, 'v2')
+    await mkdir(join(root, 'ledger', 'blobs'), { recursive: true })
+    await mkdir(join(root, 'base-blobs'), { recursive: true })
+    await mkdir(join(root, 'restore-tx', 'tok'), { recursive: true })
+    await writeFile(join(root, 'ledger', 'tx-1.jsonl'), '{}\n')
+    await writeFile(join(root, 'ledger', 'blobs', 'a'.repeat(64)), 'ledger-blob')
+    await writeFile(join(root, 'base-blobs', 'b'.repeat(64)), 'base-blob')
+    const otherState = '{"state":"keep"}'
+    await writeFile(join(root, 'tasks.json'), otherState)
+    await writeFile(join(root, 'conflicts.json'), otherState)
+    await writeFile(join(root, 'diff-overview-cache.json'), otherState)
+    await writeFile(join(root, 'restore-tx', 'tok', 'meta.json'), otherState)
+
+    const route = routeByPath(syncV2Routes(harness.env), PATH_LEDGER)
+    const preview = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'wipe-preview' }) }))
+    assert.equal(preview.status, 200)
+    assert.equal(preview.body['available'], true)
+    const previewData = preview.body['data'] as { planId: string; totalBytes: number }
+    assert.match(previewData.planId, /^sha256:[0-9a-f]{64}$/)
+    assert.equal(
+      previewData.totalBytes,
+      Buffer.byteLength('{}\n') + Buffer.byteLength('ledger-blob') + Buffer.byteLength('base-blob'),
+    )
+    assert.equal(harness.gates.length, 0, 'wipe-preview 只读，不占写门')
+    assert.equal(await readFile(join(root, 'ledger', 'tx-1.jsonl'), 'utf8'), '{}\n', 'wipe-preview 零写入')
+
+    const missingPlan = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'wipe-apply' }) }))
+    assert.equal(missingPlan.status, 400)
+    assert.equal(missingPlan.body['reason'], 'invalid-request')
+    const badAction = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'wipe' }) }))
+    assert.equal(badAction.status, 400)
+    assert.equal(badAction.body['reason'], 'invalid-request')
+    assert.equal(harness.gates.length, 0, '参数错误不进写门')
+
+    const cleanup = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'preview' }) }))
+    assert.equal(cleanup.status, 200)
+    const cleanupPlanId = (cleanup.body['data'] as { planId: string }).planId
+    const cross = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({ action: 'wipe-apply', planId: cleanupPlanId }),
+    }))
+    assert.equal(cross.status, 409)
+    assert.equal(cross.body['reason'], 'invalid-request')
+    assert.equal(cross.body['detail'], 'plan-changed')
+    assert.deepEqual(harness.gates.map((g) => g.op), ['sync-v2-ledger-wipe'])
+    assert.equal(await readFile(join(root, 'ledger', 'tx-1.jsonl'), 'utf8'), '{}\n', 'plan-changed 零删除')
+
+    const applied = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({ action: 'wipe-apply', planId: previewData.planId }),
+    }))
+    assert.equal(applied.status, 200)
+    assert.equal(applied.body['available'], true)
+    assert.deepEqual(applied.body['data'], { freedBytes: previewData.totalBytes })
+    assert.deepEqual(harness.gates.map((g) => g.op), ['sync-v2-ledger-wipe', 'sync-v2-ledger-wipe'])
+    assert.deepEqual(await readdir(join(root, 'ledger')), [])
+    assert.deepEqual(await readdir(join(root, 'base-blobs')), [])
+    assert.equal(await readFile(join(root, 'tasks.json'), 'utf8'), otherState)
+    assert.equal(await readFile(join(root, 'conflicts.json'), 'utf8'), otherState)
+    assert.equal(await readFile(join(root, 'diff-overview-cache.json'), 'utf8'), otherState)
+    assert.equal(await readFile(join(root, 'restore-tx', 'tok', 'meta.json'), 'utf8'), otherState)
+
+    const get = await call(route, fakeRequest({ method: 'GET' }))
+    assert.equal(get.status, 200)
+    const stats = get.body['data'] as { totalBytes: number; ledger: { totalBytes: number }; baseBlobs: { bytes: number } }
+    assert.equal(stats.totalBytes, 0)
+    assert.equal(stats.ledger.totalBytes, 0)
+    assert.equal(stats.baseBlobs.bytes, 0)
+    assert.equal(harness.gates.length, 2, 'GET 不是写操作，不占写门')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('POST /sync/v2/ledger：wipe 目标不安全/不可读 → 409 cleanup-blocked 且零删除', async () => {
+  const harness = await makeHarness()
+  try {
+    const root = join(harness.syncDir, 'v2')
+    await mkdir(join(root, 'base-blobs'), { recursive: true })
+    await writeFile(join(root, 'ledger'), 'not-a-directory')
+    await writeFile(join(root, 'base-blobs', 'c'.repeat(64)), 'base-keep')
+
+    const route = routeByPath(syncV2Routes(harness.env), PATH_LEDGER)
+    const preview = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'wipe-preview' }) }))
+    assert.equal(preview.status, 409)
+    assert.equal(preview.body['reason'], 'state-unreadable')
+    assert.equal(preview.body['detail'], 'cleanup-blocked')
+
+    const applied = await call(route, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({ action: 'wipe-apply', planId: `sha256:${'0'.repeat(64)}` }),
+    }))
+    assert.equal(applied.status, 409)
+    assert.equal(applied.body['reason'], 'state-unreadable')
+    assert.equal(applied.body['detail'], 'cleanup-blocked')
+    assert.equal(await readFile(join(root, 'ledger'), 'utf8'), 'not-a-directory')
+    assert.equal(await readFile(join(root, 'base-blobs', 'c'.repeat(64)), 'utf8'), 'base-keep')
+    assert.deepEqual(harness.gates.map((g) => g.op), ['sync-v2-ledger-wipe'])
   } finally {
     await harness.cleanup()
   }

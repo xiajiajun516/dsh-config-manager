@@ -15,6 +15,7 @@
 | `plugin-data-reserved-root.md` | `$DSH_HOME/plugin-data/<pkg>/` 预留根的目录形状、包名校验、身份与兼容边界（DSH 尚未落地） |
 | `headless-consumption.md` | 无 UI 消费契约：`/core` `/schema` `/client` 导出面与宿主注入要求 |
 | `compat-matrix.md` | DSH 版本兼容矩阵（host 服务 / client 包 / peer / engines）与升级风险 R1–R15、M1–M8 |
+| `disk-delete-api-v1.md` | 环境 › 空间「按区整块删除」宿主接口：14 区目录/语义、preview/apply、planId、错误码、locks/transactions/sync 安全边界 |
 
 ## 加一条
 

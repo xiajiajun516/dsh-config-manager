@@ -1,0 +1,26 @@
+# 任务清单 — 统一「占用与删除」页前端
+
+- [x] T1 纯视图模型与单测（`src/ui/environment/space-delete-view.ts`、`src/ui/environment/space-delete-view.test.ts`）：行模型（13 area + 遗留 + 合并账本）、排序/合计、勾选去重、快捷全选可重建、确认弹窗模型、preview/apply 计划、结果汇总（重叠/部分失败/同步失败连坐）、错误码与请求错误映射；zh/en 文案覆盖。
+  - 接口：Consumes `DiskUsageReport`、`SyncV2LedgerSpaceStats`、`UiT`、sync 账本文案键；Produces `DISK_DELETE_AREA_IDS`、`buildSpaceDeleteModel`、`spaceDeleteSelection`、`spaceDeleteConfirmModel`、`planSpaceDelete`、`resolveSpaceDeleteOutcome`、错误映射函数。
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 更新守卫。
+- [x] T2 客户端 API 与路由常量（`src/client/common/infra/routes.ts`、`src/client/api.ts`、`src/client/sync/sync-api.ts`）：`diskUsageDelete` 常量、`previewDiskUsageDelete`/`applyDiskUsageDelete`、`previewSyncV2LedgerWipe`/`applySyncV2LedgerWipe`；保留旧 cleanup/ledger 方法；源码守卫校验路径/方法/action 一字不差。
+  - 接口：Consumes 本任务宿主契约（`/disk-usage/delete`、`/sync/v2/ledger` wipe actions）；Produces `ConfigManagerApi.previewDiskUsageDelete`、`applyDiskUsageDelete`、`SyncApi.previewSyncV2LedgerWipe`、`applySyncV2LedgerWipe`。
+  - 阻塞：T1（类型）
+  - 步骤：写源码/行为守卫失败 → 跑失败 → 最小实现 → 跑通过。
+- [x] T3 单卡 UI、弹窗、样式与接线（`SpaceUsageCard.tsx`、`SpaceDeleteDialog.tsx`、`EnvironmentSpaceView.tsx`、`DiskUsageCard.tsx` `fillViewport` 委托、`environment.css`、`src/ui/i18n.ts`、删除 `SyncLedgerSpaceCard.tsx`）：固定头/可滚动 15 行列表/固定底栏；加载/错误/默认/只选可重建/含不可恢复/危险确认/执行中/成功/部分失败/未统计/空态；`sync` 与账本叠加编排；所有文案走字典。
+  - 接口：Consumes T1 模型、T2 API 方法、`Card/Banner/Badge/Chip/Button/IconButton/Checkbox/Modal/Skeleton` 原语；Produces `SpaceUsageCard`（由 `DiskUsageCard` `fillViewport` 渲染）。
+  - 阻塞：T1、T2
+  - 步骤：写守卫/源码测试失败 → 跑失败 → 最小实现 → 构建/测试通过。
+- [x] T4 守卫与旧结构收尾：更新 `space-layout-guard.test.ts`（单卡/列表内滚/底栏固定/无整页滚动/无旧第三卡/CSS 契约）、`sync-ledger-wiring.test.ts`（新 API 接线）、`coverage-audit-card.test.ts` 挂载断言；确认 `DiskUsageCard` 旧测试保持通过；`check:plans`/`i18n`/`css` 守卫通过；2026-12-21 追加 `locks` 唯一不可删例外守卫（SDW-08 + SD-12，模型、选择/确认/计划/结果与组件点击全排除）。
+  - 接口：Consumes T3 组件与样式；Produces 新旧守卫全绿。
+  - 阻塞：T3
+  - 步骤：更新守卫失败断言 → 实现修正 → 复验。
+- [x] T5 验证、真机与收尾：运行 `npm run typecheck`、相关 node 测试、`npm run check:css`、`npm run check:all`、`npm run build`（`TEMP/TMP=.tmp/buildtmp`）+ `bundle-selfcontained.test.ts`；隔离 `dsh --profile web --port 0 --no-open` + Playwright 在 901×784/900×620 覆盖关键状态截图与测量（宿主未就绪用 mock 并标注）；写 `walkthrough.md` 与 `CHANGELOG.md` 唯一中英条目；确认 `git remote -v`。
+  - 接口：Consumes T3/T4 交付物；Produces 验证证据、walkthrough、CHANGELOG。
+  - 阻塞：T1–T4
+  - 步骤：跑命令 → 截图/测量 → 写证据 → 复跑守卫。
+- [x] T6 独立审查 FAIL 返工（2026-12-21，待界面审查复验）：①取消/关闭确认框不改任何状态（`startPreview` 不再清 `notice`/失败原因，清理只在 `confirmDelete` 真正 apply 时；`toggleRow` 取消失败行经 `spaceDeleteDismissFailure` 重算/清空 warn 横幅）；②`SpaceDeleteDialog` 打开前捕获触发元素、关闭后经 rAF 还原，apply 中按钮禁用时等执行结束，成功后仍禁用则兜底聚焦卡片区域（不改共享 `Modal.tsx`）；③0 B 账本行追加 `· 无可删除数据`；④快捷选择后滚动到首个选中行；新增 SD-13、SDW-09/10/11 与真机探针验证；更新 walkthrough。
+  - 接口：Consumes T1–T5；Produces 审查问题修复与复验证据。
+  - 阻塞：无（复验执行归界面审查）
+  - 步骤：复现失败 → 修复 → 单测/守卫 → 真机探针 → 文档。

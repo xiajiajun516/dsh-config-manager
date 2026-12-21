@@ -48,6 +48,7 @@ import type { BrowseResult } from '../core/path-browse.ts';
 import type { NativePickResult } from '../core/native-path-picker.ts';
 import type { UiT } from '../ui/i18n.ts';
 import type { SyncPushBody } from '../ui/sync-settings-view.ts';
+import type { DiskDeleteApplyResponse, DiskDeleteAreaId, DiskDeletePreviewResponse } from '../ui/environment/space-delete-view.ts';
 import { failedSectionsFromResponse } from '../ui/export-flow.ts';
 import type { SessionFormatDisposition } from '../ui/session-format-disposition.ts';
 import { CONFIG_MANAGER_API } from './common/infra/routes.ts';
@@ -880,6 +881,31 @@ export class ConfigManagerApi {
     const url = fresh ? `${CONFIG_MANAGER_API.diskUsage}?fresh=1` : CONFIG_MANAGER_API.diskUsage;
     const body = await getJson<{ ok: boolean; report: DiskUsageReport }>(url, this.t);
     return body.report;
+  }
+
+  /**
+   * 统一「占用与删除」页：按区整块删除的**只读预览**（`POST /disk-usage/delete { action:'preview', areas }`）。
+   * 仅允许宿主白名单里的 14 个区域 id；返回 planId + 逐项字节/文件数，零写入。
+   */
+  async previewDiskUsageDelete(areas: DiskDeleteAreaId[]): Promise<DiskDeletePreviewResponse> {
+    return postJson<DiskDeletePreviewResponse>(
+      CONFIG_MANAGER_API.diskUsageDelete,
+      { action: 'preview', areas },
+      this.t,
+    );
+  }
+
+  /**
+   * 统一「占用与删除」页：按区整块删除的**执行**（`POST /disk-usage/delete { action:'apply', planId }`）。
+   * 必须带 preview 的 planId；盘面变化 → 409 `{ error: 'plan-changed' }`（零删除）；逐项失败不回收成功项。
+   */
+  async applyDiskUsageDelete(planId: string): Promise<DiskDeleteApplyResponse> {
+    return postJson<DiskDeleteApplyResponse>(
+      CONFIG_MANAGER_API.diskUsageDelete,
+      { action: 'apply', planId },
+      this.t,
+      { timeoutMs: LONG_REQUEST_TIMEOUT_MS },
+    );
   }
 
   /**

@@ -24,6 +24,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Dirent, Stats } from 'node:fs'
 import { mapLimit } from '../utils/map-limit.ts'
+import { sha256Hex } from '../utils/hashing.ts'
 
 /**
  * 回滚点库目录名（`dataDir/rollback-points`）。
@@ -352,6 +353,99 @@ async function walkDirectory(root: string, retentionMs: number | null, nowMs: nu
   return result
 }
 
+/** `snapshotDiskUsageTree` 的过滤谓词：入参是相对根目录的 POSIX 路径与条目种类 */
+export interface DiskUsageTreeSnapshotOptions {
+  /** 返回 false 的条目不计入字节/文件数/摘要（仍按同一规则遍历目录） */
+  filter?: (relPath: string, kind: 'file' | 'dir' | 'symlink') => boolean
+}
+
+/**
+ * 目录树的只读快照：与 `walkDirectory` 同一套统计口径（不跟随符号链接、根缺失/非目录
+ * 标 unreadable、只把普通文件计入字节与文件数），额外给出根形态 `rootKind` 与确定性摘要
+ * `digest`（绑定相对路径、条目种类、文件大小与 mtime）。
+ *
+ * 用途：按区整块删除的 planId 需要「盘面变化即失效」。摘要只读、零写入、不依赖 readdir
+ * 返回顺序（排序后再哈希）。
+ */
+export interface DiskUsageTreeSnapshot {
+  sizeBytes: number
+  fileCount: number
+  unreadable: boolean
+  rootKind: 'dir' | 'missing' | 'symlink' | 'other'
+  digest: string
+}
+
+export async function snapshotDiskUsageTree(
+  root: string,
+  options: DiskUsageTreeSnapshotOptions = {},
+): Promise<DiskUsageTreeSnapshot> {
+  const emptyDigest = sha256Hex('')
+  let rootStat: Stats
+  try {
+    rootStat = await fs.lstat(root)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    return {
+      sizeBytes: 0,
+      fileCount: 0,
+      unreadable: true,
+      rootKind: code === 'ENOENT' ? 'missing' : 'other',
+      digest: emptyDigest,
+    }
+  }
+  if (rootStat.isSymbolicLink()) {
+    return { sizeBytes: 0, fileCount: 0, unreadable: true, rootKind: 'symlink', digest: emptyDigest }
+  }
+  if (!rootStat.isDirectory()) {
+    return { sizeBytes: 0, fileCount: 0, unreadable: true, rootKind: 'other', digest: emptyDigest }
+  }
+  const keep = (rel: string, kind: 'file' | 'dir' | 'symlink'): boolean =>
+    options.filter === undefined ? true : options.filter(rel, kind)
+  const lines: string[] = []
+  let sizeBytes = 0
+  let fileCount = 0
+  let unreadable = false
+  const stack: Array<{ abs: string; rel: string }> = [{ abs: root, rel: '' }]
+  while (stack.length > 0) {
+    const current = stack.pop()
+    if (current === undefined) break
+    let entries: Dirent[]
+    try {
+      entries = await fs.readdir(current.abs, { withFileTypes: true })
+    } catch {
+      unreadable = true
+      continue
+    }
+    for (const entry of entries) {
+      const rel = current.rel === '' ? entry.name : `${current.rel}/${entry.name}`
+      const target = path.join(current.abs, entry.name)
+      if (entry.isSymbolicLink()) {
+        // 与 walkDirectory 一致：链接本身不计字节、不展开；只把条目写进摘要
+        if (keep(rel, 'symlink')) lines.push(`symlink\0${rel}`)
+        continue
+      }
+      if (entry.isDirectory()) {
+        if (keep(rel, 'dir')) lines.push(`dir\0${rel}`)
+        stack.push({ abs: target, rel })
+        continue
+      }
+      let st: Stats
+      try {
+        st = await fs.lstat(target)
+      } catch {
+        continue
+      }
+      if (!st.isFile()) continue
+      if (!keep(rel, 'file')) continue
+      sizeBytes += st.size
+      fileCount += 1
+      lines.push(`file\0${rel}\0${st.size}\0${st.mtimeMs}`)
+    }
+  }
+  lines.sort()
+  return { sizeBytes, fileCount, unreadable, rootKind: 'dir', digest: sha256Hex(lines.join('\n')) }
+}
+
 /**
  * 单文件体积（读不到 → 0）。清理模块复用 —— 与 walkDirectory 共用「lstat 判文件」口径，
  * 避免两处各写一份 stat 包装后对「目录同名」等边界给出不同结果。
@@ -410,6 +504,12 @@ export interface DiskUsageScanOptions {
   backupKeepLast?: number
   /** 时间源（测试注入；缺省 Date.now） */
   now?: () => number
+  /**
+   * 只对 `locks` 区生效的过滤谓词（可选）。
+   * apply 在写门内复扫报告时用它排除本次操作自己持有的临时锁文件，使 report 与
+   * 写门释放后的盘面一致；普通 GET / 空值扫描不传，行为不变。
+   */
+  locksFilter?: (relPath: string, kind: 'file' | 'dir' | 'symlink') => boolean
 }
 
 /**
@@ -462,7 +562,20 @@ export async function scanDiskUsage(options: DiskUsageScanOptions): Promise<Disk
   // 子区之间并行（有界）：多数子区很小或根本不存在，串行排队纯属浪费；汇总口径与顺序无关。
   const scanned = await mapLimit(DISK_USAGE_AREAS, WALK_AREA_CONCURRENCY, async (area): Promise<DiskUsageAreaReport> => {
     const dir = diskUsageDirOf(dirs, area)
-    const walk = await walkDirectory(dir, retention[area], nowMs)
+    let walk: WalkResult
+    if (area === 'locks' && options.locksFilter !== undefined) {
+      const snapshot = await snapshotDiskUsageTree(dir, { filter: options.locksFilter })
+      walk = {
+        sizeBytes: snapshot.sizeBytes,
+        fileCount: snapshot.fileCount,
+        unreadable: snapshot.unreadable,
+        newestMtimeMs: null,
+        expiredBytes: 0,
+        expiredCount: 0,
+      }
+    } else {
+      walk = await walkDirectory(dir, retention[area], nowMs)
+    }
     const entry: DiskUsageAreaReport = {
       sizeBytes: walk.sizeBytes,
       fileCount: walk.fileCount,

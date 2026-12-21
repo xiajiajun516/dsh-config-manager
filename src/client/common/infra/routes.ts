@@ -79,6 +79,8 @@ export const CONFIG_MANAGER_API = {
   backupFilesDelete: `${API_BASE}/backup-files/delete`,
   diskUsage: `${API_BASE}/disk-usage`,
   diskUsageCleanup: `${API_BASE}/disk-usage/cleanup`,
+  /** 统一「占用与删除」页：按区整块删除的三段式接口（preview → apply，同 path 按 action 分发）。 */
+  diskUsageDelete: `${API_BASE}/disk-usage/delete`,
   consult: `${API_BASE}/consult`,
   profiles: `${API_BASE}/profiles`,
   profilesDetail: `${API_BASE}/profiles/detail`,

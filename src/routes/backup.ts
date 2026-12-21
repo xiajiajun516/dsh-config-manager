@@ -5,9 +5,9 @@
  * path/methods 就是唯一声明处；围栏、方法判定与顶层异常处理由 src/routes/kit.ts 在注册点统一提供。
  */
 
-import { endpoint, queryParam, readJsonBody, writeJson } from './kit.ts'
+import { endpoint, queryParam, readJsonBody, requireJsonObject, writeJson } from './kit.ts'
 import { engineMsg } from './messages.ts'
-import { updateCurrentOperation } from '../core/run-registry.ts'
+import { currentOperationRunId, updateCurrentOperation } from '../core/run-registry.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { deleteBackupFile, isValidBackupFileName, listBackupFiles } from '../sync/backup-files.ts'
@@ -24,7 +24,15 @@ import {
 } from '../core/cache-cleaner.ts'
 import type { CacheCleanupSection } from '../core/cache-cleaner.ts'
 import { scanDiskUsage } from '../core/disk-usage.ts'
-import type { DiskUsageArea, DiskUsageDirs, DiskUsagePolicyInput, DiskUsageReport } from '../core/disk-usage.ts'
+import type { DiskUsageArea, DiskUsageDirs, DiskUsagePolicyInput, DiskUsageReport, DiskUsageScanOptions } from '../core/disk-usage.ts'
+import {
+  applyDiskDelete,
+  isDiskDeleteArea,
+  normalizeDiskDeleteAreas,
+  ownLockArtifactFilter,
+  previewDiskDelete,
+} from '../core/disk-delete.ts'
+import type { DiskDeleteAreaId } from '../core/disk-delete.ts'
 import { createSwrCache } from '../utils/cache/scan-cache.ts'
 import type { SwrCache } from '../utils/cache/scan-cache.ts'
 import type { DiskUsageCleanCategory } from '../ui/types.ts'
@@ -87,9 +95,13 @@ async function diskUsagePolicyOf(env: RoutesEnv): Promise<{ policy: DiskUsagePol
  * `usage`：已经扫好的结果（清理路径的「清理后复扫」直接喂进来，省掉一次整树遍历）。
  * 不传就现扫一遍。
  */
-async function diskUsageReportOf(env: RoutesEnv, usage?: DiskUsageReport): Promise<DiskUsageReport> {
+async function diskUsageReportOf(
+  env: RoutesEnv,
+  usage?: DiskUsageReport,
+  scanOptions?: Pick<DiskUsageScanOptions, 'locksFilter'>,
+): Promise<DiskUsageReport> {
   const { policy, retention } = await diskUsagePolicyOf(env)
-  const scanned = usage ?? await scanDiskUsage({ dirs: diskUsageDirsOf(env), policy })
+  const scanned = usage ?? await scanDiskUsage({ dirs: diskUsageDirsOf(env), policy, ...scanOptions })
   // 定时备份产物的「保留最近 N 个」口径如实回传：界面要解释「为什么有的备份不会被自动回收」
   const backups = await listBackupFiles(env.exportsDir)
   const latest = backups[0]
@@ -225,6 +237,47 @@ async function runDiskUsageCleanup(env: RoutesEnv, categories: readonly DiskUsag
   }
 }
 
+/** 请求体 areas → 白名单区（去重、固定顺序）；非法返回 null */
+function diskDeleteAreasOf(raw: unknown): DiskDeleteAreaId[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  for (const item of raw) {
+    if (!isDiskDeleteArea(item)) return null
+  }
+  return normalizeDiskDeleteAreas(raw as DiskDeleteAreaId[])
+}
+
+/** 是否有除本次操作自身 run 之外的活跃 run（写门内 trackOperation 登记自己，必须排除） */
+function hasOtherActiveRun(env: RoutesEnv): boolean {
+  const runs = env.runs as RoutesEnv['runs'] | undefined
+  if (runs === undefined) return false
+  const selfRunId = currentOperationRunId()
+  return runs.listActive().some((run) => run.runId !== selfRunId)
+}
+
+/**
+ * sync v2 运行态探测：轮次在跑，或任务队列有 queued/running 即视为忙。
+ * `syncV2Run` 尚无 RoutesEnv 类型成员（按结构读取）；缺探测能力时抛错让 sync 项 fail-closed。
+ */
+function diskDeleteSyncBusyProbe(env: RoutesEnv): () => Promise<boolean> {
+  return async () => {
+    const runHost = (env as RoutesEnv & { syncV2Run?: unknown }).syncV2Run
+    if (runHost !== undefined) {
+      const host = runHost as { isRunning?: unknown } | null
+      if (host === null || typeof host !== 'object' || typeof host.isRunning !== 'function') {
+        throw new Error('sync run host probe unavailable')
+      }
+      if (host.isRunning.call(host)) return true
+    }
+    const engine = env.syncV2Engine as (RoutesEnv['syncV2Engine'] | null)
+    if (engine === undefined || engine === null || typeof engine.listTasks !== 'function') {
+      throw new Error('sync task probe unavailable')
+    }
+    const tasks = await engine.listTasks()
+    if (!Array.isArray(tasks)) throw new Error('sync task probe returned non-array')
+    return tasks.some((task) => task?.state === 'queued' || task?.state === 'running')
+  }
+}
+
 export function backupRoutes(env: RoutesEnv): WebRoute[] {
   const {
     backupScheduler,
@@ -328,6 +381,76 @@ export function backupRoutes(env: RoutesEnv): WebRoute[] {
         writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
       }
     })),
+    // ------------------------------------------------ disk-usage/delete（按区整块删除）
+    // preview：只读零写入（不过写门），按当前盘面算出 bytes/fileCount 与确定性 planId；
+    // apply：过写门（GLOBAL 环境锁 + SAFE MODE），锁内重算比对 planId，不符 409 plan-changed 零删除；
+    // 逐区删除（单区失败不中断其它区），返回逐项结果 + fresh report 并把缓存 seed 成新真相。
+    // `journaled: false`：本次不往待删的 transactions/ 写自己的 journal（否则会删掉收尾所需 journal）。
+    endpoint({ path: '/api/dsh-config-manager/disk-usage/delete', methods: ['POST'] }, async (req, res) => {
+      let body: Record<string, unknown>
+      try {
+        body = await requireJsonObject(req)
+      } catch (error) {
+        writeJson(res, 400, { error: error instanceof Error ? error.message : 'invalid JSON body' })
+        return
+      }
+      const action = body['action']
+      if (action !== 'preview' && action !== 'apply') {
+        writeJson(res, 400, { error: "action must be 'preview' or 'apply'" })
+        return
+      }
+      if (action === 'preview') {
+        const areas = diskDeleteAreasOf(body['areas'])
+        if (areas === null) {
+          writeJson(res, 400, { error: 'areas must be a non-empty array of known disk area ids' })
+          return
+        }
+        try {
+          const preview = await previewDiskDelete({ dirs: diskUsageDirsOf(env), areas })
+          writeJson(res, 200, { ok: true, ...preview })
+        } catch (error) {
+          writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
+        }
+        return
+      }
+      const rawPlanId = body['planId']
+      if (typeof rawPlanId !== 'string' || rawPlanId.trim() === '') {
+        writeJson(res, 400, { error: 'planId is required when action is apply' })
+        return
+      }
+      const planId = rawPlanId.trim()
+      const gated = withMutationGate('disk-usage-delete', async (_gatedReq, gatedRes, lockCtx) => {
+        try {
+          const ownLockInstanceId = lockCtx?.token?.instanceId ?? null
+          const outcome = await applyDiskDelete({
+            dirs: diskUsageDirsOf(env),
+            planId,
+            ownLockInstanceId,
+            runtime: {
+              otherRunActive: hasOtherActiveRun(env),
+              syncBusy: diskDeleteSyncBusyProbe(env),
+            },
+          })
+          if (outcome.kind === 'plan-changed') {
+            writeJson(gatedRes, 409, { error: 'plan-changed' })
+            return
+          }
+          const report = await diskUsageReportOf(env, undefined, {
+            locksFilter: ownLockArtifactFilter(ownLockInstanceId),
+          })
+          diskUsageCacheOf(env).seed(report)
+          writeJson(gatedRes, 200, {
+            ok: true,
+            freedBytes: outcome.freedBytes,
+            items: outcome.items,
+            report,
+          })
+        } catch (error) {
+          writeJson(gatedRes, 500, { error: error instanceof Error ? error.message : String(error) })
+        }
+      }, { journaled: false })
+      await gated(req, res)
+    }),
     // 定时全量备份设置（GET 读 / PUT 存 sync/backup-schedule.json；无敏感字段）：
     // 保存后重排调度器（reload）；恒不含 secret、不加密（与自动同步同语义）。
     // 与全仓一致：每个方法分支都过 loopback fence（guard）——其他 /api/dsh-config-manager/*

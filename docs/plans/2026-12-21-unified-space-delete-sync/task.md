@@ -1,0 +1,22 @@
+# 任务清单 — Sync 2.0 账本与祖先缓存整块删除（manual wipe）
+
+- [x] T1 先写失败测试：新增 `src/sync/v2/space-maintenance.test.ts` 与 `src/routes/sync-v2.test.ts`（ledger wipe 部分）并跑出失败｜验证：新用例因 `previewSyncV2LedgerWipe`/`applySyncV2LedgerWipe` 不存在或路由 400 而失败
+  - 接口：Consumes 现有 `SyncV2SpaceCleanupError`、`/sync/v2/ledger` handler；Produces wipe 行为契约测试
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败并记录关键输出
+- [x] T2 实现 `src/sync/v2/space-maintenance.ts` 的 wipe 扫描/preview/apply 与 `src/sync/v2/view-types.ts` 新类型｜验证：`space-maintenance.test.ts` 通过（零写入、planId 域、删除范围、其它文件不变、幂等、符号链接阻塞、跨模式拒绝、wipe 后语义）
+  - 接口：Consumes `fs.promises.lstat/readdir/unlink/rmdir`；Produces `previewSyncV2LedgerWipe({syncDir}) → {planId,totalBytes}`、`applySyncV2LedgerWipe({syncDir,planId}) → {freedBytes}`、`SyncV2LedgerWipePreview`/`SyncV2LedgerWipeApplyResult`
+  - 阻塞：T1
+  - 步骤：最小实现 → 跑通过 → 安全/边界回归
+- [x] T3 路由接入 `/sync/v2/ledger` 的 `wipe-preview`/`wipe-apply`、写门与错误映射｜验证：`src/routes/sync-v2.test.ts` 相关用例通过（op=`sync-v2-ledger-wipe`、409/400 形状、旧 GET/preview/apply 回归）
+  - 接口：Consumes `SyncV2MutationGate` 与现有 `available`/`unavailable`/`rejectInvalid`/`withTimeout`；Produces 新 action 分发与 409 映射
+  - 阻塞：T2
+  - 步骤：最小实现 → 跑通过 → 旧用例回归
+- [x] T4 更新契约文档与 conformance 测试｜验证：`docs/contracts/sync-v2-api-v1.md` 已含新 action/错误码/planId 域/安全边界/wipe 后语义；`node --test tests/conformance/sync-v2-api.test.ts` 通过
+  - 接口：Consumes 最终行为；Produces 契约文档 + conformance 用例
+  - 阻塞：T3
+  - 步骤：契约修订 → conformance 用例 → 跑通过
+- [x] T5 验证与 walkthrough 收尾｜验证：相关 node 测试、`npm run typecheck`、`npm run check:all`（被并行阻断则记录原文）、`node scripts/check-plans.mjs` 通过；`walkthrough.md` 状态 done；`git remote -v` 正确、`git status --short` 仅含负责文件、暂存区为空
+  - 接口：Consumes 全部改动；Produces 验收结论与证据
+  - 阻塞：T4
+  - 步骤：基线检查 → 跑验证 → 记录证据 → 写 walkthrough

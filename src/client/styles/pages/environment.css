@@ -183,34 +183,311 @@
   color: var(--cm-text-1);
 }
 
-/* —— 独立「空间」子视图：两块布局（上「磁盘占用」自适应内滚 + 下「清理」合并卡） —— */
-.envSpaceCard {
-  /* 空间不足时先压缩磁盘卡（直到 min-height:240px），再由底部合并卡收缩并内部滚动 */
-  flex: 1 100 auto;
-  box-sizing: border-box;
-  height: auto;
-  min-height: 240px;
-  max-height: none;
-}
-
-/* 底部只有一张合并卡（释放空间 + 同步账本与祖先缓存）：
-   按内容占高；窗口变矮时在自身内部滚动，两区按钮全部可达，不裁切也不盖住上方磁盘卡。 */
-.envCleanupCard {
-  flex: 0 1 auto;
+/* —— 独立「空间」子视图：单卡「占用与删除」（2026-12-21 批准 mockup） ——
+   卡片占满 .pageContent；固定头部 → 可滚动 15 行列表 → 固定底栏。
+   页面不整页滚动：.spaceCard min-height:0 + .spaceList flex:1/min-height:0/overflow-y:auto。 */
+.spaceCard {
+  flex: 1 1 auto;
   min-height: 0;
-  margin-bottom: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
-/* 同步账本区嵌在合并卡内，不再自带边框；保留独立分区容器 */
-.envCleanupSection {
+/* 卡片仅作为程序化兜底焦点目标（tabIndex=-1，成功删除后触发按钮已禁用时接住焦点），
+   不在 Tab 序列内，故不显示焦点环；可见反馈由删除结果行/横幅承担。 */
+.spaceCard:focus {
+  outline: none;
+}
+
+.spaceHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.spaceTitle {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--cm-text-3);
+  white-space: nowrap;
+}
+
+.spaceHeadSk {
+  flex: none;
+  width: 72px;
+  margin-top: 0;
+}
+
+.spaceTotal {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
   min-width: 0;
 }
 
-.envCleanupDivider {
-  margin: 10px 0;
+.spaceTotalSize {
+  font-size: var(--cm-fs-title);
+  font-weight: 600;
+  color: var(--cm-text-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spaceTotalFiles {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spaceBanners {
+  flex: none;
+}
+
+.spaceBannerSlot {
+  padding: 0 12px 8px;
+  box-sizing: border-box;
+}
+
+/* 原语 Banner 自带 margin-bottom:10px；槽位统一给 8px 间距，避免双倍留白 */
+.spaceBannerSlot > * {
+  margin-bottom: 0;
+}
+
+.spaceErrWrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+
+.spaceErrWrap > * {
+  margin-bottom: 0;
+}
+
+.spaceList {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 0 12px;
+  font-size: var(--cm-fs-base);
+  line-height: 1.5;
+  overscroll-behavior: contain;
+}
+
+/* 常显自绘滚动条（Windows 默认滚动条在深色卡面上不可见/过宽） */
+.spaceList::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.spaceList::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.spaceList::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--cm-text-3) 60%, transparent);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.spaceRow {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--cm-line-1);
+  box-sizing: border-box;
+}
+
+.spaceRow:last-child {
+  border-bottom: none;
+}
+
+.spaceRow[data-selected='true'] {
+  background: color-mix(in srgb, var(--cm-brand) 8%, transparent);
+  box-shadow: inset 2px 0 0 var(--cm-brand);
+}
+
+.spaceRow[data-disabled='true'] .spaceRowName,
+.spaceRow[data-disabled='true'] .spaceRowSize {
+  color: var(--cm-text-3);
+}
+
+.spaceRow[data-disabled='true'] .spaceRowMeta {
+  color: color-mix(in srgb, var(--cm-text-3) 82%, transparent);
+}
+
+.spaceRowCheck {
+  margin: 0;
+  justify-self: center;
+}
+
+.spaceRowMain {
+  min-width: 0;
+}
+
+.spaceRowLine1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.spaceRowName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--cm-fs-base);
+  font-weight: 500;
+  color: var(--cm-text-1);
+}
+
+.spaceRowMeta {
+  margin-top: 1px;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spaceRowError {
+  margin-top: 1px;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-error-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spaceRowSize {
+  font-size: var(--cm-fs-base);
+  font-weight: 500;
+  color: var(--cm-text-1);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spaceFooter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
   border-top: 1px solid var(--cm-line-1);
+  background: var(--cm-surface-2);
+  box-sizing: border-box;
+}
+
+.spaceFooter > button {
+  flex: none;
+}
+
+.spaceSel {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.spaceDangerHint {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  font-weight: 500;
+  color: var(--cm-error-label);
+  white-space: nowrap;
+}
+
+/* —— 确认弹窗：正文可滚动，知晓行固定在正文与底栏之间 —— */
+.spaceDlgIntro {
+  color: var(--cm-text-2);
+}
+
+.spaceDlgList {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.spaceDlgItem {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--cm-line-1);
+}
+
+.spaceDlgList .spaceDlgItem:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.spaceDlgItemTop {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.spaceDlgItemName {
+  font-size: var(--cm-fs-base);
+  font-weight: 500;
+  color: var(--cm-text-1);
+}
+
+.spaceDlgItemSize {
+  margin-left: auto;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spaceDlgItemNote {
+  margin-top: 3px;
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+  color: var(--cm-text-2);
+}
+
+.spaceDlgItemNote[data-rebuild='true'] {
+  color: var(--cm-ok-label);
+}
+
+.spaceDlgSummary {
+  margin-top: 8px;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.spaceDlgAck {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  padding: 10px 16px;
+  border-top: 0.5px solid var(--cm-line-2);
+  box-sizing: border-box;
 }
 
 /* —— 「档案」子视图视觉对齐 —— */

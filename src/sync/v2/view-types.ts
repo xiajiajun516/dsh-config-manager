@@ -550,6 +550,21 @@ export interface SyncV2SpaceCleanupApplyResult {
   }
 }
 
+/**
+ * `POST /sync/v2/ledger { action:'wipe-preview' }` 的只读预览：
+ * 整块待删 `<syncDir>/v2/ledger` 与 `<syncDir>/v2/base-blobs` 内容，
+ * `planId` 绑定用途标签与当前待删清单（与保留策略 cleanup 的 planId 互不互认）。
+ */
+export interface SyncV2LedgerWipePreview {
+  planId: string
+  totalBytes: number
+}
+
+/** `POST /sync/v2/ledger { action:'wipe-apply', planId }` 的成功回执。 */
+export interface SyncV2LedgerWipeApplyResult {
+  freedBytes: number
+}
+
 /** cursor = `<doneMtimeMs>:<txId>`；只给账本列表分页用。 */
 export function encodeUndoTxCursor(entry: { txId: string; doneMtimeMs: number }): string {
   return `${entry.doneMtimeMs}:${entry.txId}`

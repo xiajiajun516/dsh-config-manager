@@ -156,6 +156,7 @@ HTTP 码映射集中在一处 `rollbackHttpStatus`（`src/routes/recovery.ts:59`
 
 ## 6. 已知限制与有意取舍
 
+- **整库手动删除通道**：`POST /api/dsh-config-manager/disk-usage/delete`（`src/routes/backup.ts`，核心 `src/core/disk-delete.ts`）支持用户显式整块删除 `rollback-points`（含回滚点台账/对象/缓存）与遗留 `checkpoints/`；不影响自动留点缺省关闭等其余限制，语义与风险见 `docs/contracts/disk-delete-api-v1.md`。
 - **自动留点缺省关闭**（`src/core/rollback-gate.ts:19`）；关闭时宿主**解绑**订阅（`src/index.ts:4898`、`:4904`），活切换经 `onRollbackEnabledChange`（`src/index.ts:4907`）。不是「留着监听只是不写」。
 - guard 点可回退、不可删、不占自动预算，但**受两级上限约束**（不是无上限保留）。
 - CLI 没有回滚点子命令（`src/cli/index.ts:59`），离线救急台也只做会话/布局/快照类修复。

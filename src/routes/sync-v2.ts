@@ -110,7 +110,9 @@ import { createSyncV2ConflictStore } from '../sync/v2/state/conflict-store.ts'
 import {
   SyncV2SpaceCleanupError,
   applySyncV2LedgerCleanup,
+  applySyncV2LedgerWipe,
   previewSyncV2LedgerCleanup,
+  previewSyncV2LedgerWipe,
   readSyncV2LedgerSpace,
 } from '../sync/v2/space-maintenance.ts'
 
@@ -527,6 +529,20 @@ function isObjectPath(value: unknown): value is ObjectPath {
 /** 非空字符串参数。 */
 function isNonEmptyText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
+}
+
+/** `/sync/v2/ledger` 写/读失败出口：保留策略 cleanup 与整块 wipe 共用同一错误映射。 */
+function writeLedgerSpaceError(res: ServerResponse, error: unknown): void {
+  if (error instanceof SyncV2SpaceCleanupError) {
+    if (error.code === 'plan-changed') {
+      writeJson(res, 409, unavailable('invalid-request', { detail: 'plan-changed' }))
+      return
+    }
+    writeJson(res, 409, unavailable('state-unreadable', { detail: 'cleanup-blocked' }))
+    return
+  }
+  const out = failure(reasonFromError(error), undefined, composeEngineDetail(error))
+  writeJson(res, out.status, out.body)
 }
 
 /** 错误 detail 回显调用方输入时的安全形状：短 ASCII token（不含路径分隔符/引号/空白）。 */
@@ -1719,9 +1735,12 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
     /* ------------------------------------------ 12. 账本 + base-blobs 空间与手动清理 */
     /**
      * - `GET`：只读返回账本 / base-blobs 占用与当前清理计划摘要（含 planId），不写盘；
-     * - `POST { action: 'preview' }`：只读重算计划并返回带 planId 的预览；
+     * - `POST { action: 'preview' }`：只读重算保留策略清理计划并返回带 planId 的预览；
      * - `POST { action: 'apply', planId }`：过写入门并在锁内按当前盘面重算比对；
-     *   过期回 409 `plan-changed`，blocked 回 409 `cleanup-blocked`，两种都零删除。
+     *   过期回 409 `plan-changed`，blocked 回 409 `cleanup-blocked`，两种都零删除；
+     * - `POST { action: 'wipe-preview' }`：只读整块 wipe 预览（ledger + base-blobs，独立 planId）；
+     * - `POST { action: 'wipe-apply', planId }`：过写入门（`sync-v2-ledger-wipe`）门内重算比对后
+     *   整块清空 ledger + base-blobs 内容；同样映射 `plan-changed` / `cleanup-blocked`。
      */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/ledger', methods: ['GET', 'POST'] }, async (req, res) => {
       if (req.method === 'GET') {
@@ -1740,47 +1759,50 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       }
       const body = await requireJsonObject(req)
       const rawAction = body['action']
-      if (rawAction !== undefined && rawAction !== 'preview' && rawAction !== 'apply') {
-        rejectInvalid(res, 'action must be preview or apply')
+      if (
+        rawAction !== undefined
+        && rawAction !== 'preview'
+        && rawAction !== 'apply'
+        && rawAction !== 'wipe-preview'
+        && rawAction !== 'wipe-apply'
+      ) {
+        rejectInvalid(res, 'action must be preview, apply, wipe-preview, or wipe-apply')
         return
       }
-      if ((rawAction ?? 'preview') === 'preview') {
+      const action = rawAction ?? 'preview'
+      if (action === 'preview' || action === 'wipe-preview') {
         try {
-          const preview = await withTimeout(
-            previewSyncV2LedgerCleanup({ syncDir: env.syncDir }),
-            DATA_READ_TIMEOUT_MS,
-            DATA_TIMEOUT_MESSAGE,
-          )
+          const preview = action === 'preview'
+            ? await withTimeout(
+                previewSyncV2LedgerCleanup({ syncDir: env.syncDir }),
+                DATA_READ_TIMEOUT_MS,
+                DATA_TIMEOUT_MESSAGE,
+              )
+            : await withTimeout(
+                previewSyncV2LedgerWipe({ syncDir: env.syncDir }),
+                DATA_READ_TIMEOUT_MS,
+                DATA_TIMEOUT_MESSAGE,
+              )
           writeJson(res, 200, available(preview))
         } catch (error) {
-          const out = failure(reasonFromError(error), undefined, composeEngineDetail(error))
-          writeJson(res, out.status, out.body)
+          writeLedgerSpaceError(res, error)
         }
         return
       }
       const planId = body['planId']
       if (!isNonEmptyText(planId)) {
-        rejectInvalid(res, 'planId is required when action is apply')
+        rejectInvalid(res, `planId is required when action is ${action}`)
         return
       }
-      await withMutationGate('sync-v2-ledger-cleanup', async (_gatedReq, gatedRes) => {
+      const gateOp = action === 'wipe-apply' ? 'sync-v2-ledger-wipe' : 'sync-v2-ledger-cleanup'
+      await withMutationGate(gateOp, async (_gatedReq, gatedRes) => {
         try {
-          const result = await applySyncV2LedgerCleanup({
-            syncDir: env.syncDir,
-            planId: planId.trim(),
-          })
+          const result = action === 'wipe-apply'
+            ? await applySyncV2LedgerWipe({ syncDir: env.syncDir, planId: planId.trim() })
+            : await applySyncV2LedgerCleanup({ syncDir: env.syncDir, planId: planId.trim() })
           writeJson(gatedRes, 200, available(result))
         } catch (error) {
-          if (error instanceof SyncV2SpaceCleanupError) {
-            if (error.code === 'plan-changed') {
-              writeJson(gatedRes, 409, unavailable('invalid-request', { detail: 'plan-changed' }))
-              return
-            }
-            writeJson(gatedRes, 409, unavailable('state-unreadable', { detail: 'cleanup-blocked' }))
-            return
-          }
-          const out = failure(reasonFromError(error), undefined, composeEngineDetail(error))
-          writeJson(gatedRes, out.status, out.body)
+          writeLedgerSpaceError(gatedRes, error)
         }
       })(req, res)
     }),

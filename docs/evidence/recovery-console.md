@@ -1038,3 +1038,15 @@ X-10/T10-2/T11-1..2/X-12a..c，全部按**最终文件内容/字节**断言）�
 - **实测红 → 绿**：
   - `tests/route/export-lock.test.ts`：基线 `8 tests / 3 pass / 5 fail / exit 1`（423 互斥、反向锁定、Q16-A 超时持锁与晚清理、硬上限兜底、接线守卫 5 项全红），改后 7 组回归（48 tests / 48 pass / 0 fail / exit 0）；
   - `tests/cli/backup-lock.test.ts`：基线 `7 tests / 4 pass / 3 fail / exit 1`（L2 占位、损坏残留锁、DSH 运行中 3 项均错放行），改后 5 组 CLI/棘轮回归（74 tests / 74 pass / 0 fail / exit 0）。
+
+## 统一「占用与删除」页宿主侧按区整块删除（2026-12-21）
+
+- **入口与契约**：`POST /api/dsh-config-manager/disk-usage/delete`（`src/routes/backup.ts`，核心 `src/core/disk-delete.ts`）；外部形状、14 区目录/语义、错误码与安全边界见 `docs/contracts/disk-delete-api-v1.md`。旧 `POST /disk-usage/cleanup` 候选白名单与行为未改。
+- **核心决定**：
+  - preview 只读、按当前盘面给出 14 区（13 体检子区 + 遗留 `checkpoints`）的字节/文件数与确定性 `planId`（`sha256:<canonicalAreasCsv>:<hash>`，绑定 schema/区集合/逐区根形态与条目摘要）；apply 在 `withMutationGate('disk-usage-delete', ..., { journaled: false })` 内重算比对，不符 409 `plan-changed` 零删除。
+  - 14 区目录映射复用 `diskUsageDirsOf`/`diskUsageDirOf`/`LEGACY_DATA_DIRS`；仅在白名单区根内清空内容并保留空根（缺失根不创建）；区根 symlink/junction、非目录或 realpath 越出 `dataDir` → `unsafe-target` 零删除；区内链接只 unlink 链接本身。
+  - `locks` 整区恒 `operation-running` 零删除：apply 自身持锁，整块删除会破坏跨进程互斥与自身 release；写门取锁写入的 `environment.lock`/`environment.heartbeat.<instanceId>` 在计划摘要中按当前持有者过滤，避免合法计划被误判 `plan-changed`。
+  - `transactions` 有未决 `active/` journal（忽略原子写 tmp）或 durable SAFE MODE 非 clear → `operation-running`；本次操作不写 journal（`journaled:false`）。
+  - 其它活跃 run（`runs.listActive()` 排除 `currentOperationRunId()` 自身）→ 除优先被安全根检查拒绝（`unsafe-target`）的项外全项 `operation-running`；sync v2 轮次在跑或队列有 `queued`/`running` → 仅 `sync` 拒；sync 引擎/任务列表/run host 探测缺失或返回非数组 → 仅 `sync` 项 `write-failed`（fail-closed，未选 sync 不探测）；OS 占用/权限类错误 → `locked`，其余 → `write-failed`。
+  - apply 回执的 report 复扫复用 `ownLockArtifactFilter` 排除本次持有者的 `environment.lock`/heartbeat，避免把写门自己的临时锁文件写进缓存（真实锁管理器下 report/GET 的 `locks` 均为 0，释放后盘面一致）。
+- **验证**：`node --test src/core/disk-delete.test.ts tests/route/disk-usage-delete-routes.test.ts tests/route/route-fence.test.ts tests/route/route-parity.test.ts src/core/disk-usage.test.ts tests/route/disk-usage-routes.test.ts src/routes/env-scan-cache.test.ts tests/route/w4-small-writes-lock.test.ts` → **64 tests / 64 pass / 0 fail**（含真实 `EnvironmentLockManager` 取锁释放、report 锁排除与 sync fail-closed 回归）；`npm run typecheck`、`npm run arch:check`、`npm run check:layout` 与 markdownlint/doc-paths/doc-versions/budget/prose/inventory 守卫通过；`check:docs`/`check:all` 当前停在并行界面队计划 `2026-12-21-unified-space-delete-ui` 的 walkthrough 状态行（非本任务文件，见计划 walkthrough）。

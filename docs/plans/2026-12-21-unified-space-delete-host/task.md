@@ -1,0 +1,22 @@
+# 任务清单 — 统一「占用与删除」页宿主侧按区整块删除接口
+
+- [x] T1 建计划三件套并核对契约/口径（含 locks/transactions/sync/运行态边界）｜验证：`node scripts/check-plans.mjs` 通过
+  - 接口：Consumes 派工契约与已核实代码事实；Produces `implementation_plan.md`/`task.md`/`walkthrough.md`
+  - 阻塞：无
+  - 步骤：基线检查 → 写三件套 → 跑计划守卫
+- [x] T2 先写失败测试：`src/core/disk-delete.test.ts` 与 `tests/route/disk-usage-delete-routes.test.ts`｜验证：运行 `node --test` 因模块/路由缺失或行为未实现而失败
+  - 接口：Consumes 目标契约 `previewDiskDelete`/`applyDiskDelete`/路由形状；Produces 核心与路由回归测试
+  - 阻塞：T1
+  - 步骤：写失败测试 → 跑失败并记录关键输出
+- [x] T3 实现核心删除模块与路由接线：`src/core/disk-usage.ts`（导出只读快照）、`src/core/disk-delete.ts`、`src/routes/backup.ts`；同步路由计数测试/散文｜验证：新核心与路由测试通过；`route-fence.test.ts`、`route-parity.test.ts` 通过
+  - 接口：Consumes `DiskUsageDirs`/`diskUsageDirOf`/`LEGACY_DATA_DIRS`/`withMutationGate`/`runs`/`syncV2Engine`/`syncV2Run`/`currentOperationRunId`；Produces `POST /api/dsh-config-manager/disk-usage/delete` 与 core API
+  - 阻塞：T2
+  - 步骤：最小实现 → 跑通过 → 回归旧 cleanup 与路由守卫
+- [x] T4 更新契约与领域文档：新增 `docs/contracts/disk-delete-api-v1.md`，更新 `docs/contracts/README.md`、`docs/architecture/backup-restore.md`、`docs/architecture/recovery-rules.md`、`docs/architecture/recovery.md`、`docs/evidence/recovery-console.md`｜验证：文档守卫与契约测试通过
+  - 接口：Consumes 最终实现行为；Produces 外部契约与领域文档
+  - 阻塞：T3
+  - 步骤：契约/文档修订 → 跑 `check-doc-versions`/`check-doc-paths`/`check-prose-duplication` 等
+- [x] T5 收尾验证与 walkthrough：相关测试、`npm run typecheck`、`npm run check:all`（并行阻塞如实记录）、`node scripts/check-plans.mjs`、`git remote -v` 与暂存区核对｜验证：walkthrough 状态 done、AC 逐条判定、证据贴真实命令与输出
+  - 接口：Consumes 全部改动；Produces `walkthrough.md`
+  - 阻塞：T4
+  - 步骤：跑验证 → 记录证据 → 写 walkthrough

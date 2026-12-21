@@ -51,6 +51,7 @@
 | `GET/PUT /backup-schedule` | `src/routes/backup.ts:209` | 定时备份配置 |
 | `POST /backup-schedule/run` | `src/routes/backup.ts:246` | 手动触发一次定时备份 |
 | `POST /disk-usage/cleanup` | `src/routes/backup.ts:184` | 清理可重建区与过期导出 |
+| `POST /disk-usage/delete` | `src/routes/backup.ts` | 统一「占用与删除」页按区整块删除（14 区白名单，preview/apply + planId，写门 `disk-usage-delete`；语义见 `docs/contracts/disk-delete-api-v1.md`） |
 
 写操作统一过 `withMutationGate`（定义 `src/index.ts:2729`，注入 `:3345`）。两处**不过**它，改 gate 时不要以为它们自动跟随：① `POST /restore` 自己取 `runWithMutationLock`（`src/routes/snapshots.ts:116`）→ `runRestoreWithResume`（`:190`），并自行映射 409 指纹冲突与 423（`:208-212`）；② `/recovery/*` 前缀路由**刻意**不走 gate（避免与恢复自身的 journal 双写，`src/routes/recovery.ts:328`、`:894`、`:915`）。
 

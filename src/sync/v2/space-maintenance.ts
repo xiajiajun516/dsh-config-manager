@@ -10,7 +10,10 @@
  * 原因写进 `blockedReasons`；绝不猜引用集合去删 blob。
  */
 import { createHash } from 'node:crypto'
+import { lstat, readdir, rmdir, unlink } from 'node:fs/promises'
+import { join } from 'node:path'
 
+import { isENOENT } from '../../utils/guards.ts'
 import { collectBaselineKeepHashes, type BaselineKeepHashes } from './engine/baseline-store.ts'
 import {
   createSyncV2BaseBlobStore,
@@ -32,6 +35,8 @@ import {
 import type {
   SyncV2LedgerRetentionLimits,
   SyncV2LedgerSpaceStats,
+  SyncV2LedgerWipeApplyResult,
+  SyncV2LedgerWipePreview,
   SyncV2SpaceCleanupApplyResult,
   SyncV2SpaceCleanupPreview,
 } from './view-types.ts'
@@ -255,4 +260,198 @@ export async function applySyncV2LedgerCleanup(
     retainedBytes: bundle.preview.retainedBytes,
     retention,
   }
+}
+
+/* ════════════════════════════════════════════════════════════════
+ * 整块删除（manual wipe）：与按保留策略的 cleanup 独立路径/独立 planId 域
+ * ════════════════════════════════════════════════════════════════ */
+
+/** wipe planId 的用途标签：与保留策略 cleanup 的 planId 域隔离，互不误认。 */
+const WIPE_PLAN_SCHEMA = 'dcm-sync-space-wipe-v1' as const
+
+/** 仅允许删除的两个白名单根（相对 `<syncDir>/v2`）。 */
+const WIPE_ROOTS = [
+  { id: 'ledger', name: 'ledger' },
+  { id: 'base-blobs', name: 'base-blobs' },
+] as const
+
+type WipeRootId = (typeof WIPE_ROOTS)[number]['id']
+
+interface WipeEntry {
+  readonly root: WipeRootId
+  readonly rel: string
+  readonly abs: string
+  readonly kind: 'file' | 'dir'
+  readonly size: number
+  readonly mtimeMs: number
+}
+
+interface WipeScanPlan {
+  readonly entries: readonly WipeEntry[]
+  readonly totalBytes: number
+  readonly planId: string
+}
+
+function blockedWipe(reason: string): SyncV2SpaceCleanupError {
+  return new SyncV2SpaceCleanupError('cleanup-blocked', reason)
+}
+
+function errorCodeOf(error: unknown): string {
+  if (typeof error === 'object' && error !== null) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code === 'string' && code !== '') return code
+  }
+  return 'unknown'
+}
+
+function planOfWipeEntries(entries: readonly WipeEntry[]): WipeScanPlan {
+  const totalBytes = entries.reduce((sum, entry) => sum + (entry.kind === 'file' ? entry.size : 0), 0)
+  const canonical = JSON.stringify({
+    schema: WIPE_PLAN_SCHEMA,
+    roots: WIPE_ROOTS.map((root) => root.id).sort(),
+    entries: entries.map((entry) => ({
+      root: entry.root,
+      path: entry.rel,
+      kind: entry.kind,
+      size: entry.size,
+      mtimeMs: entry.mtimeMs,
+    })),
+  })
+  return {
+    entries,
+    totalBytes,
+    planId: `sha256:${createHash('sha256').update(canonical, 'utf8').digest('hex')}`,
+  }
+}
+
+/**
+ * 扫描两个白名单目录（只读）：递归 `lstat`，符号链接/非普通文件/不可读一律阻塞。
+ * 先完成全部校验再允许删除，避免删到一半才发现不安全目标。
+ */
+async function scanWipeTargets(syncDir: string): Promise<WipeScanPlan> {
+  const v2Dir = join(syncDir, 'v2')
+  let v2Info: Awaited<ReturnType<typeof lstat>>
+  try {
+    v2Info = await lstat(v2Dir)
+  } catch (error) {
+    if (isENOENT(error)) return planOfWipeEntries([])
+    throw blockedWipe(`v2-unreadable:${errorCodeOf(error)}`)
+  }
+  if (v2Info.isSymbolicLink()) throw blockedWipe('v2-symlink')
+  if (!v2Info.isDirectory()) throw blockedWipe('v2-not-directory')
+
+  const entries: WipeEntry[] = []
+  for (const root of WIPE_ROOTS) {
+    const rootDir = join(v2Dir, root.name)
+    let rootInfo: Awaited<ReturnType<typeof lstat>>
+    try {
+      rootInfo = await lstat(rootDir)
+    } catch (error) {
+      if (isENOENT(error)) continue
+      throw blockedWipe(`target-unreadable:${root.id}:${errorCodeOf(error)}`)
+    }
+    if (rootInfo.isSymbolicLink()) throw blockedWipe(`target-symlink:${root.id}`)
+    if (!rootInfo.isDirectory()) throw blockedWipe(`target-not-directory:${root.id}`)
+
+    const walk = async (absDir: string, relDir: string): Promise<void> => {
+      let names: string[]
+      try {
+        names = await readdir(absDir)
+      } catch (error) {
+        throw blockedWipe(`unreadable:${root.id}:${relDir}:${errorCodeOf(error)}`)
+      }
+      names.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      for (const name of names) {
+        const abs = join(absDir, name)
+        const rel = relDir === '' ? name : `${relDir}/${name}`
+        let info: Awaited<ReturnType<typeof lstat>>
+        try {
+          info = await lstat(abs)
+        } catch (error) {
+          if (isENOENT(error)) continue
+          throw blockedWipe(`entry-unreadable:${root.id}:${rel}:${errorCodeOf(error)}`)
+        }
+        if (info.isSymbolicLink()) throw blockedWipe(`entry-symlink:${root.id}:${rel}`)
+        if (info.isDirectory()) {
+          entries.push({ root: root.id, rel, abs, kind: 'dir', size: 0, mtimeMs: info.mtimeMs })
+          await walk(abs, rel)
+          continue
+        }
+        if (!info.isFile()) throw blockedWipe(`entry-unsupported:${root.id}:${rel}`)
+        entries.push({ root: root.id, rel, abs, kind: 'file', size: info.size, mtimeMs: info.mtimeMs })
+      }
+    }
+    await walk(rootDir, '')
+  }
+  entries.sort((a, b) => {
+    if (a.root !== b.root) return a.root < b.root ? -1 : 1
+    return a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0
+  })
+  return planOfWipeEntries(entries)
+}
+
+/** 只读：整块 wipe 预览（零写入；带独立 planId 与待删字节）。 */
+export async function previewSyncV2LedgerWipe(
+  options: SyncV2SpaceMaintenanceOptions,
+): Promise<SyncV2LedgerWipePreview> {
+  const plan = await scanWipeTargets(options.syncDir)
+  return { planId: plan.planId, totalBytes: plan.totalBytes }
+}
+
+/**
+ * 执行整块 wipe（调用方须已持 GLOBAL 写门）。门内重新扫描并比对 planId：
+ * 不符 → `plan-changed`（零删除）；阻塞/不安全 → `cleanup-blocked`（零删除）。
+ * 删除顺序固定：先逐项 lstat 复核并 unlink 文件，再按深度倒序 rmdir 空目录；
+ * 两个根目录本身保留为空，后续 store 首次写入自动重建。
+ */
+export async function applySyncV2LedgerWipe(
+  options: SyncV2SpaceMaintenanceOptions & { readonly planId: string },
+): Promise<SyncV2LedgerWipeApplyResult> {
+  const plan = await scanWipeTargets(options.syncDir)
+  if (plan.planId !== options.planId) {
+    throw new SyncV2SpaceCleanupError('plan-changed', `expected ${options.planId}, got ${plan.planId}`)
+  }
+  const files = plan.entries.filter((entry) => entry.kind === 'file')
+  const dirs = plan.entries
+    .filter((entry) => entry.kind === 'dir')
+    .sort((a, b) => {
+      const depthDelta = b.rel.split('/').length - a.rel.split('/').length
+      if (depthDelta !== 0) return depthDelta
+      if (a.root !== b.root) return a.root < b.root ? -1 : 1
+      return a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0
+    })
+  let freedBytes = 0
+  for (const entry of files) {
+    let info: Awaited<ReturnType<typeof lstat>> | null
+    try {
+      info = await lstat(entry.abs)
+    } catch (error) {
+      if (isENOENT(error)) continue
+      throw error
+    }
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw blockedWipe(`unsafe-target:${entry.root}:${entry.rel}`)
+    }
+    try {
+      await unlink(entry.abs)
+    } catch (error) {
+      if (isENOENT(error)) continue
+      throw error
+    }
+    freedBytes += info.size
+  }
+  for (const entry of dirs) {
+    let info: Awaited<ReturnType<typeof lstat>> | null
+    try {
+      info = await lstat(entry.abs)
+    } catch (error) {
+      if (isENOENT(error)) continue
+      throw error
+    }
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw blockedWipe(`unsafe-target:${entry.root}:${entry.rel}`)
+    }
+    await rmdir(entry.abs)
+  }
+  return { freedBytes }
 }

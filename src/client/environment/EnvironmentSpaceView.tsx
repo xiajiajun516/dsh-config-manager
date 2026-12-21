@@ -1,12 +1,10 @@
 /**
- * 环境页 · 空间（2026-12 重构）：独立子视图承载磁盘占用与清理，吃满剩余画布高度。
+ * 环境页 · 空间（2026-12-21 重构）：统一「占用与删除」单卡页面，吃满剩余画布高度。
  */
-import { useState } from 'react'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncApi } from '../sync/sync-api.ts'
 import { DiskUsageCard } from '../recovery/DiskUsageCard.tsx'
-import { SyncLedgerSpaceCard } from './SyncLedgerSpaceCard.tsx'
 import css from '../config-manager.module.css'
 
 export interface EnvironmentSpaceViewProps {
@@ -17,19 +15,9 @@ export interface EnvironmentSpaceViewProps {
 }
 
 export function EnvironmentSpaceView({ api, syncApi, syncT }: EnvironmentSpaceViewProps) {
-  const [refreshToken, setRefreshToken] = useState(0)
   return (
     <div className={css.pageContent}>
-      <DiskUsageCard api={api} fillViewport
-        refreshToken={refreshToken}
-        cleanupExtra={syncApi !== undefined && syncT !== undefined ? (
-          <SyncLedgerSpaceCard
-            syncApi={syncApi}
-            syncT={syncT}
-            onCleaned={() => { setRefreshToken((count) => count + 1) }}
-          />
-        ) : undefined}
-      />
+      <DiskUsageCard api={api} fillViewport syncApi={syncApi} syncT={syncT} />
     </div>
   )
 }

@@ -1,18 +1,11 @@
 /**
- * 环境 › 空间页的布局硬约束（源码级守卫，无 DOM 测试环境）。
+ * 环境 › 空间：统一「占用与删除」单卡页面的布局硬约束（源码级守卫，无 DOM 测试环境）。
  *
- * 2026-12-19 用户截图（约 901×784）：顶部「磁盘占用」卡之后的「释放空间」卡与
- * 「同步账本与祖先缓存」卡重叠。根因是空间页有三张兄弟卡、`DiskUsageCard` 的
- * fillViewport 分支又自建了一层 `.envSpaceBody`，第三张卡挤进来后释放空间卡溢出。
- *
- * B 方案（用户已确认）：底部只保留**一张**清理卡，内部用分隔线分成
- * 「释放空间」与「同步账本与祖先缓存」两个分区；`EnvironmentSpaceView` 只挂
- * 磁盘占用卡一棵组件树，同步账本区作为 `cleanupExtra` 嵌进同一张底部卡。
- *
- * 反向断言（改回旧结构必须红灯）：
- *  - 同步账本区作为独立兄弟节点出现 → 又变成三张卡、底部重叠；
- *  - `DiskUsageCard` 或 `SyncLedgerSpaceCard` 再画 `.envSpaceBody` / 第二层 Card → 双边框、竞争高度；
- *  - 底部合并卡没有内部滚动 / 磁盘卡失去 min-height 240px → 变矮窗口裁切或压扁重叠。
+ * 2026-12-21 批准 mockup 取代旧的「磁盘占用 + 释放空间 + 同步账本」多卡布局：
+ *  - 页面只有一张 `.spaceCard`，占满 `.pageContent` 且自身不溢出（整页不滚动）；
+ *  - 卡内三段：固定 `.spaceHead` → 可滚动 `.spaceList`（常显自绘滚动条）→ 固定 `.spaceFooter`；
+ *  - 旧 `.envSpaceBody` / `.envSpaceCard` / `.envCleanupCard` / `SyncLedgerSpaceCard` 不得回潮；
+ *  - `DiskUsageCard` 非 fillViewport 旧行为保留（由既有 files-layout / legacy 守卫继续钉住）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -23,8 +16,9 @@ import { loadBundledCss } from '../../../scripts/css-bundle.mjs'
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const CSS = loadBundledCss(path.join(ROOT, 'src/client/config-manager.module.css'))
 const SPACE = fs.readFileSync(path.join(ROOT, 'src/client/environment/EnvironmentSpaceView.tsx'), 'utf8')
-const LEDGER = fs.readFileSync(path.join(ROOT, 'src/client/environment/SyncLedgerSpaceCard.tsx'), 'utf8')
 const DISK = fs.readFileSync(path.join(ROOT, 'src/client/recovery/DiskUsageCard.tsx'), 'utf8')
+const CARD = fs.readFileSync(path.join(ROOT, 'src/client/environment/SpaceUsageCard.tsx'), 'utf8')
+const DIALOG = fs.readFileSync(path.join(ROOT, 'src/client/environment/SpaceDeleteDialog.tsx'), 'utf8')
 
 /** 取一条 CSS 规则的声明块（找不到 → null）。 */
 function ruleBody(selector: string): string | null {
@@ -34,83 +28,117 @@ function ruleBody(selector: string): string | null {
   return end < 0 ? null : CSS.slice(at, end)
 }
 
-test('空间-01 EnvironmentSpaceView 只有磁盘占用卡 + 一张底部清理卡，同步账本区不再是独立第三张卡', () => {
-  assert.match(SPACE, /className=\{css\.pageContent\}/, '空间页仍用 .pageContent 承载两块布局')
-  assert.equal((SPACE.match(/css\.pageContent/g) ?? []).length, 1, '只允许一个页面内容栈')
-  assert.equal((SPACE.match(/<DiskUsageCard\b/g) ?? []).length, 1, '磁盘占用卡只能挂载一次')
-  assert.equal((SPACE.match(/<SyncLedgerSpaceCard\b/g) ?? []).length, 1, '同步账本区只能挂载一次')
-  assert.match(
-    SPACE,
-    /<DiskUsageCard[\s\S]*?cleanupExtra=\{[\s\S]*?<SyncLedgerSpaceCard/,
-    '同步账本区必须作为 cleanupExtra 嵌入底部合并卡，不能作为兄弟卡并列',
-  )
-  assert.match(
-    SPACE,
-    /:\s*undefined\s*\}/,
-    '宿主未提供同步数据源时必须传 undefined（否则空底部卡会在加载态冒出来）',
-  )
-  assert.doesNotMatch(SPACE, /envSpaceBody/, '空间页不得再出现自建的双卡容器 .envSpaceBody')
+test('SL-01 空间页只挂一张卡：EnvironmentSpaceView → DiskUsageCard(fillViewport) → SpaceUsageCard', () => {
+  assert.match(SPACE, /className=\{css\.pageContent\}/, '空间页仍用 .pageContent 承载子视图')
+  assert.equal((SPACE.match(/<DiskUsageCard\b/g) ?? []).length, 1, '空间页只能挂一个磁盘占用入口')
+  assert.doesNotMatch(SPACE, /<SyncLedgerSpaceCard|envCleanup|envSpaceBody/, '旧多卡结构不得回潮')
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/client/environment/SyncLedgerSpaceCard.tsx')), false, '旧同步账本卡文件已删除')
+  assert.match(DISK, /if \(props\.fillViewport === true\)[\s\S]*?<SpaceUsageCard/, 'fillViewport 必须走统一单卡组件')
+  assert.doesNotMatch(DISK, /envSpaceBody|envCleanupCard|cleanupExtra/, '旧 fillViewport 双卡/合并卡实现应移除')
+  assert.equal((CARD.match(/<Card\b/g) ?? []).length, 1, '统一空间页只允许一张外层 Card')
+  assert.match(CARD, /<Card className=\{css\.spaceCard\}/, '唯一外层卡挂 .spaceCard')
+  assert.doesNotMatch(CARD, /<Card\b[^>]*css\.(?:env|du|card)/, '不得再套第二张 Card')
 })
 
-test('空间-02 DiskUsageCard 的 fillViewport 分支只负责磁盘卡与一张底部合并卡', () => {
-  const at = DISK.indexOf('if (!fillViewport) return usageCard')
-  assert.ok(at >= 0, 'fillViewport 分支必须存在')
-  const tail = DISK.slice(at)
-  assert.doesNotMatch(DISK, /envSpaceBody/, 'fillViewport 不得再包一层 .envSpaceBody 与外部竞争高度')
-  assert.equal((tail.match(/<Card\b/g) ?? []).length, 1, 'fillViewport 分支只允许一张底部合并 Card（加顶部磁盘卡已在 usageCard 里）')
-  assert.match(tail, /className=\{css\.envCleanupCard\}/, '底部合并卡挂 .envCleanupCard')
-  assert.match(tail, /\{showCleanup && cleanupBlock\}/, '第一区必须是原有释放空间内容（磁盘卡就绪时渲染）')
-  assert.match(tail, /\{cleanupExtra\}/, '第二区必须渲染传入的同步账本区')
-  assert.match(tail, /css\.envCleanupDivider/, '两区之间必须有分隔线元素')
-  assert.match(tail, /role="separator"/, '分隔线要有语义角色')
-  // 第一区未就绪（磁盘卡加载/失败）时不能只剩一条悬空分隔线
+test('SL-02 单卡占满且整页不滚动：卡 flex 填充、内部列表独立滚动、头尾固定', () => {
+  const card = ruleBody('.spaceCard')
+  assert.ok(card !== null, '.spaceCard 规则必须存在')
+  assert.match(card, /flex:\s*1 1 auto/, '卡片吃满 .pageContent 剩余高度')
+  assert.match(card, /min-height:\s*0/, 'flex 子项必须可收缩（否则把 shellMain 撑出整页滚动）')
+  assert.match(card, /display:\s*flex/, '卡内纵向 flex 三段布局')
+  assert.match(card, /flex-direction:\s*column/, '卡内纵向 flex 三段布局')
+  assert.match(card, /overflow:\s*hidden/, '卡内不向卡外溢出（旧重叠问题根因）')
+  assert.match(card, /padding:\s*0/, '原语 Card 的 padding 由头部/列表/底栏各段分别提供')
+  assert.match(card, /margin:\s*0/, '底栏贴卡底，不把卡片顶离 pageContent')
+
+  const head = ruleBody('.spaceHead')
+  assert.ok(head !== null, '.spaceHead 规则必须存在')
+  assert.match(head, /flex:\s*none/, '卡头固定，不随列表压缩')
+  const list = ruleBody('.spaceList')
+  assert.ok(list !== null, '.spaceList 规则必须存在')
+  assert.match(list, /flex:\s*1 1 auto/, '仅列表吃剩余高度')
+  assert.match(list, /min-height:\s*0/, '列表可收缩后才能内部滚动')
+  assert.match(list, /overflow-y:\s*auto/, '15 行列表自身滚动（页面不整页滚）')
+  assert.match(list, /scrollbar-gutter:\s*stable/, '滚动条常驻槽位，内容不横跳')
+  const foot = ruleBody('.spaceFooter')
+  assert.ok(foot !== null, '.spaceFooter 规则必须存在')
+  assert.match(foot, /flex:\s*none/, '底栏固定在卡内，不随列表滚走')
+  assert.match(foot, /border-top:\s*1px solid var\(--cm-line-1\)/, '底栏与列表之间有分隔线')
+
   assert.match(
-    tail,
-    /\{showCleanup && cleanupExtra !== undefined && \(\s*<div className=\{css\.envCleanupDivider\}/,
-    '分隔线只在释放空间区确实渲染时出现',
+    CSS,
+    /\.spaceList::-webkit-scrollbar\s*\{[\s\S]*?width:\s*10px/,
+    '列表需要常显的自绘滚动条（Windows 默认滚动条在深色卡面不可见）',
   )
-  assert.match(tail, /<ConfirmDialog/, 'fillViewport 仍要挂清理确认弹窗（只渲染一次）')
-})
-
-test('空间-03 SyncLedgerSpaceCard 改为可嵌入的无外层 Card 分区', () => {
-  assert.doesNotMatch(LEDGER, /<Card\b/, '同步账本区不得再画第二层 Card 边框/背景')
-  assert.doesNotMatch(LEDGER, /css\.envCleanupCard/, '同步账本区不再自己占一张底部卡')
-  assert.match(LEDGER, /className=\{css\.envCleanupSection\}/, '同步账本区要有自己的分区包装（可带 aria-busy）')
-  assert.match(LEDGER, /aria-busy=\{status === 'loading' \|\| busy \? 'true' : undefined\}/, '嵌入后仍保留加载/清理中的忙碌语义')
-  assert.match(LEDGER, /<ConfirmDialog/, '第二区仍保留自己的二次确认弹窗')
-})
-
-test('空间-04 非 fillViewport 的磁盘卡固定高度与卡内清理行为不变', () => {
   assert.match(
-    DISK,
-    /\{!fillViewport && <div className=\{css\.duInlineCleanup\}>\{cleanupBlock\}<\/div>\}/,
-    '非 fillViewport 仍把释放空间内嵌在磁盘卡里',
+    CSS,
+    /\.spaceList::-webkit-scrollbar-thumb\s*\{[\s\S]*?background:\s*color-mix\(in srgb,\s*var\(--cm-text-3\) 60%,\s*transparent\)/,
+    '滚动条 thumb 用 --cm-* token 的 color-mix，不得硬编码颜色',
   )
-  assert.match(DISK, /!fillViewport && \(\s*<ConfirmDialog/, '非 fillViewport 仍把确认弹窗挂在卡内')
-  const diskBody = ruleBody('.diskUsageCard')
-  assert.ok(diskBody !== null, '.diskUsageCard 规则必须保留')
-  assert.match(diskBody, /height:\s*var\(--cm-disk-card-h\)/, '非 fillViewport 固定高度不变')
-  assert.match(diskBody, /min-height:\s*var\(--cm-disk-card-h\)/, '非 fillViewport 最小高度不变')
-  assert.match(diskBody, /max-height:\s*var\(--cm-disk-card-h\)/, '非 fillViewport 最大高度不变')
 })
 
-test('空间-05 CSS 契约：顶部磁盘卡吃剩余高度，底部合并卡自身内滚且不被压扁', () => {
-  assert.equal(ruleBody('.envSpaceBody'), null, '旧的双卡容器 .envSpaceBody 应删除')
-  const card = ruleBody('.envSpaceCard')
-  assert.ok(card !== null, '.envSpaceCard 规则必须存在')
-  assert.match(card, /flex:\s*1 100 auto/, '磁盘占用卡吃掉剩余高度，且空间不足时优先压缩自身')
-  assert.match(card, /box-sizing:\s*border-box/, 'min-height 240px 必须按外框计算（渲染高度不低于 240px）')
-  assert.match(card, /min-height:\s*240px/, '磁盘占用卡不得被压到 240px 以下（否则与底部卡重叠）')
-  assert.match(card, /height:\s*auto/, '覆盖 .diskUsageCard 的固定高度')
-  assert.match(card, /max-height:\s*none/, '覆盖 .diskUsageCard 的最大高度')
-  const bottom = ruleBody('.envCleanupCard')
-  assert.ok(bottom !== null, '.envCleanupCard 规则必须存在')
-  assert.match(bottom, /flex:\s*0 1 auto/, '底部合并卡按内容占高、空间不足时可收缩')
-  assert.match(bottom, /min-height:\s*0/, '允许收缩到可用高度以内，而不是溢出盖住别的卡')
-  assert.match(bottom, /overflow-y:\s*auto/, '变矮时两区内容在合并卡自身内部滚动')
-  assert.match(bottom, /margin-bottom:\s*0/, '底部卡不带额外下外边距')
-  const divider = ruleBody('.envCleanupDivider')
-  assert.ok(divider !== null, '.envCleanupDivider 规则必须存在')
-  assert.match(divider, /margin:\s*10px 0/, '两区之间 10px 节奏')
-  assert.match(divider, /border-top:\s*1px solid var\(--cm-line-1\)/, '两区之间一条分隔线')
+test('SL-03 JSX 顺序与 DOM 结构：卡头 → 提示/错误或列表 → 固定底栏；列表行含复选框/名称标签/meta/大小', () => {
+  const headAt = CARD.indexOf('css.spaceHead')
+  const listAt = CARD.indexOf('css.spaceList')
+  const footerAt = CARD.indexOf('css.spaceFooter')
+  assert.ok(headAt >= 0 && listAt > headAt && footerAt > listAt, '卡头、列表、底栏必须按固定顺序渲染')
+  assert.match(CARD, /model\.rows\.map\(/, '15 行模型必须真的逐行渲染（不是只算不画）')
+  assert.match(CARD, /role="list"/, '行列表 role=list')
+  assert.match(CARD, /role="listitem"/, '行 role=listitem')
+  assert.match(CARD, /type="checkbox"[\s\S]*?checked=\{row\.selected\}[\s\S]*?disabled=\{row\.disabled \|\| deleting \|\| previewing\}/, '复选框由行模型驱动，预览/执行中全禁用')
+  assert.match(CARD, /aria-label=\{t\('spaceDelete\.selectRow',\s*\{\s*name:\s*row\.label\s*\}\)\}/, '行复选框必须有含行名的无障碍名')
+  assert.match(CARD, /css\.spaceRowName/, '行名')
+  assert.match(CARD, /css\.spaceRowMeta/, '行说明/文件数')
+  assert.match(CARD, /css\.spaceRowError/, '失败行行内红字原因')
+  assert.match(CARD, /css\.spaceRowSize/, '右对齐大小')
+  assert.match(CARD, /spaceDelete\.footerSelected/, '底栏固定显示已选/预计释放')
+  assert.match(CARD, /spaceDelete\.dangerHint/, '含不可恢复项时显示提示')
+  assert.match(CARD, /<SpaceDeleteDialog/, '确认弹窗接在卡内')
+
+  const bodyIndex = DIALOG.indexOf('<Modal.Body')
+  const ackIndex = DIALOG.indexOf('css.spaceDlgAck')
+  const footerIndex = DIALOG.indexOf('<Modal.Footer>')
+  assert.ok(bodyIndex >= 0 && ackIndex > bodyIndex && footerIndex > ackIndex, '弹窗结构：可滚动正文 → 固定知晓行 → 固定按钮区')
+})
+
+test('SL-04 状态覆盖：加载骨架/错误重试/未统计 info/空态/预览确认/执行中', () => {
+  assert.match(CARD, /<SkeletonRows count=\{7\}/, '加载态给 7 行骨架')
+  assert.match(CARD, /spaceDelete\.loadFailed[\s\S]*?t\('commonRetry'\)/, '加载失败给错误横幅与重试按钮')
+  assert.match(CARD, /spaceDelete\.notice\.unreadable/, '未统计行给 info 提示条（不计合计、不可勾选）')
+  assert.match(CARD, /spaceDelete\.empty/, '空/全 0 态给 info 提示条')
+  assert.match(CARD, /spaceDeleteConfirmModel\(model\.rows,\s*pending\.previewTotalBytes/, '确认弹窗模型由 preview 合计驱动')
+  assert.match(CARD, /spaceDelete\.preparing/, 'preview 阶段按钮 loading 文案')
+  assert.match(CARD, /spaceDelete\.deleting/, '执行中按钮显示 正在删除…')
+  assert.match(CARD, /loading=\{previewing \|\| deleting\}/, '预览/执行共用按钮 loading 态')
+  assert.match(CARD, /disabled=\{loading \|\| diskStatus === 'error' \|\| previewing \|\| deleting \|\| selection\.count === 0\}/, '未选/加载/错误/预览/执行中禁用主按钮')
+  assert.match(CARD, /disabled=\{loading \|\| previewing \|\| deleting\}/, '执行中禁用刷新')
+})
+
+test('SL-05 旧空间卡 CSS 全部移除，非 fillViewport 的 .diskUsageCard 固定高度不受影响', () => {
+  for (const selector of ['.envSpaceBody', '.envSpaceCard', '.envCleanupCard', '.envCleanupSection', '.envCleanupDivider']) {
+    assert.equal(ruleBody(selector), null, `旧样式 ${selector} 应删除（防死样式/回潮）`)
+  }
+  const disk = ruleBody('.diskUsageCard')
+  assert.ok(disk !== null, '非 fillViewport 旧磁盘卡样式必须保留')
+  assert.match(disk, /height:\s*var\(--cm-disk-card-h\)/, '旧固定高度不变')
+  assert.match(disk, /min-height:\s*var\(--cm-disk-card-h\)/, '旧最小高度不变')
+  assert.match(disk, /max-height:\s*var\(--cm-disk-card-h\)/, '旧最大高度不变')
+  assert.match(DISK, /<div className=\{css\.duInlineCleanup\}>\{cleanupBlock\}<\/div>/, '旧卡内嵌释放空间保留给非 fillViewport')
+  assert.match(DISK, /vm\.legacy\.map\(/, '旧遗留数据渲染保留')
+})
+
+test('SL-06 样式 token 契约：新规则颜色只用 --cm-*（含滚动条/选中底/行内错误）', () => {
+  const selectors = ['.spaceCard', '.spaceHead', '.spaceRow', '.spaceFooter', '.spaceDlgAck', '.spaceList::-webkit-scrollbar-thumb']
+  for (const selector of selectors) {
+    const body = selector === '.spaceList::-webkit-scrollbar-thumb' ? ruleBody('.spaceList::-webkit-scrollbar-thumb') : ruleBody(selector)
+    assert.ok(body !== null, `${selector} 规则存在`)
+    assert.doesNotMatch(body, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, `${selector} 不得硬编码颜色`)
+  }
+  const row = ruleBody('.spaceRow')
+  assert.ok(row !== null)
+  assert.match(row, /grid-template-columns:\s*16px minmax\(0,\s*1fr\) auto/, '行几何与 mockup 一致：复选框 | 主体 | 大小')
+  assert.match(row, /column-gap:\s*10px/, '列间距 10px')
+  const selected = ruleBody(".spaceRow[data-selected='true']")
+  assert.ok(selected !== null, '选中行样式必须存在')
+  assert.match(selected, /var\(--cm-brand\)/, '选中行用品牌 token，深色/浅色跟随宿主')
 })

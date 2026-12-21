@@ -17,11 +17,13 @@
  * 没有可 `git show` 的版本。还原时按编译产物逐段翻译 —— 逻辑、文案键、CSS 类与调用顺序
  * 与原实现一致，**排版与注释措辞是重建的**。教训见 AGENTS.md「常见坑」的通配套。
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cleanupOutcome, diskUsageViewModel } from '../../ui/disk-usage-view.ts'
 import { formatBytes } from '../../ui/report.ts'
 import { redact } from '../../security/redaction.ts'
 import type { ConfigManagerApi } from '../api.ts'
+import type { TranslateNS } from '../client-types.ts'
+import type { SyncApi } from '../sync/sync-api.ts'
 import type { DiskUsageReport } from '../../core/disk-usage.ts'
 import { Badge, Banner, Button, Card, Checkbox, IconButton } from '../common/primitives/ui.tsx'
 import { ProgressBar } from '../common/feedback/ProgressBar.tsx'
@@ -31,24 +33,41 @@ import { ConfirmDialog } from '../common/primitives/ConfirmDialog.tsx'
 import { RefreshIcon } from '../common/primitives/Icon.tsx'
 import { toast } from '../common/feedback/toast-store.ts'
 import { WRITE_KEY, useRecoveryWriteKeys, withRecoveryWrite } from './use-recovery-write.ts'
+import { SpaceUsageCard } from '../environment/SpaceUsageCard.tsx'
 import css from '../config-manager.module.css'
 
 export interface DiskUsageCardProps {
   api: ConfigManagerApi
   /** 回收过期备份文件后通知外层刷新备份列表（否则产物库会短暂显示已删条目） */
   onBackupsChanged?: () => void
-  /** 独立「空间」子视图模式：吃满剩余画布高度，消除底部空洞。 */
+  /** 独立「空间」子视图模式：渲染统一「占用与删除」单卡页面（2026-12-21）。 */
   fillViewport?: boolean
   /** 外层清理动作完成后递增：绕过缓存重新扫描（fresh）。 */
   refreshToken?: number
-  /**
-   * 空间页底部合并卡的第二分区（同步账本与祖先缓存）。
-   * 只挂在同一张 `.envCleanupCard` 内、由分隔线隔开，不再作为独立第三张卡参与高度竞争。
-   */
-  cleanupExtra?: ReactNode
+  /** 统一空间页的同步数据源（fillViewport 模式透传；非 fillViewport 忽略）。 */
+  syncApi?: SyncApi
+  /** 统一空间页的同步文案命名空间（fillViewport 模式透传；非 fillViewport 忽略）。 */
+  syncT?: TranslateNS<'config-manager-sync'>
 }
 
-export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false, refreshToken, cleanupExtra }: DiskUsageCardProps) {
+export function DiskUsageCard(props: DiskUsageCardProps) {
+  if (props.fillViewport === true) {
+    return <SpaceUsageCard api={props.api} syncApi={props.syncApi} syncT={props.syncT} />
+  }
+  return (
+    <DiskUsageLegacyCard
+      api={props.api}
+      {...(props.onBackupsChanged !== undefined ? { onBackupsChanged: props.onBackupsChanged } : {})}
+      {...(props.refreshToken !== undefined ? { refreshToken: props.refreshToken } : {})}
+    />
+  )
+}
+
+/**
+ * 旧的非 fillViewport 磁盘占用卡（环境 › 健康下钻等旧用途/测试仍保留原行为）。
+ * 固定高度与卡内清理（含 `/disk-usage/cleanup`）不在本次统一页改动范围内。
+ */
+function DiskUsageLegacyCard({ api, onBackupsChanged, refreshToken }: Pick<DiskUsageCardProps, 'api' | 'onBackupsChanged' | 'refreshToken'>) {
   const t = api.t
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
@@ -208,7 +227,7 @@ export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false, ref
   )
 
   const usageCard = (
-    <Card className={css.activityCard + ' ' + css.diskUsageCard + (fillViewport ? ' ' + css.envSpaceCard : '')} busy={status === 'loading'}>
+    <Card className={css.activityCard + ' ' + css.diskUsageCard} busy={status === 'loading'}>
       <div className={css.duHeader}>
         <span
           className={css.groupLabel}
@@ -328,41 +347,8 @@ export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false, ref
             </div>
           )}
 
-          {!fillViewport && <div className={css.duInlineCleanup}>{cleanupBlock}</div>}
+          <div className={css.duInlineCleanup}>{cleanupBlock}</div>
         </>
-      )}
-
-      {/* 非 fillViewport 模式弹窗挂卡内；fillViewport 模式挂双卡容器内（两处只渲染一次） */}
-      {!fillViewport && (
-        <ConfirmDialog
-          open={confirmOpen}
-          title={t('diskUsage.clean.confirmTitle')}
-          message={t('diskUsage.clean.confirmMessage')}
-          confirmLabel={t('diskUsage.clean.confirm')}
-          cancelLabel={t('commonCancel')}
-          danger={includeExpired}
-          onConfirm={runCleanup}
-          onCancel={() => { if (!cleanupBusy) setConfirmOpen(false) }}
-        />
-      )}
-    </Card>
-  )
-
-  if (!fillViewport) return usageCard
-
-  const showCleanup = status === 'ready' && vm !== null
-  return (
-    <>
-      {usageCard}
-
-      {(showCleanup || cleanupExtra !== undefined) && (
-        <Card className={css.envCleanupCard} busy={status === 'loading' || busy}>
-          {showCleanup && cleanupBlock}
-          {showCleanup && cleanupExtra !== undefined && (
-            <div className={css.envCleanupDivider} role="separator" />
-          )}
-          {cleanupExtra}
-        </Card>
       )}
 
       {/* 清理二次确认（勾了过期导出 → danger；那是用户的备份文件） */}
@@ -376,6 +362,8 @@ export function DiskUsageCard({ api, onBackupsChanged, fillViewport = false, ref
         onConfirm={runCleanup}
         onCancel={() => { if (!cleanupBusy) setConfirmOpen(false) }}
       />
-    </>
+    </Card>
   )
+
+  return usageCard
 }

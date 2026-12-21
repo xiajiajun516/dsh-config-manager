@@ -11,7 +11,7 @@
 - **残留锁自动回收只认结构性可证**：只走 `reclaimProvableStaleLock()` → `recoverStaleLock({ require: 'provable' })`（owner 确证死亡 / PID 复用）；corrupt 残留、心跳长过期启发式与 `UNKNOWN_STATE`/`RECOVERY_REQUIRED` 仍只走显式回收（成因与判据 → `docs/evidence/recovery-console.md`）。
 - **不自建第二条恢复通道**（灾备快照线已下线）；`BOOT_CRITICAL_RELS`/`profileCriticalRels` 在 `core/boot-paths.ts`，不得连带删 `boot-safety.ts`。
 - **救援模式与 `reconcileBundles` 冲突**：`enterRescueMode` 须同时 `stripDependencies`（退出逐字节还原）；救援激活期 `reconcileBundles` 停手；崩溃残留只放行可自证形状（仅 `backup-schedule`）。
-- **回滚点 = 工作区 + 会话两态**（`core/rollback-point.ts`；`core/rollback.ts` 是导入补偿引擎，勿混用）：按回合自动留点、只覆盖记录在案路径、校验失败整体回滚；工作区态 = 该回合开始前（`turn/start`）；旧 `checkpoints/` 不读不删。
+- **回滚点 = 工作区 + 会话两态**（`core/rollback-point.ts`；`core/rollback.ts` 是导入补偿引擎，勿混用）：按回合自动留点、只覆盖记录在案路径、校验失败整体回滚；工作区态 = 该回合开始前（`turn/start`）；旧 `checkpoints/` 不读、不自动清理，仅用户经「环境 › 空间」显式整块删除（独立通道）。
 - **回滚点采集**：台账一条一写 + 内容寻址载荷；自动留点缺省关闭，关闭即解绑 `session/event`；子代理绝不自动留点；回退前先落盘（暂存建不出 = 零写入失败）。
 - **捕获**：覆盖率须 100%；不走 temp+fsync+rename；绝不碰 `.asar` 段（宿主当容器 ⇒ 闪退）；在飞闸门只接 `captureInFlightBytes`。
 - **删除集只有一份规划、拒删按分子树**：`planCreatedRemovals`（预览 = 执行）判据是能证明「留点时不存在」，名单截断不算；忽略目录/读不出目录/未走查子树只让自己不删，范围说不清才全局 fail-closed。

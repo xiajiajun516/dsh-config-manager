@@ -105,6 +105,70 @@ test('conformance: POST /sync/v2/run 校验 direction 白名单并透传合法�
   }
 });
 
+test('conformance: POST /sync/v2/ledger wipe-preview/wipe-apply 契约（独立 planId、整块清空、盘面变更 409）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conf-v2-ledger-wipe-'));
+  try {
+    await mkdir(join(dir, 'v2', 'ledger', 'blobs'), { recursive: true });
+    await mkdir(join(dir, 'v2', 'base-blobs'), { recursive: true });
+    await writeFile(join(dir, 'v2', 'ledger', 'tx-1.jsonl'), '{}\n', 'utf8');
+    await writeFile(join(dir, 'v2', 'ledger', 'blobs', 'a'.repeat(64)), 'blob', 'utf8');
+    await writeFile(join(dir, 'v2', 'base-blobs', 'b'.repeat(64)), 'base', 'utf8');
+    await writeFile(join(dir, 'v2', 'tasks.json'), '{"tasks":[]}', 'utf8');
+
+    const routes = syncV2Routes({
+      syncDir: dir,
+      withMutationGate: (_op: string, handler: Parameters<SyncV2MutationGate>[1]) => handler,
+    } as never);
+    const route = routes.find((r) => r.path === '/api/dsh-config-manager/sync/v2/ledger')!;
+
+    const previewRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'wipe-preview' }), previewRes.res);
+    assert.equal(previewRes.status(), 200);
+    const previewBody = previewRes.json() as { available: boolean; data: { planId: string; totalBytes: number } };
+    assert.equal(previewBody.available, true);
+    assert.match(previewBody.data.planId, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(previewBody.data.totalBytes, Buffer.byteLength('{}\n') + 4 + 4);
+
+    const missingPlan = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'wipe-apply' }), missingPlan.res);
+    assert.equal(missingPlan.status(), 400);
+    assert.equal((missingPlan.json() as { reason?: string }).reason, 'invalid-request');
+
+    const badAction = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'wipe' }), badAction.res);
+    assert.equal(badAction.status(), 400);
+    assert.equal((badAction.json() as { reason?: string }).reason, 'invalid-request');
+
+    const applyRes = fakeRes();
+    await route.handler(
+      fakeReq('POST', route.path, { action: 'wipe-apply', planId: previewBody.data.planId }),
+      applyRes.res,
+    );
+    assert.equal(applyRes.status(), 200);
+    const applyBody = applyRes.json() as { available: boolean; data: { freedBytes: number } };
+    assert.equal(applyBody.available, true);
+    assert.deepEqual(applyBody.data, { freedBytes: previewBody.data.totalBytes });
+
+    const staleRes = fakeRes();
+    await route.handler(
+      fakeReq('POST', route.path, { action: 'wipe-apply', planId: previewBody.data.planId }),
+      staleRes.res,
+    );
+    assert.equal(staleRes.status(), 409);
+    assert.equal((staleRes.json() as { reason?: string }).reason, 'invalid-request');
+    assert.equal((staleRes.json() as { detail?: string }).detail, 'plan-changed');
+
+    const getRes = fakeRes();
+    await route.handler(fakeReq('GET', route.path), getRes.res);
+    assert.equal(getRes.status(), 200);
+    const getBody = getRes.json() as { available: boolean; data: { totalBytes: number } };
+    assert.equal(getBody.available, true);
+    assert.equal(getBody.data.totalBytes, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('conformance: /sync/v2/undo（.done 门槛）与 /sync/v2/conflict（对象级三侧）契约', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dcm-conf-v2-cu-'));
   try {

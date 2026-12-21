@@ -42,7 +42,9 @@ const SKIP_DIR = new Set(['node_modules', 'fixtures', '__fixtures__', 'dist', 'l
  * 与「以后能拦」的办法。
  */
 const LEGACY_FLAT = new Map([
-  ['core', 232],
+  // 232 → 234（2026-12-21）：统一「占用与删除」页宿主侧删除接口新增
+  // `disk-delete.ts` 与其单测 `disk-delete.test.ts`（`disk-usage.ts` 仅导出只读快照 helper）。
+  ['core', 234],
   // v1，属禁区（`src/sync/*.ts` 不许改），只登记不切割。
   // 142 → 145（2026-12-13）：142 早已落后于现实——`0f60288d` 实测就是 144，
   // 只因 `check:docs` 先红、`check:all` 的 `&&` 链没跑到 check:layout，这 2 个漏账一直没暴露；
