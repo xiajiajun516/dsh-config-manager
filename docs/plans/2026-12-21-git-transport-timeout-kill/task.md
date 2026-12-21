@@ -1,0 +1,22 @@
+# 任务清单 — git 传输超时杀进程树健壮性修复（issue #122）
+
+- [x] T1 复现与定因：实测 taskkill 单次/并发耗时、PowerShell Toolhelp32 兜底耗时，记录根因证据｜验证：证据写入 walkthrough（单次 521ms；10 路并发 1196–1931ms 且 2/10 marker 被写；PowerShell 391ms / 并发 703–890ms）
+  - 接口：Consumes `defaultGitExec`、本机 taskkill/PowerShell；Produces 根因结论与对照数据
+  - 阻塞：无
+  - 步骤：基线检查 → 最小复现 → 记录证据
+- [x] T2 先写失败测试：新增 `src/sync/git/git-exec-kill.test.ts`（假 spawn 分支）并跑出失败｜验证：因缺少 `createDefaultGitExec` 导出而失败
+  - 接口：Consumes `defaultGitExec` 实现位置；Produces 分支/清理契约测试
+  - 阻塞：T1
+  - 步骤：写失败测试 → 跑失败
+- [x] T3 实现 `createDefaultGitExec`：Windows taskkill+PowerShell 双有界 helper、直接子进程兜底、杀树序列等待、宽限收尾、settle 清理；POSIX 不变｜验证：`git-exec-kill.test.ts` 与 issue #122 用例通过
+  - 接口：Consumes `spawn`、`process.kill`、PowerShell Toolhelp32 脚本；Produces `createDefaultGitExec(deps?)`（`defaultGitExec` 保持 `GitExecFn`）与有界清理语义
+  - 阻塞：T2
+  - 步骤：最小实现 → 跑通过 → 边界回归
+- [x] T4 单文件重复与全量验证｜验证：`node --test src/sync/git/git-transport.test.ts` ≥3 次 exit 0 且有 summary；全量 `npm test`（系统 TEMP）exit 0，记录数字/耗时；`npm run typecheck`、`npm run check:all`
+  - 接口：Consumes 全部改动；Produces 验证证据
+  - 阻塞：T3
+  - 步骤：单文件重复 ≥3 → 相关测试 → typecheck/check:all → 全量 npm test
+- [x] T5 收尾 walkthrough 与状态核对｜验证：`node scripts/check-plans.mjs` 通过、状态 done、`git remote -v` 正确、staged 空、三队文件未触碰、无残留测试进程
+  - 接口：Consumes T4 证据；Produces 验收结论
+  - 阻塞：T4
+  - 步骤：写 walkthrough → 核对 remote/status/进程

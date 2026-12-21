@@ -398,26 +398,171 @@ const SSH_HOST_KEY_RE = /host key verification failed|remote host identification
  */
 const DIVERGED_HISTORY_RE = /refusing to merge unrelated histories|unrelated histories|not possible to fast-forward/i;
 
-/** 超时 kill 之后等 stdio 关闭的宽限：逃出进程组的孙进程可能一直握着管道（issue #122） */
-const EXEC_KILL_GRACE_MS = 5_000;
+/**
+ * 超时/溢出杀树之后等 stdio 关闭的宽限上限：到点强制 settle（issue #122）。
+ *
+ * 从 5000ms 收到 2500ms：Windows 上 taskkill 曾出现无界挂起（实测 5.2s 才靠旧宽限收尾且子进程仍存活），
+ * 有界收尾必须稳定落在测试/上层判据 4000ms 以内；杀树失败时仍由本定时器如实收尾。
+ */
+const EXEC_KILL_GRACE_MS = 2_500;
+/** Windows：taskkill 尝试的等待上限（挂起/失败即由 PowerShell 兜底接管） */
+const EXEC_TASKKILL_TIMEOUT_MS = 1_500;
+/** Windows：PowerShell Toolhelp32 兜底杀树的等待上限 */
+const EXEC_FALLBACK_KILL_TIMEOUT_MS = 1_800;
 /** 单条命令累计输出上限（与旧 execFile maxBuffer 同口径，超限即 kill） */
 const EXEC_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
+export interface GitExecTimings {
+  /** 超时/溢出杀树后等待 stdio 关闭的宽限上限（ms） */
+  readonly killGraceMs: number;
+  /** Windows：taskkill 有界尝试上限（ms） */
+  readonly taskkillTimeoutMs: number;
+  /** Windows：PowerShell Toolhelp32 兜底杀树上限（ms） */
+  readonly fallbackTimeoutMs: number;
+}
+
+export const DEFAULT_GIT_EXEC_TIMINGS: GitExecTimings = Object.freeze({
+  killGraceMs: EXEC_KILL_GRACE_MS,
+  taskkillTimeoutMs: EXEC_TASKKILL_TIMEOUT_MS,
+  fallbackTimeoutMs: EXEC_FALLBACK_KILL_TIMEOUT_MS,
+});
+
+/** `createDefaultGitExec` 的可注入依赖（测试用；生产缺省走本机 spawn / process.kill / 默认计时）。 */
+export interface GitExecDeps {
+  readonly platform?: NodeJS.Platform;
+  readonly spawn?: typeof spawn;
+  /** POSIX 进程组 kill（缺省 `process.kill(pid, signal)`；测试注入记录调用） */
+  readonly killProcessGroup?: (pid: number, signal: NodeJS.Signals) => void;
+  readonly timings?: Partial<GitExecTimings>;
+}
+
 /**
- * 默认 git 执行器：spawn + **进程树** kill（issue #122）。
+ * Windows 兜底杀树脚本（PowerShell + 内联 C# Toolhelp32）：
+ * 只依赖 kernel32 的 CreateToolhelp32Snapshot / Process32FirstW / Process32NextW（本机实测
+ * taskkill/tasklist/WMI 会挂起，不依赖它们），按 `th32ParentProcessID` 枚举整棵子孙树，
+ * 按深度倒序（后代先、根最后）逐个 `Process.Kill()`，避免根先死时提前触发 close 竞态。
+ * 脚本内只插入数字 pid，不接受任何外部/不可信文本。
+ */
+function windowsTreeKillScript(pid: number): string {
+  const csharp = [
+    'using System;',
+    'using System.Collections.Generic;',
+    'using System.Diagnostics;',
+    'using System.Runtime.InteropServices;',
+    '',
+    'public static class DshTreeKill {',
+    '  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]',
+    '  public struct ProcessEntry {',
+    '    public uint dwSize;',
+    '    public uint cntUsage;',
+    '    public uint th32ProcessID;',
+    '    public IntPtr th32DefaultHeapID;',
+    '    public uint th32ModuleID;',
+    '    public uint cntThreads;',
+    '    public uint th32ParentProcessID;',
+    '    public int pcPriClassBase;',
+    '    public uint dwFlags;',
+    '    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]',
+    '    public string szExeFile;',
+    '  }',
+    '  [DllImport("kernel32.dll", SetLastError = true)]',
+    '  private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);',
+    '  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]',
+    '  private static extern bool Process32FirstW(IntPtr hSnapshot, ref ProcessEntry lppe);',
+    '  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]',
+    '  private static extern bool Process32NextW(IntPtr hSnapshot, ref ProcessEntry lppe);',
+    '  [DllImport("kernel32.dll", SetLastError = true)]',
+    '  private static extern bool CloseHandle(IntPtr hObject);',
+    '  public static int KillTree(uint rootPid) {',
+    '    IntPtr snapshot = CreateToolhelp32Snapshot(0x00000002, 0);',
+    '    if (snapshot == new IntPtr(-1)) throw new InvalidOperationException("CreateToolhelp32Snapshot failed");',
+    '    try {',
+    '      List<ProcessEntry> entries = new List<ProcessEntry>();',
+    '      ProcessEntry entry = new ProcessEntry();',
+    '      entry.dwSize = (uint)Marshal.SizeOf(typeof(ProcessEntry));',
+    '      if (Process32FirstW(snapshot, ref entry)) {',
+    '        do { entries.Add(entry); } while (Process32NextW(snapshot, ref entry));',
+    '      }',
+    '      Dictionary<uint, List<uint>> children = new Dictionary<uint, List<uint>>();',
+    '      foreach (ProcessEntry item in entries) {',
+    '        List<uint> list;',
+    '        if (!children.TryGetValue(item.th32ParentProcessID, out list)) {',
+    '          list = new List<uint>();',
+    '          children[item.th32ParentProcessID] = list;',
+    '        }',
+    '        list.Add(item.th32ProcessID);',
+    '      }',
+    '      List<uint> order = new List<uint>();',
+    '      Stack<uint> stack = new Stack<uint>();',
+    '      HashSet<uint> seen = new HashSet<uint>();',
+    '      stack.Push(rootPid);',
+    '      while (stack.Count > 0) {',
+    '        uint current = stack.Pop();',
+    '        if (!seen.Add(current)) continue;',
+    '        order.Add(current);',
+    '        List<uint> kids;',
+    '        if (children.TryGetValue(current, out kids)) {',
+    '          foreach (uint kid in kids) {',
+    '            if (!seen.Contains(kid)) stack.Push(kid);',
+    '          }',
+    '        }',
+    '      }',
+    '      order.Reverse();',
+    '      int killed = 0;',
+    '      foreach (uint targetPid in order) {',
+    '        try {',
+    '          Process.GetProcessById((int)targetPid).Kill();',
+    '          killed += 1;',
+    '        } catch {',
+    '        }',
+    '      }',
+    '      return killed;',
+    '    } finally {',
+    '      CloseHandle(snapshot);',
+    '    }',
+    '  }',
+    '}',
+  ].join('\n');
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    '$source = @"',
+    csharp,
+    '"@',
+    'Add-Type -TypeDefinition $source -Language CSharp',
+    `[DshTreeKill]::KillTree([uint32]${String(pid)})`,
+  ].join('\n');
+}
+
+/**
+ * 默认 git 执行器工厂：spawn + **进程树** kill（issue #122）。
  *
  * 为什么不再用 execFile：它的 timeout 只对 git.exe 自己发 SIGTERM，而真正在下包的是 git.exe 的子进程
  * （git-remote-https / git index-pack）。父进程被杀、孙进程继续写 tmp_pack_*，管道不关闭 ⇒ execFile 的
  * promise 连超时错误都可能不返回 ⇒ 上层「正在检查远端变更...」永久挂起，下一轮重试再起一份，最终 N 份
  * 并发下载同一个 pack。
- * 这里改为：POSIX 上 detached 起独立进程组，超时对**整组**发 SIGKILL；Windows 上 `taskkill /T /F`；
- * 无论 kill 是否成功，宽限期到点都带着已收集输出收尾 —— 绝不把「管道没关」变成上层无限等待。
  *
- * 导出仅供测试直接验证「超时 + 进程树 kill + 有界收尾」（issue #122 的验收面）。
+ * 超时/溢出杀树策略：
+ * - POSIX：detached 起独立进程组，对**整组**发 SIGKILL，失败回落直接 child.kill；
+ * - Windows：并行启动两个**有界** helper —— 原生 `taskkill /pid <pid> /T /F`（上限 1500ms）与
+ *   PowerShell Toolhelp32 兜底（上限 1800ms）。taskkill 在本机会挂起/高负载变慢，任一 helper exit 0
+ *   即成功并终止另一个；两者都失败/超时/无法启动 ⇒ 直接 `child.kill('SIGKILL')` 兜底；
+ * - 杀树序列期间的 child `close` 只记录退出码，等序列结束（或宽限到点）再 settle，避免提前取消仍在
+ *   杀孙进程的 helper；
+ * - `settle` 清理全部定时器/helper/子进程管道与句柄（`destroy()` + `unref()`），保证有界收尾且不把
+ *   调用方 Node 进程挂住。
+ *
+ * `defaultGitExec` 保留原 `GitExecFn` 签名；`createDefaultGitExec` 仅供测试注入假过程与短计时。
  */
-export const defaultGitExec: GitExecFn = async (cmd, args, opts) =>
-  await new Promise<GitExecResult>((resolve) => {
-    const isWin = process.platform === 'win32';
+export function createDefaultGitExec(deps: GitExecDeps = {}): GitExecFn {
+  const platform = deps.platform ?? process.platform;
+  const isWin = platform === 'win32';
+  const spawnFn = deps.spawn ?? spawn;
+  const killProcessGroup = deps.killProcessGroup ?? ((pid: number, signal: NodeJS.Signals): void => {
+    process.kill(pid, signal);
+  });
+  const timings: GitExecTimings = { ...DEFAULT_GIT_EXEC_TIMINGS, ...deps.timings };
+
+  return async (cmd, args, opts) => await new Promise<GitExecResult>((resolve) => {
     // issue #120：credential helper 走 shell 且本机没有可用 shell 时，改用 env 注入认证头重试 ——
     // 追加在继承的 process.env 上（env 缺省 = 完全继承，不改变既有行为）
     const env = opts.env === undefined ? undefined : { ...process.env, ...opts.env };
@@ -431,48 +576,145 @@ export const defaultGitExec: GitExecFn = async (cmd, args, opts) =>
     let graceTimer: NodeJS.Timeout | null = null;
     let child: ChildProcess | null = null;
 
+    interface TreeHelperHandle { cancel(): void }
+    const treeHelpers = new Set<TreeHelperHandle>();
+    let killActive = false;
+    let closeDuringKill: { code: number | null } | null = null;
+
+    const cancelAllTreeHelpers = (): void => {
+      for (const handle of [...treeHelpers]) handle.cancel();
+      treeHelpers.clear();
+    };
+
     const settle = (code: number): void => {
       if (settled) return;
       settled = true;
-      if (timer !== null) clearTimeout(timer);
-      if (graceTimer !== null) clearTimeout(graceTimer);
+      killActive = false;
+      if (timer !== null) { clearTimeout(timer); timer = null; }
+      if (graceTimer !== null) { clearTimeout(graceTimer); graceTimer = null; }
+      cancelAllTreeHelpers();
+      if (child !== null) {
+        // 广播管道关闭前先主动销毁并 unref：超时后若仍有逃逸子进程握着管道，调用方进程也能退出。
+        try { child.stdout?.destroy(); } catch { /* 已关闭 */ }
+        try { child.stderr?.destroy(); } catch { /* 已关闭 */ }
+        try { child.unref(); } catch { /* 已退出 */ }
+      }
+      const exitCode = timedOut && code === 0 ? 1 : code;
       let text = stderr;
-      if (code !== 0) {
+      if (exitCode !== 0) {
         if (overflow && !/exceed/i.test(text)) text = `${text}\noutput exceeded ${String(EXEC_MAX_OUTPUT_BYTES)} bytes`;
-        if (text.trim() === '') text = `git ${args[0] ?? ''} exited with code ${String(code)}`;
+        if (text.trim() === '') text = `git ${args[0] ?? ''} exited with code ${String(exitCode)}`;
         // 超时在 git 的 stderr 里常常是空的：补一句可判定的文字，让 transport.ts 的统一分类器
         // 把它识别成 timeout（瞬时、可重试），而不是 unknown。
         if (timedOut && !/timed out|timeout/i.test(text)) {
           text = `git command timed out after ${String(opts.timeoutMs ?? 0)}ms: ${text}`;
         }
       }
-      resolve({ stdout, stderr: text, code });
+      resolve({ stdout, stderr: text, code: exitCode });
     };
 
-    const killTree = (): void => {
-      const pid = child?.pid;
-      if (pid === undefined) return;
-      if (isWin) {
-        // 只 SIGTERM git.exe 会留下 git-remote-https / index-pack 孤儿（issue #122）⇒ 整棵树强杀
-        try {
-          spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-            .on('error', () => { /* 尽力而为：kill 失败也要靠宽限期收尾 */ });
-        } catch { /* 同上 */ }
+    const finalizeKillIfClosed = (): void => {
+      if (settled || killActive || closeDuringKill === null) return;
+      const code = closeDuringKill.code;
+      settle(typeof code === 'number' ? code : 1);
+    };
+
+    const runTreeHelper = (
+      command: string,
+      helperArgs: readonly string[],
+      timeoutMs: number,
+      onDone: (ok: boolean) => void,
+    ): void => {
+      let proc: ChildProcess;
+      try {
+        proc = spawnFn(command, helperArgs, { windowsHide: true, stdio: 'ignore' });
+      } catch {
+        if (!settled) onDone(false);
         return;
       }
-      try {
-        process.kill(-pid, 'SIGKILL'); // 负 pid = 整个进程组（detached 起的子进程是组长）
-      } catch {
-        try { child?.kill('SIGKILL'); } catch { /* 已退出 */ }
+      let finished = false;
+      let helperTimer: NodeJS.Timeout | null = null;
+      const handle: TreeHelperHandle = {
+        cancel: (): void => {
+          if (finished) return;
+          finished = true;
+          if (helperTimer !== null) { clearTimeout(helperTimer); helperTimer = null; }
+          treeHelpers.delete(handle);
+          try { proc.kill('SIGKILL'); } catch { /* 已退出 */ }
+          try { proc.unref(); } catch { /* ignore */ }
+        },
+      };
+      treeHelpers.add(handle);
+      const finish = (ok: boolean): void => {
+        if (finished) return;
+        finished = true;
+        if (helperTimer !== null) { clearTimeout(helperTimer); helperTimer = null; }
+        treeHelpers.delete(handle);
+        if (!settled) onDone(ok);
+      };
+      try { proc.unref(); } catch { /* ignore */ }
+      proc.on('error', () => finish(false));
+      proc.on('exit', (code) => finish(code === 0));
+      helperTimer = setTimeout(() => {
+        helperTimer = null;
+        // helper 自身挂起：先终止它（不让 taskkill/PowerShell 残余进程拖住收尾），再判失败
+        try { proc.kill('SIGKILL'); } catch { /* 已退出 */ }
+        finish(false);
+      }, Math.max(1, timeoutMs));
+    };
+
+    const beginTreeKill = (): void => {
+      if (settled || killActive) return;
+      const pid = child?.pid;
+      if (pid === undefined) return;
+      if (graceTimer === null) {
+        graceTimer = setTimeout(() => { graceTimer = null; settle(1); }, timings.killGraceMs);
       }
+      if (!isWin) {
+        try {
+          killProcessGroup(-pid, 'SIGKILL'); // 负 pid = 整个进程组（detached 起的子进程是组长）
+        } catch {
+          try { child?.kill('SIGKILL'); } catch { /* 已退出 */ }
+        }
+        return;
+      }
+      killActive = true;
+      closeDuringKill = null;
+      let pendingBranches = 2;
+      let sequenceDone = false;
+      const finishSequence = (ok: boolean): void => {
+        if (sequenceDone || settled) return;
+        if (ok) {
+          sequenceDone = true;
+          killActive = false;
+          cancelAllTreeHelpers();
+          finalizeKillIfClosed();
+          return;
+        }
+        pendingBranches -= 1;
+        if (pendingBranches > 0) return;
+        sequenceDone = true;
+        killActive = false;
+        cancelAllTreeHelpers();
+        // 两个 helper 都失败/超时/无法启动：至少把直接子进程强杀（孙进程由宽限定时器有界收尾）
+        try { child?.kill('SIGKILL'); } catch { /* 已退出 */ }
+        finalizeKillIfClosed();
+      };
+      runTreeHelper('taskkill', ['/pid', String(pid), '/T', '/F'], timings.taskkillTimeoutMs, (ok) => finishSequence(ok));
+      runTreeHelper(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', windowsTreeKillScript(pid)],
+        timings.fallbackTimeoutMs,
+        (ok) => finishSequence(ok),
+      );
     };
 
     try {
-      child = spawn(cmd, args, {
+      child = spawnFn(cmd, args, {
         ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
         ...(env === undefined ? {} : { env }),
         windowsHide: true,
-        // POSIX：独立进程组，超时才可能连孙进程一起杀；Windows 用 taskkill /T
+        // POSIX：独立进程组，超时才可能连孙进程一起杀；Windows 用 taskkill /T + Toolhelp32 兜底
         detached: !isWin,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
@@ -486,7 +728,7 @@ export const defaultGitExec: GitExecFn = async (cmd, args, opts) =>
       if (bytes > EXEC_MAX_OUTPUT_BYTES) {
         if (!overflow) {
           overflow = true;
-          killTree();
+          beginTreeKill();
         }
         return;
       }
@@ -499,17 +741,29 @@ export const defaultGitExec: GitExecFn = async (cmd, args, opts) =>
       stderr = stderr === '' ? err.message : stderr;
       settle(1);
     });
-    child.on('close', (code) => { settle(typeof code === 'number' ? code : 1); });
+    child.on('close', (code) => {
+      if (settled) return;
+      if (killActive) {
+        // 杀树序列进行中：先记录退出码，等 helper 完整杀完子孙树或宽限到点再 settle。
+        closeDuringKill = { code };
+        return;
+      }
+      settle(typeof code === 'number' ? code : 1);
+    });
 
     if (opts.timeoutMs !== undefined) {
       timer = setTimeout(() => {
+        timer = null;
         timedOut = true;
-        killTree();
-        // 进程树 kill 之后管道仍可能被握着（逃出进程组的孙进程）⇒ 宽限期到点强制收尾
-        graceTimer = setTimeout(() => { settle(1); }, EXEC_KILL_GRACE_MS);
+        beginTreeKill();
+        // 宽限定时器已在 beginTreeKill 内启动（含溢出路径）；到点强制 settle。
       }, Math.max(1, opts.timeoutMs));
     }
   });
+}
+
+/** 默认 git 执行器（`createDefaultGitExec()` 的生产实例；签名/行为兼容旧调用方）。 */
+export const defaultGitExec: GitExecFn = createDefaultGitExec();
 
 /** 实现 SyncTransport 的 git 通道。所有操作前 ensureRepo() 保证工作副本就绪，网络命令带凭据。 */
 export class GitTransport implements SyncTransport {

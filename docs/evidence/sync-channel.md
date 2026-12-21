@@ -463,8 +463,14 @@ detail 请求且不同 repoUrl 不共用 / TTL 过期后重跑）、`tests/home-
 - `pullFromRemote`：先 `ls-remote --heads origin refs/heads/<b>`（~1 KB）与 `rev-parse refs/remotes/origin/<b>`；
   **两者相等且 `HEAD` 也等于它** ⇒ 直接返回（零 fetch、零 merge）；只相等但 HEAD 落后 ⇒ **跳过 fetch、仍本地 merge**
   （否则漏掉「上次 fetch 成功、merge 没跑完」的副本）。
-- `defaultGitExec`（原 `defaultExec`，导出供测试）：`spawn` + POSIX `detached` 独立进程组（超时 `process.kill(-pid,'SIGKILL')`）/ Windows `taskkill /pid <pid> /T /F`；
-  kill 后仍挂 `EXEC_KILL_GRACE_MS=5_000` 宽限强制收尾（**绝不把「管道没关」变成上层无限等待**）；累计输出超 16 MiB 即 kill。
+- `defaultGitExec`（原 `defaultExec`，导出供测试；`createDefaultGitExec(deps?)` 工厂，`GitExecFn` 签名与调用方不变）：
+  `spawn` + POSIX `detached` 独立进程组（超时/溢出 `process.kill(-pid,'SIGKILL')`，异常回落 `child.kill('SIGKILL')`，不启外部 helper）；
+  Windows 并行启动两个有界 helper —— `taskkill /pid <pid> /T /F`（上限 1500ms）与 PowerShell 内联 C# Toolhelp32 枚举
+  `th32ParentProcessID` 子孙链并 `Process.Kill()` 兜底（上限 1800ms，只插数字 pid），任一 exit 0 即成功并取消另一个；
+  两者都失败/超时/无法启动则 `child.kill('SIGKILL')` 兜底；正常命令不启 helper。
+  杀树序列进行中 child `close` 只记退出码，等序列结束或宽限到点再 settle；`EXEC_KILL_GRACE_MS=2_500` 宽限强制收尾
+  （**绝不把「管道没关」变成上层无限等待**），`settle` 清理定时器/helper/管道并 `unref`，超时且 close code 0 归约成非零；
+  累计输出超 16 MiB 即 kill。
   超时文案仍是 `git command timed out after <ms>ms: …` —— `classifyNetworkErrorText` 靠它判 timeout（瞬时、可重试）。
 - `runGit`：网络子命令（clone/fetch/push/ls-remote/pull）前置 `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30`
   ——git 默认低速门限极宽松，限速/黑洞链路能安静耗满 120 s；30 s 内平均 <1 KB/s 即明确失败。
