@@ -458,3 +458,133 @@ test('T1 isBareLocalPath: 识别裸本地路径', () => {
   assert.equal(isBareLocalPath(''), false);
   assert.equal(isBareLocalPath(undefined), false);
 });
+
+/* ---------------- issue #222：npm 11 把 UUID 形文件名脱敏为 *** ---------------- */
+
+const UUID_PKG = 'dsh-local-view-85ebbd99-985b-4552-b363-9107647119ad';
+const UUID_REDACTED = 'dsh-local-view-***-1.0.0.tgz';
+const UUID_REAL = `${UUID_PKG}-1.0.0.tgz`;
+
+test('issue #222 parsePackOutput: JSON 数组/单对象/混排日志里 filename 含 *** → 回退真实 UUID 文件名', () => {
+  const arr = JSON.stringify([{ name: 'dsh-local-view-***', filename: UUID_REDACTED }]);
+  assert.equal(parsePackOutput(arr, UUID_PKG, '1.0.0'), UUID_REAL);
+  const obj = JSON.stringify({ name: 'dsh-local-view-***', filename: UUID_REDACTED });
+  assert.equal(parsePackOutput(obj, UUID_PKG, '1.0.0'), UUID_REAL);
+  const mixed = `npm notice packing...\nnpm notice more\n${arr}`;
+  assert.equal(parsePackOutput(mixed, UUID_PKG, '1.0.0'), UUID_REAL);
+  // 正常未脱敏的 JSON 仍原样采用
+  assert.equal(
+    parsePackOutput(JSON.stringify([{ filename: UUID_REAL }]), UUID_PKG, '1.0.0'),
+    UUID_REAL,
+  );
+});
+
+test('issue #222 parsePackOutput: 纯文本末行含 *** → 回退真实 UUID 文件名；正常文本不变', () => {
+  assert.equal(parsePackOutput(`npm notice\n${UUID_REDACTED}\n`, UUID_PKG, '1.0.0'), UUID_REAL);
+  assert.equal(parsePackOutput(`npm notice\n${UUID_REAL}\n`, UUID_PKG, '1.0.0'), UUID_REAL);
+});
+
+test('issue #222 parsePackOutput: scoped UUID 包名与预发布版本回退也使用确定性 npm 命名', () => {
+  const scoped = '@acme/dsh-local-view-11111111-2222-4333-8444-555555555555';
+  assert.equal(
+    parsePackOutput(
+      JSON.stringify([{ filename: 'acme-dsh-local-view-***-2.3.4.tgz' }]),
+      scoped,
+      '2.3.4',
+    ),
+    'acme-dsh-local-view-11111111-2222-4333-8444-555555555555-2.3.4.tgz',
+  );
+  assert.equal(
+    parsePackOutput(
+      JSON.stringify([{ filename: 'dsh-local-view-***-1.0.0-beta.1.tgz' }]),
+      UUID_PKG,
+      '1.0.0-beta.1',
+    ),
+    `${UUID_PKG}-1.0.0-beta.1.tgz`,
+  );
+});
+
+test('issue #222 packLocalPlugins: 脱敏 JSON 输出推导真实文件名并成功读回 tarball（无 warning）', async () => {
+  const packDir = '/tmp/pack';
+  const bytes = new Uint8Array([4, 5, 6]);
+  const { exec } = makeExec(() => ({
+    stdout: JSON.stringify([{ name: 'dsh-local-view-***', filename: UUID_REDACTED }]),
+    stderr: '',
+    code: 0,
+  }));
+  const reads: string[] = [];
+  const res = await packLocalPlugins({
+    plugins: [{ name: UUID_PKG, version: '1.0.0', spec: `link:/dev/${UUID_PKG}` }],
+    homeDir: '/h',
+    profileDir: '/p',
+    packDir,
+    exec,
+    readFile: async (abs) => {
+      reads.push(abs);
+      if (abs.includes('***')) throw new Error('ENOENT (redacted filename)');
+      if (abs !== path.join(packDir, UUID_REAL)) throw new Error('unexpected path: ' + abs);
+      return bytes;
+    },
+    mkdir: async () => undefined,
+  });
+  assert.equal(res.warnings.length, 0, res.warnings.join('; '));
+  assert.equal(res.oversize.length, 0);
+  assert.equal(res.packed.length, 1);
+  assert.deepEqual([...res.packed[0]!.data], [...bytes]);
+  assert.equal(res.packed[0]!.packageName, UUID_PKG);
+  assert.equal(res.packed[0]!.relativePath, `${LOCAL_PLUGIN_DIR}/${UUID_REAL}`);
+  assert.equal(res.rewritten[UUID_PKG], `file:${LOCAL_PLUGIN_DIR}/${UUID_REAL}`);
+  assert.deepEqual(reads, [path.join(packDir, UUID_REAL)], '读取真实 UUID 文件名，绝不读 *** 路径');
+});
+
+test('issue #222 packLocalPlugins: 脱敏纯文本输出同样回退真实文件名并成功读回', async () => {
+  const packDir = '/tmp/pack';
+  const bytes = new Uint8Array([7, 8]);
+  const { exec } = makeExec(() => ({
+    stdout: `npm notice\n${UUID_REDACTED}\n`,
+    stderr: '',
+    code: 0,
+  }));
+  const res = await packLocalPlugins({
+    plugins: [{ name: UUID_PKG, version: '1.0.0', spec: `link:/dev/${UUID_PKG}` }],
+    homeDir: '/h',
+    profileDir: '/p',
+    packDir,
+    exec,
+    readFile: async (abs) => {
+      if (abs !== path.join(packDir, UUID_REAL)) throw new Error('ENOENT');
+      return bytes;
+    },
+    mkdir: async () => undefined,
+  });
+  assert.equal(res.warnings.length, 0, res.warnings.join('; '));
+  assert.equal(res.packed.length, 1);
+  assert.deepEqual([...res.packed[0]!.data], [...bytes]);
+  assert.equal(res.rewritten[UUID_PKG], `file:${LOCAL_PLUGIN_DIR}/${UUID_REAL}`);
+});
+
+test('issue #222 packLocalPlugins: 脱敏输出推导的真实文件仍不存在 → 保留 warning，不静默跳过', async () => {
+  const packDir = '/tmp/pack';
+  const { exec } = makeExec(() => ({
+    stdout: JSON.stringify([{ filename: UUID_REDACTED }]),
+    stderr: '',
+    code: 0,
+  }));
+  const reads: string[] = [];
+  const res = await packLocalPlugins({
+    plugins: [{ name: UUID_PKG, version: '1.0.0', spec: `link:/dev/${UUID_PKG}` }],
+    homeDir: '/h',
+    profileDir: '/p',
+    packDir,
+    exec,
+    readFile: async (abs) => {
+      reads.push(abs);
+      throw new Error('ENOENT');
+    },
+    mkdir: async () => undefined,
+  });
+  assert.equal(res.packed.length, 0);
+  assert.equal(res.warnings.length, 1);
+  assert.ok(res.warnings[0]!.includes(UUID_PKG), '告警须点名插件，实际: ' + String(res.warnings[0]));
+  assert.deepEqual(reads, [path.join(packDir, UUID_REAL)], '只尝试推导出的真实文件名，不扫描/回退 *** 路径');
+});

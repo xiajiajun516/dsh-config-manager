@@ -1,0 +1,22 @@
+# 任务清单 — issue #222 npm 脱敏 pack 文件名
+
+- [x] T1 复核代码/测试与 npm 11 真实脱敏现象，建计划三件套｜验证：`node scripts/check-plans.mjs` 对本计划通过
+  - 接口：Consumes 派工口径与现状代码；Produces 三件套
+  - 阻塞：无
+  - 步骤：基线检查 → 写三件套 → 跑计划守卫
+- [x] T2 先写失败测试：`src/core/local-plugin-pack.test.ts` 增加 JSON/单对象/混排/纯文本/ scoped 的 `***` 回退 + `packLocalPlugins` 假 exec/假 readFile 读真实 UUID tarball 用例｜验证：旧实现下新增用例失败（返回 `***` 名/ENOENT warning）
+  - 接口：Consumes `parsePackOutput` / `packLocalPlugins` 现有签名；Produces 回归测试
+  - 阻塞：T1
+  - 步骤：写失败测试 → 跑失败并记录
+- [x] T3 最小实现：`src/core/local-plugin-pack.ts` 抽出确定性命名 helper；JSON/文本 filename 含 `***` 时回退；正常路径不变｜验证：新增与既有 `local-plugin-pack.test.ts` 全绿
+  - 接口：Consumes `safePackageFileFragment`；Produces `parsePackOutput` 脱敏回退与确定性命名 helper
+  - 阻塞：T2
+  - 步骤：最小实现 → 跑通过 → 跑相关 host 测试
+- [x] T4 更新 `CHANGELOG.md`（Unreleased Fixed 双语 issue #222 条目）；文档变更后按需重生成 audit inventory｜验证：文档守卫 / inventory 检查通过
+  - 接口：Consumes 修复行为；Produces 用户可见变更记录/派生 inventory
+  - 阻塞：T3
+  - 步骤：最小修订 → 重生成/守卫
+- [x] T5 全量验证与 walkthrough：相关测试、`typecheck`、`check:all`、`check-plans`、后台全量 `npm test`（系统 TEMP，记录数字）、git 状态核对｜验证：walkthrough 状态 done、AC 逐条 PASS、证据真实
+  - 接口：Consumes 全部改动；Produces `walkthrough.md`
+  - 阻塞：T4
+  - 步骤：跑验证 → 记录证据 → 写 walkthrough

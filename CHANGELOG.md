@@ -47,6 +47,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Sync 2.0 skills no longer fail repeatedly on service-side virtual skills**: v2 now syncs only real files under `$DSH_HOME/skills/`; existing remote virtual-skill entries are treated as ordinary remote skills and materialized locally instead of being auto-deleted or mislabeled as two-sided conflicts, and local precondition failures during writes are reported as local state errors. (issue #220)
 - **在 DSH 0.3.0 上通过局域网打开内嵌面板不再被 403 拒绝**：已适配新版宿主信任校验，同时兼容旧版 DSH；宿主信任校验服务暂不可用时会给出可重试的明确错误。（issue #221）
   **The embedded panel is no longer rejected with 403 over LAN on DSH 0.3.0**: the plugin now uses the new host trust check while remaining compatible with older DSH versions, and reports a clear retryable error when the host trust service is temporarily unavailable. (issue #221)
+- **包名含 UUID 的本地插件不再从备份里漏掉**：新版 npm 会把这类插件的打包文件名脱敏显示，备份现在仍能正确取到真实打包产物并随备份带走。（issue #222）
+  **Local plugins whose package names contain a UUID are no longer dropped from backups**: newer npm masks those packed filenames, and backups now resolve the real tarball and include it as before. (issue #222)
 
 ## [0.17.0] - 2026-12-18
 

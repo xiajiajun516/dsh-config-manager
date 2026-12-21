@@ -290,11 +290,20 @@ export interface PackLocalPluginsResult {
  *  1. `--json` 数组：`[{"filename":"x.tgz", ...}]` → 取 filename
  *  2. 旧版单对象：`{"filename":"x.tgz"}` → 取 filename
  *  3. 纯文本：末行非空即文件名（兜底）
+ * npm 11 的 `@npmcli/redact` 会把 UUID 形文件名脱敏成 `***`（如 `dsh-local-view-***-1.0.0.tgz`）；
+ * 含 `***` 的解析结果不可用作真实路径，回退到下方按 npm 命名约定推导的确定性文件名
+ * （不能简单去掉 `***` 拼接：真实文件名含完整 UUID）。
  * 解析失败返回 null（调用方按文件名约定回退）。
  */
 export function parsePackOutput(stdout: string, expectedPkg: string, version: string): string | null {
   const text = stdout.trim();
   if (text === '') return null;
+  const deterministic = (): string => {
+    // 最终兜底：按 npm pack 的命名约定推导（scoped 折叠与新包名规则共用既有公式）
+    const fragment = safePackageFileFragment(expectedPkg).replace(/^@/, '').replace(/__/g, '-');
+    return `${fragment}-${version}.tgz`;
+  };
+  const hasRedactionMarker = (name: string): boolean => name.includes('***');
   // 形态 1/2：JSON（可能与 npm 的进度日志混排，故从首个 '[' / '{' 起截取）
   const jsonStart = Math.min(
     ...[text.indexOf('['), text.indexOf('{')].filter((i) => i >= 0),
@@ -305,7 +314,9 @@ export function parsePackOutput(stdout: string, expectedPkg: string, version: st
       const first = Array.isArray(parsed) ? parsed[0] : parsed;
       if (first !== null && typeof first === 'object') {
         const filename = (first as { filename?: unknown }).filename;
-        if (typeof filename === 'string' && filename !== '') return filename;
+        if (typeof filename === 'string' && filename !== '') {
+          return hasRedactionMarker(filename) ? deterministic() : filename;
+        }
       }
     } catch {
       /* 落到文本兜底 */
@@ -314,10 +325,10 @@ export function parsePackOutput(stdout: string, expectedPkg: string, version: st
   // 形态 3：纯文本，取最后一行非空
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
   const last = lines[lines.length - 1];
-  if (last !== undefined && last.endsWith('.tgz')) return last;
-  // 最终兜底：按 npm pack 的命名约定推导
-  const fragment = safePackageFileFragment(expectedPkg).replace(/^@/, '').replace(/__/g, '-');
-  return `${fragment}-${version}.tgz`;
+  if (last !== undefined && last.endsWith('.tgz')) {
+    return hasRedactionMarker(last) ? deterministic() : last;
+  }
+  return deterministic();
 }
 
 /**
