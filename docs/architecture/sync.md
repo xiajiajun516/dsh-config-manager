@@ -210,3 +210,11 @@ v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的�
 - 安全副本统一在 `<syncDir>/v2/restore-tx/<token>/`；`restore-copies` 列表与 `planId` 退回。
 
 详细边界与判据见 `docs/known-issues/known-limits.md` §39 与 `docs/contracts/sync-v2-api-v1.md` 端点 5/5b/5c。
+
+## 15. Sync v2 skills 物理收窄与本地前置条件失败（issue #220）
+
+- **v2 专属收窄**：`adaptersForSyncV2()`（`src/sync/v2/engine/section-scan.ts`）把 `SkillsAdapter` 归一为 `forSyncV2()` 的 physical-only 实例：v2 的扫描/差异/执行面只管理 `$DSH_HOME/skills/` 下的真实文件，不再把 `ctx.skills.list()` 中仅服务侧可见的可迁移技能拼成虚拟 `skills/<name>/SKILL.md`；默认 `SkillsAdapter` 与导出/导入/v1 行为不变（issue #71/#102）。
+- **旧远端/基线虚拟条目**：physical-only 适配器把被排除的服务侧可迁移技能路径登记为 `ignoredVirtualPaths()`，经 `LocalSectionSnapshot.ignoredServicePaths`（`src/sync/v2/engine/executor.ts`）传给执行器。执行器「仅远端有」分支遇到这些路径时不按「本机删除」处理：pull/bidirectional 以 `expectedHash:null` 把远端字节物化为 `$DSH_HOME/skills/<name>/SKILL.md` 实体副本并收敛，push 跳过；绝不自动删除远端/基线条目，收敛同时清除旧错误冲突记录。真实物理技能的删除传播保持原语义；服务端技能列举失败时 ignored 集合为空，退化回原语义（残余风险）。
+- **push-only 不误报**：`push` 分支仅在本机与远端都偏离基线（或无基线）时记 `both-modified-same-region`；`localHash === baselineHash` 且远端已前进时显式记 `skipped`，不覆盖远端、不写冲突记录。
+- **本地前置条件失败归类**：`writeObject`/`removeObject` 与 JSON 分区 `applyJsonSectionPayload` 的本地写前条件不符统一抛 `localChangedDuringSyncError`（`src/sync/v2/engine/local-errors.ts`）：`kind:'protocol'`、`retryable:false`、`code:'local-changed-during-sync'`、消息带 `local-changed-during-sync` 前缀；不再伪装成 `provider local conditional write conflict`（kind conflict / status 412 / provider-conflict），也不写冲突记录；`classifyError` 归为 `permanent`/`protocol`，与 `readLocalChecked` 同口径；pending 冲突路径复用同一写/删实现。
+- 测试锚点：`src/adapters/skills.test.ts`、`src/sync/v2/engine/issue-220-skills-virtual.test.ts`。不新增 `MergeConflictReason` 成员，无需 UI 字典/冲突类型映射变更。

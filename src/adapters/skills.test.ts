@@ -90,6 +90,39 @@ test('导出：service 不报 source（旧宿主形态）时照旧收录，不�
   assert.deepEqual(exported.data.files.map((f) => f.relativePath), ['legacy-skill/SKILL.md']);
 });
 
+/* ------------------------------------------------------ Sync v2 物理收窄（issue #220） */
+
+test('issue #220：forSyncV2() 只导出 $DSH_HOME/skills 物理文件，不并入服务侧虚拟技能；默认实例导出不变', async () => {
+  const ctx = makeContext('win32', HOME);
+  await ctx.fs.writeFile('skills/disk-a/SKILL.md', bytes('---\nname: disk-a\ndescription: d\n---\n\nbody'));
+  withSkills(ctx, [
+    { name: 'disk-a', description: 'on disk source wins', source: 'user-dsh' },
+    { name: 'virtual-custom', description: 'virtual custom dir skill', source: 'user-dsh' },
+    { name: 'bundled-x', description: 'bundled by plugin', source: 'bundled' },
+    { name: 'shared-x', description: 'shared under ~/.agents/skills', source: 'user-agents' },
+  ]);
+
+  const v2Adapter = new SkillsAdapter().forSyncV2();
+  const physical = await v2Adapter.export(ctx, { includeSecrets: false });
+  assert.deepEqual(
+    physical.data.files.map((f) => f.relativePath).sort(),
+    ['disk-a/SKILL.md'],
+    'Sync v2 只管理 $DSH_HOME/skills 下的物理文件，不得把服务侧虚拟技能并入扫描',
+  );
+  assert.deepEqual(
+    [...v2Adapter.ignoredVirtualPaths()].sort(),
+    ['skills/virtual-custom/SKILL.md'],
+    '被物理收窄排除的服务侧可迁移技能路径需登记（旧 baseline 防误删/物化用）；bundled 与 user-agents 不登记',
+  );
+
+  const full = await new SkillsAdapter().export(ctx, { includeSecrets: false });
+  assert.deepEqual(
+    full.data.files.map((f) => f.relativePath).sort(),
+    ['disk-a/SKILL.md', 'virtual-custom/SKILL.md'],
+    '默认 SkillsAdapter（导出/导入/v1）仍收录服务侧可迁移技能，行为不变',
+  );
+});
+
 /* ------------------------------------------------------ 导入侧（②③） */
 
 test('导入：旧备份里的 bundled 技能降级为 Skip（无可执行 target），用户技能照常 Create', async () => {

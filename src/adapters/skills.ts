@@ -166,6 +166,15 @@ export function buildSkillFile(def: SkillDefinitionView): string {
   return `${lines.join('\n')}\n---\n\n${def.content}`;
 }
 
+/** SkillsAdapter 构造选项（issue #220）。 */
+export interface SkillsAdapterOptions {
+  /**
+   * Sync v2 专属物理收窄：只扫描/管理 `$DSH_HOME/skills/` 下的真实文件，
+   * 不把 `ctx.skills.list()` 仅服务侧可见的虚拟技能并入 listing（导出/导入/v1 不用此模式）。
+   */
+  readonly physicalOnly?: boolean;
+}
+
 export class SkillsAdapter extends FileCollectionAdapter {
   readonly id = 'skills' as const;
   // 元数据唯一来源 = 注册表（t31）：不再与 ui/export-flow.ts 的导出目录各写一份
@@ -173,12 +182,36 @@ export class SkillsAdapter extends FileCollectionAdapter {
   readonly defaultIncluded = sectionMeta('skills').defaultIncluded;
   readonly portability = sectionMeta('skills').portability;
   readonly baseDir = 'skills';
+  private readonly physicalOnly: boolean;
 
   /** 本趟由技能服务贡献的技能定义（相对路径 → 定义）。每次 collect 前重建，避免跨趟串味。 */
   private serviceSkills = new Map<string, SkillDefinitionView>();
+  /** 本趟因 v2 物理收窄被排除、仅存在于技能服务的对象路径（含 baseDir 前缀）。 */
+  private ignoredVirtualPathSet = new Set<string>();
+
+  constructor(options: SkillsAdapterOptions = {}) {
+    super();
+    this.physicalOnly = options.physicalOnly === true;
+  }
 
   /**
-   * 枚举 = 目录扫描 ∪ 技能服务清单。
+   * Sync v2 专用派生实例（issue #220）：仅物理文件，不改变本实例（导出/导入/v1 仍走完整口径）。
+   * 已是 physicalOnly 时返回自身，避免多次归一产生多实例/ignored 集合错位。
+   */
+  forSyncV2(): SkillsAdapter {
+    return this.physicalOnly ? this : new SkillsAdapter({ physicalOnly: true });
+  }
+
+  /**
+   * 最近一次导出被物理收窄排除、仅服务侧可见的可迁移技能路径（`skills/<name>/SKILL.md`）。
+   * 仅供 Sync v2 在旧 baseline 里识别「不是本机删除」的旧虚拟条目（issue #220）。
+   */
+  ignoredVirtualPaths(): ReadonlySet<string> {
+    return new Set(this.ignoredVirtualPathSet);
+  }
+
+  /**
+   * 枚举 = 目录扫描 ∪ 技能服务清单（physicalOnly 时只保留目录扫描；服务清单仅用于登记 ignored 路径）。
    *
    * 服务不可用（旧宿主 / 无 skills 服务）时**完全退回**目录扫描：一个告警都不多加，
    * 行为与改造前逐项一致（file-collection.test.ts 钉住「无服务时不产生新告警」）。
@@ -186,6 +219,7 @@ export class SkillsAdapter extends FileCollectionAdapter {
   protected override async listRelPaths(ctx: HostContext): Promise<RecursiveListing> {
     const listing = await super.listRelPaths(ctx);
     this.serviceSkills = new Map<string, SkillDefinitionView>();
+    this.ignoredVirtualPathSet = new Set<string>();
     if (ctx.skills === undefined) return listing;
     let summaries: { name: string; source?: string }[];
     try {
@@ -205,6 +239,11 @@ export class SkillsAdapter extends FileCollectionAdapter {
       if (!isMigratableSkillSource(summary.source)) continue;
       const rel = skillServiceRel(summary.name);
       if (onDisk.has(rel)) continue; // 文件系统优先
+      if (this.physicalOnly) {
+        // issue #220：v2 只管理磁盘物理文件；登记被排除的虚拟路径供旧 baseline 防护，不并入 listing。
+        this.ignoredVirtualPathSet.add(this.listRelPathOf(rel));
+        continue;
+      }
       let definition: SkillDefinitionView | undefined;
       try {
         definition = await ctx.skills.get(summary.name);

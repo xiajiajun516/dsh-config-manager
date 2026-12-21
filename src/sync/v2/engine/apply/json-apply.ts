@@ -14,7 +14,7 @@ import type { Manifest, SectionId } from '../../../../schema/types.ts';
 import { createLogger } from '../../../../utils/logger.ts';
 import type { ContentHash } from '../../contracts.ts';
 import { hashBytes } from '../../core/handlers/conflict.ts';
-import { providerConflict } from '../../providers/errors.ts';
+import { localChangedDuringSyncError } from '../local-errors.ts';
 import { SyncTransportError } from '../../../transport.ts';
 import { canonicalJsonBytes } from '../section-scan.ts';
 
@@ -71,7 +71,10 @@ export async function applyJsonSectionPayload(
   const currentExported = await adapter.export(host, { includeSecrets: false });
   const currentHash = currentExported.data === undefined ? null : hashBytes(canonicalJsonBytes(currentExported.data));
   if (expectedHash !== currentHash) {
-    throw providerConflict('local', jsonPathOf(section) ?? section, `local section ${section} changed before write`);
+    throw localChangedDuringSyncError(
+      jsonPathOf(section) ?? section,
+      `local section ${section} changed before write (missing or modified since scan)`,
+    );
   }
 
   let parsed: unknown;

@@ -67,7 +67,8 @@ const LEGACY_FLAT = new Map([
   // 2026-12-17 字节透明计划：engine 新增 eol-conflict-repair.ts 与其测试（75 → 77）；
   // providers 新增 git-byte-transparency.test.ts（43 → 44）。
   // 2026-12-18 回到某一版后端闭环：version-selection.ts + restore-batch.test.ts（77 → 79）。
-  ['sync/v2/engine', 79],
+  // 79 → 81（2026-12-21）：issue #220 新增 `local-errors.ts` 与 `issue-220-skills-virtual.test.ts`。
+  ['sync/v2/engine', 81],
   ['sync/v2/providers', 44],
 ])
 

@@ -12,6 +12,7 @@
  * 同步组落地后再补。
  */
 import type { ConfigAdapter, ExportOptions, ExportSection, HostContext } from '../../../core/types.ts'
+import { SkillsAdapter } from '../../../adapters/skills.ts'
 import type { FilesSection, SectionId } from '../../../schema/types.ts'
 import { isFileSection, jsonPathOf } from '../../../schema/section-registry.ts'
 import { assertPluginDataSectionBytes, PLUGIN_DATA_SYNC_MAX_BYTES } from '../../plugin-data-limit.ts'
@@ -28,6 +29,23 @@ export {
   PLUGIN_DATA_TOO_LARGE_CODE,
   PluginDataSectionTooLargeError,
 } from '../../plugin-data-limit.ts'
+
+/**
+ * Sync v2 的适配器归一（issue #220）：`skills` 分区在 v2 只管理 `$DSH_HOME/skills` 物理文件，
+ * 不把 `ctx.skills` 仅服务侧可见的虚拟技能并入扫描/执行面（默认 `SkillsAdapter` 与 v1/导出/导入口径不变）。
+ */
+export function adaptersForSyncV2(
+  adapters: readonly ConfigAdapter<unknown>[],
+): readonly ConfigAdapter<unknown>[] {
+  return adapters.map((adapter) => (adapter instanceof SkillsAdapter ? adapter.forSyncV2() : adapter))
+}
+
+/** 取物理收窄的 skills 适配器登记的「仅服务侧虚拟技能」对象路径（旧 baseline 防误删/物化用）。 */
+export function ignoredServicePathsOf(
+  adapter: ConfigAdapter<unknown> | undefined,
+): ReadonlySet<string> | undefined {
+  return adapter instanceof SkillsAdapter ? adapter.ignoredVirtualPaths() : undefined
+}
 
 /** 分区级字节闸门：只对 pluginData 生效，其余分区零行为变化。 */
 function assertSectionBytes(
@@ -254,7 +272,7 @@ async function collectSectionFiles(
   const allowed = scope?.sections
   const includeItems = scope?.includeItems ?? fallbackIncludeItems
   const out = new Map<SectionId, SectionFiles>()
-  for (const adapter of adapters) {
+  for (const adapter of adaptersForSyncV2(adapters)) {
     // 作用域收窄发生在 **export 之前**：不在作用域里的分区连目录都不扫（省 I/O，也不给
     // 「扫了又丢」留静默路径）。
     if (allowed !== undefined && !allowed.includes(adapter.id)) continue
@@ -296,7 +314,7 @@ export function makeSectionSurfaceOf(
   options: SectionSurfaceOptions,
 ): (section: SectionId) => LocalScanSectionSurface | undefined {
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>()
-  for (const adapter of options.adapters) adapterById.set(adapter.id, adapter)
+  for (const adapter of adaptersForSyncV2(options.adapters)) adapterById.set(adapter.id, adapter)
   const pluginDataMaxBytes = options.pluginDataMaxBytes ?? PLUGIN_DATA_SYNC_MAX_BYTES
   const encrypted = options.encrypted === true
 

@@ -54,8 +54,15 @@ import { applySyncV2PluginRemovals } from './apply/plugin-policy.ts';
 import type { SyncV2PluginPolicy, SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/plugin-policy.ts';
 import { createLocalScanner } from './scan.ts';
 import type { LocalScanSectionSurface } from './scan.ts';
-import { canonicalJsonBytes, makeSectionSurfaceOf, resolveSyncV2ObjectBase } from './section-scan.ts';
+import {
+  adaptersForSyncV2,
+  ignoredServicePathsOf,
+  makeSectionSurfaceOf,
+  resolveSyncV2ObjectBase,
+  canonicalJsonBytes,
+} from './section-scan.ts';
 import type { ScanScopeProvider } from './section-scan.ts';
+import { localChangedDuringSyncError } from './local-errors.ts';
 
 /** 三态列表的结构面：六个 provider 都实现了它（契约之外的增量，不改冻结接口）。 */
 export interface DetailedLister {
@@ -116,6 +123,13 @@ export function evaluateRemoteDeletion(input: {
 export interface LocalSectionSnapshot {
   readonly manifest: ManifestV2;
   read(path: ObjectPath): Promise<Uint8Array>;
+  /**
+   * issue #220：Sync v2 的 skills 物理收窄后不再纳入扫描、只存在于技能服务的旧虚拟技能路径
+   * （含 `skills/` 前缀，与对象路径同口径）。旧 baseline 若仍含这些路径，不能当作「本机已删除」：
+   * pull/bidirectional 把远端内容物化为 `$DSH_HOME/skills/<name>/SKILL.md`，push 跳过；
+   * 绝不据此自动删除远端/基线。缺省 = 无此类路径（测试替身/非 skills 分区）。
+   */
+  readonly ignoredServicePaths?: ReadonlySet<ObjectPath>;
 }
 
 /**
@@ -567,6 +581,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
       await provider.connect();
 
       const local = await opts.local.scan(item.sectionId);
+      const ignoredServicePaths = local.ignoredServicePaths ?? new Set<ObjectPath>();
       const remoteListing = await listRemote(lister, prefix);
       const remote = remoteListing.objects;
       // 同轮清单已声明对象明文域身份（P1-01 同口径）：补全 refs 缺失的 hash，
@@ -1275,7 +1290,11 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             // 2. 仅远端有
             if (localEntry === undefined && remoteRef !== undefined) {
               const remoteInfo = await resolveRemoteInfo(provider, remoteRef);
-              if (baselineHash !== undefined) {
+              // issue #220：local 缺失但该路径只是「技能服务虚拟技能」（v2 物理收窄后不再扫描）时，
+              // 本机并没有执行删除；旧 baseline 里的条目不得触发自动删远端或 delete-vs-modify 冲突。
+              // 按普通远端文件处理：pull/bidirectional 物化实体副本（expectedHash=null），push 跳过。
+              const ignoredService = ignoredServicePaths.has(path);
+              if (baselineHash !== undefined && !ignoredService) {
                 if (remoteInfo.hash !== baselineHash) {
                   await recordConflictAndThrow(
                     path,
@@ -1303,7 +1322,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 }
                 continue;
               }
-              // 无基线：远端单侧新增
+              // 无基线：远端单侧新增；或旧虚拟技能条目（ignoredService）：物化实体副本 / push 跳过
               if (direction === 'pull' || direction === 'bidirectional') {
                 const remoteBytes = remoteInfo.bytes ?? (await readRemoteObject(provider, remoteRef)).bytes;
                 const afterHash = hashBytes(remoteBytes);
@@ -1333,6 +1352,7 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
                 done += 1;
                 report(`\u2713 ${path}`);
               } else {
+                // push 方向没有本地内容可推；旧虚拟条目也绝不按「本机删除」删远端。
                 markLanded(path, 'skipped', null, remoteInfo.hash);
                 done += 1;
                 report(`\u2013 ${path}`);
@@ -1361,8 +1381,16 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
             }
 
             if (direction === 'push') {
+              // issue #220：本机未改（== 基线）而远端已前进 ⇒ 不是「双侧都改」，push 方向没有可推内容；
+              // 显式跳过（不写 both-modified-same-region、不覆盖远端），避免把单侧远端变化误标成双侧冲突。
+              if (baselineHash !== undefined && localOk.hash === baselineHash) {
+                markLanded(path, 'skipped', localOk.hash, remoteInfo.hash);
+                done += 1;
+                report(`\u2013 ${path}`);
+                continue;
+              }
               // 红线（P0-01）：仅当有共同基线且远端未偏离基线时才允许单侧覆盖推送；
-              // 无基线或远端已被他机修改时必须报冲突，绝不静默覆盖远端。
+              // 无基线或远端已被他机修改（且本机也偏离基线）时必须报冲突，绝不静默覆盖远端。
               if (baselineHash === undefined || remoteInfo.hash !== baselineHash) {
                 await recordConflictAndThrow(
                   path,
@@ -1732,15 +1760,17 @@ function localTargetOf(
 }
 
 export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): LocalSectionSource {
+  // issue #220：与 makeSectionScanLocal/makeSectionSurfaceOf 同一套 v2 归一（skills 只扫物理文件）。
+  const adapters = adaptersForSyncV2(options.adapters)
   const surfaceOf = makeSectionSurfaceOf({
-    adapters: options.adapters,
+    adapters,
     host: options.host,
     ...(options.scope === undefined ? {} : { scope: options.scope }),
     // BUG-12：执行器侧的分区面必须与扫描侧同域，否则两边对同一分区说法不一致。
     ...(options.encrypted === undefined ? {} : { encrypted: options.encrypted }),
   });
   const adapterById = new Map<SectionId, ConfigAdapter<unknown>>();
-  for (const adapter of options.adapters) adapterById.set(adapter.id, adapter);
+  for (const adapter of adapters) adapterById.set(adapter.id, adapter);
   const deviceId = options.deviceId ?? 'local-device';
   /**
    * 本轮扫描产出的分区摘要（SYNC-FAST）：收尾直接取这里，不再为算摘要重扫分区。
@@ -1786,8 +1816,11 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
 
       const homeBase = resolveSyncV2ObjectBase(section);
       const basePath = homeBase === null || homeBase === undefined ? '' : homeBase.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+      // issue #220：skills 导出后取回被 v2 物理收窄排除的旧虚拟路径，供执行器识别旧 baseline 条目。
+      const ignored = section === 'skills' ? ignoredServicePathsOf(adapterById.get('skills')) : undefined
       return {
         manifest: result.manifest,
+        ...(ignored === undefined || ignored.size === 0 ? {} : { ignoredServicePaths: ignored }),
         async read(path: ObjectPath): Promise<Uint8Array> {
           const relPath = basePath !== '' && path.startsWith(`${basePath}/`) ? path.slice(basePath.length + 1) : path;
           const hit = cache.get(relPath);
@@ -1838,7 +1871,8 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
       const exists = await target.fs.exists(target.rel);
       const currentHash = exists ? hashBytes(new Uint8Array(await target.fs.readFile(target.rel))) : null;
       if (currentHash !== expectedHash) {
-        throw providerConflict('local', path, `local file ${path} changed before write`);
+        // issue #220：本地扫描后文件被外部改动/缺失 = 结构化本地失败（不是远端条件写冲突/冲突记录）。
+        throw localChangedDuringSyncError(path, 'missing or modified before write');
       }
       await target.fs.writeFile(target.rel, body, { symlink: 'reject' });
     },
@@ -1856,7 +1890,7 @@ export function makeAdapterSectionSource(options: AdapterSectionSourceOptions): 
       if (!exists) return;
       const currentHash = hashBytes(new Uint8Array(await target.fs.readFile(target.rel)));
       if (currentHash !== expectedHash) {
-        throw providerConflict('local', path, `local file ${path} changed before delete`);
+        throw localChangedDuringSyncError(path, 'missing or modified before delete');
       }
       await target.fs.remove(target.rel);
     },

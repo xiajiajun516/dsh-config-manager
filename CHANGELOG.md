@@ -43,6 +43,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Space page cards no longer overlap**: "Reclaim space" and "Sync ledger and ancestor cache" now share one bottom card split by a divider; on shorter windows the card scrolls internally so both cleanup actions stay reachable instead of being covered.
 - **含本地插件的大备份现在可以正常导入**：包含本地插件的大备份不再因为内容体积超过旧上限而导入失败；导出预览也会把本地插件的体积计入，显示的预计大小与真实导出更接近。（issue #219）
   **Large backups with local plugins now import normally**: backups that bundle local plugins no longer fail to import for exceeding the old size limit, and the export preview now includes local plugin size so its estimate is closer to what is actually exported. (issue #219)
+- **同步 2.0 的 skills 分区不再因服务侧虚拟技能反复失败**：v2 只同步 `$DSH_HOME/skills/` 下的真实文件；远端已有的旧虚拟技能条目会按普通远端技能落成实体副本，不再自动删除或误标为双侧冲突，本机写入前文件被外部改动/缺失也如实报为本地状态错误。（issue #220）
+  **Sync 2.0 skills no longer fail repeatedly on service-side virtual skills**: v2 now syncs only real files under `$DSH_HOME/skills/`; existing remote virtual-skill entries are treated as ordinary remote skills and materialized locally instead of being auto-deleted or mislabeled as two-sided conflicts, and local precondition failures during writes are reported as local state errors. (issue #220)
 
 ## [0.17.0] - 2026-12-18
 

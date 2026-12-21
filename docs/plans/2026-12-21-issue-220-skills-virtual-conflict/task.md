@@ -1,0 +1,22 @@
+# 任务清单 — issue #220：sync-v2 skills 分区读写口径不一致与 both-modified-same-region 误标
+
+- [x] T1 先写失败测试：`src/adapters/skills.test.ts` 增加 physical-only 断言；新增 `src/sync/v2/engine/issue-220-skills-virtual.test.ts`（扫描不含虚拟技能、旧远端/baseline 物化且不误删远端、push-only 不误报、本地前置条件失败不以 conflict 归类、旧冲突记录清除）并跑出失败｜验证：新用例在未修代码上失败
+  - 接口：Consumes `SkillsAdapter`、`makeSectionScanLocal`、`makeAdapterSectionSource`、`createSectionExecutor/createSyncGroup`；Produces 失败证据
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败记录关键输出
+- [x] T2 实现 v2 物理收窄与旧 baseline 防护：`SkillsAdapter` physicalOnly/forSyncV2/ignoredVirtualPaths、`adaptersForSyncV2` 接入 `section-scan` 与 `executor`、`LocalSectionSnapshot.ignoredServicePaths` 与「仅远端有」旧虚拟条目物化/跳过｜验证：`skills.test.ts` 与扫描/旧远端相关用例通过，默认导出/导入测试不回归
+  - 接口：Consumes `SkillsAdapter`、`LocalSectionSnapshot`；Produces `adaptersForSyncV2`、`ignoredServicePathsOf`、`LocalSectionSnapshot.ignoredServicePaths`
+  - 阻塞：T1
+  - 步骤：最小实现 → 跑通过 → 默认/v1 回归
+- [x] T3 修 push 分支误标与本地前置条件错误归类：`executor.ts` push 分支 local==baseline 跳过、`local-errors.ts` 的 `localChangedDuringSyncError` 接入 `writeObject`/`removeObject`/`json-apply`｜验证：push-only 与本地失败用例通过，既有 executor/conflict/merge 测试不回归
+  - 接口：Consumes 既有 `SyncTransportError`、`classifyError`；Produces `localChangedDuringSyncError`（kind protocol / retryable false / code local-changed-during-sync）
+  - 阻塞：T1
+  - 步骤：最小实现 → 跑通过 → 相关回归
+- [x] T4 文档与 CHANGELOG：更新 `docs/architecture/sync.md`；在 `CHANGELOG.md` `## [Unreleased]` › `### 🐛 修复 · Fixed` 追加一条中英双语（保留他人条目）｜验证：`node scripts/check-plans.mjs`、`npm run check:docs`（inventory 过期则如实记录）
+  - 接口：Consumes 最终行为；Produces 文档更新 + CHANGELOG 条目
+  - 阻塞：T2, T3
+  - 步骤：基线检查 → 修改 → 复验
+- [x] T5 验证与 walkthrough 收尾：相关 node 测试清单全跑、`npm run typecheck`、`npm run check:docs`、`npm run check:all`（被并行阻断则记录原文）、`node scripts/check-plans.mjs`；收尾 remote/status/staged 核对｜验证：证据写入 walkthrough，状态 done
+  - 接口：Consumes 全部改动；Produces 验收结论
+  - 阻塞：T4
+  - 步骤：基线检查 → 跑验证 → 记录证据 → 写 walkthrough
