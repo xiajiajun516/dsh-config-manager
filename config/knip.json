@@ -17,6 +17,7 @@
   "ignoreBinaries": ["dsh"],
   "ignoreDependencies": [
     "@deepseek-ai/cordis-plugin-include",
+    "@deepseek-ai/cordis-plugin-group",
     "@deepseek-ai/dsh-agent",
     "@deepseek-ai/dsh-app-boot",
     "@deepseek-ai/dsh-attachment",

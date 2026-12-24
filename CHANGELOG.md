@@ -34,6 +34,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- **现已支持 DSH 0.4（0.4.0-alpha.1）**：插件可通过 DSH 0.4 的兼容性预检并正常加载，同时保留对旧版 DSH（含 0.3 与更早系列）的兼容范围。（issue #228）
+  **DSH 0.4 (0.4.0-alpha.1) support**: the plugin passes the host compatibility preflight and loads on DSH 0.4 while keeping its compatible range for earlier releases, including the 0.3 line. (issue #228)
 - **环境 › 空间统一为「占用与删除」**：除运行中保护的环境锁（标明不可删除）外，所有占用行（含回滚点库、备份文件、同步配置与工作副本、同步账本与祖先缓存等）都可逐项勾选删除；可重建缓存可一键勾选，含不可恢复或运行态项时逐项说明后果并要求勾选「我已知晓，删除后不可恢复」；部分失败保留失败项勾选并可重试。
   **Environment › Space is now one "Usage & deletion" page**: except the runtime environment lock (marked as not deletable), every usage row (including rollback points, backup files, sync config and working copies, and the sync ledger and ancestor cache) can be selected and deleted item by item; rebuildable caches can be selected in one click, irreversible or runtime items explain their consequences per item and require acknowledging "I understand this cannot be undone", and partially failed deletions keep the failed rows selected for retry.
 - **同步页新增「数据位置」与迁移入口**：同步页会按已配置通道列出各自的数据位置与状态（Git、WebDAV、S3、Gist 分行显示）；数据仍在旧位置时可逐通道预览并迁移到统一位置，旧位置数据保留不删；Git 通道配置新增可选的「仓库分支」，留空自动使用远端默认分支，填写非法时直接提示。

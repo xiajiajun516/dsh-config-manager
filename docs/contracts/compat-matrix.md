@@ -149,9 +149,10 @@ react, react/jsx-runtime, react-dom, react-dom/client,
 
 ### 3.1 peer 声明（`package.json` 的 `peerDependencies`，共 **18** 条 = **16** 个官方包 + react/react-dom）
 
-`@deepseek-ai/dsh-client-connection`、`dsh-client-locale`、`dsh-client-ui-primitives`、`dsh-client-ui-renderer`、`dsh-client-ui-settings`、`dsh-client-ui-slots`、`dsh-commands`、`dsh-credentials`、`dsh-home-paths`、`dsh-host-plugin-inventory`、`dsh-host-webserver`、`dsh-llm`、`dsh-settings`、`dsh-system-prompt`、`dsh-tools`、`dsh-util-values` —— **全部声明为 `>=0.1.0-rc.6 <0.4.0-0`**（显式上下界；改前为带预发布版的 caret `^0.1.0-rc.6`，见 §3.3）；`react` / `react-dom` 为 `^18.2.0`。
+`@deepseek-ai/dsh-client-connection`、`dsh-client-locale`、`dsh-client-ui-primitives`、`dsh-client-ui-renderer`、`dsh-client-ui-settings`、`dsh-client-ui-slots`、`dsh-commands`、`dsh-credentials`、`dsh-home-paths`、`dsh-host-plugin-inventory`、`dsh-host-webserver`、`dsh-llm`、`dsh-settings`、`dsh-system-prompt`、`dsh-tools`、`dsh-util-values` —— **全部声明为 `>=0.1.0-rc.6 <0.5.0-0`**（显式上下界；改前为带预发布版的 caret `^0.1.0-rc.6`，见 §3.3）；`react` / `react-dom` 为 `^18.2.0`。
 
-> 2026-12-14：DSH 0.3 适配后，peer 上界放宽为 `<0.4.0-0`；移除 0.3 已不存在的 `dsh-client-runtime` 与复数 `dsh-agent-presets`，补入 `dsh-client-ui-renderer`（`ctx.slots` 声明合并）与 `dsh-util-values`（`JsonValue` 类型来源）。下文涉及 `<0.3.0-0` 的历史实测表格与结论保留为当时取证记录，当前值以 `package.json` 与 `tests/packaging-contract.test.ts` 为准。
+> 2026-12-14：DSH 0.3 适配后，peer 上界放宽为 `<0.4.0-0`；移除 0.3 已不存在的 `dsh-client-runtime` 与复数 `dsh-agent-presets`，补入 `dsh-client-ui-renderer`（`ctx.slots` 声明合并）与 `dsh-util-values`（`JsonValue` 类型来源）。
+> 2026-12-24（issue #228）：上界再放宽为 `<0.5.0-0`（0.4 线进入声明范围；devDeps 升到 `0.4.0-alpha.1`，`@deepseek-ai/cordis` 到 `4.2.2-alpha.3`、`cordis-plugin-include`/`cordis-plugin-group` 到 `1.2.2-alpha.3`；取证见 §3.6）。下文涉及 `<0.3.0-0` 的历史实测表格与结论保留为当时取证记录，当前值以 `package.json` 与 `tests/packaging-contract.test.ts` 为准。
 
 ### 3.2 本机三套并存的实际版本
 
@@ -248,6 +249,16 @@ react, react/jsx-runtime, react-dom, react-dom/client,
 
 > 真机复核（2026-09-30，隔离 `DSH_HOME`）：桌面端载体 `plugin --profile desktop add <pkg>` 落盘成功（`package.json` 依赖 + `node_modules` + pnpm 日志），
 > 同一命令用普通 `dsh` 仍按设计拒绝；载体 `--profile <name> --port <n> --no-open` 也能正常拉起实例并在 stdout 打出 `dsh web: http://127.0.0.1:<port>/?token=…`。
+
+### 3.6 DSH 0.4 取证（2026-12-24，issue #228）
+
+- **发布节奏**：npm 0.4 线当前只有 `0.4.0-alpha.1`（dist-tag `alpha`）；`latest` 仍是 `0.3.0-rc.4`。
+- **兼容闸**：`@deepseek-ai/dsh-app-boot@0.4.0-alpha.1` 的 `evaluatePluginCompatibility`（`lib/index.js:1399-1458`）在 manifest 有 `engines.dsh` 时**只看它**（`semver.satisfies(runtime, range, { includePrerelease: true })`），忽略 peer；无 `engines.dsh` 才逐条检查 dsh peer。现行声明 `>=0.1.0-rc.6 <0.5.0-0` 下，本插件对 `0.3.0-rc.4` / `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.0` / `0.4.9` 均判定兼容，`0.5.0-0` / `0.5.0` / `1.0.0` 被拒（回归：`tests/dsh-compat-gate.test.ts`）。
+- **运行时 API**：本插件运行时真实导入的 4 个包在 `0.3.0-rc.1` → `0.4.0-alpha.1` 的类型/导出比对：`dsh-settings` / `dsh-credentials` / `dsh-home-paths` 无差异；`dsh-tools` 仅一处内部方法可见性变化（`defineTool` 仍在且未变）。`dsh-settings` 默认导出 `SettingsForms`、`dsh-credentials` 的 `credentialRef` 两版都在。
+- **client 侧**：`dsh-client-ui-slots` 的 `SlotMap` / `TranslateNS` / `PropsRuntime`、`dsh-client-ui-settings` 的 `settings.section` slot、`dsh-client-ui-renderer` 的 `ctx.slots.inject`、`dsh-client-locale` 的 `ctx.locale.register` / `bind` 在 0.4 类型中仍在；`settings.section` 契约文件两版仅注释变化。
+- **Node 要求**：`@deepseek-ai/dsh@0.4.0-alpha.1` 的 `engines.node` 为 `^24.22.3 || >=26.13.1`；本机系统 Node `v24.13.0` 不满足，验证时在 `.tmp` 用便携 `node@24.22.3`。插件自身 `engines.node`（`^22.19.0 || >=24.0.0`）未改。
+- **真机验证**（2026-12-24，隔离 `DSH_HOME=<repo>/.tmp/dsh04-home`）：便携 Node `v24.22.3` 启动 `@deepseek-ai/dsh@0.4.0-alpha.1` 的 web profile（`dsh web --port 0 --no-open`）成功并打印访问 URL；`dsh plugin --profile web add link:D:/Projects/personal/dsh-config-manager` 落盘成功；插件未被兼容闸跳过，`GET /api/dsh-config-manager/sync/status` 返回 200 JSON，登录后的页面插件客户端组合 bundle（7.1 MB）含 `config-manager-sync`。
+- **未验证**：0.4 稳定版（npm 尚无）；0.4 上的完整 UI 交互与全部功能（只验证了加载、host 路由与 client bundle 被服务）。0.4 的 `--legacy-peer-deps` 依赖安装会缺 peer 包，CLI 安装需正常解析 peer。
 
 ---
 
