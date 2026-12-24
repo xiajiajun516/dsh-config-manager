@@ -49,6 +49,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **The embedded panel is no longer rejected with 403 over LAN on DSH 0.3.0**: the plugin now uses the new host trust check while remaining compatible with older DSH versions, and reports a clear retryable error when the host trust service is temporarily unavailable. (issue #221)
 - **包名含 UUID 的本地插件不再从备份里漏掉**：新版 npm 会把这类插件的打包文件名脱敏显示，备份现在仍能正确取到真实打包产物并随备份带走。（issue #222）
   **Local plugins whose package names contain a UUID are no longer dropped from backups**: newer npm masks those packed filenames, and backups now resolve the real tarball and include it as before. (issue #222)
+- **Gitee 同步不再因认证头大小写被 401 拒绝**：发往远端的 Basic 认证头改为标准大小写，Gitee 私有仓库的 Git 同步可正常连接。（issue #224）
+  **Gitee sync is no longer rejected with 401 by the auth header casing**: the Basic authorization header sent to remotes now uses the canonical casing, so Git sync to private Gitee repositories connects normally. (issue #224)
 
 ## [0.17.0] - 2026-12-18
 

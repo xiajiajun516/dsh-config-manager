@@ -17,7 +17,7 @@ import { join } from 'node:path';
  * 的应用不允许执行自己数据目录里的文件（SELinux untrusted_app_29+ 对 app_data_file 无 execute 权限）。
  *
  * 唯一不需要 exec 的通道是 git 自己从环境变量读配置（git ≥ 2.31 的 GIT_CONFIG_COUNT 协议）：
- * 把 `http.<scope>.extraheader = AUTHORIZATION: basic <base64(user:token)>` 挂进 git 子进程的 env，
+ * 把 `http.<scope>.extraheader = Authorization: Basic <base64(user:token)>` 挂进 git 子进程的 env，
  * 凭据既不进 argv、也不落临时文件、更不需要 sh —— token 只出现在 git 子进程的环境里
  * （Android 上 /proc/<pid>/environ 也只有同 uid 可读，比临时凭据文件更窄）。
  *
@@ -72,7 +72,8 @@ export function credentialHeaderEnv(repoUrl: string, username: string, token: st
   }
   const scopes = [origin];
   if (origin.startsWith('http://')) scopes.push(`https://${origin.slice('http://'.length)}`);
-  const authorization = `AUTHORIZATION: basic ${Buffer.from(`${username}:${token}`, 'utf8').toString('base64')}`;
+  // issue #224：部分远端（Gitee）对 scheme 大小写敏感，小写 basic 会被 401 拒绝；使用规范大小写。
+  const authorization = `Authorization: Basic ${Buffer.from(`${username}:${token}`, 'utf8').toString('base64')}`;
   const pairs: Array<[string, string]> = [['credential.helper', '']];
   for (const scope of scopes) pairs.push([`http.${scope}.extraheader`, authorization]);
   const env: Record<string, string> = { GIT_CONFIG_COUNT: String(pairs.length) };
