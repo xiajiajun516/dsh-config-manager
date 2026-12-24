@@ -67,8 +67,8 @@ export function SyncSecuritySection({ t, settings, supportsIncludeSecrets, onTog
         </div>
         {/* 2026-11-28 用户要求「同类控件放到一起」：支持导出密钥的通道（Gist）两个开关相邻
             （加密备份 / 导出密钥），密码输入排在它们之后 —— 段的语义（给远端加密）不变。
-            Sync v2 通道不搬运凭据（issue #226）：不渲染无效开关，改为跨机迁移提示。 */}
-        {supportsIncludeSecrets ? (
+            Sync v2 通道不搬运凭据（issue #226）：不渲染无效开关，也不加说明文案，保持设置页简洁。 */}
+        {supportsIncludeSecrets && (
           <div className={css.settingsRow}>
             <span className={css.settingsRowMain}>
               <label className={css.settingsRowLabel} htmlFor={includeSecretsId} title={t('mode.includeSecretsHint')}>{t('mode.includeSecrets')}</label>
@@ -77,9 +77,6 @@ export function SyncSecuritySection({ t, settings, supportsIncludeSecrets, onTog
               <Switch id={includeSecretsId} checked={settings.includeSecrets} onChange={onToggleIncludeSecrets} label={t('mode.includeSecrets')} />
             </span>
           </div>
-        ) : (
-          /* Sync v2 通道不搬运凭据（issue #226）：不再显示不生效的「导出密钥」开关，改为指明跨机迁移的正路。 */
-          <span className={css.hint + ' ' + css.settingsNote}>{t('mode.syncNoCredentialsHint')}</span>
         )}
         {settings.encrypt && (
           <>

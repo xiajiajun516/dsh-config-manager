@@ -4,7 +4,7 @@
   - 接口：Produces `syncChannelCarriesSecrets(channel: SyncChannelName | undefined): boolean`；`v2PushPreviewFromDiff(diff, selectedSections, { encrypted })`
   - 阻塞：无
   - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑相关测试通过
-- [x] T2 设置弹窗按通道隐藏「导出密钥」并给迁移提示：`src/client/sync/SyncSettingsDialog.tsx` 传 `supportsIncludeSecrets={syncChannelCarriesSecrets(channel)}`；`src/client/sync/SyncSecuritySection.tsx` 条件渲染该行、false 时渲染 `mode.syncNoCredentialsHint`；`src/client/sync/sync-locales.ts` 补中英键；`src/client/sync/SyncSettingsView.test.ts` 加守卫
+- [x] T2 设置弹窗按通道隐藏「导出密钥」（不加说明文案）：`src/client/sync/SyncSettingsDialog.tsx` 传 `supportsIncludeSecrets={syncChannelCarriesSecrets(channel)}`；`src/client/sync/SyncSecuritySection.tsx` 条件渲染该行、false 时不渲染；`src/client/sync/SyncSettingsView.test.ts` 加守卫
   - 阻塞：T1
 - [x] T3 文档与变更记录：更新 `README.md`、`README.zh-CN.md`、`docs/architecture/sync.md`（§8）与 `CHANGELOG.md` 的 Unreleased › Fixed 中英条目
   - 阻塞：T1, T2

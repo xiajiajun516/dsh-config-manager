@@ -17,7 +17,7 @@
 | # | 决策 | 理由 |
 |---|---|---|
 | 1 | v2 通道（git / webdav / s3）不搬运凭据；只有 Gist（v1 快照）保留「导出密钥」 | 用户选 1A；v2 对象/版本模型没有凭据槽位，且凭据不可回滚、进版本历史删不掉 |
-| 2 | 非 Gist 通道隐藏「导出密钥」开关，并显示一行跨机迁移提示 | 用户选 2A；不留无效开关 |
+| 2 | 非 Gist 通道隐藏「导出密钥」开关，不显示说明文案（保持设置页简洁） | 用户选 2A；不留无效开关；web profile 实测后用户要求移除迁移提示行（见 walkthrough Ruling） |
 | 3 | 推送预览 `v2PushPreviewFromDiff` 去掉 `includeSecrets` 入参，恒 `credentialsIncluded: false` | 徽标按引擎能力渲染，不再被配置写错 |
 | 4 | `sync-selection.json` 的 `includeSecrets` 字段与校验保持不动 | 兼容 Gist 与旧配置，不做 schema 迁移 |
 | 5 | 跨机迁移凭据的推荐路径是导出页「加密备份 + 导出密钥」→ 另一台导入；Gist v1 可继续随同步迁移 | 用户选 3A；现成能力，零新开发 |
@@ -31,8 +31,8 @@
 - `src/ui/sync-overview.test.ts`：更新调用并断言 `credentialsIncluded: false`。
 - `src/client/sync/use-sync-panel-controller.ts`：调用 `v2PushPreviewFromDiff` 不再传 `includeSecrets`。
 - `src/client/sync/SyncSettingsDialog.tsx`：向安全段传 `supportsIncludeSecrets={syncChannelCarriesSecrets(channel)}`。
-- `src/client/sync/SyncSecuritySection.tsx`：按 `supportsIncludeSecrets` 条件渲染「导出密钥」行；false 时渲染迁移提示。
-- `src/client/sync/sync-locales.ts`：新增 `mode.syncNoCredentialsHint` 中英。
+- `src/client/sync/SyncSecuritySection.tsx`：按 `supportsIncludeSecrets` 条件渲染「导出密钥」行；false 时不渲染该行，也不加说明文案。
+- `src/client/sync/sync-locales.ts`：修正 `section.description` / `mode.securityHint` 的凭据承诺（不含迁移提示键）。
 - `src/client/sync/SyncSettingsView.test.ts`：钉住安全段条件渲染、dialog 能力传参、控制器不再用配置值伪造徽标。
 - `README.md`、`README.zh-CN.md`：凭据同步描述按通道区分（v2 不含凭据；Gist v1 与加密备份/导入）。
 - `CHANGELOG.md`：`## [Unreleased]` › Fixed 增加 #226 中英条目。
@@ -45,8 +45,8 @@
 |---|---|
 | AC1 | `syncChannelCarriesSecrets` 仅对 gist 返回 true；git / webdav / s3 / undefined 返回 false；有单测且先红后绿 |
 | AC2 | `v2PushPreviewFromDiff` 类型不再接受 `includeSecrets`，返回 `credentialsIncluded: false`；通道配置即使存有 `includeSecrets: true` 也不会显示含凭据 |
-| AC3 | 非 Gist 通道的设置弹窗不渲染「导出密钥」开关，显示迁移提示；Gist 仍渲染开关 |
-| AC4 | README 中英与 `docs/architecture/sync.md` 不再承诺 v2 通道搬运凭据；`mode.syncNoCredentialsHint` 中英齐备 |
+| AC3 | 非 Gist 通道的设置弹窗不渲染「导出密钥」开关，也不显示额外说明文案；Gist 仍渲染开关 |
+| AC4 | README 中英与 `docs/architecture/sync.md` 不再承诺 v2 通道搬运凭据；界面无迁移提示文案残留 |
 | AC5 | `npm run typecheck`、相关测试、`npm run check:all` 通过；全量 `npm test` 0 fail |
 | AC6 | 计划三件套 `check-plans` 通过；CHANGELOG 条目中英配平；issue #226 已回结论评论 |
 

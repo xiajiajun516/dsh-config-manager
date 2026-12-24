@@ -50,8 +50,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
-- **Git / WebDAV / S3 同步不再显示不生效的「导出密钥」开关**：同步 2.0 通道不搬运凭据，通道设置不再提供该开关，改为提示换机迁移凭据请使用导出页的「加密备份 + 导出密钥」并在另一台机器导入；推送预览也不再错误显示「含凭据」。Gist 通道仍支持「导出密钥」。（issue #226）
-  **Git / WebDAV / S3 sync no longer show an ineffective "Export secrets" switch**: Sync v2 channels do not carry credentials; channel settings no longer offer that switch and instead point to Export → "Encrypt backup + Export secrets" and importing on the other machine, while the push preview no longer wrongly claims credentials are included. The Gist channel still supports "Export secrets". (issue #226)
+- **Git / WebDAV / S3 同步不再显示不生效的「导出密钥」开关**：同步 2.0 通道不搬运凭据，通道设置不再提供该开关；推送预览也不再错误显示「含凭据」。Gist 通道仍支持「导出密钥」。（issue #226）
+  **Git / WebDAV / S3 sync no longer show an ineffective "Export secrets" switch**: Sync v2 channels do not carry credentials, so channel settings no longer offer that switch, and the push preview no longer wrongly claims credentials are included. The Gist channel still supports "Export secrets". (issue #226)
 - **同步 2.0 的基线现在只对它同步过的远端位置生效**：换仓库、换分支或换通道不再沿用旧位置的基线；旧版本留下的无归属基线会明确提示并可在同步设置里「重新开始」——只归档本机旧基线，不会改动远端数据；纯旧版远端随后可正常首次写入同步 2.0 数据。
   **Sync 2.0 baselines now only apply to the remote location that created them**: switching repository, branch or channel no longer inherits a baseline from another location; an unowned baseline left by older versions is clearly reported and can be reset from sync settings — only the local old baseline is archived, remote data is untouched — so a v1-only remote can safely receive sync 2.0 data for the first time.
 - **中文或含空格的同步子目录下数据位置不再误显示「尚无 v2 数据」**：远端已有 v2 清单时，数据位置卡与旧位置迁移判断都能按真实路径识别，不再被 Git 的路径转义影响。
