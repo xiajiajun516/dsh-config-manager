@@ -194,6 +194,7 @@ export function createHostPinnedRemoteCommitTreeSource(
           syncDir: options.syncDir,
           credentials: options.credentials,
           ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }),
+          ...(options.providerFactory === undefined ? {} : { providerFactory: options.providerFactory }),
           ...readConfigOption,
         });
         if (spec === null) return { kind: 'unavailable', reason: 'channel-unconfigured' };

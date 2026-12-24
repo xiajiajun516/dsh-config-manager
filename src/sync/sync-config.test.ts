@@ -26,7 +26,7 @@ import {
   SYNC_CONFIG_FILE, SYNC_CONFIG_SCHEMA_VERSION, SYNC_CONFIG_SUPPORTED_VERSIONS, CLOUD_SYNC_CONFIG_FILE,
   validateWebDavUrl, validateRepoUrl, type SyncConfig, type SyncConfigIssue,
   SYNC_CHANNELS, channelOf, channelMap, isSyncTransportType, parseSyncChannel, clearSyncChannel,
-  S3_COMPAT_PROVIDERS, CLOUD_SYNC_PROVIDERS, cloudSecretRef, normalizeGitSubdir,
+  S3_COMPAT_PROVIDERS, CLOUD_SYNC_PROVIDERS, cloudSecretRef, normalizeGitSubdir, normalizeGitBranch,
 } from './sync-config.ts';
 // t88 跨侧常量守卫：共享零依赖常量 + 客户端镜像（见文件末尾的 t88 用例）
 import { S3_COMPAT_PROVIDERS as SHARED_S3_COMPAT_PROVIDERS, cloudSecretRefName } from '../utils/shared-constants.ts';
@@ -1004,3 +1004,42 @@ test('issue #131：git 子目录前缀往返 —— 写入保留字段，空/缺
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
+test('阶段1 T1：schema v5 支持 1–5、git.branch 归一与往返（v4 可读、写盘 v5、空白不落字段）', async () => {
+  assert.equal(SYNC_CONFIG_SCHEMA_VERSION, 5);
+  assert.deepEqual([...SYNC_CONFIG_SUPPORTED_VERSIONS], [1, 2, 3, 4, 5]);
+  assert.equal(normalizeGitBranch(undefined).ok, true);
+  assert.equal((normalizeGitBranch(undefined) as { ok: true; value: string }).value, '');
+  assert.equal((normalizeGitBranch('   ') as { ok: true; value: string }).value, '');
+  assert.equal((normalizeGitBranch('  release/v2  ') as { ok: true; value: string }).value, 'release/v2');
+  for (const bad of ['-x', 'a..b', 'a@{b', 'a b', 'a~b', 'a^b', 'a:b', 'a?b', 'a*b', 'a[b', 'a\\b', 'a//b', '/a', 'a/', 'a/.', '.a', 'a.', 'a.lock', 'a\u0000b', 'x'.repeat(201), 123]) {
+    assert.equal(normalizeGitBranch(bad).ok, false, '应拒绝: ' + String(bad));
+  }
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-cfg-branch-'));
+  try {
+    const cfg: SyncConfig = { schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git', branch: 'release/v2' } };
+    await writeSyncConfig(dir, cfg);
+    assert.deepEqual(await readSyncConfig(dir), cfg);
+    const raw = JSON.parse(await fs.readFile(path.join(dir, SYNC_CONFIG_FILE), 'utf8'));
+    assert.equal(raw.schemaVersion, 5);
+    assert.equal(raw.git.branch, 'release/v2');
+
+    await fs.writeFile(path.join(dir, SYNC_CONFIG_FILE), JSON.stringify({
+      schemaVersion: 4, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git', branch: 'main' },
+    }));
+    assert.deepEqual(await readSyncConfig(dir), {
+      schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git', branch: 'main' },
+    }, 'v4 文件可读且 branch 保留');
+
+    await writeSyncConfig(dir, { schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git' } });
+    const noBranch = JSON.parse(await fs.readFile(path.join(dir, SYNC_CONFIG_FILE), 'utf8'));
+    assert.equal(noBranch.schemaVersion, 5);
+    assert.equal(noBranch.git.branch, undefined, '未配置分支不落字段');
+
+    await fs.writeFile(path.join(dir, SYNC_CONFIG_FILE), JSON.stringify({
+      schemaVersion: 4, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git', branch: '-bad' },
+    }));
+    assert.deepEqual(await readSyncConfig(dir), {
+      schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git' },
+    }, '非法持久化分支按未设置处理，不交给 git');
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});

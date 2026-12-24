@@ -39,7 +39,7 @@ export type { RestoreActionKind, RestorePlan, RestoreReport } from '../core/rest
 export type { RestoreResumeHint } from '../core/restore-resume.ts'
 export type { RestoreJournalPort, RestoreWalHandle, RestoreWalSettleStatus } from '../core/restore-wal.ts'
 import type { SyncConfig, SyncTransportType } from '../sync/sync-config.ts'
-import { GIST_PROVIDER, cloudSecretRef, isS3CompatProvider, isWebDavConfig, normalizeGitSubdir, parseSyncChannel, validateCloudChannelInput, validateRepoUrl, validateWebDavUrl } from '../sync/sync-config.ts'
+import { GIST_PROVIDER, cloudSecretRef, isS3CompatProvider, isWebDavConfig, normalizeGitBranch, normalizeGitSubdir, parseSyncChannel, validateCloudChannelInput, validateRepoUrl, validateWebDavUrl } from '../sync/sync-config.ts'
 import { DEFAULT_AUTOSYNC_AUTO_APPLY_TIER, DEFAULT_AUTOSYNC_CONFLICT_POLICY, DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS, lastRunFailureMessage, readAllAutosyncConfigs, readAutosyncConfig } from '../sync/autosync-config.ts'
 import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, AutosyncRunStatus } from '../sync/autosync-config.ts'
 import { SYNC_CHANNELS } from '../sync/sync-config.ts'
@@ -814,6 +814,8 @@ export async function parseSyncBody(
   // issue #131：仓库内子目录前缀（可选；空 = 仓库根）。非法值在这里就拒，绝不先落盘再交给 git。
   const subdirCheck = normalizeGitSubdir(syncStr(body['subdir']))
   if (!subdirCheck.ok) throw new SyncRouteError(engineMsg('sync.git.subdirInvalid', { subdir: syncStr(body['subdir']) }))
+  const branchCheck = normalizeGitBranch(body['branch'])
+  if (!branchCheck.ok) throw new SyncRouteError(engineMsg('sync.git.branchInvalid'))
   const token = typeof body['token'] === 'string' && body['token'] !== '' ? body['token'] : undefined
   if (token !== undefined) {
     try {
@@ -828,7 +830,11 @@ export async function parseSyncBody(
   return {
     schemaVersion: 2,
     transport: 'git',
-    git: { repoUrl, ...(subdirCheck.value === '' ? {} : { subdir: subdirCheck.value }) },
+    git: {
+      repoUrl,
+      ...(subdirCheck.value === '' ? {} : { subdir: subdirCheck.value }),
+      ...(branchCheck.value === '' ? {} : { branch: branchCheck.value }),
+    },
   }
 }
 

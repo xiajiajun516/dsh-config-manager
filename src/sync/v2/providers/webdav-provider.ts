@@ -53,6 +53,11 @@ export interface WebDavCredentials {
 export interface WebDavProviderOptions extends Omit<BaseHttpProviderOptions, 'id'> {
   /** 基地址（同步根集合），例如 https://dav.example.com/dsh/ */
   baseUrl: string;
+  /**
+   * 配置根（可选）：统一布局的基地址是 `<配置根>/dsh-config-manager/objects`，
+   * 首次写入时需要在配置根之下逐级创建父集合，绝不越过配置根向上创建目录。
+   */
+  rootUrl?: string;
   /** Basic 认证用户名 */
   username?: string;
   /** Basic 认证密码来源 */
@@ -82,6 +87,7 @@ const PROPFIND_BODY = encodeText(
 export class WebDavProvider extends BaseHttpProvider implements SyncProvider, DetailedListing {
   readonly kind: ProviderKind = 'webdav';
   private readonly baseUrl: string;
+  private readonly rootUrl: string | undefined;
   private readonly username: string | undefined;
   private readonly credentials: WebDavCredentials | undefined;
   private password: string | undefined;
@@ -91,6 +97,9 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
   constructor(options: WebDavProviderOptions) {
     super(CAPABILITIES, { ...options, id: options.id ?? `webdav:${options.baseUrl}` });
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
+    this.rootUrl = options.rootUrl === undefined || options.rootUrl.trim() === ''
+      ? undefined
+      : normalizeBaseUrl(options.rootUrl);
     this.username = options.username;
     this.credentials = options.credentials;
   }
@@ -396,31 +405,54 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
   /** 确保 provider 基地址集合存在（仅写路径调用；观测路径必须保持只读）。 */
   private async ensureBaseCollection(): Promise<void> {
     if (this.baseCollectionEnsured) return;
-    const res = await this.req('MKCOL', this.baseUrl, { headers: this.authHeaders() });
-    if (isSuccessStatus(res.status) || res.status === 405 || res.status === 301 || res.status === 302 || res.status === 303) {
-      this.baseCollectionEnsured = true;
-      return;
-    }
-    if (res.status === 409) {
-      // MKCOL 409 二义：父目录缺失，或服务端对已存在目录回 409。用 PROPFIND 确证集合是否真的存在。
-      const probe = await this.req('PROPFIND', this.baseUrl, {
-        headers: { ...this.authHeaders(), Depth: '0', 'Content-Type': 'application/xml; charset=utf-8' },
-        body: PROPFIND_BODY,
-      });
-      if (probe.status === 207 || isSuccessStatus(probe.status)) {
-        this.baseCollectionEnsured = true;
-        return;
+    for (const url of this.baseCollectionChain()) {
+      const res = await this.req('MKCOL', url, { headers: this.authHeaders() });
+      if (isSuccessStatus(res.status) || res.status === 405 || res.status === 301 || res.status === 302 || res.status === 303) {
+        continue;
       }
-      if (isDefiniteMissingStatus(probe.status) || probe.status === 409) {
-        throw collectionCreateFailed(
-          this.id,
-          this.baseUrl,
-          `collection cannot be verified after HTTP 409 (MKCOL ${res.status}, PROPFIND ${probe.status}); parent collection may be missing`,
-        );
+      if (res.status === 409) {
+        // MKCOL 409 二义：父目录缺失，或服务端对已存在目录回 409。用 PROPFIND 确证集合是否真的存在。
+        const probe = await this.req('PROPFIND', url, {
+          headers: { ...this.authHeaders(), Depth: '0', 'Content-Type': 'application/xml; charset=utf-8' },
+          body: PROPFIND_BODY,
+        });
+        if (probe.status === 207 || isSuccessStatus(probe.status)) continue;
+        if (isDefiniteMissingStatus(probe.status) || probe.status === 409) {
+          throw collectionCreateFailed(
+            this.id,
+            url,
+            `collection cannot be verified after HTTP 409 (MKCOL ${res.status}, PROPFIND ${probe.status}); parent collection may be missing`,
+          );
+        }
+        throw httpFailure(this.id, `verify base collection ${url}`, probe);
       }
-      throw httpFailure(this.id, `verify base collection ${this.baseUrl}`, probe);
+      throw httpFailure(this.id, `create base collection ${url}`, res);
     }
-    throw httpFailure(this.id, `create base collection ${this.baseUrl}`, res);
+    this.baseCollectionEnsured = true;
+  }
+
+  /** 需要逐级创建/确认的集合链：配置根到基地址之间的每一级（不含配置根自身）。 */
+  private baseCollectionChain(): string[] {
+    if (this.rootUrl === undefined) return [this.baseUrl];
+    try {
+      const root = new URL(this.rootUrl);
+      const base = new URL(this.baseUrl);
+      if (root.origin !== base.origin) return [this.baseUrl];
+      const rootPath = root.pathname.replace(/\/+$/, '');
+      const basePath = base.pathname.replace(/\/+$/, '');
+      if (rootPath === basePath) return [this.baseUrl];
+      if (!basePath.startsWith(`${rootPath}/`)) return [this.baseUrl];
+      const rel = basePath.slice(rootPath.length + 1).split('/').filter((s) => s !== '');
+      const out: string[] = [];
+      let current = rootPath;
+      for (const seg of rel) {
+        current = `${current}/${seg}`;
+        out.push(`${base.origin}${current}/`);
+      }
+      return out.length === 0 ? [this.baseUrl] : out;
+    } catch {
+      return [this.baseUrl];
+    }
   }
 
   /**

@@ -146,7 +146,7 @@ import { selectPruneCandidates } from './core/backup.ts'
 import { appendAutosyncEntry } from './sync/sync-history.ts'
 import { MigrationStore, type MigrationKind, type MigrationResult, autosyncUnifiedHistoryInput, MIGRATION_HISTORY_DIR } from './core/migration-history.ts'
 import { createHistoryPruner } from './core/history-prune.ts'
-import { isWebDavConfig, isS3Config, isGistConfig, channelOf, SYNC_CHANNELS, GIST_PROVIDER, cloudSecretRef } from './sync/sync-config.ts'
+import { isWebDavConfig, isS3Config, isGistConfig, channelOf, SYNC_CHANNELS, GIST_PROVIDER, cloudSecretRef, readFullSyncConfig } from './sync/sync-config.ts'
 import {
   resolveSessionFormatDisposition,
   sessionFormatAbortResponse,
@@ -1263,8 +1263,8 @@ function makeRoutes(deps: RoutesDeps): {
     credentials: { getToken: getGitToken },
     msg,
   })
-  const makeV2GitWorkDir = (repoUrl: string, subdir?: string): V2GitWorkDir => new V2GitWorkDir({
-    repoUrl, ...(subdir === undefined ? {} : { subdir }), workDir: v2GitWorkDir, credentials: { getToken: getGitToken }, msg,
+  const makeV2GitWorkDir = (repoUrl: string, subdir?: string, branch?: string): V2GitWorkDir => new V2GitWorkDir({
+    repoUrl, ...(subdir === undefined ? {} : { subdir }), ...(branch === undefined ? {} : { branch }), workDir: v2GitWorkDir, credentials: { getToken: getGitToken }, msg,
   })
 
   const makeSyncEngine = (cfg: SyncConfig, engineOpts: { optInSections?: readonly SectionId[] } = {}): SyncEngine => {
@@ -1646,13 +1646,12 @@ function makeRoutes(deps: RoutesDeps): {
       syncWorkDir: {
         inspect: async (repoUrl: string, opts: { detail?: boolean; subdir?: string } = {}): Promise<{ facts: GitWorkDirFacts } | { error: string }> => {
           try {
-            return { facts: await makeV2GitWorkDir(repoUrl, opts.subdir).inspectWorkDir({ detail: opts.detail !== false }) }
+            return { facts: await makeV2GitWorkDir(repoUrl, opts.subdir, (await readFullSyncConfig(syncDir).catch(() => null))?.git?.branch).inspectWorkDir({ detail: opts.detail !== false }) }
           } catch (err) {
             return { error: err instanceof Error ? err.message : String(err) }
           }
         },
-        rebuild: (repoUrl: string, mode: 'relink' | 'adopt' | 'reclone', subdir?: string): Promise<GitWorkDirFacts> =>
-          rebuildWorkdirChecked(makeV2GitWorkDir(repoUrl, subdir), mode, msg),
+        rebuild: (repoUrl: string, mode: 'relink' | 'adopt' | 'reclone', subdir?: string): Promise<GitWorkDirFacts> => readFullSyncConfig(syncDir).catch(() => null).then((full) => rebuildWorkdirChecked(makeV2GitWorkDir(repoUrl, subdir, full?.git?.branch), mode, msg)),
       },
       syncPasswordConfigured,
       syncSectionCatalog,

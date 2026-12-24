@@ -3,7 +3,7 @@
  * 以及失败路径写前后快照（远端对象/manifest/baseline/冲突库无额外写入）。
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -26,7 +26,8 @@ import { hashBytes } from '../core/handlers/conflict.ts'
 import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { DetailedLister, LocalSectionSource } from './executor.ts'
-import { createBaselineStore } from './baseline-store.ts'
+import { baselineOriginFor, createBaselineStore, originBaselinePath } from './baseline-store.ts'
+const TEST_ORIGIN = baselineOriginFor({ channel: 'git', repoUrl: '', branch: 'auto', objectsRoot: 'objects' })
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
 import type { LocalObjectObservation } from '../repair-contracts.ts'
@@ -259,7 +260,7 @@ test('场景 A1：delete 本机删除成功、远端删除失败 → 保持 pend
         },
       },
     )
-    await createBaselineStore({ syncDir: dir }).write('default', manifestOf({ [PATH]: ancestor }))
+    await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write('default', manifestOf({ [PATH]: ancestor }))
     const providerHooks: ProviderHooks = {
       beforeRemove: (key) => {
         if (failRemoteDelete && key === PATH) throw injectedFailure('injected remote delete failure')
@@ -306,7 +307,7 @@ test('场景 A1：delete 本机删除成功、远端删除失败 → 保持 pend
     const [item] = await resolver.list()
     await resolver.resolve({ path: PATH, choice: 'delete', planId: item!.planId })
     const manifestBytesBefore = remote.store.get('manifest.json')!
-    const baselineBefore = await readFile(join(dir, 'v2', 'baseline', 'default.json'), 'utf8')
+    const baselineBefore = await readFile(originBaselinePath(dir, 'default', TEST_ORIGIN), 'utf8')
 
     // 第一轮：本机删除成功、远端删除失败
     failRemoteDelete = true
@@ -316,7 +317,7 @@ test('场景 A1：delete 本机删除成功、远端删除失败 → 保持 pend
     assert.equal(device.store.has(PATH), false, '本机侧已删除')
     assert.deepEqual(remote.store.get(PATH), remoteBytes, '远端对象保持 R（删除失败）')
     assert.deepEqual(remote.store.get('manifest.json'), manifestBytesBefore, '失败轮不得写远端 manifest')
-    assert.equal(await readFile(join(dir, 'v2', 'baseline', 'default.json'), 'utf8'), baselineBefore, '失败轮不推进基线')
+    assert.equal(await readFile(originBaselinePath(dir, 'default', TEST_ORIGIN), 'utf8'), baselineBefore, '失败轮不推进基线')
     const pendingAfter1 = await conflictStore.get(PATH)
     assert.equal(pendingAfter1?.state, 'resolved-pending', '半成功必须保持 pending')
     assert.equal(pendingAfter1?.intent?.choice, 'delete')
@@ -334,7 +335,7 @@ test('场景 A1：delete 本机删除成功、远端删除失败 → 保持 pend
       assert.equal(parsed.manifest.objects[PATH], undefined)
       assert.ok(parsed.manifest.tombstones[PATH] !== undefined, '最终 manifest 落墓碑')
     }
-    const baseline = await createBaselineStore({ syncDir: dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH], undefined, 'baseline 移除该路径')
     assert.equal(await conflictStore.get(PATH), null, '最终冲突记录清除')
   } finally {
@@ -361,7 +362,7 @@ test('场景 A2：delete 本机删除失败、远端删除成功 → 保持 pend
         },
       },
     )
-    await createBaselineStore({ syncDir: dir }).write('default', manifestOf({ [PATH]: ancestor }))
+    await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write('default', manifestOf({ [PATH]: ancestor }))
     const runtime = await makeSyncV2Runtime({
       syncDir: dir,
       adapters: [] as readonly ConfigAdapter<unknown>[],
@@ -397,7 +398,7 @@ test('场景 A2：delete 本机删除失败、远端删除成功 → 保持 pend
     const [item] = await resolver.list()
     await resolver.resolve({ path: PATH, choice: 'delete', planId: item!.planId })
     const manifestBytesBefore = remote.store.get('manifest.json')!
-    const baselineBefore = await readFile(join(dir, 'v2', 'baseline', 'default.json'), 'utf8')
+    const baselineBefore = await readFile(originBaselinePath(dir, 'default', TEST_ORIGIN), 'utf8')
 
     localFailDelete = true
     await runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
@@ -406,7 +407,7 @@ test('场景 A2：delete 本机删除失败、远端删除成功 → 保持 pend
     assert.deepEqual(device.store.get(PATH), localBytes, '本机删除失败，文件保留 L')
     assert.equal(remote.store.has(PATH), false, '远端侧已删除')
     assert.deepEqual(remote.store.get('manifest.json'), manifestBytesBefore, '失败轮不得写远端 manifest')
-    assert.equal(await readFile(join(dir, 'v2', 'baseline', 'default.json'), 'utf8'), baselineBefore)
+    assert.equal(await readFile(originBaselinePath(dir, 'default', TEST_ORIGIN), 'utf8'), baselineBefore)
     assert.equal((await conflictStore.get(PATH))?.state, 'resolved-pending')
 
     localFailDelete = false
@@ -421,7 +422,7 @@ test('场景 A2：delete 本机删除失败、远端删除成功 → 保持 pend
       assert.equal(parsed.manifest.objects[PATH], undefined)
       assert.ok(parsed.manifest.tombstones[PATH] !== undefined)
     }
-    const baseline = await createBaselineStore({ syncDir: dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH], undefined)
     assert.equal(await conflictStore.get(PATH), null)
   } finally {
@@ -440,7 +441,7 @@ test('场景 B1：远端写成功但状态未落（写后崩溃）→ 重跑不�
     remote.store.set(PATH, remoteBytes)
     remote.store.set('manifest.json', writeManifestV2(manifestOf({ [PATH]: remoteBytes })))
     const device = makeLocalDevice(dir, { [PATH]: localBytes })
-    await createBaselineStore({ syncDir: dir }).write('default', manifestOf({ [PATH]: ancestor }))
+    await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write('default', manifestOf({ [PATH]: ancestor }))
     const provider = makeProvider(remote, {
       afterWrite: (key) => {
         if (crashAfterRemoteWrite && key === PATH) throw injectedFailure('injected crash after remote write')
@@ -500,7 +501,7 @@ test('场景 B1：远端写成功但状态未落（写后崩溃）→ 重跑不�
     if (parsed.kind === 'ok') {
       assert.equal(parsed.manifest.objects[PATH]?.hash, hashBytes(localBytes), 'manifest objects[path]=L')
     }
-    const baseline = await createBaselineStore({ syncDir: dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH]?.hash, hashBytes(localBytes), 'baseline 推进到 L')
     assert.equal(await conflictStore.get(PATH), null, '冲突记录清除')
   } finally {
@@ -519,7 +520,7 @@ test('场景 B2：pending 已收口但 manifest CAS 未提交（崩溃）→ 下
     remote.store.set(PATH, remoteBytes)
     remote.store.set('manifest.json', writeManifestV2(manifestOf({ [PATH]: remoteBytes })))
     const device = makeLocalDevice(dir, { [PATH]: localBytes })
-    await createBaselineStore({ syncDir: dir }).write('default', manifestOf({ [PATH]: ancestor }))
+    await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write('default', manifestOf({ [PATH]: ancestor }))
     const provider = makeProvider(remote, {
       beforeWrite: (key) => {
         if (crashManifestWrite && key === 'manifest.json') throw injectedFailure('injected manifest CAS crash')
@@ -570,7 +571,7 @@ test('场景 B2：pending 已收口但 manifest CAS 未提交（崩溃）→ 下
     if (parsedAfterCrash.kind === 'ok') {
       assert.equal(parsedAfterCrash.manifest.objects[PATH]?.hash, hashBytes(remoteBytes), 'manifest 仍是旧值（CAS 未提交）')
     }
-    const baselineAfterCrash = await createBaselineStore({ syncDir: dir }).read('default')
+    const baselineAfterCrash = await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baselineAfterCrash?.objects[PATH]?.hash, hashBytes(ancestor), 'baseline 未推进')
 
     crashManifestWrite = false
@@ -584,7 +585,7 @@ test('场景 B2：pending 已收口但 manifest CAS 未提交（崩溃）→ 下
       assert.equal(parsed.manifest.objects[PATH]?.hash, hashBytes(localBytes), '下一轮正常路径提交 manifest')
       assert.ok(parsed.manifest.generation >= 2)
     }
-    const baseline = await createBaselineStore({ syncDir: dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH]?.hash, hashBytes(localBytes), 'baseline 推进到 L')
     assert.equal(await conflictStore.get(PATH), null)
   } finally {
@@ -611,7 +612,7 @@ test('场景 B3：use-remote 本机写成功后崩溃 → 重跑幂等收敛，�
         },
       },
     )
-    await createBaselineStore({ syncDir: dir }).write('default', manifestOf({ [PATH]: ancestor }))
+    await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write('default', manifestOf({ [PATH]: ancestor }))
     const runtime = await makeSyncV2Runtime({
       syncDir: dir,
       adapters: [] as readonly ConfigAdapter<unknown>[],
@@ -660,9 +661,44 @@ test('场景 B3：use-remote 本机写成功后崩溃 → 重跑幂等收敛，�
     assert.equal(report2.succeeded, 1)
     assert.equal(device.writeCalls.get(PATH), 1, '重跑不得重复写本机')
     assert.deepEqual(device.store.get(PATH), remoteBytes)
-    const baseline = await createBaselineStore({ syncDir: dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH]?.hash, hashBytes(remoteBytes))
     assert.equal(await conflictStore.get(PATH), null)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('B2：unowned + 远端无 v2 清单时 runtime 执行门拒绝（零远端写入、不动旧基线、不写 origin 基线）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-b2-unowned-'))
+  const remote: SharedRemote = { store: new Map(), versions: new Map() }
+  try {
+    const legacyManifest = manifestOf({ [PATH]: enc('ancestor') })
+    await createBaselineStore({ syncDir: dir }).write('default', legacyManifest)
+    const legacyBefore = await readFile(join(dir, 'v2', 'baseline', 'default.json'))
+    const device = makeLocalDevice(dir, { [PATH]: enc('local-new') })
+    const provider = makeProvider(remote)
+    const runtime = await makeSyncV2Runtime({
+      syncDir: dir,
+      adapters: [] as readonly ConfigAdapter<unknown>[],
+      host: {} as HostContext,
+      credentials: { resolve: async () => undefined },
+      readConfig: async () => ({ transport: 'git' }) as never,
+      gitWorkdir: dir,
+      providerFactory: () => provider,
+      observerFactory: () => remoteObserver(remote),
+      local: device.source,
+    })
+    await runtime.enqueue({ sections: ['skills'], direction: 'push' })
+    const report = await runtime.runOnce()
+    assert.equal(report.succeeded, 0, 'unowned 守卫必须拒绝执行，不得成功推送')
+    assert.ok(report.failed > 0)
+    assert.equal(remote.store.has('manifest.json'), false, '不得写远端清单')
+    assert.equal(remote.store.size, 0, '零远端写入')
+    for (const count of provider.writeCalls.values()) assert.equal(count, 0)
+    assert.deepEqual(await readFile(join(dir, 'v2', 'baseline', 'default.json')), legacyBefore, '旧 v1 基线字节不变')
+    const names = await readdir(join(dir, 'v2', 'baseline')).catch(() => [] as string[])
+    assert.equal(names.some((n) => n.startsWith('default.') && /^[0-9a-f]{32}\.json$/.test(n.slice('default.'.length))), false, '不得写 origin 基线')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

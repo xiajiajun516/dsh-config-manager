@@ -704,6 +704,11 @@ function gitBuf(args: string[], cwd: string): Buffer {
   return execFileSync('git', args, { cwd, env: GIT_ENV }) as Buffer
 }
 
+function remoteBranchOf(bare: string, cwd: string): string {
+  const out = gitOut(['--git-dir', bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], cwd)
+  return out.split('\n').map((line) => line.trim()).filter(Boolean)[0] ?? GIT_V2_DEFAULT_BRANCH
+}
+
 test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被篡改的存量对象经固定 pin 非空校验并被拒绝', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-v2-integrity-gate-real-git-'))
   const bare = join(root, 'remote.git')
@@ -733,11 +738,12 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
     const first = await runtime.runOnce()
     assert.equal(first.failed, 0, JSON.stringify({ first, tasks: await runtime.queue.list() }))
     assert.equal(first.succeeded, 2)
+    const branch = remoteBranchOf(bare, root)
 
     // 第二轮前置：在真实裸远端追加一个提交，只把 extras/keep.json 的密文换成另一个合法密文
     // （不同明文、同路径 AAD），manifest.json 字节/摘要保持不变 ⇒ 存量远端对象被篡改。
     const tamper = join(root, 'tamper')
-    execFileSync('git', ['clone', '-q', '-b', GIT_V2_DEFAULT_BRANCH, bare, tamper], {
+    execFileSync('git', ['clone', '-q', '-b', branch, bare, tamper], {
       cwd: root,
       env: GIT_ENV,
     })
@@ -755,13 +761,13 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
       cwd: tamper,
       env: GIT_ENV,
     })
-    execFileSync('git', ['push', '-q', 'origin', `HEAD:refs/heads/${GIT_V2_DEFAULT_BRANCH}`], {
+    execFileSync('git', ['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], {
       cwd: tamper,
       env: GIT_ENV,
     })
-    const headBefore = gitOut(['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], root)
+    const headBefore = gitOut(['--git-dir', bare, 'rev-parse', branch], root)
     const manifestBefore = gitBuf(
-      ['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`],
+      ['--git-dir', bare, 'show', `${branch}:objects/manifest.json`],
       root,
     )
     const baselineBefore = await runtime.baseline()
@@ -792,12 +798,12 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
       '第二轮必须被完整性门拒绝（非空目标集经真实 GitProvider/pin 校验）',
     )
     assert.equal(
-      gitOut(['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], root),
+      gitOut(['--git-dir', bare, 'rev-parse', branch], root),
       headBefore,
       '完整性门拒绝后远端分支不得新增提交',
     )
     assert.deepEqual(
-      gitBuf(['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`], root),
+      gitBuf(['--git-dir', bare, 'show', `${branch}:objects/manifest.json`], root),
       manifestBefore,
       '完整性门拒绝后远端 manifest 字节必须不变',
     )

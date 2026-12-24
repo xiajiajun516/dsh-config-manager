@@ -2036,7 +2036,7 @@ export class GitTransport implements SyncTransport {
    * 任何一处漏加前缀都会让「写入 A、读取 B」（issue #131 的失败面）。
    */
   private syncDirs(): string[] {
-    return [this.relDir(SNAPSHOTS_REL), this.relDir(SNAPSHOTS_ENCRYPTED_REL), this.relDir(BLOBS_REL), this.relDir(LATEST_REL), this.relDir(OBJECTS_REL)];
+    return [this.relDir(SNAPSHOTS_REL), this.relDir(SNAPSHOTS_ENCRYPTED_REL), this.relDir(BLOBS_REL), this.relDir(LATEST_REL)];
   }
 
   private blobsDir(): string {

@@ -16,7 +16,7 @@ import { SkillsAdapter } from '../../../adapters/skills.ts'
 import type { FilesSection, SectionId } from '../../../schema/types.ts'
 import { isFileSection, jsonPathOf } from '../../../schema/section-registry.ts'
 import { assertPluginDataSectionBytes, PLUGIN_DATA_SYNC_MAX_BYTES } from '../../plugin-data-limit.ts'
-import { resolveHomeBase } from '../migrate/home-base.ts'
+import { resolveHomeBase } from '../v1-compat/home-base.ts'
 import { createLocalScanner } from './scan.ts'
 import type { LocalScanResult, LocalScanSectionSurface } from './scan.ts'
 

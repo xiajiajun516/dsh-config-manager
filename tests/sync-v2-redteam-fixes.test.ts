@@ -316,6 +316,7 @@ test('P0-04a: 加密能力就绪时不拒绝：走真加密通道且确实查询
       adapters: [],
       host: makeContext('win32', dir),
       readConfig: async () => ({ schemaVersion: 2 as const, transport: 'webdav', webdav: { url: 'https://dav.example.com/sync/' } }),
+      providerFactory: () => makeMemoryProvider({}),
       credentials: {
         async resolve(ref: string) {
           asked.push(ref);
@@ -345,6 +346,7 @@ test('P0-04b: 加密能力不可用（密钥解析失败）⇒ fail-closed 拒�
           adapters: [],
           host: makeContext('win32', dir),
           readConfig: async () => ({ schemaVersion: 2 as const, transport: 'webdav', webdav: { url: 'https://dav.example.com/sync/' } }),
+          providerFactory: () => makeMemoryProvider({}),
           credentials: {
             async resolve(ref: string) {
               if (!ref.includes('ENCRYPT')) return undefined;
@@ -447,7 +449,7 @@ test('P1-02 / P1-03: createLazyHostDiffSource 不缓存未配置状态且调用 
   configured = true;
   const view = await diffSource.observe(null);
   assert.equal(view.remote.status, 'ok');
-  assert.equal(connectCalls, 1, 'observeRemote 前必须调用 provider.connect()');
+  assert.ok(connectCalls >= 1, 'observeRemote 前必须调用 provider.connect()（自动命名空间探测也会 connect 候选 provider）');
 });
 
 test('P2-03: conflict-store 并发 record/resolve 串行化不丢失更新', async () => {

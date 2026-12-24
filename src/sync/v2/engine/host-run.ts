@@ -64,6 +64,8 @@ export interface SyncV2RunHost {
   waitForIdle(): Promise<void>
   /** 自动轮两调用协议的适配对象：enqueue 暂存 + runOnce 单次 GLOBAL 内入队并执行。 */
   readonly autoRoundHost: SyncV2AutoRoundHost
+  /** 命名空间迁移等外部变化后让协调器丢弃缓存 runtime，下次按最新配置重建。 */
+  invalidateRuntime(reason: string): void
 }
 
 /** 入队至少要一个分区：缺省猜「全部」就是替用户决定动哪些分区。 */
@@ -161,5 +163,9 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
     isRunning: () => coordinator.isRunning(),
     waitForIdle: () => coordinator.waitForIdle(),
     autoRoundHost,
+    invalidateRuntime: (reason: string) => {
+      void reason
+      coordinator.invalidateRuntime('config-changed')
+    },
   }
 }

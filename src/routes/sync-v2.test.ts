@@ -11,6 +11,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,6 +36,12 @@ import { createSyncV2DiffSource } from '../sync/v2/engine/diff-source.ts'
 import { RunRegistry, trackOperation } from '../core/run-registry.ts'
 import { createSyncV2ConflictStore } from '../sync/v2/state/conflict-store.ts'
 import { createSyncV2Ledger } from '../sync/v2/state/ledger.ts'
+import { SyncTransportError } from '../sync/transport.ts'
+import { writeSyncConfig } from '../sync/sync-config.ts'
+import { createBaselineStore } from '../sync/v2/engine/baseline-store.ts'
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../sync/v2/contracts.ts'
+import type { RemoteObjectRef, SyncProvider } from '../sync/v2/contracts.ts'
+import type { ProviderSpec } from '../sync/v2/providers/provider-factory.ts'
 
 /* ------------------------------------------------------------------ 工具 */
 
@@ -176,9 +183,9 @@ const PATH_CONFLICT = '/api/dsh-config-manager/sync/v2/conflict'
 const PATH_UNDO = '/api/dsh-config-manager/sync/v2/undo'
 const PATH_RUN = '/api/dsh-config-manager/sync/v2/run'
 const PATH_SNAPSHOT_OBJECTS = '/api/dsh-config-manager/sync/v2/snapshot-objects'
-const PATH_MIGRATION = '/api/dsh-config-manager/sync/v2/migration'
 const PATH_VERSIONS = '/api/dsh-config-manager/sync/v2/versions'
 const PATH_LEDGER = '/api/dsh-config-manager/sync/v2/ledger'
+const PATH_NAMESPACE = '/api/dsh-config-manager/sync/v2/namespace'
 
 const HASH = 'sha256:' + 'a'.repeat(64)
 
@@ -193,7 +200,7 @@ test('14 条 exact 路由的 path/methods 与 SYNC_V2_ROUTE_PATHS 逐条对位',
     assert.ok(spec !== undefined, '必须经 kit 的 endpoint() 声明')
     assert.equal(spec.kind, 'exact')
   }
-  for (const path of [PATH_TASKS, PATH_MIGRATION, PATH_LEDGER, '/api/dsh-config-manager/sync/v2/restore-copies']) {
+  for (const path of [PATH_TASKS, PATH_LEDGER, PATH_NAMESPACE, '/api/dsh-config-manager/sync/v2/restore-copies']) {
     assert.deepEqual(routeSpecOf(routeByPath(routes, path))?.methods, ['GET', 'POST'])
   }
   for (const path of [PATH_DASHBOARD, PATH_DEVICES, PATH_SNAPSHOT_OBJECTS, PATH_VERSIONS]) {
@@ -1720,6 +1727,438 @@ test('POST /sync/v2/ledger：任一 baseline 读不出时预览 blocked 且 appl
     assert.equal(applied.status, 409)
     assert.equal(applied.body['detail'], 'cleanup-blocked')
     assert.equal(await readFile(join(root, 'base-blobs', oldBaseHex), 'utf8'), 'old', 'blocked 时零删除')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('GET/POST /sync/v2/namespace：legacy 视图、preview/apply 写门、plan-changed 与 runtime 失效', async () => {
+  const harness = await makeHarness()
+  try {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-cm-ns-route-'))
+    try {
+      const bare = join(root, 'remote.git')
+      const seed = join(root, 'seed')
+      const git = (cwd: string, args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      git(root, ['init', '--bare', bare])
+      git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
+      git(root, ['init', '-b', 'main', seed])
+      git(seed, ['config', 'user.name', 'T'])
+      git(seed, ['config', 'user.email', 't@e'])
+      git(seed, ['remote', 'add', 'origin', bare])
+      await mkdir(join(seed, 'snapshots'), { recursive: true })
+      await writeFile(join(seed, 'snapshots', 's1.json'), '{"v1":1}\n')
+      git(seed, ['add', '.'])
+      git(seed, ['commit', '-m', 'main'])
+      git(seed, ['push', 'origin', 'main'])
+      const legacy = join(root, 'legacy')
+      git(root, ['init', '-b', 'dsh-sync-v2', legacy])
+      git(legacy, ['config', 'user.name', 'T'])
+      git(legacy, ['config', 'user.email', 't@e'])
+      git(legacy, ['remote', 'add', 'origin', bare])
+      await mkdir(join(legacy, 'objects'), { recursive: true })
+      await writeFile(join(legacy, 'objects', 'manifest.json'), '{"legacy":1}\n')
+      git(legacy, ['add', '.'])
+      git(legacy, ['commit', '-m', 'legacy'])
+      git(legacy, ['push', 'origin', 'dsh-sync-v2'])
+      await writeFile(join(harness.syncDir, 'sync-config.json'), JSON.stringify({
+        schemaVersion: 5, transport: 'git', git: { repoUrl: bare },
+      }), 'utf8')
+      const invalidations: string[] = []
+      const runHost = {
+        enqueue: async () => [],
+        runOnce: async () => ({ kind: 'busy' }),
+        invalidateRuntime: (reason: string) => { invalidations.push(reason) },
+      }
+      const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost } as never
+      const route = routeByPath(syncV2Routes(env), '/api/dsh-config-manager/sync/v2/namespace')
+
+      const view = await call(route, fakeRequest({ method: 'GET' }))
+      assert.equal(view.status, 200)
+      assert.equal((view.body['data'] as { views: Array<{ mode: string }> }).views[0]?.mode, 'legacy')
+      assert.equal(harness.gates.length, 0)
+
+      const preview = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-preview' }) }))
+      assert.equal(preview.status, 200)
+      const previewData = preview.body['data'] as { planId: string; status: string }
+      assert.equal(previewData.status, 'ready')
+      assert.equal(harness.gates.length, 0, 'preview 不过写门')
+
+      const stale = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-apply', planId: 'sha256:deadbeef' }) }))
+      assert.equal(stale.status, 409)
+      assert.equal(stale.body['detail'], 'plan-changed')
+      assert.deepEqual(harness.gates.map((g) => g.op), ['sync-v2-namespace-migrate'])
+
+      const applied = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-apply', planId: previewData.planId }) }))
+      assert.equal(applied.status, 200)
+      assert.equal((applied.body['data'] as { migrated: boolean }).migrated, true)
+      assert.deepEqual(invalidations, ['namespace-migrated'])
+
+      const badAction = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'nope' }) }))
+      assert.equal(badAction.status, 400)
+      const missingPlan = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-apply' }) }))
+      assert.equal(missingPlan.status, 400)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('B2：/sync/v2/namespace GET 探测失败隔离为 mode:error；preview 仍走 failure 信封，均不回显路径/stderr', async () => {
+  const harness = await makeHarness()
+  try {
+    const missing = join(harness.syncDir, 'does-not-exist', 'remote.git')
+    await writeFile(join(harness.syncDir, 'sync-config.json'), JSON.stringify({
+      schemaVersion: 5, transport: 'git', git: { repoUrl: missing },
+    }), 'utf8')
+    const route = routeByPath(syncV2Routes(harness.env), '/api/dsh-config-manager/sync/v2/namespace')
+    const getRes = await call(route, fakeRequest({ method: 'GET' }))
+    assert.equal(getRes.status, 200)
+    const data = getRes.body['data'] as { views: Array<{ channel: string; mode: string; reason?: string; active: unknown; target: unknown; legacy: unknown }> }
+    assert.equal(data.views.length, 1)
+    assert.equal(data.views[0]?.channel, 'git')
+    assert.equal(data.views[0]?.mode, 'error')
+    assert.equal(data.views[0]?.reason, 'probe-failed')
+    assert.equal(data.views[0]?.active, null)
+    assert.equal(data.views[0]?.target, null)
+    assert.equal(data.views[0]?.legacy, null)
+    assert.equal(getRes.raw.includes(missing), false, '不得回显绝对路径')
+    assert.equal(getRes.raw.includes('fatal:'), false, '不得回显原始 git stderr')
+    assert.equal(getRes.body['error'], undefined, '不得回 500 {error: 原始消息}')
+
+    const previewRes = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-preview' }) }))
+    assert.equal(previewRes.body['available'], false, 'preview 失败必须走既有 failure 信封')
+    assert.equal(typeof previewRes.body['reason'], 'string')
+    assert.equal(previewRes.body['error'], undefined, '不得回 500 {error: 原始消息}')
+    assert.equal(previewRes.raw.includes(missing), false, '不得回显绝对路径')
+    assert.equal(previewRes.raw.includes('fatal:'), false, '不得回显原始 git stderr')
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('T3：/sync/v2/namespace 支持 WebDAV 迁移（写门、旧位置保留、runtime 失效）', async () => {
+  const harness = await makeHarness()
+  try {
+    const store = new Map<string, Map<string, Uint8Array>>()
+    const factory = (spec: ProviderSpec): SyncProvider => {
+      const loc = spec.kind === 'webdav' ? (spec.baseUrl ?? '') : 'other'
+      const bucket = () => {
+        let b = store.get(loc)
+        if (b === undefined) { b = new Map(); store.set(loc, b) }
+        return b
+      }
+      return {
+        id: `fake:${loc}`,
+        kind: spec.kind,
+        capabilities: new Set(['list', 'read', 'write', 'delete']),
+        async connect() {},
+        async list() { return [...(store.get(loc) ?? new Map()).entries()].map(([key, bytes]) => ({ key, size: bytes.byteLength })) },
+        async listDetailed() {
+          if (!store.has(loc)) return { kind: 'missing' }
+          return { kind: 'ok', objects: [...bucket().entries()].map(([key, bytes]) => ({ key, size: bytes.byteLength })) }
+        },
+        async read(ref: RemoteObjectRef) {
+          const bytes = store.get(loc)?.get(ref.key)
+          if (bytes === undefined) throw new SyncTransportError('missing', { kind: 'notfound', retryable: false })
+          return bytes
+        },
+        async write(key: string, bytes: Uint8Array, opts?: { ifNoneMatch?: string }) {
+          const b = bucket()
+          if (opts?.ifNoneMatch === '*' && b.has(key)) throw new SyncTransportError('conflict', { kind: 'conflict', retryable: false })
+          b.set(key, bytes)
+          return { key, size: bytes.byteLength }
+        },
+        async remove() {},
+        async getVersion() { return undefined },
+        async checkIntegrity() { return 'ok' },
+      } as unknown as SyncProvider
+    }
+    const legacyBase = 'https://dav.example.com/dav/v2'
+    const unifiedBase = 'https://dav.example.com/dav/dsh-config-manager/objects'
+    store.set(legacyBase, new Map([
+      ['manifest.json', new TextEncoder().encode('{"m":1}\n')],
+      ['settings.json', new TextEncoder().encode('{"s":1}\n')],
+    ]))
+    await writeFile(join(harness.syncDir, 'sync-config.json'), JSON.stringify({
+      schemaVersion: 5, transport: 'webdav', webdav: { url: 'https://dav.example.com/dav' },
+    }), 'utf8')
+    const invalidations: string[] = []
+    const runHost = {
+      enqueue: async () => [],
+      runOnce: async () => ({ kind: 'busy' }),
+      invalidateRuntime: (reason: string) => { invalidations.push(reason) },
+    }
+    const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost, providerFactory: factory } as never
+    const route = routeByPath(syncV2Routes(env), '/api/dsh-config-manager/sync/v2/namespace')
+    const view = await call(route, fakeRequest({ method: 'GET' }))
+    assert.equal(view.status, 200)
+    const views = (view.body['data'] as { views: Array<{ channel: string; mode: string }> }).views
+    assert.equal(views.length, 1)
+    assert.equal(views[0]?.channel, 'webdav')
+    assert.equal(views[0]?.mode, 'legacy')
+    const preview = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-preview' }) }))
+    assert.equal(preview.status, 200)
+    const previewData = preview.body['data'] as { planId: string; status: string }
+    assert.equal(previewData.status, 'ready')
+    const applied = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-apply', planId: previewData.planId }) }))
+    assert.equal(applied.status, 200)
+    assert.equal((applied.body['data'] as { migrated: boolean }).migrated, true)
+    assert.deepEqual(invalidations, ['namespace-migrated'])
+    assert.ok(store.get(unifiedBase)?.has('manifest.json'))
+    assert.ok(store.get(legacyBase)?.has('manifest.json'))
+    assert.deepEqual(harness.gates.map((g) => g.op), ['sync-v2-namespace-migrate'])
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('多通道：GET 列已配置通道；POST 按 channel 预览/迁移非活动通道并校验 channel 错误码', async () => {
+  const harness = await makeHarness()
+  try {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-cm-ns-multi-route-'))
+    try {
+      const bare = join(root, 'remote.git')
+      const seed = join(root, 'seed')
+      const git = (cwd: string, args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      git(root, ['init', '--bare', bare])
+      git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
+      git(root, ['init', '-b', 'main', seed])
+      git(seed, ['config', 'user.name', 'T'])
+      git(seed, ['config', 'user.email', 't@e'])
+      git(seed, ['remote', 'add', 'origin', bare])
+      await mkdir(join(seed, 'snapshots'), { recursive: true })
+      await writeFile(join(seed, 'snapshots', 's1.json'), '{"v1":1}\n')
+      git(seed, ['add', '.'])
+      git(seed, ['commit', '-m', 'main'])
+      git(seed, ['push', 'origin', 'main'])
+
+      const store = new Map<string, Map<string, Uint8Array>>()
+      const bucket = (loc: string): Map<string, Uint8Array> => {
+        let b = store.get(loc)
+        if (b === undefined) { b = new Map(); store.set(loc, b) }
+        return b
+      }
+      const legacyBase = 'https://dav.example.com/dav/v2'
+      const unifiedBase = 'https://dav.example.com/dav/dsh-config-manager/objects'
+      bucket(legacyBase).set('manifest.json', new TextEncoder().encode('{"m":1}\n'))
+      bucket(legacyBase).set('settings.json', new TextEncoder().encode('{"s":1}\n'))
+      const factory = (spec: ProviderSpec): SyncProvider => {
+        const loc = spec.kind === 'webdav' ? (spec.baseUrl ?? '') : 'other'
+        return {
+          id: `fake:${loc}`,
+          kind: spec.kind,
+          capabilities: new Set(['list', 'read', 'write', 'delete']),
+          async connect() {},
+          async list() { return [...(store.get(loc) ?? new Map()).entries()].map(([key, bytes]) => ({ key, size: bytes.byteLength })) },
+          async listDetailed() {
+            if (!store.has(loc)) return { kind: 'missing' }
+            return { kind: 'ok', objects: [...bucket(loc).entries()].map(([key, bytes]) => ({ key, size: bytes.byteLength })) }
+          },
+          async read(ref: RemoteObjectRef) {
+            const bytes = store.get(loc)?.get(ref.key)
+            if (bytes === undefined) throw new SyncTransportError('missing', { kind: 'notfound', retryable: false })
+            return bytes
+          },
+          async write(key: string, bytes: Uint8Array, opts?: { ifNoneMatch?: string }) {
+            const b = bucket(loc)
+            if (opts?.ifNoneMatch === '*' && b.has(key)) throw new SyncTransportError('conflict', { kind: 'conflict', retryable: false })
+            b.set(key, bytes)
+            return { key, size: bytes.byteLength }
+          },
+          async remove() {},
+          async getVersion() { return undefined },
+          async checkIntegrity() { return 'ok' },
+        } as unknown as SyncProvider
+      }
+      await writeFile(join(harness.syncDir, 'sync-config.json'), JSON.stringify({
+        schemaVersion: 5, transport: 'git',
+        git: { repoUrl: bare },
+        webdav: { url: 'https://dav.example.com/dav' },
+      }), 'utf8')
+      const invalidations: string[] = []
+      const runHost = {
+        enqueue: async () => [],
+        runOnce: async () => ({ kind: 'busy' }),
+        invalidateRuntime: (reason: string) => { invalidations.push(reason) },
+      }
+      const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost, providerFactory: factory } as never
+      const route = routeByPath(syncV2Routes(env), '/api/dsh-config-manager/sync/v2/namespace')
+
+      const getRes = await call(route, fakeRequest({ method: 'GET' }))
+      assert.equal(getRes.status, 200)
+      const views = (getRes.body['data'] as { views: Array<{ channel: string; mode: string; legacy?: { canMigrate: boolean } | null }> }).views
+      assert.deepEqual(views.map((v) => v.channel), ['git', 'webdav'])
+      assert.equal(views[0]?.mode, 'unified')
+      assert.equal(views[1]?.mode, 'legacy')
+      assert.equal(views[1]?.legacy?.canMigrate, true)
+
+      // 非活动通道 WebDAV：preview 只读、apply 过写门并失效 runtime
+      const preview = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-preview', channel: 'webdav' }) }))
+      assert.equal(preview.status, 200)
+      const previewData = preview.body['data'] as { planId: string; channel: string; status: string }
+      assert.equal(previewData.channel, 'webdav')
+      assert.equal(previewData.status, 'ready')
+      assert.equal(harness.gates.length, 0)
+      const applied = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-apply', planId: previewData.planId, channel: 'webdav' }) }))
+      assert.equal(applied.status, 200)
+      assert.equal((applied.body['data'] as { migrated: boolean; channel: string }).migrated, true)
+      assert.equal((applied.body['data'] as { channel: string }).channel, 'webdav')
+      assert.deepEqual(invalidations, ['namespace-migrated'])
+      assert.deepEqual(harness.gates.map((g) => g.op), ['sync-v2-namespace-migrate'])
+      assert.ok(bucket(unifiedBase).has('manifest.json'))
+      assert.ok(bucket(legacyBase).has('manifest.json'))
+      // 迁移后重新解析走新位置（unified），不再停留在 legacy
+      const afterGet = await call(route, fakeRequest({ method: 'GET' }))
+      assert.equal(afterGet.status, 200)
+      const afterViews = (afterGet.body['data'] as { views: Array<{ channel: string; mode: string }> }).views
+      assert.deepEqual(afterViews.map((v) => v.channel), ['git', 'webdav'])
+      assert.equal(afterViews[1]?.mode, 'unified')
+
+      // 非活动通道 Git 使用自己的配置（此仓库无旧带 v2 分支 → legacy-missing）
+      const gitPreview = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-preview', channel: 'git' }) }))
+      assert.equal(gitPreview.status, 200)
+      const gitPreviewData = gitPreview.body['data'] as { planId: string; channel: string; status: string; blockedReason?: string }
+      assert.equal(gitPreviewData.channel, 'git')
+      assert.equal(gitPreviewData.status, 'blocked')
+      assert.equal(gitPreviewData.blockedReason, 'legacy-missing')
+      // planId 绑通道：拿 git 的 planId 去 apply webdav → 409 plan-changed
+      const mismatch = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-apply', planId: gitPreviewData.planId, channel: 'webdav' }) }))
+      assert.equal(mismatch.status, 409)
+      assert.equal(mismatch.body['detail'], 'plan-changed')
+      assert.equal(harness.gates.length, 2, 'plan-changed 仍在写门内比对')
+
+      // 未配置通道 → 400 channel-unconfigured；非法 channel（空串）→ 400 invalid-request
+      const unconfigured = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-preview', channel: 's3' }) }))
+      assert.equal(unconfigured.status, 400)
+      assert.equal(unconfigured.body['reason'], 'invalid-request')
+      assert.equal(unconfigured.body['detail'], 'channel-unconfigured')
+      const badChannel = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-preview', channel: '' }) }))
+      assert.equal(badChannel.status, 400)
+      assert.equal(badChannel.body['reason'], 'invalid-request')
+
+      // 配置 Gist 后显式 gist → 400 channel-unsupported
+      await writeSyncConfig(harness.syncDir, { schemaVersion: 2, transport: 'gist', gist: { gistId: 'aa5a315d61ae9438b18d' } })
+      const gist = await call(route, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'migrate-preview', channel: 'gist' }) }))
+      assert.equal(gist.status, 400)
+      assert.equal(gist.body['reason'], 'invalid-request')
+      assert.equal(gist.body['detail'], 'channel-unsupported')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  } finally {
+    await harness.cleanup()
+  }
+})
+
+test('baseline 归属：diff unowned+未初始化返回 baseline-unowned；reset 写门/plan-changed/归档/runtime 失效', async () => {
+  const harness = await makeHarness()
+  try {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-cm-ns-baseline-route-'))
+    try {
+      const bare = join(root, 'remote.git')
+      const seed = join(root, 'seed')
+      const git = (cwd: string, args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      git(root, ['init', '--bare', bare])
+      git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
+      git(root, ['init', '-b', 'main', seed])
+      git(seed, ['config', 'user.name', 'T'])
+      git(seed, ['config', 'user.email', 't@e'])
+      git(seed, ['remote', 'add', 'origin', bare])
+      await mkdir(join(seed, 'snapshots'), { recursive: true })
+      await writeFile(join(seed, 'snapshots', 's1.json'), '{"v1":1}\n')
+      git(seed, ['add', '.'])
+      git(seed, ['commit', '-m', 'main'])
+      git(seed, ['push', 'origin', 'main'])
+      await writeFile(join(harness.syncDir, 'sync-config.json'), JSON.stringify({
+        schemaVersion: 5, transport: 'git', git: { repoUrl: bare },
+      }), 'utf8')
+      const hash = `sha256:${'a'.repeat(64)}`
+      await createBaselineStore({ syncDir: harness.syncDir }).write('default', {
+        schema: MANIFEST_V2_SCHEMA,
+        schemaVersion: MANIFEST_V2_VERSION,
+        groupId: 'default',
+        generation: 1,
+        parentGeneration: null,
+        createdAt: '2026-12-03T00:00:00.000Z',
+        deviceId: 'device-a',
+        providerId: 'provider-a',
+        objects: { 'a.md': { path: 'a.md', hash, size: 8, kind: 'file' } },
+        sections: {},
+        tombstones: {},
+        capabilitiesUsed: ['list', 'read'],
+      } as never)
+      const invalidations: string[] = []
+      const runHost = {
+        enqueue: async () => [],
+        runOnce: async () => ({ kind: 'busy' }),
+        invalidateRuntime: (reason: string) => { invalidations.push(reason) },
+      }
+      const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost } as never
+      const routes = syncV2Routes(env)
+      const nsRoute = routeByPath(routes, '/api/dsh-config-manager/sync/v2/namespace')
+      const diffRoute = routeByPath(routes, '/api/dsh-config-manager/sync/v2/diff')
+
+      const diff = await call(diffRoute, fakeRequest({ method: 'POST', body: JSON.stringify({}) }))
+      assert.equal(diff.status, 409)
+      assert.equal(diff.body['available'], false)
+      assert.equal(diff.body['reason'], 'baseline-unowned')
+      assert.equal(diff.body['detail'], 'origin-unknown')
+
+      const preview = await call(nsRoute, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'baseline-reset-preview', channel: 'git' }) }))
+      assert.equal(preview.status, 200)
+      const previewData = preview.body['data'] as { status: string; planId?: string; channel: string }
+      assert.equal(previewData.channel, 'git')
+      assert.equal(previewData.status, 'ready')
+      assert.equal(typeof previewData.planId, 'string')
+
+      const stale = await call(nsRoute, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'baseline-reset-apply', planId: 'sha256:deadbeef', channel: 'git' }) }))
+      assert.equal(stale.status, 409)
+      assert.equal(stale.body['detail'], 'plan-changed')
+
+      const applied = await call(nsRoute, fakeRequest({ method: 'POST', body: JSON.stringify({ action: 'baseline-reset-apply', planId: previewData.planId, channel: 'git' }) }))
+      assert.equal(applied.status, 200)
+      assert.deepEqual(applied.body['data'], { channel: 'git', status: 'reset', reset: true })
+      assert.deepEqual(invalidations, ['baseline-reset'])
+      assert.deepEqual(harness.gates.map((g) => g.op), ['sync-v2-baseline-reset', 'sync-v2-baseline-reset'])
+      const archived = await readdir(join(harness.syncDir, 'v2', 'baseline', 'archive'))
+      assert.equal(archived.filter((name) => name.startsWith('default.') && !name.startsWith('default.compat.')).length, 1)
+      const mainTree = git(bare, ['ls-tree', '-r', '--name-only', 'main']).split('\n')
+      assert.equal(mainTree.includes('objects/manifest.json'), false)
+
+      const after = await call(nsRoute, fakeRequest({ method: 'GET' }))
+      const views = (after.body['data'] as { views: Array<{ baseline: string; initialized: boolean }> }).views
+      assert.equal(views[0]?.baseline, 'none')
+      assert.equal(views[0]?.initialized, false)
+
+      // unowned + 远端已有 v2 清单：不返回 baseline-unowned，按无 baseline 继续（无引擎时为既有 engine-not-implemented）
+      await createBaselineStore({ syncDir: harness.syncDir }).write('default', {
+        schema: MANIFEST_V2_SCHEMA,
+        schemaVersion: MANIFEST_V2_VERSION,
+        groupId: 'default',
+        generation: 1,
+        parentGeneration: null,
+        createdAt: '2026-12-03T00:00:00.000Z',
+        deviceId: 'device-a',
+        providerId: 'provider-a',
+        objects: { 'a.md': { path: 'a.md', hash, size: 8, kind: 'file' } },
+        sections: {},
+        tombstones: {},
+        capabilitiesUsed: ['list', 'read'],
+      } as never)
+      await mkdir(join(seed, 'objects'), { recursive: true })
+      await writeFile(join(seed, 'objects', 'manifest.json'), '{"v2":1}\n')
+      git(seed, ['add', '.'])
+      git(seed, ['commit', '-m', 'v2'])
+      git(seed, ['push', 'origin', 'main'])
+      const diffWithV2 = await call(diffRoute, fakeRequest({ method: 'POST', body: JSON.stringify({}) }))
+      assert.notEqual(diffWithV2.body['reason'], 'baseline-unowned')
+      assert.notEqual(diffWithV2.body['detail'], 'origin-unknown')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   } finally {
     await harness.cleanup()
   }

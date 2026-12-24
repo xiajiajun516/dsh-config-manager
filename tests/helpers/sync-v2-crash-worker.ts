@@ -27,7 +27,7 @@ import type {
   SyncProvider,
 } from '../../src/sync/v2/contracts.ts';
 import { hashBytes } from '../../src/sync/v2/core/handlers/conflict.ts';
-import { createBaselineStore } from '../../src/sync/v2/engine/baseline-store.ts';
+import { baselineOriginFor, createBaselineStore } from '../../src/sync/v2/engine/baseline-store.ts';
 import type { DetailedLister } from '../../src/sync/v2/engine/executor.ts';
 import { makeSyncV2Runtime } from '../../src/sync/v2/engine/runtime.ts';
 import { listOk } from '../../src/sync/v2/providers/listing.ts';
@@ -224,7 +224,13 @@ async function main(): Promise<void> {
     // 在 queue.complete 真正落盘前触发强杀（此时 remote manifest 与 local baseline 均已落盘）
     const origComplete = rt.queue.complete.bind(rt.queue);
     rt.queue.complete = async (id: string) => {
-      const baseline = await createBaselineStore({ syncDir }).read('default');
+      const baseline = await createBaselineStore({
+        syncDir,
+        origin: baselineOriginFor({
+          channel: 'webdav',
+          baseUrl: 'https://dav.example.com/sync/dsh-config-manager/objects',
+        }),
+      }).read('default');
       if (baseline !== null) {
         await armKill();
       }

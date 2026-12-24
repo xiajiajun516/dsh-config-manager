@@ -28,7 +28,7 @@ test('计划 §6.4 的落盘名字与状态根目录名逐字固定', () => {
   assert.equal(SYNC_V2_TASKS_JOURNAL_FILE, 'tasks.journal.jsonl')
 })
 
-test('原因码表无重复且含「未实现 / 读不出 / 超时 / 参数 / 不存在」五档', () => {
+test('原因码表无重复且含「未实现 / 读不出 / 超时 / 参数 / 不存在 / 无主基线」六档', () => {
   assert.equal(new Set(SYNC_V2_UNAVAILABLE_REASONS).size, SYNC_V2_UNAVAILABLE_REASONS.length)
   assert.deepEqual([...SYNC_V2_UNAVAILABLE_REASONS], [
     'engine-not-implemented',
@@ -36,6 +36,7 @@ test('原因码表无重复且含「未实现 / 读不出 / 超时 / 参数 / �
     'timeout',
     'invalid-request',
     'not-found',
+    'baseline-unowned',
   ])
 })
 

@@ -15,6 +15,7 @@ import { AutoSyncScheduler } from '../../autosync-scheduler.ts';
 import type { AutosyncConfig } from '../../autosync-config.ts';
 import type { SyncConfig } from '../../sync-config.ts';
 import type { SyncProvider } from '../contracts.ts';
+import { SyncTransportError } from '../../transport.ts';
 import { createHostRemoteChangeProbe } from '../engine/host-diff.ts';
 import type { RemoteChangeProbeResult } from './types.ts';
 
@@ -113,6 +114,7 @@ test('T1 WebDAV/S3 探测：清单对象版本变化才改令牌；缺失版本/
       kind: 'webdav' as const,
       capabilities: new Set(['list', 'read', 'write', 'delete', 'object-version']),
       connect: async () => undefined,
+      read: async () => { throw new SyncTransportError('missing', { kind: 'notfound', retryable: false }); },
       getVersion: async () => etag,
     } as unknown as SyncProvider;
     const makeProbe = () => createHostRemoteChangeProbe({

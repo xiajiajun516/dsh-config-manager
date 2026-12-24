@@ -437,7 +437,7 @@ test('lazy host 源：按 handleId 一次性消费；有界淘汰旧句柄（替
   assert.equal(first.kind, 'diff-preview')
   assert.equal(first.singleUse, true)
   assert.equal(first.providerId, 'webdav')
-  assert.match(first.providerIdentity, /^webdav:https:\/\/dav\.example\.com\/dsh\/v2:plaintext$/)
+  assert.match(first.providerIdentity, /^webdav:https:\/\/dav\.example\.com\/dsh\/dsh-config-manager\/objects:unified:plaintext$/)
   assert.equal(first.pin.kind, 'provider-version')
   // 冻结契约结构兼容（编译器可赋值断言，防 port.ts 内镜像类型与 repair-contracts 漂移）
   const frozenHandle: FrozenObservationHandle = first
@@ -484,7 +484,7 @@ test('lazy host 源：B-20 保留 provider.connect() 与 SyncObservationError �
       }),
   })
   const handle = await okSource.observe(null)
-  assert.equal(connects, 1, 'observe 必须先 await provider.connect()（不能因句柄化丢失）')
+  assert.ok(connects >= 1, 'observe 必须先 await provider.connect()（自动命名空间探测也会 connect 候选 provider）')
   assert.ok(['ok', 'missing', 'corrupt'].includes(handle.remote.status))
   await okSource.preview(handle)
 

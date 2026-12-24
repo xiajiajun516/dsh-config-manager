@@ -11,6 +11,7 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 
 import { withWorkdirLock } from '../../../utils/workdir-lock.ts'
@@ -39,6 +40,8 @@ import type { SyncV2SnapshotObjects } from '../view-types.ts'
 import { openHostProviderStack, resolveHostChannelCipher, resolveHostProviderSpec, type HostCredentialPort } from '../engine/host-diff.ts'
 import { decodeHistoryArchive } from '../model/history-archive.ts'
 import type { SnapshotObjectsRead } from '../engine/snapshot-objects.ts'
+import { resolveGitV2Namespace } from '../namespace/git.ts'
+import { readWorkIdentity } from '../providers/git-remote-view.ts'
 
 /** Git v2 远端版本 ID 前缀：`v2git:<40-hex-sha>`。 */
 export const SYNC_V2_GIT_VERSION_PREFIX = 'v2git:' as const
@@ -344,11 +347,68 @@ async function tryFetchGitBranch(
       Object.assign(env, credentialHeaderEnv(repoUrl, credentials.username ?? 'oauth2', token.trim()))
     }
   }
-  await exec('git', [...GIT_LOW_SPEED_ARGS, 'fetch', 'origin', branch, '--no-progress'], {
+  await exec('git', [...GIT_LOW_SPEED_ARGS, 'fetch', '--no-progress', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], {
     cwd: workDir,
     timeoutMs: TIMELINE_GIT_TIMEOUT_MS,
     env,
   }).catch(() => undefined)
+}
+
+async function gitAuthEnv(
+  repoUrl: string | undefined,
+  credentials: GitProviderCredentials | undefined,
+): Promise<Record<string, string>> {
+  const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' }
+  if (repoUrl !== undefined && /^https?:\/\//i.test(repoUrl) && credentials !== undefined) {
+    const token = await credentials.getToken().catch(() => undefined)
+    if (typeof token === 'string' && token.trim() !== '') {
+      Object.assign(env, credentialHeaderEnv(repoUrl, credentials.username ?? 'oauth2', token.trim()))
+    }
+  }
+  return env
+}
+
+/**
+ * 自动模式下按远端默认分支/旧 v2 分支解析有效分支；探测失败时退回本机已知分支
+ * （identity 或当前 HEAD），绝不凭猜测切换命名空间。
+ */
+async function resolveTimelineBranch(
+  options: Pick<GitTimelineOptions, 'branch' | 'repoUrl' | 'subdir' | 'workDir' | 'credentials'>,
+  exec: GitExecFn,
+): Promise<string | undefined> {
+  const configured = options.branch?.trim() ?? ''
+  if (configured !== '') return configured
+  if (options.repoUrl !== undefined && options.repoUrl.trim() !== '') {
+    try {
+      const env = await gitAuthEnv(options.repoUrl, options.credentials)
+      const identityRead = await readWorkIdentity(options.workDir)
+      const identityBranch = identityRead.kind === 'ok' ? identityRead.identity.branch : undefined
+      const probeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-timeline-ns-'))
+      try {
+        await exec('git', ['init', '-q'], { cwd: probeDir, timeoutMs: TIMELINE_GIT_TIMEOUT_MS, env })
+        const resolved = await resolveGitV2Namespace({
+          run: (args) => exec('git', args, { cwd: probeDir, timeoutMs: TIMELINE_GIT_TIMEOUT_MS, env }),
+          repoUrl: options.repoUrl,
+          objectsRoot: objectsRootOfSubdir(options.subdir),
+          ...(identityBranch === undefined ? {} : { identityBranch }),
+        })
+        return resolved.effectiveBranch
+      } finally {
+        await fs.rm(probeDir, { recursive: true, force: true }).catch(() => undefined)
+      }
+    } catch {
+      // fall through to local knowledge below
+    }
+  }
+  const identityRead = await readWorkIdentity(options.workDir)
+  if (identityRead.kind === 'ok' && identityRead.identity.branch !== '') return identityRead.identity.branch
+  const head = await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+    cwd: options.workDir,
+    timeoutMs: TIMELINE_GIT_TIMEOUT_MS,
+    env: { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+  })
+  const name = head.code === 0 ? head.stdout.trim() : ''
+  return name !== '' && name !== 'HEAD' ? name : undefined
 }
 
 export interface GitTimelineOptions {
@@ -368,7 +428,7 @@ export interface GitTimelineOptions {
 export async function listGitV2Timeline(options: GitTimelineOptions): Promise<readonly SyncV2TimelineVersion[]> {
   const exec = options.exec ?? defaultGitExec
   const readBlob = options.readBlob ?? defaultGitBlobReader
-  const branch = options.branch?.trim() || GIT_V2_DEFAULT_BRANCH
+  const branch = (await resolveTimelineBranch(options, exec)) || GIT_V2_DEFAULT_BRANCH
   const objectsRoot = objectsRootOfSubdir(options.subdir)
   const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? DEFAULT_TIMELINE_LIMIT)))
 
@@ -486,7 +546,7 @@ export async function readGitV2ObjectBytes(
 ): Promise<Uint8Array | null> {
   const exec = options.exec ?? defaultGitExec
   const readBlob = options.readBlob ?? defaultGitBlobReader
-  const branch = options.branch?.trim() || GIT_V2_DEFAULT_BRANCH
+  const branch = (await resolveTimelineBranch(options, exec)) || GIT_V2_DEFAULT_BRANCH
   const objectsRoot = objectsRootOfSubdir(options.subdir)
   const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? DEFAULT_TIMELINE_LIMIT)))
 
@@ -759,6 +819,7 @@ export async function listHostRemoteV2Timeline(
     const scope = syncScopeFromDir(options.syncDir)
     const versions = await listGitV2Timeline({
       workDir,
+      ...(config.git?.branch === undefined ? {} : { branch: config.git.branch }),
       ...(config.git?.subdir === undefined ? {} : { subdir: config.git.subdir }),
       ...(config.git?.repoUrl === undefined ? {} : { repoUrl: config.git.repoUrl }),
       credentials: {
@@ -779,6 +840,7 @@ export async function listHostRemoteV2Timeline(
       syncDir: options.syncDir,
       credentials: options.credentials,
       readConfig,
+      ...(options.providerFactory === undefined ? {} : { providerFactory: options.providerFactory }),
     })
     if (spec === null) return { kind: 'unsupported', reason: 'channel-unconfigured' }
     const provider = (options.providerFactory ?? createProvider)(spec)
@@ -815,6 +877,8 @@ export async function readHostRemoteV2VersionObjects(
     return await readGitV2VersionObjects({
       workDir,
       snapshotId: options.snapshotId,
+      ...(config.transport === 'git' && config.git?.branch !== undefined ? { branch: config.git.branch } : {}),
+      ...(config.transport === 'git' && config.git?.repoUrl !== undefined ? { repoUrl: config.git.repoUrl } : {}),
       ...(subdir === undefined ? {} : { subdir }),
       cipher,
     })
@@ -828,6 +892,7 @@ export async function readHostRemoteV2VersionObjects(
       syncDir: options.syncDir,
       credentials: options.credentials,
       readConfig,
+      ...(options.providerFactory === undefined ? {} : { providerFactory: options.providerFactory }),
     })
     if (spec === null) return { kind: 'error', code: 'sync-root-missing', detail: 'channel-unconfigured' }
     const provider = (options.providerFactory ?? createProvider)(spec)
@@ -861,6 +926,8 @@ export async function readHostRemoteV2ObjectBytes(
     workDir,
     objectPath: options.objectPath,
     expectedHash: options.expectedHash,
+    ...(config.git?.branch === undefined ? {} : { branch: config.git.branch }),
+    ...(config.git?.repoUrl === undefined ? {} : { repoUrl: config.git.repoUrl }),
     ...(config.git?.subdir === undefined ? {} : { subdir: config.git.subdir }),
     cipher,
   })
@@ -893,6 +960,8 @@ export async function readHostSelectedVersionObjectBytes(
     return await readGitV2VersionObjectBytes({
       workDir,
       snapshotId: options.snapshotId,
+      ...(config.transport === 'git' && config.git?.branch !== undefined ? { branch: config.git.branch } : {}),
+      ...(config.transport === 'git' && config.git?.repoUrl !== undefined ? { repoUrl: config.git.repoUrl } : {}),
       objectPath: options.objectPath,
       expectedHash: options.expectedHash,
       ...(subdir === undefined ? {} : { subdir }),

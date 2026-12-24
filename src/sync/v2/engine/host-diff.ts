@@ -16,6 +16,7 @@
  * 的 `passwordRef`）；只做布尔判定，不取密码值本身。
  */
 import { createHash } from 'node:crypto'
+import { join } from 'node:path'
 
 import type { ConfigAdapter } from '../../../core/types.ts'
 import type { SyncConfig, SyncTransportType } from '../../sync-config.ts'
@@ -27,7 +28,16 @@ import type { SyncDirection } from '../coordinator/types.ts'
 import type { RemoteChangeProbe } from '../coordinator/types.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
-import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts'
+import { defaultGitExec } from '../../git/git-transport.ts'
+import { readWorkIdentity } from '../providers/git-remote-view.ts'
+import {
+  cloudV2Locations,
+  detectCloudNamespace,
+  deriveS3LegacyV2Prefix,
+  deriveWebDavLegacyV2BaseUrl,
+  probeCloudNamespace,
+} from '../namespace/cloud.ts'
+import type { SyncV2NamespaceLocation } from '../namespace/types.ts'
 import type {
   ContentHash,
   ManifestV2,
@@ -42,7 +52,7 @@ import { isSealedBlobError } from '../security/errors.ts'
 import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { SyncV2SourceError } from './sources.ts'
-import { createBaselineStore } from './baseline-store.ts'
+import { baselineOriginFor, createBaselineStore } from './baseline-store.ts'
 import { createSyncV2DiffSource } from './diff-source.ts'
 import {
   BoundedObservationHandleTable,
@@ -94,48 +104,24 @@ async function requiredSecret(credentials: HostCredentialPort, ref: string, chan
   return value
 }
 
-/** S3 默认前缀（与 v1 `DEFAULT_S3_PREFIX` 同源）。 */
-const DEFAULT_S3_PREFIX = 'dsh-config-manager'
+/** 兼容旧导出名：WebDAV/S3 的 legacy `/v2` 推导（逐字保留原逻辑）。 */
+export const deriveWebDavV2BaseUrl = deriveWebDavLegacyV2BaseUrl
+export const deriveS3V2Prefix = deriveS3LegacyV2Prefix
 
-/**
- * 为 WebDAV 派生 v2 隔离基地址：在原有路径下追加 `/v2`（幂等），
- * 避免与 v1 的 `<base>/dsh-config-manager/` 快照/索引混写同一目录。
- */
-export function deriveWebDavV2BaseUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim().replace(/\/+$/, '')
-  if (trimmed === '') return trimmed
-  try {
-    const parsed = new URL(trimmed)
-    const cleanPath = parsed.pathname.replace(/\/+$/, '')
-    if (cleanPath === '/v2' || cleanPath.endsWith('/v2')) {
-      parsed.pathname = cleanPath
-      return parsed.toString().replace(/\/+$/, '')
-    }
-    parsed.pathname = `${cleanPath}/v2`
-    return parsed.toString().replace(/\/+$/, '')
-  } catch {
-    if (trimmed.endsWith('/v2')) return trimmed
-    return `${trimmed}/v2`
+interface ResolvedHostSpec {
+  readonly spec: ProviderSpec
+  readonly cloud?: {
+    readonly mode: 'unified' | 'legacy'
+    readonly location: SyncV2NamespaceLocation
   }
 }
 
-/**
- * 为 S3 派生 v2 隔离前缀：在原有 prefix 下追加 `/v2`（幂等），
- * 避免 v2 对象列表扫出 v1 快照 JSON 或干扰 v1 `index.json`。
- */
-export function deriveS3V2Prefix(rawPrefix?: string): string {
-  const cleaned = (rawPrefix ?? DEFAULT_S3_PREFIX).trim().replace(/^\/+/, '').replace(/\/+$/, '')
-  const base = cleaned === '' ? DEFAULT_S3_PREFIX : cleaned
-  if (base === 'v2' || base.endsWith('/v2')) return base
-  return `${base}/v2`
-}
-
-/** 通道配置 → provider spec。凭据 getter 现取，值不落任何持久结构。 */
-async function specOf(
+/** 通道配置 → provider spec + 云端命名空间解析结果。凭据 getter 现取，值不落任何持久结构。 */
+async function resolveSpecDetailed(
   config: SyncConfig,
   credentials: HostCredentialPort,
   options: SyncV2HostDiffOptions,
-): Promise<ProviderSpec> {
+): Promise<ResolvedHostSpec> {
   const scope = syncScopeFromDir(options.syncDir)
   switch (config.transport) {
     case 'webdav': {
@@ -144,12 +130,36 @@ async function specOf(
       if (webdav.username !== undefined && !(await hasSecret(credentials, scope.webdavPasswordRef))) {
         throw new SyncV2SourceError('credential-missing', `channel=webdav ref=${scope.webdavPasswordRef}`)
       }
-      return {
-        kind: 'webdav',
-        baseUrl: deriveWebDavV2BaseUrl(webdav.url),
+      const locations = cloudV2Locations(config)
+      if (locations === null || locations.channel !== 'webdav') {
+        throw new SyncV2SourceError('provider-unavailable', 'channel=webdav reason=no-namespace')
+      }
+      const common = {
+        kind: 'webdav' as const,
+        rootUrl: webdav.url,
         ...(webdav.username === undefined ? {} : { username: webdav.username }),
         credentials: {
           getPassword: async () => (await credentials.resolve(scope.webdavPasswordRef))?.value as string | undefined,
+        },
+      }
+      const unifiedSpec: ProviderSpec = { ...common, baseUrl: locations.unified.baseUrl ?? '' }
+      const legacySpec: ProviderSpec = { ...common, baseUrl: locations.legacy.baseUrl ?? '' }
+      const factory = options.providerFactory ?? createProvider
+      const unifiedProvider = factory(unifiedSpec)
+      const legacyProvider = factory(legacySpec)
+      // WebDAV 的 Basic 认证头来自 connect() 预取的密码；探测前必须先 connect()（幂等、不触网）。
+      if (typeof unifiedProvider.connect === 'function') await unifiedProvider.connect()
+      if (typeof legacyProvider.connect === 'function') await legacyProvider.connect()
+      const probe = await probeCloudNamespace({
+        unified: unifiedProvider,
+        legacy: legacyProvider,
+      })
+      const mode = detectCloudNamespace(probe)
+      return {
+        spec: mode === 'unified' ? unifiedSpec : legacySpec,
+        cloud: {
+          mode,
+          location: mode === 'unified' ? locations.unified.location : locations.legacy.location,
         },
       }
     }
@@ -159,18 +169,40 @@ async function specOf(
       if (!(await hasSecret(credentials, ref))) {
         throw new SyncV2SourceError('credential-missing', `channel=s3 ref=${ref}`)
       }
-      return {
-        kind: 's3',
+      const locations = cloudV2Locations(config)
+      if (locations === null || locations.channel !== 's3') {
+        throw new SyncV2SourceError('provider-unavailable', 'channel=s3 reason=no-namespace')
+      }
+      const common = {
+        kind: 's3' as const,
         provider: s3.provider,
         endpoint: s3.endpoint,
         region: s3.region,
         bucket: s3.bucket,
         accessKeyId: s3.accessKeyId,
-        prefix: deriveS3V2Prefix(s3.prefix),
         ...(s3.pathStyle === undefined ? {} : { pathStyle: s3.pathStyle }),
         ...(s3.dialectId === undefined ? {} : { dialectId: s3.dialectId }),
         credentials: {
           getSecretAccessKey: async () => await requiredSecret(credentials, ref, 's3'),
+        },
+      }
+      const unifiedSpec: ProviderSpec = { ...common, prefix: locations.unified.prefix ?? '' }
+      const legacySpec: ProviderSpec = { ...common, prefix: locations.legacy.prefix ?? '' }
+      const factory = options.providerFactory ?? createProvider
+      const unifiedProvider = factory(unifiedSpec)
+      const legacyProvider = factory(legacySpec)
+      if (typeof unifiedProvider.connect === 'function') await unifiedProvider.connect()
+      if (typeof legacyProvider.connect === 'function') await legacyProvider.connect()
+      const probe = await probeCloudNamespace({
+        unified: unifiedProvider,
+        legacy: legacyProvider,
+      })
+      const mode = detectCloudNamespace(probe)
+      return {
+        spec: mode === 'unified' ? unifiedSpec : legacySpec,
+        cloud: {
+          mode,
+          location: mode === 'unified' ? locations.unified.location : locations.legacy.location,
         },
       }
     }
@@ -189,12 +221,14 @@ async function specOf(
             ? rawPrefix
             : `${rawPrefix}-v2`
       return {
-        kind: 'gist',
-        gistId: gist.gistId,
-        ...(gist.apiBaseUrl === undefined ? {} : { apiBaseUrl: gist.apiBaseUrl }),
-        ...(filePrefix === undefined ? {} : { filePrefix }),
-        credentials: {
-          getToken: async () => await requiredSecret(credentials, ref, 'gist'),
+        spec: {
+          kind: 'gist',
+          gistId: gist.gistId,
+          ...(gist.apiBaseUrl === undefined ? {} : { apiBaseUrl: gist.apiBaseUrl }),
+          ...(filePrefix === undefined ? {} : { filePrefix }),
+          credentials: {
+            getToken: async () => await requiredSecret(credentials, ref, 'gist'),
+          },
         },
       }
     }
@@ -206,21 +240,34 @@ async function specOf(
       const objectsRoot = rawSubdir !== undefined && rawSubdir !== '' ? `${rawSubdir}/objects` : undefined
       const repoUrl = config.git?.repoUrl?.trim()
       return {
-        kind: 'git',
-        workdir: options.gitWorkdir,
-        ...(repoUrl !== undefined && repoUrl !== '' ? { repoUrl } : {}),
-        credentials: {
-          getToken: async () => {
-            const resolved = await credentials.resolve(scope.tokenRef)
-            return typeof resolved?.value === 'string' && resolved.value !== '' ? resolved.value : undefined
+        spec: {
+          kind: 'git',
+          workdir: options.gitWorkdir,
+          ...(repoUrl !== undefined && repoUrl !== '' ? { repoUrl } : {}),
+          credentials: {
+            getToken: async () => {
+              const resolved = await credentials.resolve(scope.tokenRef)
+              return typeof resolved?.value === 'string' && resolved.value !== '' ? resolved.value : undefined
+            },
           },
+          ...(config.git?.branch === undefined || config.git.branch.trim() === ''
+            ? {}
+            : { branch: config.git.branch.trim() }),
+          isolatedBranch: true,
+          ...(objectsRoot === undefined ? {} : { objectsRoot }),
         },
-        branch: GIT_V2_DEFAULT_BRANCH,
-        isolatedBranch: true,
-        ...(objectsRoot === undefined ? {} : { objectsRoot }),
       }
     }
   }
+}
+
+/** 通道配置 → provider spec（已按自动探测结果选中统一/旧位置）。 */
+async function specOf(
+  config: SyncConfig,
+  credentials: HostCredentialPort,
+  options: SyncV2HostDiffOptions,
+): Promise<ProviderSpec> {
+  return (await resolveSpecDetailed(config, credentials, options)).spec
 }
 
 /**
@@ -821,9 +868,12 @@ export async function makeHostDiffDeps(
   // 只配 DECRYPT 的通道也能解密观测（pull/diff 只读）；写方向由 runtime 在进入执行前拒绝。
   const encrypted = slots.encryptPresent || slots.decryptPresent
   const decryptOnly = !slots.encryptPresent && slots.decryptPresent
+  let resolvedSpecPromise: Promise<ResolvedHostSpec> | undefined
+  const getResolvedSpec = (): Promise<ResolvedHostSpec> =>
+    (resolvedSpecPromise ??= resolveSpecDetailed(config, options.credentials, options))
 
   const observeRemoteFacts = async (): Promise<RemoteObservation> => {
-    const spec = await specOf(config, options.credentials, options)
+    const spec = (await getResolvedSpec()).spec
     const inner = factory(spec)
     if (typeof (inner as { listDetailed?: unknown }).listDetailed !== 'function') {
       throw new SyncV2SourceError('provider-unavailable', `channel=${config.transport} reason=no-list-detailed`)
@@ -871,15 +921,24 @@ export async function makeHostDiffDeps(
   }
 
   const encryptionMode = encrypted ? (decryptOnly ? 'decrypt-only' : 'encrypted') : 'plaintext'
+  let resolvedForIdentity: ResolvedHostSpec | undefined
+  try {
+    resolvedForIdentity = await getResolvedSpec()
+  } catch {
+    // 凭据缺失/探测失败时身份回退到统一默认位置；真正的观测错误在 observe 时如实抛出。
+  }
   return createSyncV2DiffSource({
     scanLocal: options.scanLocal,
     encrypted: () => encrypted,
     observeRemote: async () => await observeRemoteFacts(),
     // 基线自建在 `<syncDir>/v2/baseline/`（与 `createLocalDiffDeps` 同源）；这里直接构造差异源
     // 是为了把通道身份（kind + 规范化 endpoint/prefix + 加密模式）与 pin 写进一次性句柄。
-    baseline: createBaselineStore({ syncDir: options.syncDir }),
+    baseline: createBaselineStore({
+      syncDir: options.syncDir,
+      origin: await hostBaselineOrigin(config, options, resolvedForIdentity),
+    }),
     providerId: config.transport,
-    providerIdentity: hostProviderIdentity(config, encryptionMode),
+    providerIdentity: await hostProviderIdentity(config, encryptionMode, options, resolvedForIdentity),
     pin: { kind: 'provider-version', version: `diff-preview:${config.transport}` },
     ...(options.observationBounds === undefined ? {} : { observationBounds: options.observationBounds }),
   })
@@ -908,23 +967,97 @@ function identityEndpoint(raw: string): string {
  * `ObservationHandle.providerIdentity`：kind + 规范化 endpoint/repoUrl/prefix + 加密模式。
  * 只落在内存句柄里，不回传 HTTP；不含任何凭据值（userinfo 已剥离、密码从不参与）。
  */
-function hostProviderIdentity(
+async function hostProviderIdentity(
   config: SyncConfig,
   encryptionMode: 'plaintext' | 'decrypt-only' | 'encrypted',
-): string {
+  options: Pick<SyncV2HostDiffOptions, 'syncDir' | 'gitWorkdir' | 'credentials'>,
+  resolved?: ResolvedHostSpec,
+): Promise<string> {
   switch (config.transport) {
-    case 'webdav':
-      return `webdav:${identityEndpoint(deriveWebDavV2BaseUrl(config.webdav.url))}:${encryptionMode}`
-    case 's3':
-      return `s3:${identityEndpoint(config.s3.endpoint)}:${config.s3.bucket}:${deriveS3V2Prefix(config.s3.prefix)}:${encryptionMode}`
+    case 'webdav': {
+      const spec = resolved?.spec
+      const baseUrl = spec !== undefined && spec.kind === 'webdav'
+        ? spec.baseUrl
+        : (cloudV2Locations(config)?.unified.baseUrl ?? deriveWebDavLegacyV2BaseUrl(config.webdav.url))
+      const mode = resolved?.cloud?.mode ?? 'unified'
+      return `webdav:${identityEndpoint(baseUrl)}:${mode}:${encryptionMode}`
+    }
+    case 's3': {
+      const spec = resolved?.spec
+      const prefix = spec !== undefined && spec.kind === 's3'
+        ? spec.prefix
+        : (cloudV2Locations(config)?.unified.prefix ?? deriveS3LegacyV2Prefix(config.s3.prefix))
+      const mode = resolved?.cloud?.mode ?? 'unified'
+      return `s3:${identityEndpoint(config.s3.endpoint)}:${config.s3.bucket}:${prefix}:${mode}:${encryptionMode}`
+    }
     case 'gist':
       return `gist:${config.gist.gistId}:${config.gist.filePrefix ?? ''}:${encryptionMode}`
     case 'git': {
       const repoUrl = config.git?.repoUrl?.trim() ?? ''
       const subdir = (config.git?.subdir ?? '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
-      return `git:${identityEndpoint(repoUrl)}:${subdir}:${encryptionMode}`
+      const branch = await localEffectiveGitBranch(config, options)
+      return `git:${identityEndpoint(repoUrl)}:${subdir}:${branch}:${encryptionMode}`
     }
   }
+}
+
+/**
+ * 身份里的有效分支：显式配置优先；否则读取本机 work-identity 或 workdir 当前 HEAD。
+ * 不发起网络探测（身份计算发生在观测前），迁移成功后 runtime 失效/重新 connect 会更新
+ * work-identity，使旧观察句柄按新分支失效。
+ */
+async function localEffectiveGitBranch(
+  config: SyncConfig,
+  options: Pick<SyncV2HostDiffOptions, 'syncDir' | 'gitWorkdir'>,
+): Promise<string> {
+  if (config.transport !== 'git') return 'auto'
+  const configured = config.git?.branch?.trim()
+  if (configured !== undefined && configured !== '') return configured
+  const workdir = options.gitWorkdir ?? join(options.syncDir, 'v2', 'work')
+  const identityRead = await readWorkIdentity(workdir).catch(() => ({ kind: 'absent' as const }))
+  if (identityRead.kind === 'ok' && identityRead.identity.branch !== '') return identityRead.identity.branch
+  try {
+    const res = await defaultGitExec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+      cwd: workdir,
+      timeoutMs: 5_000,
+      env: { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+    })
+    const name = res.code === 0 ? res.stdout.trim() : ''
+    if (name !== '' && name !== 'HEAD') return name
+  } catch {
+    // 无 workdir / 无 HEAD：按 auto 处理；观测本身会建立 pin 或报错。
+  }
+  return 'auto'
+}
+
+/** 当前远端目标的稳定 origin 指纹（与 runtime/namespace 同一算法；不含凭据）。 */
+async function hostBaselineOrigin(
+  config: SyncConfig,
+  options: Pick<SyncV2HostDiffOptions, 'syncDir' | 'gitWorkdir'>,
+  resolved: ResolvedHostSpec | undefined,
+): Promise<string> {
+  if (config.transport === 'git') {
+    const rawSubdir = config.git?.subdir?.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') ?? ''
+    const objectsRoot = rawSubdir === '' ? 'objects' : `${rawSubdir}/objects`
+    const branch = config.git?.branch?.trim() !== undefined && config.git.branch.trim() !== ''
+      ? config.git.branch.trim()
+      : 'auto'
+    return baselineOriginFor({ channel: 'git', repoUrl: config.git?.repoUrl, branch, objectsRoot })
+  }
+  if (config.transport === 'webdav') {
+    const rec = resolved as unknown as Record<string, unknown> | undefined
+    return baselineOriginFor({ channel: 'webdav', baseUrl: String(rec?.['baseUrl'] ?? '') })
+  }
+  if (config.transport === 's3') {
+    const rec = resolved as unknown as Record<string, unknown> | undefined
+    return baselineOriginFor({
+      channel: 's3',
+      endpoint: config.s3.endpoint,
+      bucket: config.s3.bucket,
+      prefix: String(rec?.['prefix'] ?? ''),
+    })
+  }
+  return baselineOriginFor({ channel: 'gist', gistId: config.gist.gistId })
 }
 
 /**

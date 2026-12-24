@@ -94,9 +94,9 @@ export function channelMap<T>(make: (channel: SyncTransportType) => T): Record<S
  * 然后照旧往仓库根写快照 —— 在「多工具共用一个备份仓库」的现场，那等于把快照撒进别人的目录布局。
  * 升版后老版本读到 v4 直接判为不支持（显示未配置），宁可让用户看见「要升级」，也不静默写错位置。
  */
-export const SYNC_CONFIG_SCHEMA_VERSION = 4;
-/** 历史可读取版本：v1、v2、v3、v4。 */
-export const SYNC_CONFIG_SUPPORTED_VERSIONS: readonly number[] = [1, 2, 3, 4];
+export const SYNC_CONFIG_SCHEMA_VERSION = 5;
+/** 历史可读取版本：v1、v2、v3、v4、v5。 */
+export const SYNC_CONFIG_SUPPORTED_VERSIONS: readonly number[] = [1, 2, 3, 4, 5];
 
 /** git 通道配置（不含任何凭据；git 可执行文件固定使用系统 PATH 中的 git） */
 export interface GitConfig {
@@ -107,6 +107,8 @@ export interface GitConfig {
    * 多工具共用同一个私有备份仓库时，每个工具各占一个子目录。
    */
   subdir?: string;
+  /** 目标分支（可缺省 = 自动解析）；设置后 v2 在 <subdir>/objects/ 下读写，不自动迁移。 */
+  branch?: string;
 }
 
 /** webdav 通道配置（不含 password；password 走 DSH credentials） */
@@ -164,9 +166,11 @@ function parseV1Git(obj: Record<string, unknown>): GitConfig | null {
   // issue #131：子目录前缀必须在这里**显式搬运** —— 本函数只构造已知字段，漏搬就是静默丢掉用户配置。
   // 读侧同口径校验：非法值当作「未设置」（落在仓库根），绝不把可疑路径继续交给 git 子进程。
   const subdir = normalizeGitSubdir(obj['subdir']);
-  return subdir.ok && subdir.value !== ''
-    ? { repoUrl: obj['repoUrl'], subdir: subdir.value }
-    : { repoUrl: obj['repoUrl'] };
+  const branch = normalizeGitBranch(obj['branch']);
+  const out: GitConfig = { repoUrl: obj['repoUrl'] };
+  if (subdir.ok && subdir.value !== '') out.subdir = subdir.value;
+  if (branch.ok && branch.value !== '') out.branch = branch.value;
+  return out;
 }
 
 /** 从 v2 git 命名空间解析；缺有效 repoUrl → null */
@@ -963,6 +967,26 @@ export function normalizeGitSubdir(raw: unknown): GitSubdirCheck {
   return { ok: true, value: segments.join('/') };
 }
 
+/** git 分支名归一化与校验（写入侧与读取侧共用；空 = 自动）。 */
+export type GitBranchCheck = { ok: true; value: string } | { ok: false; reason: 'gitBranchInvalid' };
+
+export function normalizeGitBranch(raw: unknown): GitBranchCheck {
+  if (raw === undefined || raw === null) return { ok: true, value: '' };
+  if (typeof raw !== 'string') return { ok: false, reason: 'gitBranchInvalid' };
+  const p = raw.trim();
+  if (p === '') return { ok: true, value: '' };
+  if (p.length > 200 || p.startsWith('-') || p === '@') return { ok: false, reason: 'gitBranchInvalid' };
+  if (/[\s\u0000-\u001f\u007f]/.test(p) || p.includes('..') || p.includes('@{')) return { ok: false, reason: 'gitBranchInvalid' };
+  if (/[~^:?*[\\]/.test(p)) return { ok: false, reason: 'gitBranchInvalid' };
+  const segments = p.split('/');
+  for (const seg of segments) {
+    if (seg === '' || seg === '.' || seg === '..') return { ok: false, reason: 'gitBranchInvalid' };
+    if (seg.startsWith('.') || seg.endsWith('.') || seg.endsWith('.lock')) return { ok: false, reason: 'gitBranchInvalid' };
+  }
+  if (p.endsWith('/') || p.endsWith('.')) return { ok: false, reason: 'gitBranchInvalid' };
+  return { ok: true, value: p };
+}
+
 /** 对象键前缀校验（可缺省 = 根前缀；不得以 / 开头、不得含 .. / 反斜杠 / 空段）。 */
 export function validateCloudPrefix(prefix: string): CloudConfigIssueCode | null {
   if (typeof prefix !== 'string') return 'cloud.prefixInvalid';
@@ -1398,4 +1422,3 @@ async function writeSyncConfigTransport(dir: string, transport: SyncTransportTyp
   const existing = await readBothNamespaces(file);
   await writeSyncConfigFile(dir, { git: existing.git, webdav: existing.webdav }, transport);
 }
-

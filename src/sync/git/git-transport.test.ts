@@ -1281,7 +1281,7 @@ test('issue #122：首次 clone 走 partial clone + sparse-checkout，只 materi
   assert.ok(sparse !== undefined, '必须设置 sparse-checkout');
   assert.equal(
     stripProtocolGuards(sparse.args.join(' ')),
-    'sparse-checkout set --cone snapshots snapshots-encrypted blobs latest objects',
+    'sparse-checkout set --cone snapshots snapshots-encrypted blobs latest',
     'sparse 面必须与同步目录同源: ' + sparse.args.join(' '),
   );
   assert.equal(calls.filter((c) => c.args.includes('checkout')).length, 1, 'sparse 之后必须 checkout 一次');
@@ -1720,6 +1720,30 @@ test('issue #104 集成：远端顶层不是同步布局 → 拒绝合并，且�
   await assert.rejects(fs.stat(path.join(workDir, '.git', 'MERGE_HEAD')), '不得留下半截合并');
   const status = await runRealGit(['status', '--porcelain'], workDir);
   assert.equal(status.stdout.trim(), '', '拒绝后工作树保持干净');
+});
+
+test('阶段1 T8：adopt 接受含 objects/ 的同分支远端（v1 sparse 面不再包含 objects）', async (t) => {
+  const creds = { getToken: async () => TEST_TOKEN };
+  const bareA = await makeBareRepo(t);
+  const workDir = await makeTempDir(t);
+  await new GitTransport({ repoUrl: bareA, workDir, credentials: creds }).upload(sampleSnapshot({ id: 'snap-001' }));
+  const bareC = await makeSyncRemote(t, sampleSnapshot({ id: 'snap-other' }));
+  const branch = (await runRealGit(['for-each-ref', '--format=%(refname:short)', 'refs/heads'], bareC)).stdout.trim().split('\n')[0]!;
+  const seed = await makeTempDir(t);
+  await runRealGit(['clone', '-b', branch, bareC, seed], seed);
+  await runRealGit(['config', 'user.name', 'test'], seed);
+  await runRealGit(['config', 'user.email', 'test@local'], seed);
+  await fs.mkdir(path.join(seed, 'objects'), { recursive: true });
+  await fs.writeFile(path.join(seed, 'objects', 'manifest.json'), '{"v2":true}\n');
+  await runRealGit(['add', 'objects/manifest.json'], seed);
+  await runRealGit(['commit', '-m', 'add v2 objects'], seed);
+  const pushed = await runRealGit(['push', 'origin', branch], seed);
+  assert.equal(pushed.code, 0, `push 失败: ${pushed.stderr}`);
+
+  const transport = new GitTransport({ repoUrl: bareC, workDir, credentials: creds });
+  await transport.rebuildWorkDir('adopt');
+  const facts = await transport.inspectWorkDir();
+  assert.equal(facts.match, true);
 });
 
 test('issue #104 集成：工作副本有未提交改动 → 拒绝 adopt（不替用户丢改动）', async (t) => {
@@ -2314,4 +2338,3 @@ test('F-2：git log 失败 → null（读不出清单 ≠ 没有提交）', asyn
   assert.equal(facts.ahead, 3);
   assert.equal(facts.commits, null, 'log 读不出必须回 null，不得回落成空数组冒充「没有」');
 });
-

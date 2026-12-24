@@ -68,8 +68,9 @@ import {
 } from './host-diff.ts'
 import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
-import { collectBaselineKeepHashes, createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
+import { baselineOriginFor, collectBaselineKeepHashes, createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
+import { readSyncConfig } from '../../sync-config.ts'
 import { SYNC_V2_LEDGER_DEFAULT_MIN_BLOB_AGE_MS } from '../state/ledger-retention.ts'
 import type { SyncV2LedgerRetentionPolicy } from '../state/ledger-retention.ts'
 import { makeAdapterSectionSource } from './executor.ts'
@@ -368,6 +369,7 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
     credentials: options.credentials,
     ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }),
     ...(options.readConfig === undefined ? {} : { readConfig: options.readConfig }),
+    ...(options.providerFactory === undefined ? {} : { providerFactory: options.providerFactory }),
   })
   if (providerSpec === null) {
     throw new SyncTransportError(`no sync channel configured: ${options.syncDir}`, {
@@ -523,8 +525,28 @@ export async function makeSyncV2Runtime(options: SyncV2RuntimeOptions): Promise<
   const ledgerWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-ledger-write')
   const conflictWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-conflict-write')
   const unlandedWriteLock = createStateWriteLockGuard(lockSource, 'sync-v2-unlanded-write')
+  const specRecord = spec as unknown as Record<string, unknown>
+  let baselineBranch = ''
+  if (spec.kind === 'git') {
+    const readCfg = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+    const cfg = await readCfg(options.syncDir).catch(() => null)
+    const configured = cfg?.transport === 'git' ? (cfg.git?.branch?.trim() ?? '') : ''
+    // 与 identity 是否已建立无关：显式配置优先，否则统一 auto，保证跨会话 origin 稳定。
+    baselineBranch = configured === '' ? 'auto' : configured
+  }
+  const baselineOrigin = baselineOriginFor({
+    channel: spec.kind,
+    ...(typeof specRecord['repoUrl'] === 'string' ? { repoUrl: specRecord['repoUrl'] } : {}),
+    ...(baselineBranch === '' ? {} : { branch: baselineBranch }),
+    objectsRoot: String(specRecord['objectsRoot'] ?? options.objectsPrefix ?? 'objects'),
+    ...(typeof specRecord['baseUrl'] === 'string' ? { baseUrl: specRecord['baseUrl'] } : {}),
+    ...(typeof specRecord['endpoint'] === 'string' ? { endpoint: specRecord['endpoint'] } : {}),
+    ...(typeof specRecord['bucket'] === 'string' ? { bucket: specRecord['bucket'] } : {}),
+    prefix: String(specRecord['prefix'] ?? options.objectsPrefix ?? ''),
+  })
   const store: BaselineStore = createBaselineStore({
     syncDir: options.syncDir,
+    origin: baselineOrigin,
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(baselineWriteLock === undefined ? {} : { writeLock: baselineWriteLock }),
   })
@@ -888,6 +910,19 @@ const groups = makeSyncV2Groups({
     activeRemoteTombstones = handle.tombstones
     activeRemoteManifest = remote.status === 'ok' ? remote.manifest : undefined
     const baseline = await readRoundBaseline(task.groupId)
+    // B2：当前 origin 没有基线、远端也没有 v2 清单，但本机存在旧 v1 无主基线时，
+    // 所有执行入口（/sync/v2/run、自动同步、runtime 直接调用）统一拒绝，等用户显式 reset；
+    // 零远端写入、不写 origin 基线、不动旧文件。
+    if (baseline === null && remote.status === 'missing') {
+      const unowned = await store.readUnowned(task.groupId).catch(() => null)
+      if (unowned !== null) {
+        throw new SyncTransportError('sync-v2:baseline-unowned: origin-unknown', {
+          kind: 'config',
+          retryable: false,
+          code: 'baseline-unowned',
+        })
+      }
+    }
     return {
       groupId: task.groupId,
       runKey: task.id,

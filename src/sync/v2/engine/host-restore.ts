@@ -22,6 +22,8 @@ import type { ConfigAdapter, HostContext } from '../../../core/types.ts'
 import { SECTION_JSON_PATHS } from '../../../schema/section-registry.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import type { ContentHash, ObjectPath } from '../contracts.ts'
+import type { SyncProvider } from '../contracts.ts'
+import type { ProviderSpec } from '../providers/provider-factory.ts'
 import { SyncV2NotFoundError } from '../view-types.ts'
 import type {
   SyncV2RestoreBatchItem,
@@ -98,6 +100,8 @@ export interface HostRestoreOptions {
   /** 可选：注入后支持远端 `provider.read` 作为本机快照与 ledger 之后的第二字节来源。 */
   readonly credentials?: HostCredentialPort
   readonly gitWorkdir?: string
+  /** 测试注入：远端读源构造 provider 用（生产缺省 createProvider）。 */
+  readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
   /** T2：canonical 本机事实源（生产由宿主注入；缺省按 host/adapter 构造）。 */
   readonly localObjectIndex?: LocalObjectIndex
   /** 系统 home 覆盖（测试用；缺省取 `host.osHomeDir ?? homedir()`）。 */
@@ -194,6 +198,7 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
           syncDir: options.syncDir,
           credentials: options.credentials,
           ...(options.gitWorkdir === undefined ? {} : { gitWorkdir: options.gitWorkdir }),
+          ...(options.providerFactory === undefined ? {} : { providerFactory: options.providerFactory }),
         }).readObjectBytes
       : null)
 

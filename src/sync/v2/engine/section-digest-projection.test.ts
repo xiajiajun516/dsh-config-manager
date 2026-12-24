@@ -25,7 +25,8 @@ import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
 import type { LandedObjectRecord } from '../coordinator/types.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
 import { createSyncV2BaseBlobStore } from '../state/base-blob-store.ts'
-import { createBaselineStore } from './baseline-store.ts'
+import { baselineOriginFor, createBaselineStore } from './baseline-store.ts'
+const TEST_ORIGIN = baselineOriginFor({ channel: 'git', repoUrl: '', branch: 'auto', objectsRoot: 'objects' })
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { projectSectionDigest } from './landed-baseline.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
@@ -269,7 +270,7 @@ test('S-18 pull：单侧 pull 后 final digest 与按最终文件重算一致，
   const remote = snapshotOf({ 'settings/a.json': newText })
   const { runtime, dir, provider } = await makeRuntime(local.source, remote)
   try {
-    await createBaselineStore({ syncDir: dir }).write('default', baseline)
+    await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write('default', baseline)
     provider.seed('settings/a.json', enc(newText))
     await runtime.enqueue({ sections: ['settings'], direction: 'pull', trigger: 'manual' })
     const report = await runtime.runOnce()
@@ -296,7 +297,7 @@ test('S-18 merge：双向合并写入后 digest/baseline 与最终对象一致',
   const remote = snapshotOf({ 'settings/a.json': remoteText })
   const { runtime, dir, provider } = await makeRuntime(local.source, remote)
   try {
-    await createBaselineStore({ syncDir: dir }).write('default', baseline)
+    await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write('default', baseline)
     await createSyncV2BaseBlobStore({ syncDir: dir }).put(enc(baseText), hashBytes(enc(baseText)))
     provider.seed('settings/a.json', enc(remoteText))
     await runtime.enqueue({ sections: ['settings'], direction: 'bidirectional', trigger: 'manual' })

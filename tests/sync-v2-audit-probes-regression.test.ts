@@ -52,7 +52,8 @@ import { openWithKey, sealWithKey } from '../src/sync/v2/security/sealed-blob.ts
 import { createSyncV2BaseBlobStore } from '../src/sync/v2/state/base-blob-store.ts';
 import { PersistentTaskQueue, TASK_JOURNAL_FILE } from '../src/sync/v2/state/task-queue.ts';
 import { createSyncV2Ledger } from '../src/sync/v2/state/ledger.ts';
-import { createBaselineStore } from '../src/sync/v2/engine/baseline-store.ts';
+import { baselineOriginFor, createBaselineStore } from '../src/sync/v2/engine/baseline-store.ts';
+const TEST_WEBDAV_ORIGIN = baselineOriginFor({ channel: 'webdav', baseUrl: 'https://dav.example.com/sync/dsh-config-manager/objects' });
 
 function bytesOf(text: string): Uint8Array {
   return new TextEncoder().encode(text);
@@ -665,7 +666,7 @@ test('PROBE-11 (BUG-15/19): applyRenames 真实对齐对侧改动、拒多源同
     assert.equal(textOf(roundtrip ?? undefined), 'ANCESTOR-SECRET-PLAINTEXT-PROBE11');
 
     // 验证 baseline-store + manifest 往返可读
-    const baseStore = createBaselineStore({ syncDir: dir });
+    const baseStore = createBaselineStore({ syncDir: dir, origin: TEST_WEBDAV_ORIGIN });
     const manifest: ManifestV2 = {
       schema: MANIFEST_V2_SCHEMA,
       schemaVersion: MANIFEST_V2_VERSION,

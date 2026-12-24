@@ -53,7 +53,7 @@ import {
   describeUnreadableDetail,
   PROVIDER_READ_TIMEOUT_TARGET_MS,
 } from './sync-v2-reason.ts'
-import { DEFAULT_INCLUDED_SECTION_IDS, isSectionId, SECTION_REGISTRY } from '../schema/section-registry.ts'
+import { isSectionId, SECTION_REGISTRY } from '../schema/section-registry.ts'
 import type { SectionId } from '../schema/types.ts'
 import { redact } from '../security/redaction.ts'
 import type { ContentHash, ObjectPath, SyncTask } from '../sync/v2/contracts.ts'
@@ -103,8 +103,6 @@ import {
 import { isSafeFailureSummary, sanitizeFailureSummary } from '../sync/v2/engine/port.ts'
 import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
 import { resolveObjectPath } from '../sync/v2/engine/object-path-resolver.ts'
-import { probeAutoMigration, resetAutoMigration, runAutoMigration } from '../sync/v2/migrate/auto-migrate.ts'
-import { MigrationError } from '../sync/v2/migrate/types.ts'
 import { currentOperationRunId, updateCurrentOperation, type RunRegistry } from '../core/run-registry.ts'
 import { createSyncV2ConflictStore } from '../sync/v2/state/conflict-store.ts'
 import {
@@ -115,6 +113,16 @@ import {
   previewSyncV2LedgerWipe,
   readSyncV2LedgerSpace,
 } from '../sync/v2/space-maintenance.ts'
+import {
+  SyncV2NamespaceError,
+  applySyncV2BaselineReset,
+  applySyncV2NamespaceMigration,
+  previewSyncV2BaselineReset,
+  previewSyncV2NamespaceMigration,
+  readSyncV2Namespace,
+  type SyncV2NamespaceApiOptions,
+} from '../sync/v2/namespace/api.ts'
+import type { SyncV2NamespaceChannel } from '../sync/v2/namespace/types.ts'
 
 /**
  * 本组用到的 env 成员：`syncDir` 与写门这一件。
@@ -146,6 +154,8 @@ export interface SyncV2RouteEnv {
   readonly snapshotsDir?: string
   /** 可选凭据端口（生产 env 恒提供，用于远端 v2 时间线读取与解密）。 */
   readonly credentials?: HostCredentialPort
+  /** 测试注入：命名空间云端迁移的 provider 工厂（生产缺省 createProvider）。 */
+  readonly providerFactory?: SyncV2NamespaceApiOptions['providerFactory']
 }
 
 /** 读当前 open 冲突数；读不出返回 undefined（调用方如实省略，不伪造 0）。 */
@@ -201,6 +211,7 @@ const STATUS_OF_REASON: Record<SyncV2UnavailableReason, number> = {
   timeout: 503,
   'invalid-request': 400,
   'not-found': 404,
+  'baseline-unowned': 409,
 }
 
 /* -------------------------------------------------- 引擎端口（唯一接线点） */
@@ -309,6 +320,8 @@ export interface SyncV2RunHostPort {
   requestCancel?(taskId: string): Promise<CancelDecision>
   /** T4B：暂停/恢复指定 queued 任务（非 queued 回 invalid-state）。 */
   setPaused?(taskId: string, paused: boolean): Promise<TaskControlResult>
+  /** 命名空间迁移成功后让缓存 runtime 失效。 */
+  invalidateRuntime?(reason: string): void
 }
 
 /**
@@ -564,7 +577,6 @@ function parseBoundedInt(raw: string, min: number, max: number): number | null {
 const MAX_VERSIONS_LIMIT = 100 // 与 remote-timeline 的有效上界（clamp 100）一致
 const MAX_RUN_TASKS = 64
 const MAX_GROUP_ID_CHARS = 200
-const MAX_PLAN_ID_CHARS = 256
 /** 批量恢复单次上限（路径数）；每项独立安全副本，超限要求分批确认。 */
 const MAX_RESTORE_BATCH_ITEMS = 200
 
@@ -772,6 +784,21 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           return
         }
       }
+      // 旧 v1 无主 baseline + 当前远端还没有 v2 清单：不猜归属、不按 R-01 当「同目标被清空」，
+      // 返回独立结构化失败，让界面引导用户显式重置本机旧基线。
+      try {
+        const ns = await readSyncV2Namespace({
+          syncDir: env.syncDir,
+          ...(env.credentials === undefined ? {} : { credentials: env.credentials }),
+          ...(env.providerFactory === undefined ? {} : { providerFactory: env.providerFactory }),
+        })
+        const blocked = ns.views.some((v) => v.baseline === 'unowned' && !v.initialized && v.mode !== 'unsupported' && v.mode !== 'error')
+        if (blocked) {
+          const out = failure('baseline-unowned', undefined, 'origin-unknown')
+          writeJson(res, out.status, out.body)
+          return
+        }
+      } catch { /* 探测失败走既有 data-plane 失败路径 */ }
       const fingerprint = await diffCacheFingerprint(env.syncDir)
       const answer = await runDataPlane(env, {
         timeoutMs: PROVIDER_READ_TIMEOUT_MS,
@@ -1576,119 +1603,6 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         writeJson(res, answer.status, answer.body)
       }
     }),
-    /* ------------------------------------------ 10. v1 → v2 主动迁移（Phase 2） */
-    /**
-     * `GET` 只读探测迁移状态（`needed / running / done / not-needed / blocked` + `planId`）；
-     * `POST` 执行三段式迁移（`{ action: 'run', planId, sections? }`，盘面变化回 409 `plan-changed`）
-     * 或受控归档重置（`{ action: 'reset' }`）。写路径过 `withMutationGate`。
-     */
-    endpoint({ path: '/api/dsh-config-manager/sync/v2/migration', methods: ['GET', 'POST'] }, async (req, res) => {
-      if (req.method === 'GET') {
-        const state = await probeOrFail(res, env)
-        if (state === undefined) return
-        try {
-          const status = await withTimeout(
-            probeAutoMigration({
-              syncDir: env.syncDir,
-              ...(env.snapshotsDir === undefined ? {} : { snapshotsDir: env.snapshotsDir }),
-            }),
-            DATA_READ_TIMEOUT_MS,
-            DATA_TIMEOUT_MESSAGE,
-          )
-          writeJson(res, 200, available(status, state))
-        } catch (error) {
-          const answer = failure(reasonFromError(error), state, describeUnreadableDetail(error) ?? undefined)
-          writeJson(res, answer.status, answer.body)
-        }
-        return
-      }
-
-      const state = await probeOrFail(res, env)
-      if (state === undefined) return
-      await withMutationGate('sync-v2-migration', async (gatedReq, gatedRes) => {
-        const body = await requireJsonObject(gatedReq)
-        const action = body['action']
-        if (action !== 'run' && action !== 'reset') {
-          rejectInvalid(gatedRes, `unsupported migration action: ${echoToken(action)}`, state)
-          return
-        }
-        if (action === 'reset') {
-          try {
-            const reset = await resetAutoMigration(env.syncDir)
-            writeJson(gatedRes, 200, available(reset, state))
-          } catch (error) {
-            const answer = failure(reasonFromError(error), state, describeUnreadableDetail(error) ?? undefined)
-            writeJson(gatedRes, answer.status, answer.body)
-          }
-          return
-        }
-
-        const rawPlanId = body['planId']
-        if (!isNonEmptyText(rawPlanId) || rawPlanId.trim().length > MAX_PLAN_ID_CHARS) {
-          rejectInvalid(gatedRes, `planId is required and must be at most ${MAX_PLAN_ID_CHARS} characters`, state)
-          return
-        }
-        const sections: SectionId[] = []
-        const rawSections = body['sections']
-        if (rawSections !== undefined) {
-          if (!Array.isArray(rawSections)) {
-            rejectInvalid(gatedRes, 'sections must be an array of section ids', state)
-            return
-          }
-          const seenSections = new Set<string>()
-          for (const raw of rawSections) {
-            if (!isNonEmptyText(raw) || !isSectionId(raw.trim())) {
-              rejectInvalid(gatedRes, `unknown section id: ${echoToken(raw)}`, state)
-              return
-            }
-            const id = raw.trim() as SectionId
-            // T7/S-31：重复 section 明确 400；显式传入不允许同步的分区也 400（不再静默跳过）。
-            if (seenSections.has(id)) {
-              rejectInvalid(gatedRes, `duplicate section id: ${echoToken(id)}`, state)
-              return
-            }
-            const meta = SECTION_REGISTRY[id]
-            if (meta.portability !== 'portable' && meta.syncOptIn === 'off') {
-              rejectInvalid(gatedRes, `section not allowed in sync: ${echoToken(id)}`, state)
-              return
-            }
-            seenSections.add(id)
-            sections.push(id)
-          }
-        } else {
-          for (const id of DEFAULT_INCLUDED_SECTION_IDS) {
-            const meta = SECTION_REGISTRY[id]
-            if (meta.portability === 'portable' || meta.syncOptIn !== 'off') sections.push(id)
-          }
-        }
-
-        const engine = resolveSyncV2Engine(env)
-        const runHost = resolveSyncV2RunHost(env)
-        try {
-          const result = await runAutoMigration(
-            {
-              syncDir: env.syncDir,
-              ...(env.snapshotsDir === undefined ? {} : { snapshotsDir: env.snapshotsDir }),
-              sections,
-              ...(engine === undefined ? {} : { diffPort: engine }),
-              ...(runHost === undefined ? {} : { runPort: runHost }),
-            },
-            rawPlanId.trim(),
-          )
-          writeJson(gatedRes, 200, available(result, state))
-        } catch (error) {
-          if (error instanceof MigrationError && error.detail === 'plan-changed') {
-            writeJson(gatedRes, 409, unavailable('invalid-request', { state, detail: 'plan-changed' }))
-            return
-          }
-          const detail = error instanceof MigrationError
-            ? (error.detail ?? error.code)
-            : (describeUnreadableDetail(error) ?? undefined)
-          const answer = failure(reasonFromError(error), state, detail)
-          writeJson(gatedRes, answer.status, answer.body)
-        }
-      }, { journaled: true })(req, res)
-    }),
     /* ------------------------------------------ 11. v2 远端多版本时间线（Phase 5） */
     /** 只读列出当前通道的 Sync v2 远端版本时间线（最新在前），供「回到某一版」选择历史版本。 */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/versions', methods: ['GET'] }, async (req, res) => {
@@ -1806,6 +1720,113 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         }
       })(req, res)
     }),
+    /* ------------------------------------------------ 命名空间视图与旧分支迁移（阶段 1） */
+    endpoint({ path: '/api/dsh-config-manager/sync/v2/namespace', methods: ['GET', 'POST'] }, async (req, res) => {
+      if (req.method === 'GET') {
+        try {
+          const result = await readSyncV2Namespace({
+            syncDir: env.syncDir,
+            ...(env.credentials === undefined ? {} : { credentials: env.credentials }),
+            ...(env.providerFactory === undefined ? {} : { providerFactory: env.providerFactory }),
+          })
+          writeJson(res, 200, available(result))
+        } catch (error) {
+          const out = failure(reasonFromError(error))
+          writeJson(res, out.status, out.body)
+        }
+        return
+      }
+      let body: Record<string, unknown>
+      try {
+        body = await requireJsonObject(req)
+      } catch {
+        rejectInvalid(res, 'request body must be a JSON object')
+        return
+      }
+      const action = body['action']
+      const knownActions = ['migrate-preview', 'migrate-apply', 'baseline-reset-preview', 'baseline-reset-apply']
+      if (typeof action !== 'string' || !knownActions.includes(action)) {
+        rejectInvalid(res, 'action must be migrate-preview, migrate-apply, baseline-reset-preview, or baseline-reset-apply')
+        return
+      }
+      const rawChannel = body['channel']
+      let channel: SyncV2NamespaceChannel | undefined
+      if (rawChannel !== undefined) {
+        if (rawChannel !== 'git' && rawChannel !== 'webdav' && rawChannel !== 's3' && rawChannel !== 'gist') {
+          rejectInvalid(res, 'channel must be git, webdav, s3, or gist')
+          return
+        }
+        channel = rawChannel
+      }
+      const mapError = (error: unknown, target: ServerResponse): void => {
+        if (error instanceof SyncV2NamespaceError) {
+          if (error.code === 'plan-changed') {
+            writeJson(target, 409, unavailable('invalid-request', { detail: 'plan-changed' }))
+            return
+          }
+          if (error.code === 'migration-blocked') {
+            writeJson(target, 409, unavailable('state-unreadable', { detail: 'migration-blocked' }))
+            return
+          }
+          if (error.code === 'unsupported' || error.code === 'unconfigured') {
+            writeJson(target, 400, unavailable('invalid-request', { detail: error.code === 'unsupported' ? 'channel-unsupported' : 'channel-unconfigured' }))
+            return
+          }
+          writeJson(target, 400, unavailable('invalid-request', { detail: error.detail ?? 'invalid-request' }))
+          return
+        }
+        const out = failure(reasonFromError(error))
+        writeJson(target, out.status, out.body)
+      };
+      if (action === 'migrate-preview' || action === 'baseline-reset-preview') {
+        try {
+          const baseOptions = {
+            syncDir: env.syncDir,
+            ...(channel === undefined ? {} : { channel }),
+            ...(env.credentials === undefined ? {} : { credentials: env.credentials }),
+            ...(env.providerFactory === undefined ? {} : { providerFactory: env.providerFactory }),
+          }
+          const preview = action === 'migrate-preview'
+            ? await previewSyncV2NamespaceMigration(baseOptions)
+            : await previewSyncV2BaselineReset(baseOptions)
+          writeJson(res, 200, available(preview))
+        } catch (error) {
+          mapError(error, res)
+        }
+        return
+      }
+      const rawPlanId = body['planId']
+      if (typeof rawPlanId !== 'string' || rawPlanId.trim() === '' || rawPlanId.length > 256) {
+        rejectInvalid(res, 'planId is required')
+        return
+      }
+      const planId = rawPlanId.trim()
+      const gateOp = action === 'baseline-reset-apply' ? 'sync-v2-baseline-reset' : 'sync-v2-namespace-migrate'
+      await withMutationGate(gateOp, async (_gatedReq, gatedRes) => {
+        try {
+          const baseOptions = {
+            syncDir: env.syncDir,
+            planId,
+            ...(channel === undefined ? {} : { channel }),
+            ...(env.credentials === undefined ? {} : { credentials: env.credentials }),
+            ...(env.providerFactory === undefined ? {} : { providerFactory: env.providerFactory }),
+          }
+          if (action === 'baseline-reset-apply') {
+            const result = await applySyncV2BaselineReset(baseOptions)
+            resolveSyncV2RunHost(env)?.invalidateRuntime?.('baseline-reset')
+            writeJson(gatedRes, 200, available(result))
+          } else {
+            const result = await applySyncV2NamespaceMigration(baseOptions)
+            if (result.migrated) {
+              resolveSyncV2RunHost(env)?.invalidateRuntime?.('namespace-migrated')
+            }
+            writeJson(gatedRes, 200, available(result))
+          }
+        } catch (error) {
+          mapError(error, gatedRes)
+        }
+      })(req, res)
+    }),
   ]
 }
 
@@ -1831,7 +1852,7 @@ export const SYNC_V2_ROUTE_PATHS: readonly string[] = [
   '/api/dsh-config-manager/sync/v2/undo',
   '/api/dsh-config-manager/sync/v2/run',
   '/api/dsh-config-manager/sync/v2/snapshot-objects',
-  '/api/dsh-config-manager/sync/v2/migration',
   '/api/dsh-config-manager/sync/v2/versions',
   '/api/dsh-config-manager/sync/v2/ledger',
+  '/api/dsh-config-manager/sync/v2/namespace',
 ]

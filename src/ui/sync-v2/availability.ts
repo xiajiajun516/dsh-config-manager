@@ -30,6 +30,8 @@ export const SYNC_V2_UNAVAILABLE_REASONS = [
   'invalid-request',
   /** 引擎明确回答「没有这条记录」（任务 id / 冲突 path）——**不是**「我不知道」。 */
   'not-found',
+  /** 本机存在无归属的旧 v2 baseline，无法确认属于当前远端；需用户显式重置。 */
+  'baseline-unowned',
 ] as const
 
 /** 「说不出」的机器码（`SYNC_V2_UNAVAILABLE_REASONS` 的成员联合）。 */

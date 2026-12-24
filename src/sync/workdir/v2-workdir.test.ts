@@ -86,7 +86,7 @@ test('v2 工作副本自检：孤立空分支 → 推送后 remoteSnapshots > 0 
   const root = await makeTempDir(t);
   const bare = await makeBareRepo(path.join(root, 'remote.git'));
   const v2Work = path.join(root, 'sync', 'v2', 'work');
-  const controller = new V2GitWorkDir({ workDir: v2Work, repoUrl: bare });
+  const controller = new V2GitWorkDir({ workDir: v2Work, repoUrl: bare, branch: GIT_V2_DEFAULT_BRANCH });
 
   // 通过 relink 初始化空 v2 工作副本（unborn dsh-sync-v2 分支）
   await controller.rebuildWorkDir('relink');
@@ -153,6 +153,26 @@ test('更换仓库地址后 inspect 报 mismatch，relink 非破坏更新 origin
   assert.equal(after.origin, bareB);
   assert.equal(after.pushUrl, bareB);
   assert.equal(await fs.readFile(path.join(v2Work, 'objects', 'keep.txt'), 'utf8'), 'local-data');
+});
+
+test('阶段1：自动模式 rebuild 解析默认分支并签出，不产生 shallow 历史截断', async (t) => {
+  clearV2WorkdirInspectCache();
+  const root = await makeTempDir(t);
+  const bare = await makeBareRepo(path.join(root, 'remote.git'));
+  await runGit(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
+  await seedRemoteBranch(bare, path.join(root, 'seed'), 'main', {
+    'snapshots/s1.json': '{"v1":true}\n',
+    'objects/manifest.json': '{"v2":true}\n',
+  });
+  const v2Work = path.join(root, 'sync', 'v2', 'work');
+  const controller = new V2GitWorkDir({ workDir: v2Work, repoUrl: bare });
+  await controller.rebuildWorkDir('relink');
+  const facts = await controller.inspectWorkDir({ detail: true });
+  assert.equal(facts.exists, true);
+  assert.equal(facts.remoteSnapshots, 1, '自动解析 main 并统计 objects/ 下对象');
+  const branch = await runGit(v2Work, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  assert.equal(branch, 'main');
+  await assert.rejects(fs.stat(path.join(v2Work, '.git', 'shallow')), '自动探测不得把 workdir 变成 shallow');
 });
 
 test('reclone 重建 <syncDir>/v2/work 并恢复远端 dsh-sync-v2 分支；非空无 .git 目录拒绝删除', async (t) => {

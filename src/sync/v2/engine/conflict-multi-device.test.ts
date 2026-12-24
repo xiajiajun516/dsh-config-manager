@@ -28,7 +28,8 @@ import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2Runtime } from './runtime.ts'
 import type { DetailedLister, LocalSectionSource } from './executor.ts'
-import { createBaselineStore } from './baseline-store.ts'
+import { baselineOriginFor, createBaselineStore } from './baseline-store.ts'
+const TEST_ORIGIN = baselineOriginFor({ channel: 'git', repoUrl: '', branch: 'auto', objectsRoot: 'objects' })
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
 import type { LocalObjectObservation } from '../repair-contracts.ts'
@@ -282,7 +283,7 @@ async function setupTwoDevices(): Promise<{
   const deviceA = await makeDevice(dirA, remote, localBytes)
   const deviceB = await makeDevice(dirB, remote, localBytes)
   for (const device of [deviceA, deviceB]) {
-    await createBaselineStore({ syncDir: device.dir }).write(
+    await createBaselineStore({ syncDir: device.dir, origin: TEST_ORIGIN }).write(
       'default',
       manifestOf({ [PATH]: ancestor }, { deviceId: 'device-local' }),
     )
@@ -339,7 +340,7 @@ test('场景 D：同 conflictId 不同 choice 仅一方生效；另一方重开 
     const reportB2 = await deviceB.runtime.runOnce()
     assert.equal(reportB2.succeeded, 1)
     assert.equal(await deviceB.conflictStore.get(PATH), null)
-    const baselineB = await createBaselineStore({ syncDir: deviceB.dir }).read('default')
+    const baselineB = await createBaselineStore({ syncDir: deviceB.dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baselineB?.objects[PATH]?.hash, L, 'B 基线与最终事实一致')
 
     // 最终：两设备本机、远端对象、manifest、baseline 一致
@@ -352,7 +353,7 @@ test('场景 D：同 conflictId 不同 choice 仅一方生效；另一方重开 
       assert.equal(parsed.manifest.objects[PATH]?.hash, L, 'manifest objects[path]=L')
       assert.equal(parsed.manifest.tombstones[PATH], undefined, '不产生墓碑（未被 delete 生效）')
     }
-    const baselineA = await createBaselineStore({ syncDir: deviceA.dir }).read('default')
+    const baselineA = await createBaselineStore({ syncDir: deviceA.dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baselineA?.objects[PATH]?.hash, L)
   } finally {
     await cleanup()
@@ -388,7 +389,7 @@ test('场景 D（竞态）：写前校验后远端被对端推进 → 条件写 
       },
     })
     for (const device of [deviceA, deviceB]) {
-      await createBaselineStore({ syncDir: device.dir }).write(
+      await createBaselineStore({ syncDir: device.dir, origin: TEST_ORIGIN }).write(
         'default',
         manifestOf({ [PATH]: ancestor }, { deviceId: 'device-local' }),
       )

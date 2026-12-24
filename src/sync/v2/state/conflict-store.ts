@@ -21,7 +21,7 @@ import { isENOENT } from '../../../utils/guards.ts';
 import type { SectionId } from '../../../schema/types.ts';
 import { SECTION_IDS, isFileSection, jsonPathOf } from '../../../schema/section-registry.ts';
 import type { ContentHash, DeviceId, MergeConflictReason, ObjectPath } from '../contracts.ts';
-import { resolveHomeBase } from '../migrate/home-base.ts';
+import { resolveHomeBase } from '../v1-compat/home-base.ts';
 import { computeConflictPlanId, conflictTargetHashOf } from '../view-types.ts';
 import type { StateWriteLockGuard } from './state-lock.ts';
 

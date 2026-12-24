@@ -621,10 +621,16 @@ async function makeRealGitRuntime(options: {
 }
 
 function remoteState(bare: string, cwd: string): { readonly ref: string; readonly tree: string } {
+  const branch = remoteBranchOf(bare, cwd)
   return {
-    ref: gitOut(['--git-dir', bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], cwd),
-    tree: gitOut(['--git-dir', bare, 'ls-tree', '-r', GIT_V2_DEFAULT_BRANCH], cwd),
+    ref: gitOut(['--git-dir', bare, 'rev-parse', branch], cwd),
+    tree: gitOut(['--git-dir', bare, 'ls-tree', '-r', branch], cwd),
   }
+}
+
+function remoteBranchOf(bare: string, cwd: string): string {
+  const out = gitOut(['--git-dir', bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads'], cwd)
+  return out.split('\n').map((line) => line.trim()).filter(Boolean)[0] ?? GIT_V2_DEFAULT_BRANCH
 }
 
 test('F1 真实链路：无凭据明文 push 后仅 DECRYPT 真实 runOnce pull 成功；写方向执行前拒绝且两端零写入', async () => {
@@ -647,19 +653,20 @@ test('F1 真实链路：无凭据明文 push 后仅 DECRYPT 真实 runOnce pull 
     const pushReport = await plainPush.runOnce()
     assert.equal(pushReport.failed, 0, `明文 push 必须成功 :: ${JSON.stringify(pushReport)}`)
     assert.equal(pushReport.succeeded, 1)
+    const branch = remoteBranchOf(bare, root)
 
-    const listed = gitOut(['--git-dir', bare, 'ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH], root)
+    const listed = gitOut(['--git-dir', bare, 'ls-tree', '-r', '--name-only', branch], root)
       .split('\n')
       .filter(Boolean)
     assert.ok(listed.includes('objects/skills/a.md'), `远端树缺对象 :: ${listed.join(',')}`)
     assert.ok(listed.includes('objects/manifest.json'), `远端树缺 manifest :: ${listed.join(',')}`)
     const plainRemoteObject = gitBuf(
-      ['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/skills/a.md`],
+      ['--git-dir', bare, 'show', `${branch}:objects/skills/a.md`],
       root,
     )
     assert.equal(dec(plainRemoteObject), 'plain-remote-bytes', '明文远端对象字节必须与推送内容一致')
     const plainRemoteManifest = readManifestV2(
-      gitBuf(['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`], root),
+      gitBuf(['--git-dir', bare, 'show', `${branch}:objects/manifest.json`], root),
     )
     assert.equal(plainRemoteManifest.kind, 'ok')
     if (plainRemoteManifest.kind === 'ok') {
@@ -758,9 +765,10 @@ test('F1 真实链路回归：ENCRYPT 加密 push 后仅 DECRYPT 真实 runOnce 
     const encPushReport = await encRuntime.runOnce()
     assert.equal(encPushReport.failed, 0, `加密 push 必须成功 :: ${JSON.stringify(encPushReport)}`)
     assert.equal(encPushReport.succeeded, 1)
+    const branch = remoteBranchOf(bare, root)
 
     const rawEncManifest = gitBuf(
-      ['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`],
+      ['--git-dir', bare, 'show', `${branch}:objects/manifest.json`],
       root,
     )
     assert.equal(dec(rawEncManifest).includes('encrypted-remote-bytes'), false, '加密远端不得出现明文')
@@ -774,7 +782,7 @@ test('F1 真实链路回归：ENCRYPT 加密 push 后仅 DECRYPT 真实 runOnce 
       )
     }
     const rawEncObject = gitBuf(
-      ['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/skills/a.md`],
+      ['--git-dir', bare, 'show', `${branch}:objects/skills/a.md`],
       root,
     )
     assert.equal(dec(await openSealedWithPassword(rawEncObject, 'real-encrypt-pass')), 'encrypted-remote-bytes')

@@ -464,3 +464,23 @@ test('写路径：基地址 MKCOL 409 用 PROPFIND 确证；已存在可继续�
     );
   }
 });
+
+test('写路径：统一深路径基地址逐级创建父集合与基集合（不越过配置根）', async () => {
+  const { request, seen } = scripted((req) => {
+    if (req.method === 'MKCOL') return { status: 201 };
+    if (req.method === 'PUT') return { status: 201 };
+    return { status: 207 };
+  });
+  const provider = new WebDavProvider({
+    baseUrl: 'http://dav.test/dav/dsh-config-manager/objects',
+    rootUrl: 'http://dav.test/dav',
+    request,
+  });
+  await provider.write('manifest.json', new TextEncoder().encode('{}'));
+  const mkcols = seen.filter((r) => r.method === 'MKCOL').map((r) => r.url);
+  assert.deepEqual(mkcols, [
+    'http://dav.test/dav/dsh-config-manager/',
+    'http://dav.test/dav/dsh-config-manager/objects/',
+  ]);
+  assert.ok(seen.every((r) => r.url.startsWith('http://dav.test/dav/')), '不得越过配置根创建目录');
+});

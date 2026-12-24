@@ -25,7 +25,7 @@
 import type { SectionId } from '../../../schema/types.ts';
 import { createHash } from 'node:crypto';
 import { SyncTransportError } from '../../transport.ts';
-import { asContentHash } from '../migrate/manifest-build.ts';
+import { asContentHash } from '../v1-compat/manifest-build.ts';
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
 import type {
   ContentHash,

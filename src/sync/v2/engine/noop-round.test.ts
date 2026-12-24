@@ -26,7 +26,8 @@ import type {
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
 import type { ObjectListOutcome } from '../providers/listing.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
-import { createBaselineStore } from './baseline-store.ts'
+import { baselineOriginFor, createBaselineStore, originBaselinePath } from './baseline-store.ts'
+const TEST_ORIGIN = baselineOriginFor({ channel: 'git', repoUrl: '', branch: 'auto', objectsRoot: 'objects' })
 import type { LocalSectionSource } from './executor.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import { writeManifestV2 } from '../model/manifest.ts'
@@ -235,7 +236,7 @@ test('AUDIT-noop：双向无变化轮零远端写/零 flush/零 manifest 与 bas
       local: localSource(files),
     })
 
-    const baselineStore = createBaselineStore({ syncDir: dir })
+    const baselineStore = createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN })
     await baselineStore.write('default', baseline)
     await mkdir(join(remoteRoot, 'settings'), { recursive: true })
     for (const [path, text] of Object.entries(files)) {
@@ -244,7 +245,7 @@ test('AUDIT-noop：双向无变化轮零远端写/零 flush/零 manifest 与 bas
     await writeFile(join(remoteRoot, 'manifest.json'), writeManifestV2(remoteManifest))
 
     const manifestPath = join(remoteRoot, 'manifest.json')
-    const baselinePath = join(dir, 'v2', 'baseline', 'default.json')
+    const baselinePath = originBaselinePath(dir, 'default', TEST_ORIGIN)
     const snap = async (file: string) => ({
       bytes: await readFile(file),
       mtimeMs: (await stat(file)).mtimeMs,

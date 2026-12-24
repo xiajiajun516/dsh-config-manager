@@ -100,6 +100,32 @@ test('issue #131 parseSyncBody: 非法 subdir（绝对路径 / .. / .git 段）�
   }
 });
 
+test('阶段1 T1 parseSyncBody: git branch 归一/空白省略/非法拒绝且不回显裸值', async () => {
+  const deps = memCreds();
+  const withBranch = await parseSyncBody({ repoUrl: 'https://github.com/foo/bar.git', branch: '  release/v2  ' }, deps);
+  assert.deepEqual(withBranch, {
+    schemaVersion: 2, transport: 'git', git: { repoUrl: 'https://github.com/foo/bar.git', branch: 'release/v2' },
+  });
+  const blank = await parseSyncBody({ repoUrl: 'https://github.com/foo/bar.git', branch: '   ' }, deps);
+  assert.deepEqual(blank, {
+    schemaVersion: 2, transport: 'git', git: { repoUrl: 'https://github.com/foo/bar.git' },
+  }, '空白 = 自动，不落字段');
+  for (const branch of ['-bad', 'a..b', 'a@{b', 'a b', 'a~b', 'a:b']) {
+    await assert.rejects(
+      () => parseSyncBody({ repoUrl: 'https://github.com/foo/bar.git', branch }, deps),
+      (err: unknown) => err instanceof SyncRouteError && /分支名不合法/.test(err.message) && !err.message.includes(branch),
+      '必须拒绝且不回显: ' + branch,
+    );
+  }
+  for (const branch of [123, { name: 'main' }, true]) {
+    await assert.rejects(
+      () => parseSyncBody({ repoUrl: 'https://github.com/foo/bar.git', branch }, deps),
+      (err: unknown) => err instanceof SyncRouteError && /分支名不合法/.test(err.message) && !err.message.includes('123'),
+      '非字符串 branch 也必须 400 拒绝: ' + JSON.stringify(branch),
+    );
+  }
+});
+
 /* ---------------- webdav 分支 ---------------- */
 
 test('parseSyncBody: webdav 分支解析 url/username，password 写入 SYNC_WEBDAV_CREDENTIAL_REF', async () => {

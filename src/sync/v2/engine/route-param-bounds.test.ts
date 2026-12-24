@@ -2,7 +2,7 @@
  * T7/S-31：路由参数严格校验与只读路径零写盘。
  *
  * 覆盖：`/versions` limit 严格整数 + 上界；`/run` maxTasks 上界/非法 400；sections 重复/空/非法
- * 一律 400（/run 与 /migration）；`/diff` groupId 非法类型/空白/超长/控制字符被拒且不触发扫描；
+ * 一律 400（/run）；`/diff` groupId 非法类型/空白/超长/控制字符被拒且不触发扫描；
  * 只读 GET/POST 路径前后目录树与 mtime 不变；成功响应字段保持兼容。
  */
 import test from 'node:test'
@@ -33,7 +33,6 @@ const PATH_CONFLICT = '/api/dsh-config-manager/sync/v2/conflict'
 const PATH_UNDO = '/api/dsh-config-manager/sync/v2/undo'
 const PATH_RUN = '/api/dsh-config-manager/sync/v2/run'
 const PATH_SNAPSHOT_OBJECTS = '/api/dsh-config-manager/sync/v2/snapshot-objects'
-const PATH_MIGRATION = '/api/dsh-config-manager/sync/v2/migration'
 const PATH_VERSIONS = '/api/dsh-config-manager/sync/v2/versions'
 
 interface Harness {
@@ -280,7 +279,7 @@ test('/run：maxTasks 边界合法值 1 与 64 原样传给运行时', async () 
   }
 })
 
-test('/run 与 /migration：sections 重复/空白/非法被 400 拒绝，且不入队', async () => {
+test('/run：sections 重复/空白/非法被 400 拒绝，且不入队', async () => {
   let enqueued = 0
   const run = {
     enqueue: async () => {
@@ -308,32 +307,6 @@ test('/run 与 /migration：sections 重复/空白/非法被 400 拒绝，且不
       assertInvalidEnvelope(answer, `/run sections=${JSON.stringify(sections)}`)
     }
     assert.equal(enqueued, 0, '非法 sections 时一个任务都不许入队')
-
-    const migrationRoute = routeByPath(syncV2Routes(harness.env), PATH_MIGRATION)
-    for (const sections of [
-      ['settings', 'settings'],
-      ['settings', ' settings '],
-      [''],
-      ['not-a-section'],
-      ['pluginFiles'],
-    ]) {
-      const answer = await call(
-        migrationRoute,
-        fakeRequest({
-          method: 'POST',
-          body: JSON.stringify({ action: 'run', planId: 'migration-plan-1', sections }),
-        }),
-      )
-      assertInvalidEnvelope(answer, `/migration sections=${JSON.stringify(sections)}`)
-    }
-    const longPlan = await call(
-      migrationRoute,
-      fakeRequest({
-        method: 'POST',
-        body: JSON.stringify({ action: 'run', planId: 'p'.repeat(257), sections: ['settings'] }),
-      }),
-    )
-    assertInvalidEnvelope(longPlan, 'migration planId 超长')
   } finally {
     await harness.cleanup()
   }
@@ -438,7 +411,6 @@ test('只读 GET/POST 路径不写盘：前后目录树与 mtime 完全一致', 
         url: PATH_SNAPSHOT_OBJECTS + '?snapshotId=snap-ok',
       },
       { path: PATH_VERSIONS, method: 'GET', url: PATH_VERSIONS },
-      { path: PATH_MIGRATION, method: 'GET', url: PATH_MIGRATION },
       { path: PATH_DIFF, method: 'POST', body: JSON.stringify({ groupId: '   ' }) },
     ]
     for (const item of calls) {
