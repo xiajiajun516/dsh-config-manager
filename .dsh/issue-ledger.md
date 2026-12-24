@@ -10,6 +10,7 @@
 | 220 | sync-v2 skills 服务侧虚拟技能必现 conditional write conflict | awaiting-release | d23dee31 | 2026-12-21 |
 | 221 | DSH 0.3.0 局域网访问内嵌面板被 requestRejection 已移除而 403 | awaiting-release | add77006 | 2026-12-21 |
 | 222 | UUID 本地插件 tarball 被 npm 脱敏文件名漏进备份 | awaiting-release | e079ca91 | 2026-12-21 |
+| 228 | DSH 0.4.x 安装后被兼容性检查拒绝，无法激活 | awaiting-release | 4fbc64ba | 2026-12-24 |
 
 ## 环境页 backlog（非 GitHub issue，待立项）
 
@@ -29,4 +30,3 @@
 > 2026-12-13 结清：下面两条的「外部依赖」（他人未提交的 `M` 文件）已随各自作者提交而解除，且两条都已消失——
 > `typecheck:tests` 6 条随 `plugin-data-areas-manifest.test.ts` 的提交转绿（`check:all` 的 typecheck 为 0）；
 > 死键 `adapter.pluginDataOwnerConvergeable` 已由作者删除（`grep` 0 命中）。本区暂空，表格一并清掉。
-

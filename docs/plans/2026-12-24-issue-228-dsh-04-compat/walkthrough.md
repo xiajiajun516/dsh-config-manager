@@ -1,6 +1,6 @@
 # Walkthrough — issue #228 支持 DSH 0.4.x
 
-> 状态：进行中
+> 状态：done
 
 ## 1 改动
 
@@ -38,7 +38,7 @@
 | AC2 | PASS | 兼容闸回归 15/15；0.4.0-alpha.1 / 0.3.0-rc.4 / 0.4.0-rc.1 放行，1.0.0 被拒 |
 | AC3 | PASS（最小范围） | 0.4.0-alpha.1 隔离 web profile 启动成功；插件 host 路由 200；client bundle 被服务。未做完整 UI 交互（见 §5） |
 | AC4 | **FAIL（仅全量测试）** | typecheck / typecheck:tests / build / check:all 均 exit 0；但全量 `npm test` 两次都在 `git-committed-tree.test.ts` S-08 的 Windows 临时目录清理上 `EBUSY` 失败（该文件单独复跑 13/13 通过）。本轮未改该测试或运行时代码；原因未完全定位（并发负载下的 Windows 目录锁/清理偶发）。其余 9617 条通过 |
-| AC5 | <待填> | 待提交、回 issue 后填 |
+| AC5 | PASS（本地） | 修复提交 `4fbc64ba`；issue #228 已回结论评论；ledger 已登记 `awaiting-release`；分支未推送、未开 PR（等用户确认） |
 
 ## 4 决策 / 偏差（Ruling）
 

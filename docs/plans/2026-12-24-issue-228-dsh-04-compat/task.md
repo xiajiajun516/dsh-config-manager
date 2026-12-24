@@ -9,5 +9,5 @@
   - 阻塞：T1, T2
 - [x] T4 文档与变更记录：`docs/contracts/compat-matrix.md` 补 §3.6 与 §3.1 更新；README 徽章改 `<0.5.0-0`；`CHANGELOG.md` Unreleased › Added 中英条目；`config/knip.json` ignoreDependencies 补 `cordis-plugin-group`；重生成 `docs/audits/agent-context-inventory.generated.md`
   - 阻塞：T1, T2, T3
-- [ ] T5 收尾验证与 issue 流程：`npm run typecheck`、相关测试、`npm run build`、`npm run check:all`、全量 `npm test`；提交（修复 + 台账）；写 walkthrough 验收；issue #228 回评论/标签/台账
+- [x] T5 收尾验证与 issue 流程：`npm run typecheck`、相关测试、`npm run build`、`npm run check:all`、全量 `npm test`；提交（修复 + 台账）；写 walkthrough 验收；issue #228 回评论/标签/台账
   - 阻塞：T1, T2, T3, T4
