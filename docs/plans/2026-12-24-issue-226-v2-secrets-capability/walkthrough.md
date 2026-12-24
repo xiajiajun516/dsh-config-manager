@@ -1,6 +1,6 @@
 # Walkthrough — issue #226 v2 凭据承诺收口
 
-> 状态：进行中
+> 状态：done
 
 ## 1 改动
 
@@ -31,7 +31,7 @@
 | AC3 | PASS | `SyncSettingsView.test.ts` 的 issue #226 守卫用例断言能力传参、条件渲染与迁移提示；源码 diff（非 Gist 不渲染开关） |
 | AC4 | PASS | README 中英、`docs/architecture/sync.md` §8 已改；`mode.syncNoCredentialsHint` 中英齐备，`check:all` 通过 |
 | AC5 | PASS | typecheck exit 0、相关 215/215、check:all exit 0、全量 npm test 9623/9619/0/4（exit 0） |
-| AC6 | <待填> | check-plans 59 OK；CHANGELOG 条目中英成对；issue #226 评论待发 |
+| AC6 | PASS | check-plans 59 OK；CHANGELOG 条目中英成对；issue #226 已回结论评论 |
 
 ## 4 决策 / 偏差（Ruling）
 
@@ -41,4 +41,4 @@
 
 - 未做真实浏览器点击验证（无浏览器端到端；组件靠源码守卫与纯逻辑单测）。
 - 未改 v2 引擎/路由与 `sync-selection.json` 的 `includeSecrets` 字段（按设计保留兼容）。
-- #226 修复在独立分支，未推送/未开 PR（等用户确认）；未进入 main 前不发版、不写死版本号。
+- #226 修复在独立分支 `fix/226-v2-secrets-capability`（提交 `e4112505`），未推送/未开 PR（等用户确认）；未进入 main 前不发版、不写死版本号。

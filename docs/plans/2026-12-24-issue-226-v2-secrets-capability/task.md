@@ -8,5 +8,5 @@
   - 阻塞：T1
 - [x] T3 文档与变更记录：更新 `README.md`、`README.zh-CN.md`、`docs/architecture/sync.md`（§8）与 `CHANGELOG.md` 的 Unreleased › Fixed 中英条目
   - 阻塞：T1, T2
-- [ ] T4 验证与收尾：`npm run typecheck`、相关测试、`npm run check:all`、全量 `npm test`；提交（修复 + 台账）；写 walkthrough 验收；issue #226 回结论评论
+- [x] T4 验证与收尾：`npm run typecheck`、相关测试、`npm run check:all`、全量 `npm test`；提交（修复 + 台账）；写 walkthrough 验收；issue #226 回结论评论
   - 阻塞：T1, T2, T3
