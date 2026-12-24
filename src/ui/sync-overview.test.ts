@@ -171,3 +171,52 @@ test('P1 v2PushPreviewFromDiff：与顶部概览同源，正确归类待推与�
     { section: 'prompts', count: 0, changed: false },
   ])
 })
+test('A-06 fresh clean 抑制旧自动同步失败：页面横幅与 failed 标题都不显示；busy 仍优先', () => {
+  const clean = ready(diffView())
+  const failed = 'sync-v2 failed: 10 failed, 0 retried'
+  assert.deepEqual(syncHeadline({ busy: false, lastRunStatus: 'failed', overview: clean }), { kind: 'upToDate' })
+  assert.deepEqual(syncPageAlerts({ pendingMerge: null, lastFailure: failed, overview: clean }), [])
+  // 冲突条与失败无关，仍显示；只是失败条被抑制
+  assert.deepEqual(
+    syncPageAlerts({ pendingMerge: { sections: 2, since: 'x' }, lastFailure: failed, overview: clean }).map((a) => a.kind),
+    ['conflict'],
+  )
+  assert.deepEqual(syncHeadline({ busy: true, lastRunStatus: 'failed', overview: clean }), { kind: 'busy' })
+})
+
+test('A-07 非 fresh clean 保留失败展示：stale/pending/有差异/unavailable/request-failed/shape-mismatch/disabled/idle', () => {
+  const failed = 'sync-v2 failed: 10 failed, 0 retried'
+  const freshEmpty = ready(diffView())
+  const staleEmpty: SyncOverview = freshEmpty.kind === 'ready' ? { ...freshEmpty, stale: true } : freshEmpty
+  const cases: Array<{ name: string; overview: SyncOverview }> = [
+    { name: 'stale empty', overview: staleEmpty },
+    { name: 'pending>0', overview: ready(diffView({ 'local-only': 1 })) },
+    { name: 'remote-only>0 (pending=0, total>0)', overview: ready(diffView({ 'remote-only': 1 })) },
+    { name: 'unavailable', overview: syncOverviewOf({ stage: 'ready', answer: unavailable('state-unreadable', { detail: 'EACCES' }) }, true) },
+    { name: 'request-failed', overview: syncOverviewOf({ stage: 'request-failed', detail: 'ECONNRESET' }, true) },
+    { name: 'shape-mismatch', overview: syncOverviewOf({ stage: 'shape-mismatch', status: 200 }, true) },
+    { name: 'disabled', overview: syncOverviewOf({ stage: 'ready', answer: available(diffView()) }, false) },
+    { name: 'idle', overview: syncOverviewOf({ stage: 'idle' }, true) },
+  ]
+  for (const c of cases) {
+    assert.equal(syncHeadline({ busy: false, lastRunStatus: 'failed', overview: c.overview }).kind, 'failed', c.name)
+    assert.deepEqual(syncPageAlerts({ pendingMerge: null, lastFailure: failed, overview: c.overview }), [{ kind: 'failure', reason: failed }], c.name)
+  }
+})
+
+test('A-08 自动同步 success/skipped：没有 lastFailure 时不显示失败条/失败标题（旧调用不传 overview 语义不变）', () => {
+  const pending = ready(diffView({ 'local-only': 2 }))
+  assert.deepEqual(syncPageAlerts({ pendingMerge: null, lastFailure: null, overview: pending }), [])
+  assert.equal(syncHeadline({ busy: false, lastRunStatus: 'ok', overview: pending }).kind, 'pending')
+  assert.equal(syncHeadline({ busy: false, lastRunStatus: 'skipped', overview: pending }).kind, 'pending')
+  // 旧调用（不传 overview）仍保留失败条
+  assert.deepEqual(
+    syncPageAlerts({ pendingMerge: null, lastFailure: 'remote rejected (403)' }),
+    [{ kind: 'failure', reason: 'remote rejected (403)' }],
+  )
+  // 旧调用里 failed + fresh clean 组合（无 overview 事实）不被当成 clean 抑制
+  assert.deepEqual(
+    syncPageAlerts({ pendingMerge: null, lastFailure: 'x', overview: ready(diffView({ conflict: 1 })) }),
+    [{ kind: 'failure', reason: 'x' }],
+  )
+})

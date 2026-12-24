@@ -1744,7 +1744,7 @@ test('P0-9: 持久化字段清单显式化（键集合断言 —— 新增字段
     'runId', 'running', 'selectedFileName', 'selectedSize', 'sessionFormatDisposition', 'step', 'uploading', 'zipPath',
   ])
   assert.deepEqual(keys(p.sync), [
-    'byChannel', 'channel', 'confirmDecisions', 'confirmSession', 'error', 'gitSubdir', 'lastRestoreId',
+    'byChannel', 'channel', 'confirmDecisions', 'confirmSession', 'error', 'gitBranch', 'gitSubdir', 'lastRestoreId',
     'loadError', 'pullReport', 'pushPreview', 'pushReport', 'repoUrl', 'rollbackOnError', 'webdavUrl',
     'webdavUsername',
   ])

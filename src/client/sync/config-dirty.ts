@@ -58,6 +58,8 @@ export interface StatusFormFields extends CloudFormBackfill {
   /** git 通道：仓库地址 + 子目录前缀 */
   repoUrl: string
   gitSubdir: string
+  /** git 通道：仓库分支（'' = 自动） */
+  gitBranch: string
   /** webdav 通道：地址 + 用户名（口令永不回传） */
   webdavUrl: string
   webdavUsername: string
@@ -67,6 +69,7 @@ export interface StatusFormFields extends CloudFormBackfill {
 export type StatusFormSource = CloudStatusLike & {
   repoUrl?: string
   subdir?: string
+  branch?: string
   webdav?: { url?: string; username?: string }
 }
 
@@ -81,6 +84,7 @@ export function formPatchFromStatus(
   return pruneDirtyFields<StatusFormFields>({
     repoUrl: info.repoUrl ?? '',
     gitSubdir: info.subdir ?? '',
+    gitBranch: info.branch ?? '',
     webdavUrl: info.webdav?.url ?? '',
     webdavUsername: info.webdav?.username ?? '',
     ...cloudFormFromStatus(info),

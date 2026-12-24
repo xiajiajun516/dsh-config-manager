@@ -19,6 +19,9 @@ import { redact } from '../security/redaction.ts'
 // 仅取**类型**：宿主错误码 / 兼容商枚举是唯一声明处，客户端镜像它们并按穷尽检查钉住漂移。
 // type-only 引用打包时被完全擦除，不会把 sync-config.ts 的 node:fs 带进浏览器产物。
 import type { CloudConfigIssueCode, S3CompatProvider, SyncTransportType } from '../sync/sync-config.ts'
+import { validateGitBranchInput } from './sync-namespace/model.ts'
+
+export { validateGitBranchInput }
 
 /**
  * 转出宿主错误码联合（客户端要按它建「码 → 字典键」的全量 Record）。
@@ -46,6 +49,8 @@ export interface SyncFormSnapshot {
   repoUrl: string
   /** 仓库内子目录前缀（空 = 仓库根；issue #131：多工具共用一个私有仓库时各自独立） */
   gitSubdir: string
+  /** git 仓库分支（空 = 自动使用远端默认分支；保存体字段 `branch`，空串不落字段） */
+  gitBranch: string
   /** 仅内存；成功后由组件清空（已写入 DSH credentials） */
   token: string
   webdavUrl: string
@@ -121,6 +126,8 @@ export interface SyncPushBody {
    */
   transport?: SyncTransportType
   repoUrl?: string
+  /** git：仓库分支（空 / 缺省 = 自动；仅保存配置时携带） */
+  branch?: string
   /** git：仓库内子目录前缀（issue #131；空 / 缺省 = 仓库根，旧配置读出来即空） */
   subdir?: string
   token?: string
@@ -298,7 +305,7 @@ export const SYNC_CONFIG_SAVE_DEBOUNCE_MS = 600
  * 凭据铁律：密钥只以 `secret` 字段出现在**本次请求体内**；空串一律不携带（= 沿用已保存的密钥，
  * 绝不覆盖）。响应与配置文件里只有 `secretStored` 布尔。
  */
-function channelAuthBody(form: SyncFormSnapshot, opts: { trimToken: boolean }): SyncPushBody {
+function channelAuthBody(form: SyncFormSnapshot, opts: { trimToken: boolean; includeBranch?: boolean }): SyncPushBody {
   if (form.channel === 'webdav') {
     const url = form.webdavUrl.trim()
     return {
@@ -340,11 +347,14 @@ function channelAuthBody(form: SyncFormSnapshot, opts: { trimToken: boolean }): 
     }
   }
   const subdir = form.gitSubdir.trim()
+  const branch = opts.includeBranch === true ? form.gitBranch.trim() : ''
   return {
     transport: 'git',
     repoUrl: form.repoUrl.trim(),
     // 空串不携带：宿主按「缺省 = 仓库根」解析，旧配置与旧宿主都能吃这份载荷
     ...(subdir === '' ? {} : { subdir }),
+    // 空串不携带 = 自动（不落字段）；push 体不携带（仅保存配置时写）
+    ...(branch === '' ? {} : { branch }),
     token: form.token.trim() !== '' ? (opts.trimToken ? form.token.trim() : form.token) : undefined,
   }
 }
@@ -362,7 +372,9 @@ export function buildSyncChannelBody(form: SyncFormSnapshot): SyncPushBody {
  */
 export function buildSyncConfigBody(form: SyncFormSnapshot): SyncPushBody | null {
   if (!channelRemoteReady(form)) return null
-  return channelAuthBody(form, { trimToken: true })
+  // 非法分支名与宿主同规则拦截在这里：不发送必然 400 的自动保存请求，由表单内联错误提示用户改正。
+  if (form.channel === 'git' && !validateGitBranchInput(form.gitBranch).ok) return null
+  return channelAuthBody(form, { trimToken: true, includeBranch: true })
 }
 
 /* ------------------------------------------------ 云端点通道（s3 / gist）表单逻辑 */

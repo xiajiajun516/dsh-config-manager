@@ -64,6 +64,7 @@ export function waitForQuiescence(
 /** 断开成功后要清掉的本机表单残留（只删该通道的地址 / 凭据输入；其他通道原样）。 */
 export interface ClearedFormFields {
   repoUrl?: string
+  gitBranch?: string
   token?: string
   webdavUrl?: string
   webdavUsername?: string
@@ -84,7 +85,7 @@ export interface ClearedFormFields {
 
 /** 每通道的「清空后表单」映像（返回副本，调用方改了也不污染这张表）。 */
 const CLEARED_FIELDS: Record<SyncChannel, ClearedFormFields> = {
-  git: { repoUrl: '', token: '' },
+  git: { repoUrl: '', gitBranch: '', token: '' },
   webdav: { webdavUrl: '', webdavUsername: '', webdavPassword: '' },
   s3: {
     s3Provider: DEFAULT_S3_PROVIDER, s3Endpoint: '', s3Region: '', s3Bucket: '', s3Prefix: '',

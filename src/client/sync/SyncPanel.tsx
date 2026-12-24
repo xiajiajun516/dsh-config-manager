@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from 'react'
 import type { TranslateNS } from '../client-types.ts'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
-import { Banner, Button, Card } from '../common/primitives/ui.tsx'
+import { Banner, Card } from '../common/primitives/ui.tsx'
 import { redact } from '../../security/redaction.ts'
 import type { SyncApi } from './sync-api.ts'
 import { syncStatusNotices, workdirWaitActive } from './sync-api.ts'
@@ -17,6 +17,8 @@ import { SyncChannelCard } from './SyncChannelCard.tsx'
 import { SyncChannelSection } from './SyncChannelSection.tsx'
 import { AddChannelCard } from './AddChannelCard.tsx'
 import { SyncPageTop } from './SyncPageTop.tsx'
+import { SyncNamespaceCard } from './namespace/SyncNamespaceCard.tsx'
+import { namespaceCardEnabled } from '../../ui/sync-namespace/model.ts'
 import { SyncConflictResolveCard } from './v2/SyncConflictResolveCard.tsx'
 import { SyncRecentUndoCard } from './v2/SyncRecentUndoCard.tsx'
 import { SyncSubviews, type SyncSubview } from './v2/SyncSubviews.tsx'
@@ -39,11 +41,11 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
   const {
     state, uiT, sectionName, channelStateOf, patchChannelOf,
     setClearTarget, syncPhase, githubBusy,
-    loadStatus, loadSnapshots, loadRestoreVersions, migrationBlocked, resetMigrationBlocked, openChannelDialogFor, openSyncSettingsFor,
+    loadStatus, loadSnapshots, loadRestoreVersions, openChannelDialogFor, openSyncSettingsFor,
     runPushPreview, runSync, runSyncSmart, retryUnlanded, switchChannel,
     remoteReadyOf, setDiffOpen, setRestoreOpen,
     isChannelExpanded, toggleChannelExpanded, channelContentId,
-    pageTop, liveProgress, channelSkeleton, baselineStaleOf,
+    pageTop, liveProgress, channelSkeleton, baselineStaleOf, saveTick, namespaceTick,
     v2PluginKept, dismissV2PluginKept,
   } = ctrl
 
@@ -130,22 +132,6 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
         configured={state.statusInfo?.configured === true}
       />
 
-      {migrationBlocked !== null && migrationBlocked.length > 0 && (
-        <Banner kind="warn">
-          <span data-sync-notice="migration">
-            {t('migration.blockedTitle')} {t(migrationBlocked.includes('target-conflict')
-              ? 'migration.blockedTargetConflict'
-              : 'migration.blockedOther')}
-          </span>
-          {' '}
-          {migrationBlocked.includes('target-conflict') && (
-            <Button size="sm" variant="ghost" onClick={() => { void resetMigrationBlocked() }}>
-              {t('migration.reset')}
-            </Button>
-          )}
-        </Banner>
-      )}
-
       {/* 忙是**状态**不是失败：warn 级 + 一句「会自己恢复」，不给重试按钮、不设失败态 */}
       {busyNotice !== undefined && (
         <Banner kind="warn">
@@ -168,6 +154,8 @@ export function SyncPanel({ api, t, cmT }: SyncPanelProps) {
           t={api.t}
         />
       )}
+
+      <SyncNamespaceCard api={api} t={t} enabled={namespaceCardEnabled(state.statusInfo)} reloadKey={String(saveTick)} refreshSignal={state.loading || pageTop.refreshing} refreshNonce={namespaceTick} onAfterMigrate={() => { void loadStatus(); pageTop.reload() }} />
 
       <SyncChannelSection skeleton={channelSkeleton} label={t('common.loading')}>
         {renderChannelCard('git')}

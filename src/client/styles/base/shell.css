@@ -645,3 +645,193 @@
 .statusSpacer {
   flex: 1 1 auto;
 }
+
+/* —— 同步页「数据位置」卡（统一同步命名空间，2026-12-23） ——
+   单通道一条紧凑行；多通道同卡内按 Git → WebDAV → S3 → Gist 分行。
+   旧位置/残留用左侧 warn 描边 + 提示色，读取失败用 error；颜色只消费 --cm-* token。 */
+.nsCardWrap {
+  margin: 0 0 10px;
+}
+
+/* 仅作程序化兜底焦点目标（迁移成功后触发按钮随行刷新消失时接住焦点），不进 Tab 序列、不显示焦点环。 */
+.nsCardWrap:focus {
+  outline: none;
+}
+
+.nsCardWrap .nsCard {
+  padding: 8px 12px;
+  margin: 0;
+}
+
+.nsHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.nsHead > * {
+  margin-bottom: 0;
+}
+
+.nsErrBody {
+  margin-top: 8px;
+}
+
+.nsErrBody > * {
+  margin-bottom: 0;
+}
+
+.nsTitle {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--cm-text-3);
+  white-space: nowrap;
+}
+
+.nsSkeleton {
+  width: 96px;
+}
+
+.nsRow {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 6px 4px;
+  border-top: 1px solid var(--cm-line-1);
+  box-sizing: border-box;
+}
+
+.nsRow:first-child {
+  border-top: none;
+}
+
+.nsRow[data-tone='warn'] {
+  box-shadow: inset 2px 0 0 var(--cm-warn);
+}
+
+.nsRow[data-tone='error'] {
+  box-shadow: inset 2px 0 0 var(--cm-error);
+}
+
+.nsChannel {
+  flex: none;
+  font-size: var(--cm-fs-meta);
+  font-weight: 600;
+  color: var(--cm-text-2);
+  white-space: nowrap;
+}
+
+.nsMain {
+  min-width: 0;
+}
+
+.nsLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nsLoc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--cm-fs-base);
+  color: var(--cm-text-1);
+}
+
+.nsChip {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--cm-line-1);
+  border-radius: 4px;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  white-space: nowrap;
+}
+
+.nsHint {
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-3);
+}
+
+.nsRow[data-tone='warn'] .nsHint {
+  color: var(--cm-warn-label);
+}
+
+.nsRow[data-tone='error'] .nsHint {
+  color: var(--cm-error-label);
+}
+
+.nsAction {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+/* —— 迁移确认弹窗（复用 confirmStack/confirmMessage 与 Modal 原语） —— */
+.nsDlgList {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nsDlgRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.nsDlgLabel {
+  flex: none;
+  min-width: 56px;
+  margin: 0;
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+}
+
+.nsDlgValue {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--cm-fs-table);
+  color: var(--cm-text-1);
+  overflow-wrap: anywhere;
+}
+
+.nsDlgNotice {
+  margin: 0;
+}
+
+.nsDlgNotice > * {
+  margin-bottom: 0;
+}
+
+.nsDlgNotes {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--cm-fs-table);
+  line-height: 1.5;
+  color: var(--cm-text-2);
+}
+
+.nsDlgStatus {
+  font-size: var(--cm-fs-meta);
+  line-height: 1.5;
+  color: var(--cm-text-3);
+}

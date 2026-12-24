@@ -212,6 +212,7 @@ export function useSyncPageTopState(
       ? null
       : { sections: statusInfo.pendingMerge.sections.length, since: statusInfo.pendingMerge.since },
     lastFailure: unlandedReasonText(statusInfo, channel),
+    overview,
   })
   return { overview, headline, alerts, pendingOf, reload: diff.reload, refreshing: diff.refreshing }
 }
