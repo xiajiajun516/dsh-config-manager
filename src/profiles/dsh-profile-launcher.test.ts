@@ -423,12 +423,34 @@ test('findCliEntryForShim：找不到 dsh 入口 → null（调用方退回包�
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('resolveDirectCliRunner：宿主是 Electron 时以 ELECTRON_RUN_AS_NODE=1 直启 bin.js，普通 node 不带该变量', () => {
-  assert.deepEqual(resolveDirectCliRunner({ electron: '30.0.0' }), {
+test('resolveDirectCliRunner：Electron 宿主优先 PATH 的普通 node，找不到 node 才回退 ELECTRON_RUN_AS_NODE', () => {
+  assert.deepEqual(
+    resolveDirectCliRunner({ electron: '45.0.0' }, () => 'C:/node/node.exe'),
+    { command: 'C:/node/node.exe' },
+  )
+  assert.deepEqual(resolveDirectCliRunner({ electron: '30.0.0' }, () => null), {
     command: process.execPath,
     env: { ELECTRON_RUN_AS_NODE: '1' },
   })
   assert.deepEqual(resolveDirectCliRunner({ node: '24.13.0' }), { command: process.execPath })
+})
+
+test('defaultResolveCli：PATH 的 dsh.cmd 反解出 bin.js 后使用给定的直启运行时（Electron 宿主走普通 node）', () => {
+  const tree = makeShimTree('sibling')
+  try {
+    const resolved = defaultResolveCli({
+      argv1: join('src', 'profiles', 'launcher.test.ts'),
+      findOnPath: () => tree.shim,
+      resolveRunner: () => ({ command: 'C:/node/node.exe' }),
+    })
+    assert.notEqual(resolved, null)
+    assert.equal(resolved?.command, 'C:/node/node.exe')
+    assert.deepEqual(resolved?.prefixArgs, [tree.entry])
+    assert.equal(resolved?.shell, false)
+    assert.deepEqual(resolved?.env, undefined)
+  } finally {
+    tree.cleanup()
+  }
 })
 
 test('launcher-prefix-args：defaultResolveCli 透传载体前置参数（新布局 --expose-internals 在前 / 旧布局只有入口）', () => {
