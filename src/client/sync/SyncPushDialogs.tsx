@@ -13,7 +13,7 @@ import type { TranslateNS } from '../client-types.ts'
 import type { SectionId } from '../../schema/types.ts'
 import type { UiT } from '../../ui/i18n.ts'
 import type { SyncPushPreviewView, SyncPushReport } from './sync-api.ts'
-import type { PushReportView } from './sync-view.ts'
+import { SYNC_CHANNEL_LABEL_KEY, type PushReportView, type SyncChannel } from './sync-view.ts'
 import { pushPreviewBlocked } from './sync-view.ts'
 import { Banner, Button, Checkbox } from '../common/primitives/ui.tsx'
 import { Modal } from '../common/primitives/Modal.tsx'
@@ -27,6 +27,8 @@ export interface SyncPushDialogsProps {
   uiT: UiT
   /** 分区可读名（不渲染裸 `SectionId`） */
   sectionName: (id: SectionId) => string
+  /** issue #223：本次推送的目标通道（弹窗里明确显示，避免误推） */
+  channel: SyncChannel
   /** 预览数据（`null` = 还没取到） */
   preview: SyncPushPreviewView | null
   previewOpen: boolean
@@ -50,6 +52,7 @@ export function SyncPushDialogs({
   t,
   uiT,
   sectionName,
+  channel,
   preview,
   previewOpen,
   forcePush,
@@ -79,6 +82,9 @@ export function SyncPushDialogs({
           closeDisabled={busy}
         />
         <Modal.Body scroll>
+          <div className={css.hint} data-push-target-channel={channel}>
+            {t('channel.title')}{t('common.labelSeparator')}{t(SYNC_CHANNEL_LABEL_KEY[channel])}
+          </div>
           <PushPreviewCard preview={preview} t={t} uiT={uiT} sectionName={sectionName} latestSnapshot={latestSnapshot} />
           {/* issue 140：内容没变时缺省不新建快照（远端不再堆重复快照）。要「就算一样也新建」
               必须显式勾选 —— 与 agent 侧的 force 是同一个开关，只是给了等价入口。 */}

@@ -193,7 +193,7 @@ async function errorKindsOf(api: SyncApi, ids: readonly string[]): Promise<reado
 export async function runV2SyncAndClassify(
   api: SyncApi,
   sections: readonly SectionId[],
-  options?: { readonly direction?: 'pull' | 'push' | 'bidirectional' },
+  options?: { readonly direction?: 'pull' | 'push' | 'bidirectional'; readonly channel?: 'git' | 'webdav' | 's3' | 'gist' },
 ): Promise<SyncV2RunCall> {
   if (sections.length === 0) return { summary: { kind: 'empty-sections' }, enqueued: [] }
 

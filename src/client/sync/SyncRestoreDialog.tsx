@@ -16,6 +16,7 @@ import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 import type { SyncApi, SyncSnapshotLite } from './sync-api.ts'
 import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
+import { SYNC_CHANNEL_LABEL_KEY, type SyncChannel } from './sync-view.ts'
 import type { SyncV2Result, SyncV2Unavailable } from '../../ui/sync-v2/availability.ts'
 import {
   EMPTY_RESTORE_SELECTION,
@@ -36,6 +37,8 @@ export interface SyncRestoreDialogProps {
   t: TranslateNS<'config-manager-sync'>
   /** 该通道已加载的远端快照（与快照下拉同一份数据，不重复请求）。 */
   snapshots: readonly SyncSnapshotLite[]
+  /** issue #223：目标通道（缺省走活动通道兼容旧调用） */
+  channel?: SyncChannel
   onClose: () => void
 }
 
@@ -57,7 +60,7 @@ type CopiesLoad =
   | { readonly kind: 'unavailable'; readonly answer: SyncV2Unavailable }
 
 /** 对象级恢复弹窗。 */
-export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRestoreDialogProps) {
+export function SyncRestoreDialog({ open, api, t, snapshots, channel, onClose }: SyncRestoreDialogProps) {
   const [step, setStep] = useState<Step>('pick')
   const [snapshotId, setSnapshotId] = useState<string | null>(null)
   const [load, setLoad] = useState<ObjectsLoad>({ kind: 'idle' })
@@ -92,7 +95,7 @@ export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRest
     setLoad({ kind: 'loading' })
     let raw: SyncV2Result<SyncV2SnapshotObjects>
     try {
-      raw = await api.snapshotObjects(id)
+      raw = await api.snapshotObjects(id, channel)
     } catch (error) {
       setLoad({ kind: 'failed', stage: 'request-failed', detail: error instanceof Error ? error.message : String(error) })
       return
@@ -155,7 +158,7 @@ export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRest
     onClose()
     toast.info(t('common.startedInBackground'))
     try {
-      const raw = await api.restoreBatch(selectedSnapshot, items)
+      const raw = await api.restoreBatch(selectedSnapshot, items, channel)
       if (!raw.available) {
         toast.error(`${t('syncflow.restoreBatchFailed')} (${raw.reason})`)
         return
@@ -180,6 +183,11 @@ export function SyncRestoreDialog({ open, api, t, snapshots, onClose }: SyncRest
         closeDisabled={busy}
       />
       <Modal.Body scroll>
+        {channel !== undefined && (
+          <div className={css.hint} data-restore-target-channel={channel}>
+            {t('channel.title')}{t('common.labelSeparator')}{t(SYNC_CHANNEL_LABEL_KEY[channel])}
+          </div>
+        )}
         {step === 'pick' && (
           <>
             <RestoreSnapshotPicker snapshots={snapshots} t={t} onPick={(id) => { void pickSnapshot(id) }} />

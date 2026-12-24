@@ -515,7 +515,7 @@ export function useSyncPanelController(
       if (!channelRemoteReady(form)) return
       // D7-B：首开/切通道只读本地时间线；只有手动刷新（announce=true）才联网 fetch 远端。
       const v2VersionsPromise = ch !== 'gist' && typeof api.v2Versions === 'function'
-        ? api.v2Versions({ fetch: announce }).catch(() => null)
+        ? api.v2Versions({ fetch: announce, channel: ch }).catch(() => null)
         : Promise.resolve(null)
       const [v2Res, v1Result] = await Promise.all([
         v2VersionsPromise,
@@ -552,7 +552,7 @@ export function useSyncPanelController(
       patchChannelState(ch, { v2Snapshots: [] })
       return
     }
-    const res = await api.v2Versions({ fetch: false }).catch(() => null)
+    const res = await api.v2Versions({ fetch: false, channel: ch }).catch(() => null)
     if (res !== null && res.available && Array.isArray(res.data.versions)) {
       patchChannelState(ch, { v2Snapshots: res.data.versions })
     }
@@ -807,7 +807,7 @@ export function useSyncPanelController(
       // Gist 不支持 v2 对象观测，保留 v1 预览作为过渡。
       if (ch !== 'gist') {
         const chCurrent = stateRef.current.byChannel[ch]
-        const diffRes = await api.previewDiff()
+        const diffRes = await api.previewDiff(ch)
         if (diffRes.stage === 'answer' && diffRes.answer.available) {
           const preview = v2PushPreviewFromDiff(diffRes.answer.data, chCurrent.syncSections, {
             encrypted: chCurrent.encrypt,
@@ -858,7 +858,7 @@ export function useSyncPanelController(
         }
         try {
           patch({ v2PluginKept: null })
-          const v2Call = await runV2SyncAndClassify(api, sections, { direction: 'push' })
+          const v2Call = await runV2SyncAndClassify(api, sections, { direction: 'push', channel: ch })
           applyV2PluginKept(v2Call)
           const v2Notice = describeSyncV2Run(v2Call.summary, t)
           if (v2Notice.tone === 'ok') {
@@ -1049,7 +1049,7 @@ export function useSyncPanelController(
     try {
       await persistDecryptPassword(channel)
       patch({ v2PluginKept: null })
-      const call = await runV2SyncAndClassify(api, sections, { direction: 'pull' })
+      const call = await runV2SyncAndClassify(api, sections, { direction: 'pull', channel })
       applyV2PluginKept(call)
       // 方案 A 平滑兼容：远端尚无 v2 清单时，自动回退到 v1 合并确认向导（有旧 v1 快照可直接拉回本机，纯空仓则引导先推送）
       if (call.summary.kind === 'remote-missing') {

@@ -104,6 +104,7 @@ export const TASK_PAYLOAD_ALLOWED_KEYS: readonly string[] = [
   'sectionId',
   'trigger',
   'direction',
+  'channel',
   'objectPath',
   'hash',
   'size',
@@ -412,8 +413,8 @@ export class PersistentTaskQueue implements TaskQueue {
     return this.serialWrite(() => this.enqueueLocked(task));
   }
 
-  async claim(): Promise<SyncTask | null> {
-    return this.serialWrite(() => this.claimLocked(), { recover: true });
+  async claim(filter?: (task: SyncTask) => boolean): Promise<SyncTask | null> {
+    return this.serialWrite(() => this.claimLocked(filter), { recover: true });
   }
 
   async complete(id: string, result?: unknown): Promise<void> {
@@ -735,11 +736,12 @@ export class PersistentTaskQueue implements TaskQueue {
 
   // ── claim / complete / fail / cancel / recover ────────────
 
-  private async claimLocked(): Promise<PersistedSyncTask | null> {
+  private async claimLocked(filter?: (task: SyncTask) => boolean): Promise<PersistedSyncTask | null> {
     await this.ensureLoaded();
     const nowMs = this.now();
     const candidates = [...this.tasks.values()].filter(
-      (task) => task.state === 'queued' && task.pausedAt === undefined && isDue(task, nowMs),
+      (task) => task.state === 'queued' && task.pausedAt === undefined && isDue(task, nowMs)
+        && (filter === undefined || filter(task)),
     );
     candidates.sort(compareTasks);
     const picked = candidates[0];

@@ -1,0 +1,26 @@
+# 任务清单 — issue #223 产物库下线远端快照 + v2 通道显式寻址
+
+- [x] T1 下线产物库「远端快照」来源：移除 LibraryPanel 远端源、artifact-view remote-snapshot 行/筛选/文案/动作、use-library-actions 远端分支、对应测试与 README 引用；核对只属于该来源的客户端/后端调用并清理或保留说明｜验证：产物库相关测试、同步页测试全绿，代码/文档无远端快照来源残留
+  - 接口：Consumes 现有 LibraryPanel/SyncApi/ArtifactView；Produces 只含本机快照/备份文件/市场的产物库
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败 → 删除实现 → 相关测试通过
+- [x] T2 引入通道上下文并打通宿主按通道解析：`sync-config` 增 `runWithSyncChannel`/`readSyncConfig` 识别上下文；`run-coordinator` runtime 缓存按 channel+fingerprint 分桶；`SyncV2RuntimeIntent`/任务 payload 带 channel，`TaskQueue.claim` 支持过滤；runtime 只 claim 本通道；旧无 channel 任务仅活动通道可 claim；自动同步 v2 runner 用自身 channel｜验证：新增跨通道交替调用/队列隔离/旧任务兼容测试全绿
+  - 接口：Consumes `readSyncConfigFor`、`SyncV2RunHost`、`PersistentTaskQueue`；Produces 按 channel 解析与任务隔离
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 相关测试
+- [x] T3 路由与引擎按通道显式寻址：`/sync/v2/diff`、`/run`、`/versions`、`/restore`、`/restore-batch`、`/snapshot-objects` 接受可选 `channel` 并包裹上下文；校验非法值；diff 缓存指纹含 channel；engine/hostDiff/hostRestore/timeline 调用在通道上下文内按通道读配置且不串缓存｜验证：路由/引擎/契约测试全绿，未传 channel 兼容旧行为
+  - 接口：Consumes T2 通道上下文；Produces 通道参数化的 v2 路由与调用
+  - 阻塞：T2
+  - 步骤：写失败测试 → 跑失败 → 实现 → 测试
+- [x] T4 客户端通道卡动作带自身 channel 并显示目标通道：previewDiff/runSyncV2/v2Versions/restore/snapshotObjects 透传 channel；控制器各动作传卡通道；恢复弹窗/预览确认展示目标通道；switchChannel 不改 transport｜验证：客户端控制器/API/恢复弹窗测试全绿
+  - 接口：Consumes T3 路由参数；Produces 前端按卡寻址与目标通道可见
+  - 阻塞：T3
+  - 步骤：写失败测试 → 跑失败 → 实现 → 测试
+- [x] T5 更新契约/架构/README/CHANGELOG 与测试守卫：`docs/contracts/sync-v2-api-v1.md`、`docs/architecture/sync.md`、`docs/architecture/sync-rules.md`、README 产物库描述、`CHANGELOG.md` Unreleased；路由计数/契约/审计盘点重生成｜验证：docs lint、check-plans、audit-context 通过
+  - 接口：Consumes T1–T4 行为；Produces 文档/测试守卫更新
+  - 阻塞：T4
+  - 步骤：修改文档 → 重生成盘点 → 守卫通过
+- [x] T6 收尾验证与 PR：相关测试集、`npm run typecheck`、`npm run check:all`、全量 `npm test`（系统 TEMP）、walkthrough、提交推送并开 PR（`Refs #223`）并回读｜验证：walkthrough 状态 done、AC 逐条 PASS、PR 四段正文齐全
+  - 接口：Consumes T1–T5；Produces 验证证据/提交/PR
+  - 阻塞：T5
+  - 步骤：跑验证 → 写 walkthrough → commit → push → gh pr create → 回读

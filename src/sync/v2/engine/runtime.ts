@@ -70,7 +70,8 @@ import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
 import { baselineOriginFor, collectBaselineKeepHashes, createBaselineStore, DEFAULT_BASELINE_GROUP } from './baseline-store.ts'
 import type { BaselineStore } from './baseline-store.ts'
-import { readSyncConfig } from '../../sync-config.ts'
+import { currentSyncChannel, readFullSyncConfig, readSyncConfig } from '../../sync-config.ts'
+import type { SyncTransportType } from '../../sync-config.ts'
 import { SYNC_V2_LEDGER_DEFAULT_MIN_BLOB_AGE_MS } from '../state/ledger-retention.ts'
 import type { SyncV2LedgerRetentionPolicy } from '../state/ledger-retention.ts'
 import { makeAdapterSectionSource } from './executor.ts'
@@ -164,6 +165,8 @@ export interface SyncV2RuntimeOptions {
 /** 一次同步意图（通道由运行时决定，调用方只说「哪些分区」）。 */
 export interface SyncV2RuntimeIntent {
   readonly sections: readonly SectionId[]
+  /** issue #223：目标通道；缺省走当前通道上下文 / 活动 transport。 */
+  readonly channel?: SyncTransportType
   readonly trigger?: TriggerSource
   readonly direction?: SyncDirection
   readonly priority?: 0 | 1 | 2
@@ -942,16 +945,29 @@ const groups = makeSyncV2Groups({
     queue,
     providerId: provider.id,
     async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
+      const channel = intent.channel ?? currentSyncChannel()
       return await enqueueSyncTask(queue, {
         groupId,
         providerId: provider.id,
         sections: intent.sections,
+        ...(channel === undefined ? {} : { channel }),
         ...(intent.trigger === undefined ? {} : { trigger: intent.trigger }),
         ...(intent.direction === undefined ? {} : { direction: intent.direction }),
         ...(intent.priority === undefined ? {} : { priority: intent.priority }),
       })
     },
     async runOnce(runOptions: SyncV2RuntimeRunOptions = {}): Promise<RunPendingReport> {
+      const channel = currentSyncChannel()
+      let claimFilter: ((task: SyncTask) => boolean) | undefined
+      if (channel !== undefined) {
+        const active = (await readFullSyncConfig(options.syncDir).catch(() => null))?.transport
+        claimFilter = (task) => {
+          const taskChannel = (task.payload as { channel?: unknown } | null)?.channel
+          if (taskChannel === channel) return true
+          // 升级前遗留的无 channel 任务只允许活动通道消费，避免被别的通道误领
+          return taskChannel === undefined && active === channel
+        }
+      }
       // T5：每轮重置轮次状态（handle / 基线缓存 / 扫描快照 / pin epoch）。
       roundEpoch += 1
       roundHandles.clear()
@@ -1218,6 +1234,7 @@ const groups = makeSyncV2Groups({
       local.resetSectionDigests?.()
       try {
         const report = await runPending(queue, engine, {
+          ...(claimFilter === undefined ? {} : { claimFilter }),
           deferCompletion: (taskId) => deferredTaskIds.push(taskId),
           ...(control === undefined
             ? {}

@@ -65,11 +65,15 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **The embedded panel is no longer rejected with 403 over LAN on DSH 0.3.0**: the plugin now uses the new host trust check while remaining compatible with older DSH versions, and reports a clear retryable error when the host trust service is temporarily unavailable. (issue #221)
 - **包名含 UUID 的本地插件不再从备份里漏掉**：新版 npm 会把这类插件的打包文件名脱敏显示，备份现在仍能正确取到真实打包产物并随备份带走。（issue #222）
   **Local plugins whose package names contain a UUID are no longer dropped from backups**: newer npm masks those packed filenames, and backups now resolve the real tarball and include it as before. (issue #222)
+- **同步 2.0 的通道卡操作现在真正作用于该卡对应的通道**：在非活动通道卡上发起差异预览、推送、拉取/一键同步或历史版本恢复时，不再落到别的通道；推送与恢复弹窗会显示目标通道，自动同步也按各自通道执行。（issue #223）
+  **Sync 2.0 actions on a channel card now target that card's channel**: diff preview, push, pull/one-click sync and version restore from any channel card no longer hit a different active channel; push and restore dialogs show the target channel, and auto-sync runs per channel. (issue #223)
 
 ### 🗑️ 移除 · Removed
 
 - **同步页不再自动执行旧版数据迁移**：打开同步页不会在后台自动迁移旧版同步状态或自动推送；旧版的状态文件与本地快照仍保留不删，只有旧版数据的远端由同步 2.0 正常的首次同步处理（手动推送或由自动同步触发）。
   **The sync page no longer migrates old v1 data automatically**: opening the sync page no longer migrates legacy sync state or pushes in the background; legacy state files and local snapshots are kept, and a remote with only v1 data is handled by normal first-time sync 2.0 syncing (manually or by auto sync).
+- **产物库不再显示「远端快照」**：远端历史与版本恢复统一在同步页（v1 历史快照下拉与 v2「从某一版恢复对象」）；产物库只保留本机快照、备份文件与市场配置。
+  **The artifact library no longer lists remote snapshots**: remote history and version restore now live in the Sync page (the v1 history snapshot picker and Sync 2.0 "restore from a version"); the library keeps local snapshots, backup files and marketplace configs.
 
 ## [0.17.0] - 2026-12-18
 

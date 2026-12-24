@@ -77,7 +77,7 @@ test('W-01 路由常量：SYNC_V2_API.diff 指向 /sync/v2/diff', () => {
 })
 
 test('W-02 SyncApi.previewDiff 存在，且两段各自成段（request / shape 不混）', () => {
-  assert.match(API, /async previewDiff\(\): Promise<SyncDiffFetch>/)
+  assert.match(API, /async previewDiff\(channel\?: HostSyncTransportType\): Promise<SyncDiffFetch>/)
   assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.diff/)
   assert.match(API, /syncV2Answer<SyncV2DiffView>\(raw, this\.t[,)]/)
   // 三段互斥的判别联合必须声明出来（不是一个 Result 包异常）
@@ -93,7 +93,7 @@ test('W-02 SyncApi.previewDiff 存在，且两段各自成段（request / shape 
 test('W-03 装配层持有状态、只经 api 取数、不自己 fetch', () => {
   assert.match(DIALOG_CODE, /\buseState\b/, '装配层必须持有三态')
   assert.match(DIALOG_CODE, /\buseEffect\b/, '打开即取一次要有 effect')
-  assert.match(DIALOG_CODE, /api\.previewDiff\(\)/)
+  assert.match(DIALOG_CODE, /api\.previewDiff\(channel\)/)
   assert.doesNotMatch(DIALOG_CODE, /\bfetch\(/, '组件禁止直接 fetch')
   // 三段失败各自有分支（不只给一句「出错了」）
   for (const stage of ["'request-failed'", "'shape-mismatch'", "'answer'"]) {

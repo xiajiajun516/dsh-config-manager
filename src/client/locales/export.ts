@@ -80,20 +80,6 @@ export const zh = {
   'import.excludedByUser': '取消勾选 {count} 项（未导入、未入快照）',
   'import.consult.hint': '只读分析：先看结论与依据，确认后再选择要导入的内容。',
   'consult.title': '迁移前咨询',
-  'library.pullTitle': '拉取远端快照',
-  // 「拉取」不是只读预览：宿主把该快照落地成本机 ZIP 后**直接进导入向导**（拉取即导入）。
-  // 文案必须说清后半程，否则用户以为只是比对差异（2026-10-04 用户报告）。
-  'library.pulling': '正在拉取并导入…',
-  // 「下载」是另一条路：同样先拉取落地，但不进向导，而是交给浏览器下载到「下载」目录。
-  'library.downloadTitle': '下载远端快照',
-  'library.downloading': '正在拉取并下载…',
-  // 拉取/下载进行中的标题徽章（W7 D-04；zh 逐字照稿 .stitch-refactor/out/D-04.html:203）
-  'library.pullBadge': '同步中',
-  // 拉取/下载**失败**后的边界声明（稿 D-04 失败态）。口径按宿主实现校准
-  // （SyncEngine.downloadSnapshot 先在临时目录打包再 rename 到目标目录）：
-  // 说「没有产出可用的备份文件」+「配置与同步基线没变」，不说「没有落地任何文件」——
-  // copyFile 中途失败可能留下半包，那句话客户端证明不了。
-  'library.pullFailedNoWrite': '这次没有产出可用的备份文件；本机配置与同步基线都没变（拉取全程只读）。',
 
   'import.consult.unavailable': '暂时无法生成咨询报告（不影响继续导入）。',
   'import.picker.title': '选择要导入的内容',
@@ -180,14 +166,6 @@ export const en: Record<keyof typeof zh, string> = {
   'import.excludedByUser': '{count} deselected (not imported, not snapshotted)',
   'import.consult.hint': 'Read-only analysis: review the verdict and its evidence first, then choose what to import.',
   'consult.title': 'Pre-migration consultation',
-  'library.pullTitle': 'Pull remote snapshot',
-  // "Pull" is not a read-only preview: the host stages the snapshot as a local ZIP and goes
-  // straight into the import wizard (pull-then-import), so the text must say so.
-  'library.pulling': 'Pulling and importing…',
-  'library.downloadTitle': 'Download remote snapshot',
-  'library.downloading': 'Pulling and downloading…',
-  'library.pullBadge': 'Syncing',
-  'library.pullFailedNoWrite': 'No usable backup file was produced; your local config and the sync baseline are unchanged (pulling is read-only).',
 
   'import.consult.unavailable': 'The consultation report is unavailable right now (importing can still continue).',
   'import.picker.title': 'Choose what to import',

@@ -86,13 +86,13 @@ test('W-01 路由常量：restore 与 snapshot-objects 都在 SYNC_V2_API 里', 
 })
 
 test('W-02 api 方法：读走 getJsonAnswer + snapshotId 查询，写走 postJsonAnswer + (path, hash)', () => {
-  assert.match(API, /async snapshotObjects\(snapshotId: string\)/)
+  assert.match(API, /async snapshotObjects\(snapshotId: string, channel\?: HostSyncTransportType\)/)
   assert.match(API, /SYNC_V2_API\.snapshotObjects \+ '\?snapshotId=' \+ encodeURIComponent\(snapshotId\)/)
   assert.match(API, /getJsonAnswer<unknown>\(path, this\.t, SYNC_OPTS\)/)
-  assert.match(API, /async restoreObject\(path: string, hash: string\)/)
-  assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.restore, \{ path, hash \}/)
+  assert.match(API, /async restoreObject\(path: string, hash: string, channel\?: HostSyncTransportType\)/)
+  assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.restore, \{ path, hash,/)
   assert.match(API, /async restoreBatch\(/)
-  assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.restoreBatch, \{ snapshotId, items \}/)
+  assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.restoreBatch, \{ snapshotId, items,/)
   assert.match(API, /async listRestoreCopies\(\)/)
   assert.match(API, /async applyRestoreCopy\(token: string, planId: string\)/)
   assert.match(API, /postJsonAnswer<unknown>\(SYNC_V2_API\.restoreCopies, \{ action: 'apply', token, planId \}/)
@@ -138,8 +138,8 @@ test('W-06 页面挂一个恢复弹窗，入口在通道卡 ⋯ 菜单，打开�
   assert.match(read('SyncChannelEntryCard.tsx'), /t\('syncflow\.restoreEntry'\)/)
   assert.match(PANEL, /void loadRestoreVersions\(channel\)/, '打开恢复弹窗不得触发 v1 快照列表加载')
   assert.doesNotMatch(PANEL, /onOpenRestore:[^\n]*loadSnapshots/, '恢复入口不得调用 loadSnapshots（会请求 v1 快照列表）')
-  assert.match(PANEL, /const loadRestoreVersions = async[\s\S]*?api\.v2Versions\(\{ fetch: false \}\)/, '恢复入口只读 v2 时间线')
-  assert.match(PANEL, /api\.v2Versions\(\{ fetch: announce \}\)/, '首开只读本地时间线，手动刷新才联网')
+  assert.match(PANEL, /const loadRestoreVersions = async[\s\S]*?api\.v2Versions\(\{ fetch: false, channel: ch \}\)/, '恢复入口只读 v2 时间线')
+  assert.match(PANEL, /api\.v2Versions\(\{ fetch: announce, channel: ch \}\)/, '首开只读本地时间线，手动刷新才联网')
   assert.equal(PANEL.includes('回到某一版'), false, '禁止硬编码文案')
 })
 

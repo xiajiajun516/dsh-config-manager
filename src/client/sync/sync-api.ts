@@ -1653,16 +1653,16 @@ export class SyncApi {  readonly t: UiT
    * `groupId` 不传：v2 尚无 group 注册表，`scanLocal` / `observeRemote` 一律按「当前生效通道」语义忽略它
    * （见 `src/sync/v2/engine/section-scan.ts` 文件头）。
    */
-  async previewDiff(): Promise<SyncDiffFetch> {
-    return await this.requestPreviewDiff({});
+  async previewDiff(channel?: HostSyncTransportType): Promise<SyncDiffFetch> {
+    return await this.requestPreviewDiff(channel === undefined ? {} : { channel });
   }
 
   /**
    * 概览首屏专用：允许服务端先返回上一次成功的差异快照（响应 `data.cacheAgeMs` 存在 ⇒ stale）。
    * 只用于「先画出来 + 马上重验」的预览场景；真正要看差异 / 推前核对的入口仍走 `previewDiff()`。
    */
-  async previewDiffCached(): Promise<SyncDiffFetch> {
-    return await this.requestPreviewDiff({ preferCache: true });
+  async previewDiffCached(channel?: HostSyncTransportType): Promise<SyncDiffFetch> {
+    return await this.requestPreviewDiff({ preferCache: true, ...(channel === undefined ? {} : { channel }) });
   }
 
   private async requestPreviewDiff(body: Record<string, unknown>): Promise<SyncDiffFetch> {
@@ -1693,16 +1693,18 @@ export class SyncApi {  readonly t: UiT
    * 读不出时 `available:false`：`nonObjectSections` 非空还意味「objects 不是全部内容」，
    * 界面不许把空清单说成「这份快照没有东西」。
    */
-  async snapshotObjects(snapshotId: string): Promise<SyncV2Result<SyncV2SnapshotObjects>> {
-    const path = SYNC_V2_API.snapshotObjects + '?snapshotId=' + encodeURIComponent(snapshotId);
+  async snapshotObjects(snapshotId: string, channel?: HostSyncTransportType): Promise<SyncV2Result<SyncV2SnapshotObjects>> {
+    const path = SYNC_V2_API.snapshotObjects + '?snapshotId=' + encodeURIComponent(snapshotId)
+      + (channel === undefined ? '' : '&channel=' + encodeURIComponent(channel));
     return syncV2Answer<SyncV2SnapshotObjects>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t, this.syncT);
   }
 
   /** Sync 2.0：列出当前通道的远端多版本时间线（`GET /sync/v2/versions`），供「回到某一版」使用。 */
-  async v2Versions(opts: { limit?: number; fetch?: boolean } = {}): Promise<SyncV2Result<{ versions: SyncSnapshotLite[] }>> {
+  async v2Versions(opts: { limit?: number; fetch?: boolean; channel?: HostSyncTransportType } = {}): Promise<SyncV2Result<{ versions: SyncSnapshotLite[] }>> {
     const params = new URLSearchParams();
     if (opts.limit !== undefined) params.set('limit', String(opts.limit));
     if (opts.fetch === false) params.set('fetch', '0');
+    if (opts.channel !== undefined) params.set('channel', opts.channel);
     const query = params.toString();
     const path = query === '' ? SYNC_V2_API.versions : `${SYNC_V2_API.versions}?${query}`;
     return syncV2Answer<{ versions: SyncSnapshotLite[] }>(await getJsonAnswer<unknown>(path, this.t, SYNC_OPTS), this.t, this.syncT);
@@ -1718,9 +1720,9 @@ export class SyncApi {  readonly t: UiT
    * 返回 `available:true` 时 `action` 区分 `restored`（真写了盘）与 `noop`（目标内容已经是这一版，
    * 没写盘 → 也就没有安全副本）。失败是 `available:false` + 原因码，不是异常。
    */
-  async restoreObject(path: string, hash: string): Promise<SyncV2Result<SyncV2RestoreResult>> {
+  async restoreObject(path: string, hash: string, channel?: HostSyncTransportType): Promise<SyncV2Result<SyncV2RestoreResult>> {
     return syncV2Answer<SyncV2RestoreResult>(
-      await postJsonAnswer<unknown>(SYNC_V2_API.restore, { path, hash }, this.t, SYNC_OPTS),
+      await postJsonAnswer<unknown>(SYNC_V2_API.restore, { path, hash, ...(channel === undefined ? {} : { channel }) }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );
@@ -1733,9 +1735,10 @@ export class SyncApi {  readonly t: UiT
   async restoreBatch(
     snapshotId: string,
     items: readonly { path: string; hash: string; expectedCurrentHash?: string | null }[],
+    channel?: HostSyncTransportType,
   ): Promise<SyncV2Result<SyncV2RestoreBatchResult>> {
     return syncV2Answer<SyncV2RestoreBatchResult>(
-      await postJsonAnswer<unknown>(SYNC_V2_API.restoreBatch, { snapshotId, items }, this.t, SYNC_OPTS),
+      await postJsonAnswer<unknown>(SYNC_V2_API.restoreBatch, { snapshotId, items, ...(channel === undefined ? {} : { channel }) }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );
@@ -1989,11 +1992,14 @@ export class SyncApi {  readonly t: UiT
    */
   async runSyncV2(
     sections: readonly SectionId[],
-    options?: { readonly direction?: 'pull' | 'push' | 'bidirectional' },
+    options?: { readonly direction?: 'pull' | 'push' | 'bidirectional'; readonly channel?: HostSyncTransportType },
   ): Promise<SyncV2Result<SyncV2RunResponse>> {
-    const payload = options?.direction === undefined
-      ? { action: 'run', sections }
-      : { action: 'run', sections, direction: options.direction };
+    const payload = {
+      action: 'run',
+      sections,
+      ...(options?.direction === undefined ? {} : { direction: options.direction }),
+      ...(options?.channel === undefined ? {} : { channel: options.channel }),
+    };
     return syncV2Answer<SyncV2RunResponse>(
       await postJsonAnswer<unknown>(SYNC_V2_API.run, payload, this.t, SYNC_OPTS),
       this.t,

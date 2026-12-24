@@ -1,5 +1,5 @@
 /**
- * 产物行（UI v2 §6.2）—— 四源共用的唯一行结构。
+ * 产物行（UI v2 §6.2）—— 三源共用的唯一行结构。
  *
  * 三层必须分离，这是 DESIGN.md「可点列表行 + 行内按钮」通则的落地：
  *  ① `li.artifactRow`：整行响应**鼠标**点击展开，**不加 role/tabIndex**
@@ -28,7 +28,6 @@ import css from '../config-manager.module.css'
 
 /** 徽章 → Badge 四态（§6.2：当前基线 ok / 加密 warn / 读不到 error；置顶已随 D3 移除） */
 const BADGE_KIND: Record<ArtifactBadge, 'info' | 'ok' | 'warn' | 'error'> = {
-  'current': 'ok',
   'encrypted': 'warn',
   'unreadable': 'error',
 }
@@ -37,7 +36,6 @@ const BADGE_KIND: Record<ArtifactBadge, 'info' | 'ok' | 'warn' | 'error'> = {
 const CAPABILITY_ICON: Record<ArtifactCapability, IconName> = {
   restore: 'snapshot',
   import: 'import',
-  pull: 'sync',
   install: 'ok',
   inspect: 'view',
   download: 'download',
@@ -74,12 +72,6 @@ export interface ArtifactRowViewProps {
    */
   pending?: ArtifactCapability | null
   /**
-   * cloud-sync 借鉴项 ⑥：该行远端快照的**推送方设备**文案（如「由 <设备名> 推送」）。
-   * 只有快照 manifest 真的带 deviceName 时才由调用方给出 —— 缺省 undefined 表示**不渲染**
-   * （旧快照没有该字段，绝不显示空串或占位）。
-   */
-  deviceLabel?: string | undefined
-  /**
    * 来源档案徽章（本机快照专用）：这份快照是哪个 DSH profile 拍的。
    *
    * 只有 `SnapshotMeta.originProfile` 真的存在时调用方才给值 —— 缺省 undefined 表示**不渲染**
@@ -90,7 +82,7 @@ export interface ArtifactRowViewProps {
 }
 
 export function ArtifactRowView({
-  row, t, uiT, formatTime, expanded, onToggle, onAction, pending = null, deviceLabel, originBadge,
+  row, t, uiT, formatTime, expanded, onToggle, onAction, pending = null, originBadge,
 }: ArtifactRowViewProps) {
   const detailId = useId()
   const primary = row.capabilities[0]
@@ -109,7 +101,7 @@ export function ArtifactRowView({
    * 相对时间（2026-12-08 定案：**并入元数据行首项**，不再单开一列 ——
    * 用户反馈「时间文本与右边太生硬」）。
    *
-   * 只给「标题是文本」的行补（备份文件 / 市场条目）：快照与远端快照的标题**就是**时间，
+   * 只给「标题是文本」的行补（备份文件 / 市场条目）：快照的标题**就是**时间，
    * 再补一次等于同一行说两遍时间。算不出来（`at` 缺失 / 超过 7 天）→ 整段不出现，
    * 绝不写「未知」占位。
    */
@@ -155,7 +147,7 @@ export function ArtifactRowView({
           {/* 元数据是**自由序列**而不是表格列：某一段没有（如快照没有体积）就整段不出现，
               绝不补一个「—」占位 —— 这里没有对齐问题，占位只会变成噪音（§3 第三条） */}
           <div className={css.artifactMeta}>
-            {[...(relative === null ? [] : [relative]), ...row.meta, ...(deviceLabel === undefined ? [] : [deviceLabel])].join(' · ')}
+            {[...(relative === null ? [] : [relative]), ...row.meta].join(' · ')}
           </div>
         </div>
         {(row.badges.length > 0 || originBadge !== undefined) && (

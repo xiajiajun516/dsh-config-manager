@@ -22,6 +22,7 @@ import { stripJsComments } from '../utils/bundle-scan.ts';
 
 import {
   readSyncConfig, readFullSyncConfig, readSyncConfigFor, writeSyncConfig, isGitConfig, isWebDavConfig,
+  runWithSyncChannel, currentSyncChannel,
   isS3Config, isGistConfig, listConfiguredChannels, readActiveS3Provider,
   SYNC_CONFIG_FILE, SYNC_CONFIG_SCHEMA_VERSION, SYNC_CONFIG_SUPPORTED_VERSIONS, CLOUD_SYNC_CONFIG_FILE,
   validateWebDavUrl, validateRepoUrl, type SyncConfig, type SyncConfigIssue,
@@ -64,6 +65,25 @@ test('writeSyncConfig + readSyncConfig（webdav 通道）：写入 v3 双命名�
     assert.equal(raw.webdav.url, cfg.webdav.url);
     assert.equal(raw.webdav.username, undefined);
     assert.equal(raw.git, undefined);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('issue #223：runWithSyncChannel 让 readSyncConfig 按显式通道解析（缺省仍活动通道）', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-cfg-channel-'));
+  try {
+    const gitCfg: SyncConfig = { schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git' } };
+    const webdavCfg: SyncConfig = { schemaVersion: 2, transport: 'webdav', webdav: { url: 'https://dav.example.com/files/user' } };
+    await writeSyncConfig(dir, gitCfg);
+    await writeSyncConfig(dir, webdavCfg);
+    await writeSyncConfig(dir, gitCfg);
+    assert.deepEqual(await readSyncConfig(dir), gitCfg, '无上下文时按活动通道 git 解析');
+    assert.equal(currentSyncChannel(), undefined, '不在通道上下文内');
+    const scoped = await runWithSyncChannel('webdav', async () => {
+      assert.equal(currentSyncChannel(), 'webdav');
+      return await readSyncConfig(dir);
+    });
+    assert.deepEqual(scoped, webdavCfg, 'webdav 上下文内读到 webdav 配置');
+    assert.equal((await readSyncConfig(dir))?.transport, 'git', '离开上下文后恢复活动通道');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 

@@ -109,10 +109,15 @@ test('L-04 workDir detail 开关贯通四层：默认完整、按需降级', () 
   );
   // 只对**真的在读 /sync/status** 的调用点要求降级：不再调用它的文件（例如把通道解析
   // 整体并进别处的库页装配）不适用这条 —— 给不存在的调用挂参数是无意义的断言。
-  for (const rel of ['src/client/home/HomePanel.tsx', 'src/client/library/LibraryActions.tsx', 'src/client/library/LibraryPanel.tsx']) {
+  for (const rel of ['src/client/home/HomePanel.tsx']) {
     const src = read(rel);
     if (!/\bstatus\(/.test(src)) continue;
     assert.ok(src.includes('workDirDetail: false'), rel + ' 不渲染 WorkDirCard → 必须关掉 detail');
+  }
+  // 产物库已下线远端快照源，不再调用 /sync/status；不得为了过守卫挂回无意义的 detail 参数
+  for (const rel of ['src/client/library/LibraryActions.tsx', 'src/client/library/LibraryPanel.tsx']) {
+    const src = read(rel);
+    assert.ok(!/syncApi\.status\(/.test(src), rel + ' 不得再请求 /sync/status');
   }
   // 正向自检：这三个文件里至少有一处真的降级（否则上面的 skip 会把整条规则放空）。
   assert.ok(read('src/client/home/HomePanel.tsx').includes('workDirDetail: false'));

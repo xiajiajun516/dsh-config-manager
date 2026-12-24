@@ -37,6 +37,8 @@ export interface SyncV2DiffCacheHit {
 export interface SyncV2DiffCacheOptions {
   /** 时钟（测试注入；缺省 `Date.now`）。 */
   readonly now?: () => number
+  /** issue #223：按通道隔离指纹（不同通道的差异缓存互不复用）。 */
+  readonly channel?: string
 }
 
 function cachePathOf(syncDir: string): string {
@@ -63,8 +65,13 @@ function isDiffEntry(value: unknown): value is SyncV2DiffEntry {
  * 不碰凭据值（只读 `sync-config.json` / `sync-selection.json` 两个非密文件）；
  * 文件缺失 / 读不出用标记参与哈希，读不出不会被当成「空配置」而意外命中旧缓存。
  */
-export async function diffCacheFingerprint(syncDir: string): Promise<string> {
+export async function diffCacheFingerprint(syncDir: string, options: SyncV2DiffCacheOptions = {}): Promise<string> {
   const hash = createHash('sha256')
+  if (options.channel !== undefined) {
+    hash.update('channel\0')
+    hash.update(options.channel)
+    hash.update('\0')
+  }
   for (const file of CACHE_SOURCE_FILES) {
     hash.update(file)
     hash.update('\0')
@@ -110,7 +117,7 @@ export async function readDiffCache(
   const atMs = Date.parse(record.at)
   if (!Number.isFinite(atMs)) return null
   if (!Array.isArray(record.entries) || !record.entries.every(isDiffEntry)) return null
-  const fingerprint = await diffCacheFingerprint(syncDir)
+  const fingerprint = await diffCacheFingerprint(syncDir, options)
   if (fingerprint !== record.fingerprint) return null
   const now = (options.now ?? Date.now)()
   return {

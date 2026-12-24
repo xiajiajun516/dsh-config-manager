@@ -1,19 +1,19 @@
 /**
- * 产物库的视图模型（UI v2 §6.3）—— 把**四套来源**合并成一张混合平铺列表。
+ * 产物库的视图模型（UI v2 §6.3）—— 把**三套来源**合并成一张混合平铺列表。
  *
- * 为什么要合并：v1 把「本机快照 / 备份文件 / 远端快照 / 市场配置」分成四处列表、四套行结构、
+ * 为什么要合并：v1 把「本机快照 / 备份文件 / 市场配置」分成四处列表、四套行结构、
  * 四套动作。用户找「我上周那份」时不该先想它落在哪个源里（§1.3）。
  *
  * 三条不变量：
  *  ① **动作由 capabilities 分派，不由 kind 分派**。行只渲染它真正支持的动作 ——
- *     远端快照不能删本机文件，市场条目不能「恢复」只能「安装」。这是「不再每种来源写一套列表」的落点。
+ *     市场条目不能「恢复」只能「安装」。这是「不再每种来源写一套列表」的落点。
  *  ② **未知值不编造**（§3 第三条）：体积只有备份文件有（§6.8 ①），缺失就是 `undefined`，
  *     渲染成「—」而不是 0；作者/版本缺失就不占元数据行的位置；时间缺失排到最后而不是当「最早」。
  *  ③ **本模块不掺 locale**：数字千分位、字节单位、文案全部走 UiT / formatBytes；
  *     时间只以 ISO 字符串流转，本地化格式化留给 React 层（像 `title: {kind:'time'}`）。
  *
- * 输入用**结构类型**而不是 import 四套真实类型：`src/ui` 不该依赖 `src/client/*` 的类型
- * （分层方向是 client → ui）。四个真实对象都比这里声明的更宽，直接传即可。
+ * 输入用**结构类型**而不是 import 三套真实类型：`src/ui` 不该依赖 `src/client/*` 的类型
+ * （分层方向是 client → ui）。真实对象都比这里声明的更宽，直接传即可。
  */
 import { formatBytes } from './report.ts'
 import type { UiT, UiTextKey } from './i18n.ts'
@@ -48,15 +48,6 @@ export interface BackupFileInput {
   containerType?: 'zip' | 'encrypted'
 }
 
-/** 远端快照（`client/sync/sync-api.ts` 的 SyncSnapshotLite 子集） */
-export interface RemoteSnapshotInput {
-  id: string
-  createdAt: string
-  sectionCount: number
-  platform: string
-  dshVersion: string
-}
-
 /** 市场条目（`market/types.ts` 的 MarketListItem 子集） */
 export interface MarketItemInput {
   id: string
@@ -69,17 +60,12 @@ export interface MarketItemInput {
 export interface ArtifactInput {
   snapshots?: readonly SnapshotInput[]
   backupFiles?: readonly BackupFileInput[]
-  remoteSnapshots?: readonly RemoteSnapshotInput[]
-  /** 远端当前基线（sync-state.lastSnapshotId）；命中即标「当前基线」。未知/缺省 = 不标 */
-  remoteCurrentId?: string | null
-  /** 远端通道类型（元数据行第 1 段）。未知 = 该段不渲染（不猜成 Git） */
-  remoteChannel?: 'git' | 'webdav' | 's3' | 'gist' | null
   marketItems?: readonly MarketItemInput[]
 }
 
 /* ------------------------------------------------------------------ 形状 */
 
-export type ArtifactKind = 'snapshot' | 'backup-file' | 'remote-snapshot' | 'market'
+export type ArtifactKind = 'snapshot' | 'backup-file' | 'market'
 
 /**
  * 行内可用动作。**这就是动作矩阵本身**（§6.4），没有第二份 kind → 动作的映射表。
@@ -91,7 +77,7 @@ export type ArtifactKind = 'snapshot' | 'backup-file' | 'remote-snapshot' | 'mar
  *    与主操作同入口（§6.8 ②），单列只会让同一次调用有两个按钮。
  */
 export type ArtifactCapability =
-  | 'restore' | 'import' | 'pull' | 'install'
+  | 'restore' | 'import' | 'install'
   | 'inspect' | 'download' | 'consult'
   | 'delete'
 
@@ -103,10 +89,10 @@ export type ArtifactCapability =
  * 宿主快照仍可能带 `pinned` 字段（`core/restore.ts` 的 `setSnapshotPinned` 也没删），
  * 界面**不再读它**：模型里留字段只为如实接住宿主数据，不派生任何动作或徽章。
  */
-export type ArtifactBadge = 'current' | 'encrypted' | 'unreadable'
+export type ArtifactBadge = 'encrypted' | 'unreadable'
 
 /**
- * 主标识。`time` 是**标签**而不是格式化好的字符串：快照/远端快照的主标识就是时间，
+ * 主标识。`time` 是**标签**而不是格式化好的字符串：快照的主标识就是时间，
  * 而本地化在 React 层做（本模块不掺 locale）。
  */
 export type ArtifactTitle = { kind: 'text'; value: string } | { kind: 'time'; iso: string }
@@ -123,7 +109,6 @@ export interface ArtifactDetailPair {
 export interface ArtifactRef {
   snapshotId?: string
   path?: string
-  remoteId?: string
   marketId?: string
 }
 
@@ -173,12 +158,10 @@ export interface LibrarySummary {
 export const ARTIFACT_KIND_LABEL_KEY: Record<ArtifactKind, UiTextKey> = {
   'snapshot': 'library.kind.snapshot',
   'backup-file': 'library.kind.backupFile',
-  'remote-snapshot': 'library.kind.remote',
   'market': 'library.kind.market',
 }
 
 export const ARTIFACT_BADGE_LABEL_KEY: Record<ArtifactBadge, UiTextKey> = {
-  'current': 'library.badge.current',
   'encrypted': 'library.badge.encrypted',
   'unreadable': 'library.badge.unreadable',
 }
@@ -186,7 +169,6 @@ export const ARTIFACT_BADGE_LABEL_KEY: Record<ArtifactBadge, UiTextKey> = {
 export const ARTIFACT_CAPABILITY_LABEL_KEY: Record<ArtifactCapability, UiTextKey> = {
   'restore': 'library.cap.restore',
   'import': 'library.cap.import',
-  'pull': 'library.cap.pull',
   'install': 'library.cap.install',
   'inspect': 'library.cap.inspect',
   'download': 'library.cap.download',
@@ -209,7 +191,6 @@ export function toArtifactRows(input: ArtifactInput, t: UiT): ArtifactRow[] {
   const rows: ArtifactRow[] = [
     ...(input.snapshots ?? []).map((s) => snapshotRow(s, t)),
     ...(input.backupFiles ?? []).map((f) => backupFileRow(f, t)),
-    ...(input.remoteSnapshots ?? []).map((r) => remoteSnapshotRow(r, input, t)),
     ...(input.marketItems ?? []).map((m) => marketRow(m, t)),
   ]
   return sortRows(rows, 'time')
@@ -274,40 +255,6 @@ function backupFileRow(f: BackupFileInput, t: UiT): ArtifactRow {
   }
 }
 
-function remoteSnapshotRow(r: RemoteSnapshotInput, input: ArtifactInput, t: UiT): ArtifactRow {
-  const badges: ArtifactBadge[] = input.remoteCurrentId === r.id ? ['current'] : []
-  // 通道类型未知 → 该段不渲染（不猜成 Git）
-  const channel = input.remoteChannel === 'webdav'
-    ? t('library.meta.channelWebdav')
-    : input.remoteChannel === 'git' ? t('library.meta.channelGit') : null
-  const meta: string[] = []
-  if (channel !== null) meta.push(channel)
-  meta.push(t('library.meta.sections', { count: group(r.sectionCount) }))
-  meta.push(t('library.meta.dshVersion', { version: r.dshVersion }))
-  return {
-    key: `remote-snapshot:${r.id}`,
-    kind: 'remote-snapshot',
-    title: { kind: 'time', iso: r.createdAt },
-    meta,
-    at: r.createdAt,
-    badges,
-    // 与备份文件**对齐**（2026-10-04 用户要求）：查看与对比 / 下载 / 删除都进 ⋯ 菜单。
-    // 「查看与对比」不再受「客户端拿不到分区明细」限制：宿主把该快照落地成本机 ZIP
-    // （/sync/download）后走备份文件那条只读分析，于是远端也看得见真实分区与差异。
-    // 删除只动**远端那一份**（宿主 /sync/snapshot-delete），本机配置与同步基线都不碰。
-    capabilities: ['pull', 'consult', 'inspect', 'download', 'delete'],
-    ref: { remoteId: r.id },
-    detail: [
-      { label: t('library.detail.id'), value: r.id },
-      { label: t('library.detail.created'), value: '', iso: r.createdAt },
-      { label: t('library.detail.sections'), value: group(r.sectionCount) },
-      { label: t('library.detail.platform'), value: r.platform },
-      { label: t('library.detail.dsh'), value: r.dshVersion },
-    ],
-    searchText: [r.id, r.platform, 'remote', t('library.kind.remote')].join(' ').toLowerCase(),
-  }
-}
-
 function marketRow(m: MarketItemInput, t: UiT): ArtifactRow {
   const meta: string[] = []
   if (m.author !== undefined && m.author !== '') meta.push(m.author)
@@ -334,29 +281,9 @@ function marketRow(m: MarketItemInput, t: UiT): ArtifactRow {
   }
 }
 
-/* ------------------------------------------------------------ 落地文件名 */
-
-/**
- * 远端快照的**落地文件名**（「下载」与「拉取即导入」共用）。
- *
- * 为什么需要它：宿主把远端快照落地成 ZIP 时用的是 `snapshotToZip` 的临时名 `snapshot.zip`，
- * 直接落进浏览器「下载」目录会得到一堆同名文件（第二份就变成 `snapshot (1).zip`），
- * 事后也认不出是哪一份快照。这里按创建时间生成 `dsh-config-remote-<YYYYMMDD-HHmmss>.zip`。
- *
- * 两条边界：时间不是 ISO 形态 → 回退到**清洗后的**快照 id；两者都拿不到才用 `snapshot`。
- * 清洗只留 `[A-Za-z0-9._-]` —— 这个名字会进宿主 `path.join(dir, name)`，绝不能带路径分隔符。
- */
-export function remoteSnapshotFileName(createdAt: string, id: string): string {
-  const stamp = createdAt.slice(0, 19).replace(/[-:]/g, '').replace('T', '-')
-  const safeStamp = /^\d{8}-\d{6}$/.test(stamp) ? stamp : ''
-  const safeId = id.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 48)
-  const suffix = safeStamp !== '' ? safeStamp : safeId !== '' ? safeId : 'snapshot'
-  return `dsh-config-remote-${suffix}.zip`
-}
-
 /* ------------------------------------------------------------------ 排序 */
 
-/** 名称排序键：文本标识直接用；时间标识退化成 ISO（快照/远端快照的「名字」本就是时间） */
+/** 名称排序键：文本标识直接用；时间标识退化成 ISO（快照的「名字」本就是时间） */
 export function artifactSortKey(row: ArtifactRow): string {
   return row.title.kind === 'text' ? row.title.value : row.at ?? ''
 }
@@ -394,7 +321,7 @@ export function filterArtifacts(rows: readonly ArtifactRow[], q: ArtifactQuery):
 
 /** 各来源条数（筛选条上的计数；**用未筛选的行**算，否则选中一个来源后其余计数会变 0） */
 export function countByKind(rows: readonly ArtifactRow[]): Record<ArtifactKind, number> {
-  const counts: Record<ArtifactKind, number> = { 'snapshot': 0, 'backup-file': 0, 'remote-snapshot': 0, 'market': 0 }
+  const counts: Record<ArtifactKind, number> = { 'snapshot': 0, 'backup-file': 0, 'market': 0 }
   for (const row of rows) counts[row.kind] += 1
   return counts
 }

@@ -1,6 +1,6 @@
 /**
  * 进度指示器三分口径与无障碍契约守卫（源码级、零依赖）：
- *  1. 有可读水平轨道空间 → 原生 HTML `<progress>`（ProgressBar / SyncActivityBar / LibraryActions）；
+ *  1. 有可读水平轨道空间 → 原生 HTML `<progress>`（ProgressBar / SyncActivityBar）；
  *  2. 剩余工作已知且空间紧凑 → 确定态 `ProgressRing`（`role="progressbar"` + `aria-valuenow` 与可见百分比同值）；
  *  3. 剩余工作未知且无可读轨道空间 → 不定态 `Spinner`（状态栏、接口拉取、恢复总量为 0 回落）；
  *  4. 自定义线性填充（ProgressFill）也必须显式挂 `role="progressbar"` 与 `aria-valuenow`。
@@ -20,7 +20,6 @@ const stripComments = (src: string): string =>
 const PROGRESS_BAR = stripComments(read('src/client/common/feedback/ProgressBar.tsx'))
 const UI_PRIMITIVES = stripComments(read('src/client/common/primitives/ui.tsx'))
 const SYNC_ACTIVITY = stripComments(read('src/client/sync/SyncActivityBar.tsx'))
-const LIBRARY_ACTIONS = stripComments(read('src/client/library/LibraryActions.tsx'))
 const RESTORE_DIALOG = stripComments(read('src/client/sync/SyncRestoreDialog.tsx'))
 const SECTION = stripComments(read('src/client/shell/ShellStatusBar.tsx'))
 
@@ -44,13 +43,10 @@ test('P-02 ProgressRing 暴露 role="progressbar" + aria-valuenow，且可见百
   assert.match(ringBlock, /\{percent\}%/, '可见百分比必须与 aria-valuenow 同源')
 })
 
-test('P-03 SyncActivityBar 与 LibraryActions 使用原生 HTML <progress>（且 SyncActivityBar 暴露同值百分比）', () => {
+test('P-03 SyncActivityBar 使用原生 HTML <progress>（且暴露同值百分比）', () => {
   assert.match(SYNC_ACTIVITY, /<progress\b[\s\S]*?value=\{percent \?\? undefined\}[\s\S]*?max=\{100\}/)
   assert.match(SYNC_ACTIVITY, /\{percent\}%/, '有确定进度时可见百分比与 <progress value> 同源')
   assert.doesNotMatch(SYNC_ACTIVITY, /css\.progressTrack/, 'SyncActivityBar 不得退回假 span 轨道')
-
-  assert.match(LIBRARY_ACTIONS, /<progress\b[\s\S]*?css\.progressNative[\s\S]*?css\.pullTrack/)
-  assert.doesNotMatch(LIBRARY_ACTIONS, /css\.progressTrack/, 'LibraryActions 不得退回假 span 轨道')
 })
 
 test('P-04 SyncRestoreDialog 不再有弹窗内进度：只在加载对象/副本清单时用 Spinner', () => {

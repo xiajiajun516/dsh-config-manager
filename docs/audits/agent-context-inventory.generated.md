@@ -10,9 +10,9 @@
 | 路由表「必读」列点名（一开工就要求读） | 11 | 87784 | 25599 |
 | 技能（按需加载） | 7 | 33413 | 9820 |
 | 根目录长文（按需打开） | 2 | 123249 | 35531 |
-| 根指令里提到过（按需打开） | 19 | 758199 | 219241 |
-| 无人点名（只有主动搜索才会打开） | 79 | 2782216 | 791477 |
-| **合计** | 119 | — | 1083892 |
+| 根指令里提到过（按需打开） | 19 | 759673 | 219673 |
+| 无人点名（只有主动搜索才会打开） | 79 | 2783902 | 791958 |
+| **合计** | 119 | — | 1084805 |
 
 根指令 `AGENTS.md`：7818 B ≈ 2224 token（占无条件上下文 100%）。
 
@@ -46,7 +46,7 @@
 | `docs/evidence/sessions-import-export.md` | 根指令里提到过（按需打开） | 70233 | 20314 | 318 | 29 | 98 |
 | `docs/contracts/sync-channel-v1.md` | 根指令里提到过（按需打开） | 69980 | 20594 | 679 | 8 | 52 |
 | `docs/known-issues/known-limits.md` | 根指令里提到过（按需打开） | 60477 | 17814 | 366 | 42 | 127 |
-| `docs/architecture/sync.md` | 根指令里提到过（按需打开） | 43321 | 12319 | 254 | 20 | 100 |
+| `docs/architecture/sync.md` | 根指令里提到过（按需打开） | 44795 | 12751 | 261 | 20 | 104 |
 | `docs/evidence/profiles-and-instances.md` | 根指令里提到过（按需打开） | 38765 | 11059 | 132 | 16 | 72 |
 | `docs/architecture/recovery.md` | 根指令里提到过（按需打开） | 22736 | 6466 | 193 | 8 | 33 |
 | `docs/architecture/backup-restore.md` | 根指令里提到过（按需打开） | 18926 | 5338 | 175 | 6 | 12 |
@@ -87,10 +87,10 @@
 | `docs/audits/2026-12-15-plugin-data-dirs-review.md` | 无人点名（只有主动搜索才会打开） | 36085 | 10166 | 128 | 6 | 25 |
 | `docs/evidence/library-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 35852 | 10133 | 414 | 10 | 20 |
 | `docs/archive/2026-12-08-ui-consistency-fixlist.md` | 无人点名（只有主动搜索才会打开） | 33985 | 9376 | 598 | 9 | 19 |
+| `docs/contracts/sync-v2-api-v1.md` | 无人点名（只有主动搜索才会打开） | 30052 | 8558 | 147 | 9 | 47 |
 | `docs/evidence/coverage-audit.md` | 无人点名（只有主动搜索才会打开） | 29818 | 8587 | 359 | 10 | 4 |
 | `docs/known-issues/tech-debt.md` | 无人点名（只有主动搜索才会打开） | 28909 | 8306 | 74 | 4 | 3 |
 | `docs/evidence/sync-v2-dataplane-audit.md` | 无人点名（只有主动搜索才会打开） | 28676 | 8073 | 203 | 9 | 5 |
-| `docs/contracts/sync-v2-api-v1.md` | 无人点名（只有主动搜索才会打开） | 28366 | 8077 | 145 | 9 | 46 |
 | `docs/sync-v2/AGENT-REGISTRY.md` | 无人点名（只有主动搜索才会打开） | 26813 | 7512 | 71 | 4 | 10 |
 | `docs/archive/reference-ibm-design.md` | 无人点名（只有主动搜索才会打开） | 26655 | 6634 | 553 | 11 | 98 |
 | `docs/ui/rollback-and-chat.md` | 无人点名（只有主动搜索才会打开） | 26617 | 7728 | 154 | 3 | 16 |

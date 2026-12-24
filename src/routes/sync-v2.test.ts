@@ -38,6 +38,7 @@ import { createSyncV2ConflictStore } from '../sync/v2/state/conflict-store.ts'
 import { createSyncV2Ledger } from '../sync/v2/state/ledger.ts'
 import { SyncTransportError } from '../sync/transport.ts'
 import { writeSyncConfig } from '../sync/sync-config.ts'
+import { currentSyncChannel } from '../sync/sync-config.ts'
 import { createBaselineStore } from '../sync/v2/engine/baseline-store.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../sync/v2/contracts.ts'
 import type { RemoteObjectRef, SyncProvider } from '../sync/v2/contracts.ts'
@@ -1803,6 +1804,62 @@ test('GET/POST /sync/v2/namespace：legacy 视图、preview/apply 写门、plan-
     }
   } finally {
     await harness.cleanup()
+  }
+})
+
+test('issue #223：/diff 与 /run 把显式 channel 带入通道上下文/请求；非法 channel 400', async () => {
+  const seen: Array<string | undefined> = []
+  const harness = await makeHarness(fakeEngine({
+    previewDiff: async () => {
+      seen.push(currentSyncChannel())
+      return []
+    },
+  }))
+  try {
+    const diffRoute = routeByPath(syncV2Routes(harness.env), '/api/dsh-config-manager/sync/v2/diff')
+    const ok = await call(diffRoute, fakeRequest({ method: 'POST', body: JSON.stringify({ channel: 'webdav' }) }))
+    assert.equal(ok.status, 200, ok.raw)
+    assert.deepEqual(seen, ['webdav'], 'diff 在显式通道上下文内执行')
+    const bad = await call(diffRoute, fakeRequest({ method: 'POST', body: JSON.stringify({ channel: 'nope' }) }))
+    assert.equal(bad.status, 400)
+    assert.equal(bad.body['reason'], 'invalid-request')
+  } finally {
+    await harness.cleanup()
+  }
+
+  const h2 = await makeHarness()
+  try {
+    const intents: Array<Record<string, unknown>> = []
+    const runs: Array<Record<string, unknown>> = []
+    const runHost = {
+      enqueue: async (intent: Record<string, unknown>) => {
+        intents.push(intent)
+        return [task({ id: 't-channel' })]
+      },
+      runOnce: async (options: Record<string, unknown>) => {
+        runs.push(options)
+        return { kind: 'ran' as const, report: { claimed: 1, succeeded: 1, failed: 0, retried: 0, stopped: 'idle' as const } }
+      },
+      isRunning: () => false,
+      waitForIdle: async () => undefined,
+    }
+    const env = { ...(h2.env as Record<string, unknown>), syncV2Run: runHost } as never
+    const runRoute = routeByPath(syncV2Routes(env), '/api/dsh-config-manager/sync/v2/run')
+    const ok = await call(runRoute, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({ action: 'run', sections: ['settings'], direction: 'push', channel: 's3' }),
+    }))
+    assert.equal(ok.status, 200, ok.raw)
+    assert.equal(intents[0]?.['channel'], 's3', 'enqueue 透传目标通道')
+    assert.equal(runs[0]?.['channel'], 's3', 'runOnce 透传目标通道')
+    const bad = await call(runRoute, fakeRequest({
+      method: 'POST',
+      body: JSON.stringify({ action: 'run', sections: ['settings'], channel: 42 }),
+    }))
+    assert.equal(bad.status, 400)
+    assert.equal(intents.length, 1, '非法 channel 不得入队')
+  } finally {
+    await h2.cleanup()
   }
 })
 

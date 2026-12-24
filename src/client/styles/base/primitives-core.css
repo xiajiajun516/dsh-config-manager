@@ -732,7 +732,6 @@
 .artifactDot { position: relative; z-index: var(--cm-z-raise); flex: none; margin-top: 16px; width: 7px; height: 7px; border-radius: 50%; background: var(--cm-text-3); }
 .artifactDot[data-kind='snapshot'] { background: var(--cm-info); }
 .artifactDot[data-kind='backup-file'] { background: var(--cm-ok); }
-.artifactDot[data-kind='remote-snapshot'] { background: var(--cm-warn); }
 .artifactDot[data-kind='market'] { background: var(--cm-accent); }
 
 /* 单列统一差异（2026-12-08 定案，照同步页 .sy-rs-diff）：等宽 12.5px、左侧 20px 缩进、红减绿增 */

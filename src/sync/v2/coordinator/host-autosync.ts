@@ -11,6 +11,7 @@ import { AUTO_SYNC_OPT_IN_SECTION_IDS, PORTABLE_SECTION_IDS } from '../../../sch
 import type { SectionId } from '../../../schema/types.ts';
 import { readSyncConfig } from '../../sync-config.ts';
 import type { SyncConfig, SyncTransportType } from '../../sync-config.ts';
+import { runWithSyncChannel } from '../../sync-config.ts';
 import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts';
 import type { SyncV2RunHost } from '../engine/host-run.ts';
 
@@ -76,16 +77,17 @@ export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): Autosy
     if (channel === 'gist') {
       return { status: 'skipped', skipReason: 'v2-unsupported', idle: true };
     }
-    const cfg = await readCfg(options.syncDir);
-    if (cfg === null || cfg.transport !== channel) {
-      return { status: 'skipped', skipReason: 'unconfigured', idle: true };
-    }
-    const sections = selectAutoSyncV2Sections(options.selectedSections(channel));
-    if (sections.length === 0) {
-      return { status: 'skipped', skipReason: 'empty-sections', idle: true };
-    }
-    try {
-      return await serial(async () => {
+    return await runWithSyncChannel(channel, async () => {
+      const cfg = await readCfg(options.syncDir);
+      if (cfg === null || cfg.transport !== channel) {
+        return { status: 'skipped', skipReason: 'unconfigured', idle: true };
+      }
+      const sections = selectAutoSyncV2Sections(options.selectedSections(channel));
+      if (sections.length === 0) {
+        return { status: 'skipped', skipReason: 'empty-sections', idle: true };
+      }
+      try {
+        return await serial(async () => {
         // 把自动轮触发来源如实带入任务载荷：远端轮询 = remote-change，本地改动 = local-change，
         // 其余（间隔/启动/重试）仍走 timer 语义；调度门控不依赖这里，仅保留任务诊断口径。
         const trigger = opts?.reason === 'remote-poll'
@@ -97,9 +99,11 @@ export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): Autosy
           sections,
           trigger,
           direction: 'bidirectional',
+          channel,
         });
         const outcome = await options.runHost.runOnce({
           maxTasks: Math.max(sections.length, 16),
+          channel,
         });
         if (outcome.kind === 'busy') {
           return { status: 'skipped', skipReason: 'running' } as AutosyncV2RoundOutcome;
@@ -133,15 +137,16 @@ export function makeHostV2AutosyncRunner(options: HostV2AutosyncOptions): Autosy
         // 没有可执行任务（空队列/全部暂不可调度）同样是「本轮无变化」，按 v1 空轮口径
         // 记为 success/upToDate，避免被当普通 skipped 清零失败计数与退避状态。
         return { status: 'success', skipReason: 'upToDate', idle: true } as AutosyncV2RoundOutcome;
-      });
-    } catch (error) {
+        });
+      } catch (error) {
       // 环境锁被别的进程持有（常见：同时开着第二个 DSH 实例）不是「同步失败」，更不该被当成崩溃：
       // 记成 skipped + idle，等下一轮或对端跑完自愈。原先这里会一路抛成未处理拒绝，
       // 宿主把整轮当成致命错误 → 进程退出（真机：启动后 1–3 分钟自动关闭）。
       if (isEnvironmentLockUnavailable(error)) {
         return { status: 'skipped', skipReason: 'mutation-locked', idle: true };
       }
-      return { status: 'failed', error: error instanceof Error ? error.message : String(error) };
-    }
+        return { status: 'failed', error: error instanceof Error ? error.message : String(error) };
+      }
+    });
   };
 }

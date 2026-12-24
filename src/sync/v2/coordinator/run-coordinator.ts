@@ -15,7 +15,8 @@
  * - commit boundary 之后 → too-late，不中止提交块。
  */
 import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts'
-import { readSyncConfig } from '../../sync-config.ts'
+import { readSyncConfig, runWithSyncChannel } from '../../sync-config.ts'
+import type { SyncTransportType } from '../../sync-config.ts'
 import type { LockBlockReason } from '../../../utils/env-lock.ts'
 import type { SyncTask } from '../contracts.ts'
 import type {
@@ -64,11 +65,13 @@ export interface SyncV2RunCoordinator extends Omit<RunCoordinator, 'runOnce'> {
     readonly maxTasks?: number
     readonly signal?: AbortSignal
     readonly trigger?: 'manual' | 'auto'
+    readonly channel?: SyncTransportType
   }): Promise<RunOutcome>
   runAutoRound(intent: SyncV2RuntimeIntent, options?: {
     readonly maxTasks?: number
     readonly signal?: AbortSignal
     readonly trigger?: 'manual' | 'auto'
+    readonly channel?: SyncTransportType
   }): Promise<RunOutcome>
   /** 诊断：当前是否有轮在跑（single-flight 事实）。 */
   isRunning(): boolean
@@ -115,8 +118,11 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
   const factory: RuntimeFactory = runtimeFactory ?? ((opts) => makeSyncV2Runtime(opts))
   const queue: PersistentTaskQueue = getSyncV2Queue(runtimeOptions.syncDir, lockScope === undefined ? {} : { lockScope })
 
-  let initialised: Promise<SyncV2CoordinatorRuntime> | undefined
-  let cachedFingerprint: string | undefined
+  interface RuntimeSlot {
+    initialised?: Promise<SyncV2CoordinatorRuntime>
+    cachedFingerprint?: string
+  }
+  const runtimeSlots = new Map<string, RuntimeSlot>()
   let running = false
   let activeRound: ActiveRound | null = null
   let idleWaiters: Array<() => void> = []
@@ -138,25 +144,30 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
     return JSON.stringify({ cfg, encrypted })
   }
 
-  const resolveRuntime = async (): Promise<SyncV2CoordinatorRuntime> => {
-    const fingerprint = await computeFingerprint()
-    if (initialised !== undefined && (fingerprint === undefined || fingerprint === cachedFingerprint)) {
-      return await initialised
-    }
-    cachedFingerprint = fingerprint
-    const pending = factory(runtimeOptions)
-    initialised = pending
-    void pending.catch(() => {
-      if (initialised === pending) {
-        initialised = undefined
-        cachedFingerprint = undefined
+  const resolveRuntime = async (channel?: SyncTransportType): Promise<SyncV2CoordinatorRuntime> => {
+    const key = channel ?? ''
+    const slot = runtimeSlots.get(key) ?? {}
+    runtimeSlots.set(key, slot)
+    return await runWithSyncChannel(channel, async () => {
+      const fingerprint = await computeFingerprint()
+      if (slot.initialised !== undefined && (fingerprint === undefined || fingerprint === slot.cachedFingerprint)) {
+        return await slot.initialised
       }
+      slot.cachedFingerprint = fingerprint
+      const pending = factory(runtimeOptions)
+      slot.initialised = pending
+      void pending.catch(() => {
+        if (slot.initialised === pending) {
+          slot.initialised = undefined
+          slot.cachedFingerprint = undefined
+        }
+      })
+      return await pending
     })
-    return await pending
   }
 
   const runRound = async (
-    req: { readonly maxTasks?: number; readonly signal?: AbortSignal; readonly trigger?: 'manual' | 'auto' },
+    req: { readonly maxTasks?: number; readonly signal?: AbortSignal; readonly trigger?: 'manual' | 'auto'; readonly channel?: SyncTransportType },
     prepare?: (runtime: SyncV2CoordinatorRuntime) => Promise<void>,
   ): Promise<RunOutcome> => {
     if (running) return { kind: 'busy' }
@@ -227,13 +238,15 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
         throw new EnvironmentLockUnavailableError('sync-v2-run', 'unavailable', 'sync v2 lock scope not configured')
       }
       const report = await lockScope.runExclusive('sync-v2-run', async () => {
-        onV2Active?.()
-        const resolved = await resolveRuntime()
-        if (prepare !== undefined) await prepare(resolved)
-        return await resolved.runOnce({
-          ...(req.maxTasks === undefined ? {} : { maxTasks: req.maxTasks }),
-          signal: controller.signal,
-          control,
+        return await runWithSyncChannel(req.channel, async () => {
+          onV2Active?.()
+          const resolved = await resolveRuntime(req.channel)
+          if (prepare !== undefined) await prepare(resolved)
+          return await resolved.runOnce({
+            ...(req.maxTasks === undefined ? {} : { maxTasks: req.maxTasks }),
+            signal: controller.signal,
+            control,
+          })
         })
       })
       return { kind: 'ran', report }
@@ -260,15 +273,18 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
         throw new EnvironmentLockUnavailableError('sync-v2-enqueue', 'unavailable', 'sync v2 lock scope not configured')
       }
       return await lockScope.runExclusive('sync-v2-enqueue', async () => {
-        const resolved = await resolveRuntime()
-        return await resolved.enqueue(intent)
+        return await runWithSyncChannel(intent.channel, async () => {
+          const resolved = await resolveRuntime(intent.channel)
+          return await resolved.enqueue(intent)
+        })
       })
     },
     async runOnce(req = {}): Promise<RunOutcome> {
       return await runRound(req)
     },
     async runAutoRound(intent, req = {}): Promise<RunOutcome> {
-      return await runRound(req, async (resolved) => {
+      const channel = req.channel ?? intent.channel
+      return await runRound({ ...req, ...(channel === undefined ? {} : { channel }) }, async (resolved) => {
         await resolved.enqueue(intent)
       })
     },
@@ -333,8 +349,7 @@ export function createSyncV2RunCoordinator(options: SyncV2RunCoordinatorOptions)
     },
     invalidateRuntime(cause: 'credentials-changed' | 'config-changed'): void {
       void cause
-      initialised = undefined
-      cachedFingerprint = undefined
+      runtimeSlots.clear()
     },
     async reloadQueue(): Promise<void> {
       await queue.reload()
@@ -360,6 +375,7 @@ export interface SyncV2AutoRoundHost {
     readonly maxTasks?: number
     readonly signal?: AbortSignal
     readonly trigger?: 'manual' | 'auto'
+    readonly channel?: SyncTransportType
   }): Promise<{ readonly kind: 'ran'; readonly report: RunPendingReport } | { readonly kind: 'busy' }>
 }
 

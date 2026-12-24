@@ -103,6 +103,8 @@ import {
 import { isSafeFailureSummary, sanitizeFailureSummary } from '../sync/v2/engine/port.ts'
 import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
 import { resolveObjectPath } from '../sync/v2/engine/object-path-resolver.ts'
+import { parseSyncChannel, runWithSyncChannel } from '../sync/sync-config.ts'
+import type { SyncTransportType } from '../sync/sync-config.ts'
 import { currentOperationRunId, updateCurrentOperation, type RunRegistry } from '../core/run-registry.ts'
 import { createSyncV2ConflictStore } from '../sync/v2/state/conflict-store.ts'
 import {
@@ -238,6 +240,16 @@ const PORT_METHODS: ReadonlyArray<keyof SyncV2EnginePort> = [
   'planUndo',
 ]
 
+const INVALID_CHANNEL_MESSAGE = 'channel must be git, webdav, s3, or gist'
+
+/** issue #223：可选通道参数（body/query 通用）；缺省 = 活动通道兼容旧调用。 */
+function parseOptionalChannel(raw: unknown): { readonly ok: true; readonly channel?: SyncTransportType } | { readonly ok: false } {
+  if (raw === undefined || raw === null) return { ok: true }
+  if (typeof raw !== 'string') return { ok: false }
+  const channel = parseSyncChannel(raw.trim())
+  return channel === undefined ? { ok: false } : { ok: true, channel }
+}
+
 /**
  * 从 env 解出数据面端口。**本构建恒为 `undefined`**：`RoutesEnv` 上没有 `syncV2Engine`，
  * v2 引擎模块也还不存在。
@@ -306,8 +318,10 @@ export interface SyncV2RunHostPort {
     readonly sections: readonly string[]
     readonly trigger?: 'manual' | 'timer'
     readonly direction?: 'pull' | 'push' | 'bidirectional'
+    /** issue #223：目标通道；缺省走活动通道兼容旧调用。 */
+    readonly channel?: SyncTransportType
   }): Promise<readonly { readonly id: string }[]>
-  runOnce(options?: { readonly maxTasks?: number }): Promise<
+  runOnce(options?: { readonly maxTasks?: number; readonly channel?: SyncTransportType }): Promise<
     { readonly kind: 'ran'; readonly report: SyncV2RunReportView } | { readonly kind: 'busy' }
   >
   /** 中止当前正在执行的轮次（无阻塞，P1-11）。 */
@@ -752,6 +766,13 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
      */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/diff', methods: ['POST'] }, async (req, res) => {
       const body = await requireJsonObject(req)
+      const parsedChannel = parseOptionalChannel(body['channel'])
+      if (!parsedChannel.ok) {
+        rejectInvalid(res, INVALID_CHANNEL_MESSAGE)
+        return
+      }
+      const channel = parsedChannel.channel
+      const cacheOptions = channel === undefined ? {} : { channel }
       const rawGroup = body['groupId']
       let groupId: string | null = null
       if (rawGroup !== undefined && rawGroup !== null) {
@@ -778,7 +799,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       // 概览首屏可以先拿上一次成功结果：进页面 <10ms 画出四格，随后 fresh 重验（带 cacheAgeMs 的
       // 结果按 stale 渲染）。引擎未就绪时不读缓存，仍按原口径回 engine-not-implemented。
       if (rawPreferCache === true && resolveSyncV2Engine(env) !== undefined) {
-        const cached = await readDiffCache(env.syncDir)
+        const cached = await readDiffCache(env.syncDir, cacheOptions)
         if (cached !== null) {
           writeJson(res, 200, available({ ...projectDiff(cached.entries), cacheAgeMs: cached.ageMs }))
           return
@@ -792,19 +813,20 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           ...(env.credentials === undefined ? {} : { credentials: env.credentials }),
           ...(env.providerFactory === undefined ? {} : { providerFactory: env.providerFactory }),
         })
-        const blocked = ns.views.some((v) => v.baseline === 'unowned' && !v.initialized && v.mode !== 'unsupported' && v.mode !== 'error')
+        const blocked = ns.views.some((v) => (channel === undefined || v.channel === channel)
+          && v.baseline === 'unowned' && !v.initialized && v.mode !== 'unsupported' && v.mode !== 'error')
         if (blocked) {
           const out = failure('baseline-unowned', undefined, 'origin-unknown')
           writeJson(res, out.status, out.body)
           return
         }
       } catch { /* 探测失败走既有 data-plane 失败路径 */ }
-      const fingerprint = await diffCacheFingerprint(env.syncDir)
-      const answer = await runDataPlane(env, {
+      const fingerprint = await diffCacheFingerprint(env.syncDir, cacheOptions)
+      const answer = await runWithSyncChannel(channel, () => runDataPlane(env, {
         timeoutMs: PROVIDER_READ_TIMEOUT_MS,
         timeoutMessage: PROVIDER_TIMEOUT_MESSAGE,
         call: async (port) => projectDiff(await port.previewDiff(groupId)),
-      })
+      }))
       if (answer.body.available) {
         await writeDiffCache(env.syncDir, fingerprint, answer.body.data.entries).catch(() => undefined)
       }
@@ -860,19 +882,25 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           }
           snapshotId = rawSnapshotId
         }
+        const parsedChannel = parseOptionalChannel(body['channel'])
+        if (!parsedChannel.ok) {
+          rejectInvalid(gatedRes, INVALID_CHANNEL_MESSAGE)
+          return
+        }
+        const channel = parsedChannel.channel
         if (engine === undefined) {
           const out = failure('engine-not-implemented')
           writeJson(gatedRes, out.status, out.body)
           return
         }
         try {
-          const result = snapshotId !== undefined
+          const result = await runWithSyncChannel(channel, () => snapshotId !== undefined
             ? (expected === undefined
-                ? await engine.restoreVersion(targetPath, hash, undefined, snapshotId)
-                : await engine.restoreVersion(targetPath, hash, expected, snapshotId))
+                ? engine.restoreVersion(targetPath, hash, undefined, snapshotId)
+                : engine.restoreVersion(targetPath, hash, expected, snapshotId))
             : (expected === undefined
-                ? await engine.restoreVersion(targetPath, hash)
-                : await engine.restoreVersion(targetPath, hash, expected))
+                ? engine.restoreVersion(targetPath, hash)
+                : engine.restoreVersion(targetPath, hash, expected)))
           writeJson(gatedRes, 200, available(projectRestoreResult(result)))
         } catch (error) {
           if (error instanceof SyncV2NotFoundError) {
@@ -912,6 +940,12 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           rejectInvalid(gatedRes, `items must be an array of 1..${MAX_RESTORE_BATCH_ITEMS} items`)
           return
         }
+        const parsedChannel = parseOptionalChannel(body['channel'])
+        if (!parsedChannel.ok) {
+          rejectInvalid(gatedRes, INVALID_CHANNEL_MESSAGE)
+          return
+        }
+        const channel = parsedChannel.channel
         const seen = new Set<string>()
         const items: Array<{ path: ObjectPath; hash: ContentHash; expectedCurrentHash?: ContentHash | null }> = []
         for (const raw of rawItems) {
@@ -956,7 +990,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           return
         }
         try {
-          const result = await engine.restoreVersions(
+          const result = await runWithSyncChannel(channel, () => engine.restoreVersions!(
             { snapshotId, items },
             (item, done, total) => {
               updateCurrentOperation(env.runs, {
@@ -965,7 +999,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
                 detail: item.action === 'failed' ? 'restore-failed' : item.action,
               })
             },
-          )
+          ))
           writeJson(gatedRes, 200, available(result))
         } catch (error) {
           if (error instanceof SyncV2NotFoundError) {
@@ -1422,6 +1456,12 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
 
       await withMutationGate('sync-v2-run', async (gatedReq, gatedRes) => {
         const body = await requireJsonObject(gatedReq)
+        const parsedChannel = parseOptionalChannel(body['channel'])
+        if (!parsedChannel.ok) {
+          rejectInvalid(gatedRes, INVALID_CHANNEL_MESSAGE, state)
+          return
+        }
+        const channel = parsedChannel.channel
         const action = body['action']
         if (action !== 'enqueue' && action !== 'run') {
           rejectInvalid(gatedRes, `unsupported run action: ${echoToken(action)}`, state)
@@ -1503,6 +1543,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
             sections,
             trigger: 'manual',
             ...(direction === undefined ? {} : { direction }),
+            ...(channel === undefined ? {} : { channel }),
           })
           const taskIds = enqueued.map((task) => task.id)
           if (action === 'enqueue') {
@@ -1510,7 +1551,10 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
             return
           }
           const runMaxTasks = rawMaxTasks ?? (sections.length > 10 ? Math.min(sections.length, 64) : undefined)
-          const outcome = await host.runOnce(runMaxTasks === undefined ? {} : { maxTasks: runMaxTasks })
+          const outcome = await host.runOnce({
+            ...(runMaxTasks === undefined ? {} : { maxTasks: runMaxTasks }),
+            ...(channel === undefined ? {} : { channel }),
+          })
           if (outcome.kind === 'ran' && env.runs !== undefined) {
             const runId = currentOperationRunId()
             if (runId !== undefined) {
@@ -1564,6 +1608,12 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
      */
     endpoint({ path: '/api/dsh-config-manager/sync/v2/snapshot-objects', methods: ['GET'] }, async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
+      const parsedChannel = parseOptionalChannel(url.searchParams.get('channel') ?? undefined)
+      if (!parsedChannel.ok) {
+        rejectInvalid(res, INVALID_CHANNEL_MESSAGE)
+        return
+      }
+      const channel = parsedChannel.channel
       const rawId = url.searchParams.get('snapshotId')
       if (rawId === null || rawId.trim() === '') {
         rejectInvalid(res, 'snapshotId is required')
@@ -1572,7 +1622,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
       const snapshotId = rawId.trim()
       const timelineCreds: HostCredentialPort = env.credentials ?? { resolve: async () => undefined }
       try {
-        const read = await withTimeout(
+        const read = await runWithSyncChannel(channel, () => withTimeout(
           isRemoteV2VersionId(snapshotId)
             ? readHostRemoteV2VersionObjects({
                 syncDir: env.syncDir,
@@ -1586,7 +1636,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
               }),
           DATA_READ_TIMEOUT_MS,
           DATA_TIMEOUT_MESSAGE,
-        )
+        ))
         if (read.kind === 'ok') {
           writeJson(res, 200, available(read.data))
           return
@@ -1622,10 +1672,16 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
         rejectInvalid(res, 'fetch must be 0 or 1 when present')
         return
       }
+      const parsedChannel = parseOptionalChannel(url.searchParams.get('channel') ?? undefined)
+      if (!parsedChannel.ok) {
+        rejectInvalid(res, INVALID_CHANNEL_MESSAGE)
+        return
+      }
+      const channel = parsedChannel.channel
       const fetchRemote = rawFetch !== '0'
       const timelineCreds: HostCredentialPort = env.credentials ?? { resolve: async () => undefined }
       try {
-        const result = await withTimeout(
+        const result = await runWithSyncChannel(channel, () => withTimeout(
           listHostRemoteV2Timeline({
             syncDir: env.syncDir,
             credentials: timelineCreds,
@@ -1634,7 +1690,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           }),
           PROVIDER_READ_TIMEOUT_MS,
           PROVIDER_TIMEOUT_MESSAGE,
-        )
+        ))
         if (result.kind === 'unsupported') {
           const answer = failure('engine-not-implemented', undefined, result.reason)
           writeJson(res, answer.status, answer.body)

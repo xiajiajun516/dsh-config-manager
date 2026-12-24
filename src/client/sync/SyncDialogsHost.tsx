@@ -114,6 +114,7 @@ export function SyncDialogsHost({ api, t, cmT, ctrl }: SyncDialogsHostProps) {
         t={t}
         uiT={uiT}
         sectionName={sectionName}
+        channel={state.channel}
         preview={state.pushPreview.preview}
         previewOpen={state.pushPreview.open}
         forcePush={forcePush}
@@ -127,12 +128,13 @@ export function SyncDialogsHost({ api, t, cmT, ctrl }: SyncDialogsHostProps) {
         onCloseReport={closePushReport}
       />
 
-      <SyncDiffDialog open={diffOpen} api={api} t={t} onClose={() => { setDiffOpen(false) }} />
+      <SyncDiffDialog open={diffOpen} api={api} t={t} channel={state.channel} onClose={() => { setDiffOpen(false) }} />
 
       <SyncRestoreDialog
         open={restoreOpen}
         api={api}
         t={t}
+        channel={state.channel}
         snapshots={chState.v2Snapshots}
         onClose={() => { setRestoreOpen(false) }}
       />
