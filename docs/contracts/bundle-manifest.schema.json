@@ -38,6 +38,8 @@
     "customDataSkipped（可选，`{path, bytes, reason}[]`）记录导出侧被预算剔除的 customData 条目，本 schema 刻意不声明其类型与必需性：实现对它只做 warning 级宽容校验（缺失合法、畸形仅告警、绝不拒绝包），按「schema 不得比实现更严」的原则，声明即会与实现单侧漂移（规格 §2.2）。",
     "fileSectionRedactions（可选，`{section, path, action, reason?}[]`）记录文件类分区里被脱敏或整文件排除的凭据，只有路径与原因码、永不含值；同样只做 warning 级宽容校验（缺失合法、畸形仅告警），故刻意不声明类型（同条原则：schema 不得比实现更严）。加密快照不写该字段。",
     "areas（可选，`ManifestArea[]`）记录导出包内 `plugin-data` 区域的身份与位置信息（仅含标识与路径描述，不含额外策略；缺省表示旧包或不启用稳定身份）；本 schema 刻意不声明其类型与必需性，因为当前两阶段推进期实现对它只做宽容读取（`validateManifest` 不因 `areas` 字段畸形而拒绝包），声明 `properties.areas` 会违反「schema 不得比实现更严」原则（规格 §2.2）。"
+    ,
+    "customDataRules（可选，`{id, name, dataDirsVersion, dataDirs}[]`）记录本次导出实际有文件落包的 customData 规则声明，供导入端按规则归组并在目标机缺少规则时生成创建项；缺省合法（不涉及 customData 的包不产出），畸形只 warning、绝不拒绝包，故同样刻意不声明类型与必需性（同条原则：schema 不得比实现更严）。"
   ],
   "type": "object",
   "required": ["schemaVersion", "exporter", "source", "exportedAt", "sections", "security"],

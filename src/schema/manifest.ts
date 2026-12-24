@@ -148,6 +148,32 @@ function validateCustomDataSkipped(value: unknown): ManifestIssue[] {
   }];
 }
 
+/** `manifest.customDataRules` 的宽容校验（缺省合法；畸形只 warning，不拒绝包）。 */
+function validateCustomDataRules(value: unknown): ManifestIssue[] {
+  const bad: string[] = [];
+  if (!Array.isArray(value)) {
+    bad.push('not-an-array');
+  } else {
+    value.forEach((item, index) => {
+      if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+        bad.push(String(index));
+        return;
+      }
+      const row = item as Record<string, unknown>;
+      if (typeof row['id'] !== 'string' || row['id'] === '') bad.push(`${String(index)}.id`);
+      if (typeof row['name'] !== 'string' || row['name'] === '') bad.push(`${String(index)}.name`);
+      if (row['dataDirsVersion'] !== 1 && row['dataDirsVersion'] !== 2) bad.push(`${String(index)}.dataDirsVersion`);
+      if (!Array.isArray(row['dataDirs'])) bad.push(`${String(index)}.dataDirs`);
+    });
+  }
+  if (bad.length === 0) return [];
+  return [{
+    path: 'customDataRules',
+    message: schemaMsg('schema.sectionDataInvalid', { section: 'manifest.customDataRules', issues: bad.join(',') }),
+    severity: 'warning',
+  }];
+}
+
 /** 结构校验：字段类型 / sections 键集合 / security 形状 */
 export function validateManifest(m: unknown): ManifestIssue[] {
   const issues: ManifestIssue[] = [];
@@ -211,6 +237,8 @@ export function validateManifest(m: unknown): ManifestIssue[] {
   if (obj['foreign'] !== undefined) issues.push(...validateForeignOrigin(obj['foreign']));
   // customDataSkipped 属可选字段：缺省合法，畸形只 warning；旧包的 extrasSkipped 字段忽略（宽容读取）。
   if (obj['customDataSkipped'] !== undefined) issues.push(...validateCustomDataSkipped(obj['customDataSkipped']));
+  // customDataRules 属可选字段：缺省合法，畸形只 warning（不成为拒绝包的理由）。
+  if (obj['customDataRules'] !== undefined) issues.push(...validateCustomDataRules(obj['customDataRules']));
 
   return issues;
 }

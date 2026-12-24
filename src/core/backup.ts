@@ -217,7 +217,7 @@ function profileDirOf(ctx: HostContext): string {
  * 其余分区一字不动 —— 单根不变量只在**这两个分区**上被显式放宽，且仍然只允许白名单区域。
  */
 export const OS_HOME_FILE_SECTIONS: ReadonlySet<SectionId> = new Set<SectionId>([
-  'pluginData', 'pluginAssets', 'sharedAgents',
+  'pluginData', 'pluginAssets', 'sharedAgents', 'customData',
 ]);
 
 /** 该分区文件目标的根（`dsh` = $DSH_HOME；`osHome` = 系统 home） */

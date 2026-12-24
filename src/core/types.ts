@@ -5,7 +5,9 @@
  * HostContext 是 m3 定义、m5 实现的 DSH Service 门面（研究报告 §3.2 的叶子方法最小集），
  * 测试用内存 mock 即可驱动完整导出→导入往返。
  */
-import type { EncryptionInfo, Manifest, ManifestCustomDataSkipped, SectionId, WorkspaceRecord } from '../schema/types.ts';
+import type {
+  EncryptionInfo, Manifest, ManifestCustomDataRule, ManifestCustomDataSkipped, SectionId, WorkspaceRecord,
+} from '../schema/types.ts';
 import type { TombstoneKind } from '../schema/tombstones.ts';
 import type { MutationLockPort } from '../utils/env-lock.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
@@ -1010,6 +1012,16 @@ export interface PlanItem {
   };
   pathMapping?: PathMapping;
   missingDependency?: string;
+  /**
+   * customData 规则创建项携带的规则声明（只有 customData 适配器会产出/消费；不用于展示）。
+   * 目标机缺少该规则时由导入计划生成一项，apply 时合并进规则文件。
+   */
+  customDataRule?: ManifestCustomDataRule;
+  /**
+   * 该项写入是「读已有内容后合并」而不是整文件覆盖：目标冲突守卫据此放行同一目标上的多个合并写。
+   * 目前只有 customData 规则创建项使用。
+   */
+  mergeTarget?: boolean;
   target?: SnapshotTarget;    // 该项将修改的目标（快照登记用）
 }
 

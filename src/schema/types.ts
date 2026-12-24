@@ -84,6 +84,18 @@ export interface ManifestCustomDataSkipped {
   reason: string;
 }
 
+/**
+ * `manifest.customDataRules` 的一项：本次导出实际带走的规则声明
+ * （`{ id, name, dataDirsVersion, dataDirs }`）。导入端用它把 customData 文件按规则归组，
+ * 并在目标机缺少对应规则时生成“创建规则”项；只含声明，不含任何文件内容。
+ */
+export interface ManifestCustomDataRule {
+  id: string;
+  name: string;
+  dataDirsVersion: 1 | 2;
+  dataDirs: unknown[];
+}
+
 /** 每个导出 ZIP 根部的 manifest.json */
 /**
  * 文件类分区凭据处理的原因码（issue #164/#165）。
@@ -162,6 +174,12 @@ export interface Manifest {
    * 只有路径、体积与机器码原因，**不含任何内容**。
    */
   customDataSkipped?: ManifestCustomDataSkipped[];
+  /**
+   * **本次导出实际带走的自定义数据规则声明**（可选；只含至少有一个文件落包的规则）。
+   *
+   * 宽容读取：缺省合法（不涉及 customData 的包不产出该字段）；形状不对只告警、绝不拒绝导入。
+   */
+  customDataRules?: ManifestCustomDataRule[];
   /**
    * **文件类分区的凭据处理清单**（issue #164 起；旧包没有该字段）。
    *

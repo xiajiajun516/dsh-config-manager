@@ -271,20 +271,29 @@ export class SelfAdapter extends FileCollectionAdapter {
    */
   override async analyzeImport(data: FilesSection, ctx: ImportContext): Promise<PlanItem[]> {
     const items = await super.analyzeImport(data, ctx);
-    return items.map((item) => {
-      const rel = item.target?.ref;
-      if (rel === undefined || !isSelfImportBlocked(rel)) return item;
-      const blocked: PlanItem = {
-        id: item.id,
-        kind: 'Warning',
-        adapter: this.id,
-        description: ctx.msg('adapter.selfImportBlocked', { path: rel }),
-        detail: `${SELF_IMPORT_BLOCKED_CODE}:${rel}`,
-        severity: 'warning',
-      };
-      if (item.unitId !== undefined) blocked.unitId = item.unitId;
-      return blocked;
-    });
+    // 新包把用户自定义数据规则按规则声明放进了 manifest.customDataRules（由 customData 适配器
+    // 生成按规则创建/合并的计划项）。此时 self 里的整份 custom-data.json 不能再整文件覆盖：
+    // 既会盖掉本机已有规则，也会与逐规则创建项抢同一目标。规则文件由 customData 适配器接管；
+    // 旧包（无该字段）仍按原样随 self 导入。
+    const customDataRulesInBundle = Array.isArray(ctx.manifest.customDataRules)
+      && ctx.manifest.customDataRules.length > 0
+      && ctx.sections.has('customData');
+    return items
+      .filter((item) => !(customDataRulesInBundle && item.target?.ref === 'custom-data.json'))
+      .map((item) => {
+        const rel = item.target?.ref;
+        if (rel === undefined || !isSelfImportBlocked(rel)) return item;
+        const blocked: PlanItem = {
+          id: item.id,
+          kind: 'Warning',
+          adapter: this.id,
+          description: ctx.msg('adapter.selfImportBlocked', { path: rel }),
+          detail: `${SELF_IMPORT_BLOCKED_CODE}:${rel}`,
+          severity: 'warning',
+        };
+        if (item.unitId !== undefined) blocked.unitId = item.unitId;
+        return blocked;
+      });
   }
 
   /**

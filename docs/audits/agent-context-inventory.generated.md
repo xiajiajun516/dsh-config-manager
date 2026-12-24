@@ -7,12 +7,12 @@
 | 类别 | 文件数 | 字节 | 估算 token |
 |---|---:|---:|---:|
 | 无条件注入（每会话必付） | 1 | 7818 | 2224 |
-| 路由表「必读」列点名（一开工就要求读） | 11 | 88236 | 25742 |
+| 路由表「必读」列点名（一开工就要求读） | 11 | 89104 | 26009 |
 | 技能（按需加载） | 7 | 33413 | 9820 |
 | 根目录长文（按需打开） | 2 | 121054 | 34895 |
-| 根指令里提到过（按需打开） | 19 | 754999 | 218334 |
-| 无人点名（只有主动搜索才会打开） | 79 | 2760381 | 785209 |
-| **合计** | 119 | — | 1076224 |
+| 根指令里提到过（按需打开） | 19 | 758162 | 219232 |
+| 无人点名（只有主动搜索才会打开） | 79 | 2762914 | 785973 |
+| **合计** | 119 | — | 1078153 |
 
 根指令 `AGENTS.md`：7818 B ≈ 2224 token（占无条件上下文 100%）。
 
@@ -25,7 +25,7 @@
 | `docs/contributing/doc-maintenance.md` | 路由表「必读」列点名（一开工就要求读） | 17615 | 5218 | 213 | 8 | 26 |
 | `docs/architecture/agent-tools.md` | 路由表「必读」列点名（一开工就要求读） | 10228 | 2983 | 71 | 6 | 7 |
 | `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 8079 | 2394 | 85 | 8 | 22 |
-| `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 6253 | 1859 | 30 | 1 | 22 |
+| `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 7121 | 2126 | 30 | 1 | 22 |
 | `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 6110 | 1724 | 95 | 16 | 25 |
 | `docs/architecture/sync-rules.md` | 路由表「必读」列点名（一开工就要求读） | 5632 | 1670 | 24 | 1 | 16 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 路由表「必读」列点名（一开工就要求读） | 4751 | 1357 | 34 | 3 | 20 |
@@ -43,8 +43,8 @@
 | `DEVELOPERS.md` | 根目录长文（按需打开） | 52543 | 14925 | 419 | 12 | 76 |
 | `docs/evidence/sync-channel.md` | 根指令里提到过（按需打开） | 164071 | 47328 | 1178 | 46 | 207 |
 | `docs/evidence/recovery-console.md` | 根指令里提到过（按需打开） | 163429 | 47548 | 1053 | 42 | 190 |
-| `docs/contracts/sync-channel-v1.md` | 根指令里提到过（按需打开） | 70944 | 20878 | 687 | 9 | 57 |
-| `docs/evidence/sessions-import-export.md` | 根指令里提到过（按需打开） | 70249 | 20318 | 318 | 29 | 98 |
+| `docs/evidence/sessions-import-export.md` | 根指令里提到过（按需打开） | 73190 | 21146 | 331 | 30 | 104 |
+| `docs/contracts/sync-channel-v1.md` | 根指令里提到过（按需打开） | 71166 | 20948 | 688 | 9 | 58 |
 | `docs/known-issues/known-limits.md` | 根指令里提到过（按需打开） | 56812 | 16770 | 355 | 41 | 121 |
 | `docs/architecture/sync.md` | 根指令里提到过（按需打开） | 43321 | 12319 | 254 | 20 | 100 |
 | `docs/evidence/profiles-and-instances.md` | 根指令里提到过（按需打开） | 38765 | 11059 | 132 | 16 | 72 |
@@ -61,7 +61,7 @@
 | `docs/architecture/architecture-guardrails.md` | 根指令里提到过（按需打开） | 6106 | 1765 | 91 | 8 | 2 |
 | `docs/agents/domain.md` | 根指令里提到过（按需打开） | 3067 | 856 | 51 | 4 | 3 |
 | `docs/archive/2026-11-01-technical-audit.md` | 无人点名（只有主动搜索才会打开） | 207755 | 59601 | 1724 | 20 | 45 |
-| `docs/contracts/bundle-format-v1.md` | 无人点名（只有主动搜索才会打开） | 177091 | 50512 | 1417 | 13 | 34 |
+| `docs/contracts/bundle-format-v1.md` | 无人点名（只有主动搜索才会打开） | 178310 | 50872 | 1420 | 13 | 34 |
 | `docs/sync-v2/SYNC-V2-REPAIR-PLAN-ROUND2.md` | 无人点名（只有主动搜索才会打开） | 156522 | 44793 | 1067 | 10 | 204 |
 | `docs/archive/2026-10-known-pitfalls.md` | 无人点名（只有主动搜索才会打开） | 123026 | 35579 | 637 | 11 | 80 |
 | `docs/archive/2026-11-29-plugin-data-abc.md` | 无人点名（只有主动搜索才会打开） | 105203 | 29805 | 634 | 9 | 65 |
@@ -124,11 +124,11 @@
 | `docs/contracts/plugin-data-reserved-root.md` | 无人点名（只有主动搜索才会打开） | 7887 | 2352 | 80 | 7 | 21 |
 | `docs/evidence/sync-workdir-diagnostics.md` | 无人点名（只有主动搜索才会打开） | 7887 | 2229 | 96 | 7 | 3 |
 | `docs/evidence/packaging-and-bundle.md` | 无人点名（只有主动搜索才会打开） | 7776 | 2231 | 41 | 6 | 15 |
+| `docs/contracts/custom-data.md` | 无人点名（只有主动搜索才会打开） | 7506 | 2211 | 49 | 5 | 29 |
 | `docs/evidence/foreign-import.md` | 无人点名（只有主动搜索才会打开） | 7446 | 2113 | 83 | 7 | 10 |
 | `docs/archive/2026-11-01-visual-pass.md` | 无人点名（只有主动搜索才会打开） | 7078 | 2075 | 78 | 5 | 10 |
 | `docs/contributing/doc-quality.md` | 无人点名（只有主动搜索才会打开） | 6671 | 1966 | 93 | 5 | 12 |
 | `docs/overview.md` | 无人点名（只有主动搜索才会打开） | 6410 | 1786 | 56 | 5 | 10 |
-| `docs/contracts/custom-data.md` | 无人点名（只有主动搜索才会打开） | 6192 | 1807 | 45 | 5 | 25 |
 | `docs/archive/README.md` | 无人点名（只有主动搜索才会打开） | 5012 | 1443 | 79 | 4 | 0 |
 | `docs/archive/2026-10-28-native-directory-picker.md` | 无人点名（只有主动搜索才会打开） | 4810 | 1390 | 47 | 5 | 15 |
 | `docs/audits/ablation-preregistration.md` | 无人点名（只有主动搜索才会打开） | 4128 | 1234 | 56 | 7 | 6 |

@@ -18,6 +18,8 @@ import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../sch
 import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
 import { isSensitiveFileName } from './backup-plan.ts';
+import { CUSTOM_DATA_SOURCE_ID, readCustomDataRules } from './custom-data-rules.ts';
+import { encodeRootRef } from './plugin-data-registry.ts';
 import { planZipWrite, writeZip, BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from '../utils/zip.ts';
 import {
   BundleMemoryBudgetError, assertBundlePeakBytes, estimateExportPeakBytes, maxSectionEntryBytes, sectionBytesOf,
@@ -57,12 +59,55 @@ function projectKeyOfUnitId(unitId: string): string | undefined {
   return slash <= 0 ? undefined : rest.slice(0, slash)
 }
 import type {
-  FileSectionSecretManifestEntry, Manifest, ManifestArea, SectionId,
+  FileSectionSecretManifestEntry, Manifest, ManifestArea, ManifestCustomDataRule, SectionId,
 } from '../schema/types.ts';
 import type {
   ConfigAdapter, EncryptionProvider, ExportOptions, ExportReport,
   ExportSection, HostContext, ReportDiagnostic, SecretScanner, SensitiveHit,
 } from './types.ts';
+
+/**
+ * 给 manifest.customDataRules 挑出「本次确实有文件落包」的规则声明。
+ *
+ * 只从最终 entries 反查 `pkg`（`custom-data-<ruleId>`），所以预算剔除、白名单过滤、凭据排除
+ * 之后仍留在包里的文件才算数；没有 customData 文件时不产出该字段。
+ */
+async function customDataRulesForBundle(
+  entries: readonly { name: string }[],
+  areas: readonly ManifestArea[],
+  homeDir: string,
+): Promise<ManifestCustomDataRule[]> {
+  const prefix = SECTION_FILE_PREFIXES.customData ?? 'custom-data/';
+  const encoded = areas
+    .filter((area) => area.section === 'customData')
+    .map((area) => ({ pkg: area.pkg, ref: encodeRootRef(area.root, area.relPath) ?? area.relPath }));
+  if (encoded.length === 0) return [];
+  const usedRuleIds = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.name.startsWith(prefix)) continue;
+    const rel = entry.name.slice(prefix.length);
+    let best: { pkg: string; ref: string } | null = null;
+    for (const candidate of encoded) {
+      if (rel === candidate.ref || rel.startsWith(candidate.ref + '/')) {
+        if (best === null || candidate.ref.length > best.ref.length) best = candidate;
+      }
+    }
+    if (best === null) continue;
+    const sourcePrefix = CUSTOM_DATA_SOURCE_ID + '-';
+    if (!best.pkg.startsWith(sourcePrefix)) continue;
+    usedRuleIds.add(best.pkg.slice(sourcePrefix.length));
+  }
+  if (usedRuleIds.size === 0) return [];
+  const snapshot = await readCustomDataRules(homeDir);
+  return snapshot.rules
+    .filter((rule) => usedRuleIds.has(rule.id))
+    .map((rule) => ({
+      id: rule.id,
+      name: rule.name,
+      dataDirsVersion: rule.dataDirsVersion,
+      dataDirs: [...rule.dataDirs],
+    }));
+}
 
 /** m1：每导出一个分区前的进度回调信息（Host 侧 run 状态更新用；section = adapter id） */
 export interface SectionProgress {
@@ -611,6 +656,9 @@ export class Exporter {
     entries.push({ name: CHECKSUMS_FILE, data: Buffer.from(stringifyJsonSafe(checksums, { space: 2 }), 'utf8') });
 
     // 6. manifest（最后写：需要完整分区与安全信息）
+    const customDataRules = sectionFlags.customData === true
+      ? await customDataRulesForBundle(entries, bundleAreas, this.ctx.homeDir)
+      : [];
     const manifest = buildManifest({
       // 跨机基础路径重定基的依据（issue #45）：本机 DSH home 随包走
       sourceHome: this.ctx.homeDir,
@@ -633,6 +681,7 @@ export class Exporter {
     }
     // `P1-3` 包内区域清单：可缺省字段，为空即不写（旧包字节不变）。两阶段上线：本版只写不读。
     if (bundleAreas.length > 0) manifest.areas = bundleAreas;
+    if (customDataRules.length > 0) manifest.customDataRules = customDataRules;
     entries.push({ name: MANIFEST_FILE, data: Buffer.from(stringifyJsonSafe(manifest, { space: 2 }), 'utf8') });
 
     // 7. 落盘

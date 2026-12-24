@@ -26,11 +26,15 @@
 - `PUT`：请求体 `{ rules: [{ id, name, dataDirsVersion, dataDirs }] }`。规则级错误或跨规则重叠 → 400（`{ error, diagnostics? }`）且不写盘；合法时在 mutation lock 内写文件、重读并返回与 GET 相同的形状（无效 `dataDirs` 条目保留在规则原文里，诊断随响应返回）。不再接受旧扁平请求体。
 - `POST`：只读发现扫描，返回与之前相同的 `{ ok: true, candidates }`；认领集合包含全部规则声明的顶层目录。
 
-## 导出 / 导入 / 备份（Phase 2 补齐包内规则声明）
+## 导出 / 导入 / 备份
 
 - `includeItems.customData` 仍是区域单元白名单（键形不随规则改变）；`customDataSkipped` 记录被预算/安全规则挡下的条目（`path`、`bytes`、`reason`）。
 - 绝对路径（`allowOutsideHome`）区域导出/备份/导入沿用现有 `//…` 包内编码与受限绝对路径通道；跨机解析路径不一致整块拒绝（零写入）。导入缺省不覆盖。
 - 选择器的规则归组来自单元的 `group`（规则名），不改变白名单语义。
+- 导出：`manifest.customDataRules` 携带**本次确有文件落包**的规则声明（`{ id, name, dataDirsVersion, dataDirs }`）；没有 customData 文件时不写该字段；字段缺省合法，畸形只告警。带 customData 但缺规则声明的旧单规则包不做兼容（按无规则声明处理）。
+- 导入：`manifest.customDataRules` 与本机规则一起参与导入分析。本机已有同 id 规则时不改其定义；缺失且本次有可导入文件的规则生成一个可勾选的创建项（`customData:rule:<ruleId>`，`group` 为该规则名，`target` 为 `@$/dsh-config-manager/custom-data.json`，`mergeTarget: true`），排在文件项之前。选中并执行创建项时，把规则合并进 `custom-data.json`（保留其它规则与无效条目；同 id 不覆盖；名称与本机冲突时追加唯一后缀；与现有声明重叠或非法则拒绝且不改文件）；未选中创建项时，依赖该规则的文件项按既有导入白名单安全失败、零写入。
+- 规则文件作为创建项的目标进入导入快照，可随导入回滚恢复。
+- 包内含 `manifest.customDataRules` 且含 `customData` 分区时，`self` 分区不再整文件导入 `custom-data.json`（由 customData 的逐规则创建项接管，避免覆盖本机其它规则）；没有该字段时 `self` 照旧导入。
 
 ## 同步（sync v2）
 

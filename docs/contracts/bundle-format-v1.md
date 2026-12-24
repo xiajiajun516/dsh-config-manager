@@ -357,6 +357,7 @@ crc32(空) = 0
 | `customDataSkipped` | `{path: string, bytes: number, reason: string}[]?` | 可选 | **导出侧被预算剔除的 `customData` 条目清单**（只在非空时写）。`reason` 是机器码：`too-long` / `single-too-large` / `total-too-large` / `too-many-entries` / `ratio-too-high`。供导入侧在报告里点名「哪些文件没进包、为什么」，**不参与写盘决策** | **绝不 error**：缺失=合法（旧包）；非数组 / 行不是对象 / 字段类型不对=仅 **warning**（`path` 恒为 `'customDataSkipped'`，坏字段名以机器码进文案），不阻止解析、不拒绝包 | `src/schema/types.ts:79-83`、`src/schema/manifest.ts:118-152`（`validateExtrasSkipped`）、`src/core/exporter.ts:474-475`、`:545` |
 | `fileSectionRedactions` | `{section: SectionId, path: string, action: 'redacted' \| 'excluded', reason?: string}[]?` | 可选 | **文件类分区里被处理的凭据逐条清单**（只在非空时写，**只有路径与原因码，永不含值**）。`action='redacted'` = 文本级脱敏后仍在包内（值已换成占位符）；`action='excluded'` = 整文件未进包，`reason` 是机器码 `oauth-token-file` / `credentials-file` / `unsupported-file-type` / `file-too-large`。供接收端解释「这个文件为什么空了/没了」；**不参与任何写盘决策**。**`includeSecrets=true`（加密导出）时文件类分区一律原样入包、不做排除也不做脱敏，因此不产生该清单**——用户已用密码表态「要带走秘密」，此时 `oauth.json` / `credentials*.{json,yaml,yml}` 与其它文本一样逐字在包内 | **绝不 error**：缺失=合法（旧包、加密快照）；形状不对仅 **warning**，不阻止解析、不拒绝包。加密快照**不写**该字段（manifest 是明文，列文件名等于泄露「哪些文件带凭据」） | `src/schema/types.ts:141-151`、`src/core/exporter.ts:745-746`、`src/sync/sync-engine.ts:1063-1065` |
 | `areas` | `ManifestArea[]?` | 可选 | **包内 `plugin-data` 区域的身份与位置清单**（只在支持 `areaManifestOf` 的分区返回非空列表时写；为空不写，旧包字节不变）。每条包含 `{ section, pkg, areaId, root, relPath, identity }` —— **只放身份标识与导出期物理位置，绝不放内容与策略字段**。当前两阶段上线期「只写不读」，为后续跨机重命名/迁移对照预留 | **绝不 error**：缺失=合法（旧包、无 `plugin-data` 区域）；`validateManifest` 对 `areas` 仅做宽容读取、不阻止解析或拒绝包 | `src/schema/types.ts:123-180`、`src/core/exporter.ts:504-530`、`src/adapters/plugin-data.ts:1162-1181` |
+| `customDataRules` | `{id: string, name: string, dataDirsVersion: 1 \| 2, dataDirs: unknown[]}[]?` | 可选 | **本次导出实际有文件落包的 customData 规则声明**（只在非空时写；按规则选择导出时只含选中且有文件落包的规则）。每条只含规则 id/名称/协议版本与 `dataDirs` 声明，不含文件内容。导入端用它把 customData 文件按规则归组，并在目标机缺少该规则时生成可勾选的“创建规则”项；已有同 id 规则不被覆盖。带 customData 却没有该字段的旧单规则包不做兼容 | **绝不 error**：缺失=合法（不涉及 customData 的包不产出；带 customData 的旧包按无规则声明处理）；形状不对只 **warning**，不阻止解析、不拒绝包 | `src/schema/types.ts`（`ManifestCustomDataRule`）、`src/schema/manifest.ts`（`validateCustomDataRules`）、`src/core/exporter.ts`（`customDataRulesForBundle`） |
 
 > **`sourceHome` 的语义**：DSH 的基础路径（`$DSH_HOME`）在不同设备上可能不同（`/opt/.../.dsh` vs Windows 盘符形态），而备份里的路径是绝对路径 —— 即使目标机把目录建出来，路径语义仍然错。因此导出时把基础路径随包带走，导入时若不同就**自动重定基**（只对位于导出机 home 之下、且落在段边界的路径生效；相对路径与不相关的绝对路径一律不动）。基础路径是机器身份、本机可精确得知，故比让用户手填自由前缀映射更安全可控；用户映射仍排在其后依次生效，可覆盖本规则。**schema 不声明该字段**：实现对它只做宽容读取（不校验类型），按本节 2.3 的约束强度原则（schema 不得比实现更严），不声明即为正确形态。
 >
@@ -365,6 +366,8 @@ crc32(空) = 0
 > **`customDataSkipped` 为何同样不进 schema 的 `properties`**：判定规则与 `foreign` 完全一致 —— 缺失合法、畸形只 warning、绝不拒绝包。schema 的原则是「声明即必须与 `validateManifest` 同为拒绝」，把它声明成数组 + `required` 就会在「`customDataSkipped` 是字符串」这类输入上与实现单侧漂移。它只描述**导出侧为什么少带了文件**，导入侧读到它只用于在报告里点名（`ImportGapCode` 的 `custom-data-skipped`），不产生任何写盘动作。
 >
 > **`areas` 为何同样不进 schema 的 `properties`**：当前两阶段上线期只有导出侧在产包时写入（`areas` 缺省不写），导入侧与 `validateManifest` 对它只做宽容读取、不因畸形拒绝包。按 §2.3「schema 不得比实现更严」原则，在实现校验正式切为强制之前刻意不进 `properties`。
+>
+> **`customDataRules` 同样刻意不进 schema 的 `properties`**：缺省合法（不涉及 customData 的包不产出）；形状不对只 warning。schema 声明严格类型会与「宽容读、绝不拒包」的实现单侧漂移，故只在说明性约束里登记。
 
 ### 2.3 未知字段的处理（manifest 层）
 

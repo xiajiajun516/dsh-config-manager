@@ -315,3 +315,16 @@
 - 咨询一致性：`node --test tests/route/consult-consistency.test.ts`（2 条；第 ② 条约 5 s、峰值 ≈700 MiB）。
 - 基准：`node scripts/bench-zip.mjs`、`node scripts/bench-analyze.mjs`（stdout 恰好一行 JSON；失败打 `{"error":…}` 并 exit 1）—— **退出码即判据**，只认 small 档；`--tier large` 与 `--zip <path>` 只作方向性证据。
 - 合并扫描与提取：`node --test src/core/analyzer-integrity.test.ts src/core/analyzer-cache.test.ts`。
+
+## 自定义数据多规则：包内规则声明与导入创建（2026-12-25）
+
+- **规则文件**：只认 `{ rules: [{ id, name, dataDirsVersion?, dataDirs }] }`，旧单列表不兼容；每条规则来源 id 为 `custom-data-<ruleId>`、`groupLabel` = 规则名；规则级元数据错误只跳过自身（`ruleErrors`），跨规则同根路径重叠读取侧剔除后者并记 `duplicate-rule-path`、PUT 时 400 零写入。
+- **导出**：只把最终 `entries` 中确有文件的规则写进 `manifest.customDataRules`（用区域清单的 `pkg = custom-data-<ruleId>` 反查），没有 customData 文件不写字段；字段缺省合法，畸形只 warning。
+- **导入**：按 `manifest.customDataRules` 与本地规则合并建立临时白名单；缺失规则生成「创建规则」项（`customData:rule:<id>`、`group` = 规则名、`target` = `@$/dsh-config-manager/custom-data.json`、`mergeTarget: true`），排在文件项之前；执行时在锁读的规则文件里合并（保留其它规则与无效条目，同 id 不覆盖，名称冲突追加后缀，重叠/非法则拒绝）。多个合并写项共享同一目标由 `applyDuplicateTargetBlocks` 放行，混入普通写仍判冲突。包内同时有 self 的 `custom-data.json` 时 self 跳过整文件导入，避免覆盖本地规则或与创建项冲突。
+- **根修正**：`OS_HOME_FILE_SECTIONS` 补入 `customData`——customData 的目标 ref 自带根（裸路径 = osHome、`@$/` = dshHome、`//` = absolute），否则导入快照/fence 会把 osHome 数据目标解析到 `$DSH_HOME`。`backup-plan.test.ts` 的根表随之更新。
+- **证据**：
+  - `node --test tests/core/custom-data-rules-export.test.ts` —— 3/3 PASS（只写有文件的规则、无字段不写、畸形只告警）。
+  - `node --test tests/adapters/custom-data-rule-import.test.ts` —— 7/7 PASS（创建项与归组、同 id 不建、合并写入+数据落盘、重叠拒绝、self 跳过、合并写冲突守卫、规则文件进快照并可回滚）。
+  - `node --test src/core/custom-data-rules.test.ts tests/route/custom-data-routes.test.ts tests/core/custom-data-rules-export.test.ts tests/adapters/custom-data-rule-import.test.ts src/adapters/plugin-data.test.ts src/sync/v2/engine/absolute-area-authority.test.ts src/core/selection-model.test.ts src/ui/selection-model.test.ts src/client/common/data/content-picker-indeterminate.test.ts src/core/backup-plan.test.ts` —— 178/178 PASS（Phase 2 最终组合）。
+  - 同步选择/限制/执行/收敛：`node --test src/sync/sync-selection.test.ts src/sync/plugin-data-limit.test.ts src/sync/v2/engine/executor.test.ts src/sync/v2/engine/conflict-convergence.test.ts` —— 65/65 PASS。
+- **未验证**：完整 Importer 端到端（真实 ZIP 经 analyze→plan→execute）的多规则选择场景未单独跑；目前由导出夹具 + 适配器 analyze/apply + 快照回滚三层测试覆盖。

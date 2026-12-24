@@ -444,6 +444,10 @@ export const zh = {
   'adapter.workspaceSessionsManual': '本机工作区服务不支持会话登记，{count} 个会话未登记：启动 DSH 后可在设置里重新导入，或用离线修复工具 sessions repair',
   'adapter.workspaceSessionsOwnerMissing': '找不到对应的目标工作区记录，{count} 个会话未登记：请确认备份里包含该工作区（导出会话时会自动连带其工作区）',
   'adapter.selfImportBlocked': '包内含 {path}（同步目标配置）：已拒绝写入，本机同步目标保持不变',
+  'adapter.customDataRuleCreate': '创建规则「{name}」（来自本包的规则声明）',
+  'adapter.customDataRuleFileUnreadable': '规则文件不可读或已损坏，未创建规则「{name}」',
+  'adapter.customDataRuleConflict': '规则「{name}」与现有规则声明冲突，未创建（规则文件未改动）',
+  'adapter.customDataRuleWriteFailed': '写入规则文件失败，未创建规则「{name}」：{reason}',
   'adapter.providerMissing': '导入数据缺少 provider {route}',
   'adapter.namespaceMissing': '导入数据缺少 namespace {ref}',
 
@@ -1061,6 +1065,10 @@ export const en: Record<keyof typeof zh, string> = {
   'adapter.workspaceSessionsManual': 'The host workspace service cannot attach sessions; {count} session(s) are unregistered: re-import from Settings once DSH is up, or use the offline tool: sessions repair',
   'adapter.workspaceSessionsOwnerMissing': 'No matching target workspace record, {count} session(s) unregistered: make sure the backup contains that workspace (exporting sessions now carries their workspaces automatically)',
   'adapter.selfImportBlocked': 'Package contains {path} (sync target config): write refused, local sync target unchanged',
+  'adapter.customDataRuleCreate': 'Create rule "{name}" (from the rule declaration in this package)',
+  'adapter.customDataRuleFileUnreadable': 'The rule file is unreadable or corrupt; rule "{name}" was not created',
+  'adapter.customDataRuleConflict': 'Rule "{name}" conflicts with existing rule declarations; not created (rule file unchanged)',
+  'adapter.customDataRuleWriteFailed': 'Failed to write the rule file; rule "{name}" was not created: {reason}',
   'adapter.providerMissing': 'Import data is missing provider {route}',
   'adapter.namespaceMissing': 'Import data is missing namespace {ref}',
 

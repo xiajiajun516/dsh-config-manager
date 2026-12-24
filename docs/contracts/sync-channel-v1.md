@@ -683,4 +683,5 @@ GUI 走 `:123` 的 `ctx.fs` 包装，离线 CLI 直接传 `node:fs/promises`。�
 - `osHome`/`dshHome` 区域沿用现有 home 对象路径；absolute 区域使用 `@abs/<rootKey>[/<rel>]`（rootKey = 绝对规则路径 SHA-256 前 32 位 hex），原始绝对路径不进同步对象路径。
 - `@abs/` 默认被 `object-path-resolver` 拒绝；只有本地 `customData` 规则（`allowOutsideHome: true`、固定 `id`、rootKey 匹配）生成的 authority 才能解析，读写经 `absoluteFsOf(root)` 受限门面；无规则/路径不一致/符号链接/禁区一律跳过并报告、零写入。
 - absolute 单元必须显式列入 `customDataInclude`；仅勾选分区不自动带入。版本恢复与 undo 同样受授权约束。
+- 规则按 `custom-data-<ruleId>` 归属；同一规则下的区域在内容选择器里归为一组。目标机缺少对应规则时按无本地规则处理（跳过并报告）；同步不自动创建或覆盖规则。
 - 旧 v1 快照中的 `extras` section id 显式忽略；不波及其它未知 section 的校验。
