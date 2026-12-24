@@ -31,6 +31,7 @@
 | 适配器/同步/选择/根解析/全后端组合 | `node --test src/core/custom-data-rules.test.ts tests/route/custom-data-routes.test.ts tests/core/custom-data-rules-export.test.ts tests/adapters/custom-data-rule-import.test.ts src/adapters/plugin-data.test.ts src/sync/v2/engine/absolute-area-authority.test.ts src/core/selection-model.test.ts src/ui/selection-model.test.ts src/client/common/data/content-picker-indeterminate.test.ts src/core/backup-plan.test.ts` | PASS — 178/178 |
 | 同步回归 | `node --test src/sync/sync-selection.test.ts src/sync/plugin-data-limit.test.ts src/sync/v2/engine/executor.test.ts src/sync/v2/engine/conflict-convergence.test.ts` | PASS — 65/65 |
 | 全量门禁 | `npm run check:all` | PASS（shape / architecture / docs / css / layout / typecheck；audit-context inventory 已重生成） |
+| 全量测试 | `npm test` | 未跑到终态（本轮中止）：运行中 `src/sync/autosync-scheduler.test.ts` 的「realtime：本地改动 → 立刻触发一轮」在负载下失败一次；该文件单独重跑 97/97 PASS，已输出的其余用例均通过；未取得最终汇总 |
 | 测试类型检查 | `npm run typecheck:tests` | FAIL（基线既有，与本次改动无关）— `tests/integration/sync-v2-golden-path.test.ts(303,5): 'extras' does not exist in type 'Record<SectionId, SectionDigest>'` |
 | 依赖安装 | `npm ci --legacy-peer-deps` | 依赖已安装；其 `prepare` 触发的 `npm run build` 因 tsdown dts 生成到 `%TEMP%` 的路径权限失败（`rolldown-plugin-dts-*/Projects` Access is denied），未取得 build 证据；本次未改 client/样式，未以 build 作为判据 |
 
@@ -62,4 +63,5 @@
 - 完整 Importer 端到端（真实两套 home 的 ZIP 导出→分析→计划→执行）多规则场景未跑；现有证据在适配器/快照层。
 - 旧页面 `CustomDataPage.tsx`/`src/client/api.ts` 未适配新 API，当前不可用；需后续 UI 计划（先 mockup）替换页面/类型与文案。
 - `npm run typecheck:tests` 的 `extras` 基线错误未处理；`npm run build` 因环境 temp 路径权限未取得证据（本次未改 client/样式，按 AGENTS「动 client/样式才 build」规则不阻塞）。
+- 全量 `npm test` 未跑到终态（运行到同步集成段时中止）；`autosync-scheduler` 的 realtime 用例在并行负载下失败一次，单独文件重跑通 97/97，未取得最终汇总；下轮可单独重跑全量确认。
 - `customData` 数据项（非规则文件）的导入目标根已由本轮 `OS_HOME_FILE_SECTIONS` 修正并通过快照/同步回归，但没有额外新增“数据文件回滚”专测；现有 T5 快照测试覆盖的是规则文件目标。
