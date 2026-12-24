@@ -1,0 +1,30 @@
+# 任务清单 — 统一同步命名空间 · 界面迁移入口
+
+- [x] T1 纯逻辑模型与单测（`src/ui/sync-namespace/model.ts`、`src/ui/sync-namespace/model.test.ts`）：解析单 view / `{views:[…]}` / map / array / 未知 mode / channel-unconfigured，排序与去重；行状态徽标、位置文案、提示、迁移动作与 blocked 机器码映射；计数（含 null）；迁移错误归类；`validateGitBranchInput` 与后端 `normalizeGitBranch` 同规则。
+  - 接口：Consumes 无（纯函数）；Produces `parseSyncNamespaceViews`、`namespaceRowModel`、`namespaceCountsText`、`namespaceMigrationErrorKind`、`validateGitBranchInput`。
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过。
+- [x] T2 客户端 API 与路由常量（`src/client/common/infra/routes.ts`、`src/client/sync/sync-api.ts`、`sync-api.test.ts`）：`SYNC_V2_API.namespace`；`getSyncV2Namespace`、`previewSyncV2NamespaceMigration(channel?)`、`applySyncV2NamespaceMigration(planId, channel?)`；`SyncStatusResponse.branch`、`SyncPushPayload.branch`；fetch stub 验证请求形状与 409 plan-changed 透传。
+  - 接口：Consumes T1 类型；Produces `SyncApi` 三个 namespace 方法。
+  - 阻塞：T1
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过。
+- [x] T3 Git 分支表单链路（`src/ui/sync-settings-view.ts` + 测试、`src/client/sync/config-dirty.ts`、`config-clear-guard.ts`、`src/client/run-store.ts`、`src/client/sync/use-sync-panel-controller.ts`、`src/client/library/use-library-actions.ts`、`ChannelConfigDialog.tsx`）：`gitBranch` 快照/存储/回填/清空/脏字段；保存体 `branch`（空串不落、非法不发送）；git 表单内联提示与非法错误；WebDAV/S3/Gist 不显示；push 体不带 branch。
+  - 接口：Consumes T1 `validateGitBranchInput`、T2 `SyncPushPayload.branch`；Produces `SyncFormSnapshot.gitBranch`、`buildSyncConfigBody` 的 branch 语义。
+  - 阻塞：T1、T2
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过。
+- [x] T4 数据位置卡 + 迁移弹窗 + 控制器（`src/client/sync/namespace/SyncNamespaceCard.tsx`、`SyncNamespaceDialog.tsx`、`use-sync-namespace.ts`、`SyncPanel.tsx`、`shell.css`、`sync-locales.ts`）：加载/重试、单/多通道行、每行迁移按钮与 loading、preview → 确认弹窗 → apply、already-unified、blocked、plan-changed 自动重新 preview、toast 与刷新、焦点还原；`SyncPanel` 在 `SyncPageTop` 与 `SyncChannelSection` 之间渲染；zh/en 文案键。
+  - 接口：Consumes T1 模型、T2 API、T3 保存刷新信号（`saveTick`）；Produces `SyncNamespaceCard`、`useSyncNamespace`。
+  - 阻塞：T1、T2
+  - 步骤：写守卫/单测 → 最小实现 → typecheck/build → 真机验证。
+- [x] T5 守卫、样式、文档收尾：`sync-namespace-wiring.test.ts` 源码守卫；`sync-locales.test.ts` 键断言；`CHANGELOG.md` 唯一中英双语条目；walkthrough 记录先红后绿与验证结果；跑 `typecheck`/相关 node 测试/`check-plans`/`check:css`/`check:all`/`build`+bundle/全量 `npm test`；真机隔离实例验证单/多通道与分支表单、迁移弹窗（mock 写回执）。
+  - 接口：Consumes T1–T4；Produces 验证证据、walkthrough、CHANGELOG。
+  - 阻塞：T1–T4
+  - 步骤：跑命令 → 真机截图/测量 → 写证据 → 复跑守卫。
+- [x] T6 界面审查 FAIL 返工（2026-12-23）：①迁移弹窗流程抽纯 reducer `src/ui/sync-namespace/flow.ts`（confirm / applying / rechecking / refreshing / blocked）；409 plan-changed 进入 `rechecking` 并作废旧 preview（`preview:null`），期间 `flowCanConfirm` 为假、旧 planId 不可提交；`refreshing` 等待 blocked 刷新；重检失败 `preview:null` 进入 blocked 错误态；`rechecking`/`refreshing` 允许关闭且 `closeDialog` 作废操作令牌、rAF 迟到响应被丢弃、busy 清空；apply 普通失败保留当前 preview 可重试。②`SyncNamespaceDialog` 按 phase 渲染：确认按钮始终以「开始迁移」为可访问名（loading 时禁用 + spinner），状态行 `role=status` 显示「正在迁移…/正在重新检查…/正在检查…」；applying 禁闭，rechecking/refreshing 可取消/关闭；blocked 只留关闭。③新契约映射：`mode:'error'` + `reason:'config-invalid'` 显示「配置无法读取，请检查通道配置」（含完整 title），`probe-failed`/未知码走通用读取失败；解析保留 `config-invalid`、仅过滤 `channel-unconfigured`。④行为测试 `src/ui/sync-namespace/flow.test.ts`（FLOW-01…FLOW-08）与 model NS-14；更新 wiring 守卫。⑤浏览器复验：审查 `probe-race.mjs` 复制运行通过、自写 `probe-race-fix.mjs` 14/14、`verify.mjs` 22/22；`finishUnified` 在途刷新去重（namespace getsDelta 1）。
+  - 接口：Consumes T1–T5、审查结论与同步队 `config-invalid` 契约；Produces 竞态修复、flow reducer、行为测试、复验证据。
+  - 阻塞：无（复验归界面审查）
+  - 步骤：先写失败的行为测试/复现 → 抽 reducer 与改 hook/dialog → 单测 → 真机探针 → 文档/门禁。
+- [x] T7 界面审查第二轮 FAIL 返工（2026-12-23）：`SyncStatusResponse` 补 `configIssues`（type-only 本地镜像 `SyncConfigIssueView`）；新增 `namespaceCardEnabled(status)`（`configured===true` 或 `configIssues.length>0`）；`SyncPanel` 改用该判定启用数据位置卡；不消费 `configIssues[].message`（含被拒 URL 不渲染）；补 NS-15、NSW-10 测试；用临时 `DSH_HOME` + 临时私网 git `sync-config.json` 走真实后端与真实页面验证单通道 `config-invalid` 渲染「配置无法读取，请检查通道配置」、无按钮、无 URL 泄漏及加 Gist 后两行正常；记录到 walkthrough。
+  - 接口：Consumes T4/T6、同步队 B1 `config-invalid` 契约、审查第二轮证据；Produces 启用判定修复与真实复验。
+  - 阻塞：无（复验归界面审查）
+  - 步骤：写 NS-15/NSW-10 失败测试 → 最小实现 → 单测/门禁 → 隔离实例真实复验 → 文档。

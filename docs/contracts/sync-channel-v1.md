@@ -52,6 +52,18 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 8. **不阻断换仓库**：`adopt` 合并两条历史时，若冲突路径**全部**落在 `latest/`，按远端版本收敛后继续合并
    （派生层不该让换仓库失败）；只要有一处冲突在其它路径，仍整笔 abort 回起点报冲突。
 
+### 1.2 Sync 2.0 共用分支与 `git.branch`（阶段 1）
+
+- **v2 布局**：Sync 2.0 的 Git 通道与 v1 共用默认/跟踪分支（或显式配置的分支），v2 对象在 `<subdir>/objects/`，v1 的 `snapshots/`、`snapshots-encrypted/`、`blobs/`、`latest/` 原地保留。v1 的 `sparse-checkout` 面只含自身四目录；`adopt` 的顶层白名单仍接受 `objects`。
+- **兼容门槛**：同分支 `objects/` 需要 v1 客户端 **≥v0.15.0**（adopt 白名单与 sparse 面认识 `objects`）；**≤v0.13.0** 的日常 list/pull/upload 仍可用，但 `adopt` 可能因未知顶层 `objects` 拒绝。仍留在 `dsh-sync-v2` 的旧 v2 数据可继续被旧客户端使用，或由用户显式迁移到默认分支（旧分支保留）。
+- **`git.branch`**：`sync-config.json` 的 git 命名空间新增可选 `branch`（空白=自动），schemaVersion 升到 5；旧插件读到 v5 会显示未配置而不是写错分支。自动解析顺序与迁移/并发恢复规则见 `docs/architecture/sync.md` §16 与 `docs/contracts/sync-v2-api-v1.md`。
+
+### 1.3 WebDAV / S3 统一同步命名空间（阶段 2）
+
+- **v2 统一位置**：WebDAV 的 Sync v2 对象根为 `<webdav.url>/dsh-config-manager/objects`（v1 集合 `<webdav.url>/dsh-config-manager/` 下的 `objects` 子集合）；S3 为 `<v1 prefix>/objects`（缺省 `dsh-config-manager/objects`）。provider 相对键（`manifest.json`、对象路径、`chunks/`、`history/`、密文）不变；v1 的 `index.json`、快照与 `blobs/` 不被触碰，v1 客户端无需升级。
+- **旧位置兼容**：旧 v2 数据仍可在 `<webdav.url>/v2` 或 `<prefix>/v2`；自动探测统一位置与旧位置的 `manifest.json` 是否存在（统一优先、仅旧有走旧、都无走统一；非 404/409 缺失错误 fail-closed）。仅旧位置有数据时不会自动切换/复制，用户可通过 `/sync/v2/namespace` 显式迁移；迁移只复制原始字节到统一位置并保留旧位置全部键，manifest 最后写，失败/中断后可续跑。
+- **Gist / github-rest / rest**：Gist 保持 `-v2` 前缀与 `unsupported` 状态；其余 v2 专属通道不变。详见 `docs/architecture/sync.md` §17 与 `docs/contracts/sync-v2-api-v1.md`。
+
 ## 2. `manifest` 扩展字段（相对 `bundle-format-v1`）
 
 同步快照的 `manifest` 是 `ManifestSummary`（`src/sync/transport.ts`），除通用字段外还有：
