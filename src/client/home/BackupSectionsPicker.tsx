@@ -461,6 +461,7 @@ export function BackupSectionsPicker({
             <Button
               size="sm"
               variant="ghost"
+              className={css.customDataManageButton}
               onClick={() => { runStore.patch({ task: { kind: 'custom-data', origin: runStore.getSnapshot().panel } }) }}
             >
               {t('customData.manage')}

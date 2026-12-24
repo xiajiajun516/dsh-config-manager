@@ -701,6 +701,7 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
             <Button
               size="sm"
               variant="ghost"
+              className={css.customDataManageButton}
               onClick={() => { runStore.patch({ task: { kind: 'custom-data', origin: runStore.getSnapshot().panel } }) }}
             >
               {cmT('customData.manage')}

@@ -173,6 +173,13 @@
   min-width: 0;
 }
 
+/* 分区行尾的「管理自定义数据…」：固定宽度并靠右，不参与行内剩余宽度拉伸。 */
+.pickerTreeRow > .customDataManageButton {
+  flex: 0 0 140px;
+  width: 140px;
+  margin-left: auto;
+}
+
 /* 没有子节点的行留一个同宽占位，保证树的左缘（勾选框）逐行对齐 */
 .pickerChevronSpacer {
   display: inline-block;
