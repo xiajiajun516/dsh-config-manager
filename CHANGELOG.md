@@ -50,6 +50,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **旧版本留下的虚拟技能冲突不再卡在裁决页**：升级后，只存在于技能服务、不在磁盘的旧技能冲突会在工作台自动清理；再在旧页面点裁决会重新加载而不是永远提示「状态已变化」。真实物理技能冲突不受影响。
+  **Legacy virtual-skill conflicts no longer block the conflict workbench**: after upgrading, old conflict records for skills that exist only in the skill service (not on disk) are cleared when the workbench loads or a stale decision is retried, instead of failing forever with "state changed"; real physical-skill conflicts are untouched.
 - **同步 2.0 的基线现在只对它同步过的远端位置生效**：换仓库、换分支或换通道不再沿用旧位置的基线；旧版本留下的无归属基线会明确提示并可在同步设置里「重新开始」——只归档本机旧基线，不会改动远端数据；纯旧版远端随后可正常首次写入同步 2.0 数据。
   **Sync 2.0 baselines now only apply to the remote location that created them**: switching repository, branch or channel no longer inherits a baseline from another location; an unowned baseline left by older versions is clearly reported and can be reset from sync settings — only the local old baseline is archived, remote data is untouched — so a v1-only remote can safely receive sync 2.0 data for the first time.
 - **中文或含空格的同步子目录下数据位置不再误显示「尚无 v2 数据」**：远端已有 v2 清单时，数据位置卡与旧位置迁移判断都能按真实路径识别，不再被 Git 的路径转义影响。

@@ -93,6 +93,13 @@ export interface SyncV2ConflictResolverDeps {
   readonly observeRemoteSnapshot?: (paths: readonly ObjectPath[]) => Promise<ConflictRemoteSnapshot>;
   /** 可选写门（T4A 合入后由 lock scope 注入；缺省依赖 route 写门 + store 自身写锁）。 */
   readonly withLock?: <T>(operation: string, run: () => Promise<T>) => Promise<T>;
+  /**
+   * 当前仅由技能服务提供、不在磁盘的旧虚拟技能对象路径（issue #220 后续）：
+   * v0.17.0 把这批虚拟技能当成真实 local 对象写进了冲突记录；v2 物理收窄后本地索引
+   * 只能读出 not-found，旧 open 记录会永久卡在 plan-changed（点裁决无反应）。
+   * list/resolve 时清理这批旧记录，让下一轮同步按 #220 把它作为远端条目物化。
+   */
+  readonly listIgnoredVirtualSkillPaths?: () => Promise<ReadonlySet<ObjectPath>>;
   readonly now?: () => number;
 }
 
@@ -162,10 +169,29 @@ function assertChoiceValid(
 
 export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): SyncV2ConflictResolver {
   const now = deps.now ?? Date.now;
+  const ignoredVirtualPaths = async (): Promise<ReadonlySet<ObjectPath>> => {
+    if (deps.listIgnoredVirtualSkillPaths === undefined) return new Set();
+    try {
+      return await deps.listIgnoredVirtualSkillPaths();
+    } catch {
+      // 服务读不出时不得误清记录：退化为没有忽略集合，交给正常状态机处理
+      return new Set();
+    }
+  };
+  const isStaleVirtualSkillConflict = (
+    record: StoredConflictRecordV2,
+    ignored: ReadonlySet<ObjectPath>,
+  ): boolean => record.state === 'open' && ignored.has(record.path);
 
   return {
     async list(): Promise<readonly SyncV2ConflictSummary[]> {
-      const records = await deps.conflictStore.list();
+      let records = await deps.conflictStore.list();
+      const ignored = await ignoredVirtualPaths();
+      const stale = records.filter((record) => isStaleVirtualSkillConflict(record, ignored));
+      if (stale.length > 0) {
+        for (const record of stale) await deps.conflictStore.resolve(record.path);
+        records = await deps.conflictStore.list();
+      }
       return records.map((rec): SyncV2ConflictSummary => ({
         path: rec.path,
         reason: rec.reason,
@@ -184,6 +210,10 @@ export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): 
       const execute = async () => {
         const stored = await deps.conflictStore.get(input.path);
         if (stored === null) {
+          throw new SyncV2NotFoundError(`sync-v2-conflict:not-found: ${input.path}`);
+        }
+        if (isStaleVirtualSkillConflict(stored, await ignoredVirtualPaths())) {
+          await deps.conflictStore.resolve(input.path);
           throw new SyncV2NotFoundError(`sync-v2-conflict:not-found: ${input.path}`);
         }
         const currentPlanId = planIdOfStoredConflict(stored);
@@ -299,6 +329,7 @@ export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): 
         const requestedAt = new Date(now()).toISOString();
         const storedList = await deps.conflictStore.list();
         const byPath = new Map(storedList.map((record) => [record.path, record] as const));
+        const ignored = await ignoredVirtualPaths();
         const failed: SyncV2ConflictBatchFailed[] = [];
 
         // 整批只取一份远端快照；观察失败/不可判定整批 fail-closed，零写入。
@@ -345,6 +376,11 @@ export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): 
           seen.add(item.path);
           const stored = byPath.get(item.path);
           if (stored === undefined) {
+            failed.push({ path: item.path, reason: 'not-found' });
+            continue;
+          }
+          if (isStaleVirtualSkillConflict(stored, ignored)) {
+            await deps.conflictStore.resolve(item.path);
             failed.push({ path: item.path, reason: 'not-found' });
             continue;
           }

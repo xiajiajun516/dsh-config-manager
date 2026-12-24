@@ -90,6 +90,8 @@ export interface SyncV2AssembleOptions {
   readonly remoteCommitTree?: PinnedRemoteCommitTreeSource
   /** T4B / B-16：GLOBAL 锁作用域；冲突 resolver 与 conflict-store 写路径统一经它互斥。 */
   readonly lockScope?: SyncV2LockScope
+  /** 当前仅存在于技能服务、不在磁盘的旧虚拟技能对象路径（冲突工作台清理旧虚拟技能冲突）。 */
+  readonly listIgnoredVirtualSkillPaths?: () => Promise<ReadonlySet<ObjectPath>>
   /**
    * T3：resolve 写门内的远端事实复核（缺省由 hostDiff 观测构造；显式给值可覆盖/测试）。
    * 返回 undetermined 时 resolve 以 conflict-resolve-unavailable fail-closed。
@@ -347,6 +349,9 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     ...(options.localObjectIndex === undefined ? {} : { localObjectIndex: options.localObjectIndex }),
     ...(observeConflictRemote === undefined ? {} : { observeRemote: observeConflictRemote }),
     ...(observeConflictRemoteSnapshot === undefined ? {} : { observeRemoteSnapshot: observeConflictRemoteSnapshot }),
+    ...(options.listIgnoredVirtualSkillPaths === undefined
+      ? {}
+      : { listIgnoredVirtualSkillPaths: options.listIgnoredVirtualSkillPaths }),
     ...(options.lockScope === undefined
       ? {}
       : {
