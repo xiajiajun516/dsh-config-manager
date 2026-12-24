@@ -14,7 +14,7 @@
 
 声明写在插件 `package.json` 的 `dsh.dataDirs` 里，是一个数组，每个元素描述**一个目录或一个文件区域**；同级还支持可选的协议版本字段 `dsh.dataDirsVersion`（当前支持整数 `1` 与 `2`，省略时默认按 `1` 解释）。路径默认相对用户主目录（Windows 的 `C:/Users/你`，macOS 的 `/Users/你`），用 `/` 分隔；v2 可在区域上写 `"root": "dshHome"` 改为相对 DSH 家目录（`$DSH_HOME`，默认通常是 `~/.dsh`）解析。
 
-> **用户自定义数据（issue #179）** 使用同一份 `dsh.dataDirs` 协议与同一个解析/校验器，只是规则存放在 `$DSH_HOME/dsh-config-manager/custom-data.json`（`{ dataDirsVersion?, dataDirs }`），归属固定为 `customData` 分区；`role` 只作展示，`config` 与 `assets` 都进入该分区，`cache` 与 `backup: 'skip'` 仍不采集。文件/目录同形的语义与插件声明一致。
+> **用户自定义数据（issue #179）** 使用同一份 `dsh.dataDirs` 协议与同一个解析/校验器，规则存放在 `$DSH_HOME/dsh-config-manager/custom-data.json` 的 `rules[]` 数组里（多规则版：`{ rules: [{ id, name, dataDirsVersion?, dataDirs }] }`，规则元数据与跨规则约束见 `docs/contracts/custom-data.md`），归属固定为 `customData` 分区；`role` 只作展示，`config` 与 `assets` 都进入该分区，`cache` 与 `backup: 'skip'` 仍不采集。文件/目录同形的语义与插件声明一致。
 >
 > **直接写绝对路径（v2）**：顶层区域可以写绝对 `path`，但必须同时写 `allowOutsideHome: true` 与固定 `id`（图形化手选主目录外目录即生成这种规则）；系统禁区/盘根仍被拒绝，运行时仍走受限绝对路径通道与跨机路径校验。这是对「写死绝对路径要额外开关」的落地；子区域不允许直接写绝对路径（请用 `resolve`/`env`）。
 

@@ -87,7 +87,7 @@ function lstatKind(abs: string): 'file' | 'dir' | 'other' | 'missing' {
 
 export function createAbsoluteAreaAuthority(ctx: HostContext): AbsoluteAreaAuthority {
   const snapshot = readCustomDataRulesSync(ctx.homeDir)
-  const entries = snapshot.source === null ? [] : areasForSection([snapshot.source], 'customData')
+  const entries = snapshot.sources.length === 0 ? [] : areasForSection(snapshot.sources, 'customData')
   const osHome = ctx.osHomeDir !== undefined && ctx.osHomeDir !== '' ? ctx.osHomeDir : homedir()
   const rules: { absRoot: string; rootKey: string }[] = []
   const seen = new Set<string>()

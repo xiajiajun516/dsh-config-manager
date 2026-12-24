@@ -1,17 +1,20 @@
 /**
- * 自定义数据规则路由（issue #179）。
+ * 自定义数据规则路由（多规则版）。
  *
- * GET  /api/dsh-config-manager/custom-data       读取规则（原始声明 + 协议诊断）
- * PUT  /api/dsh-config-manager/custom-data       保存规则（协议校验；无效条目保留在文件里，读侧逐条跳过）
- * POST /api/dsh-config-manager/custom-data      只读发现扫描（两个 home 顶层目录；带预算）
+ * GET  /api/dsh-config-manager/custom-data       读取全部规则（有效规则 + 协议/规则级诊断）
+ * PUT  /api/dsh-config-manager/custom-data       保存全部规则（`{ rules }`；规则级错误/跨规则重复 400 零写入）
+ * POST /api/dsh-config-manager/custom-data      只读发现扫描（两个 home 顶层目录；按全部规则认领）
  */
 import { endpoint, requireJsonObject, writeJson, writeJsonError, writeMutationError } from './kit.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { runWithMutationLock } from '../utils/env-lock.ts'
 import {
+  parseCustomDataRules,
   readCustomDataRules,
   writeCustomDataRules,
+  type CustomDataRuleDeclaration,
+  type CustomDataRulesParseResult,
   type CustomDataRulesSnapshot,
 } from '../core/custom-data-rules.ts'
 import { scanCustomDataCandidates } from '../core/custom-data-scan.ts'
@@ -20,36 +23,41 @@ import {
   areasForSection,
   claimedDshHomeTopLevels,
 } from '../core/plugin-data-registry.ts'
+import type { PluginDataEntryRef } from '../core/plugin-data-registry.ts'
 import { scanDeclaredDataSources } from '../core/plugin-data-declared.ts'
 import path from 'node:path'
 
-function ruleDocument(snapshot: CustomDataRulesSnapshot): {
-  dataDirsVersion: number
-  dataDirs: unknown[]
-  diagnostics: {
-    fileError?: string
-    dropped: { path: string; reason: string }[]
-    warnings: { path: string; field: string; value: string }[]
-    areasTruncated: number
-  }
+function diagnosticsOf(snapshot: Pick<
+  CustomDataRulesParseResult,
+  'fileError' | 'ruleErrors' | 'dropped' | 'warnings' | 'areasTruncated'
+>): {
+  fileError?: string
+  ruleErrors: CustomDataRulesParseResult['ruleErrors']
+  dropped: CustomDataRulesParseResult['dropped']
+  warnings: CustomDataRulesParseResult['warnings']
+  areasTruncated: number
 } {
-  const raw = snapshot.raw !== null && typeof snapshot.raw === 'object' && !Array.isArray(snapshot.raw)
-    ? snapshot.raw as Record<string, unknown>
-    : {}
-  const dataDirs = Array.isArray(raw['dataDirs']) ? raw['dataDirs'] : []
   return {
-    dataDirsVersion: typeof raw['dataDirsVersion'] === 'number' ? raw['dataDirsVersion'] : 2,
-    dataDirs,
-    diagnostics: {
-      ...(snapshot.fileError === undefined ? {} : { fileError: snapshot.fileError }),
-      dropped: snapshot.dropped.map((d) => ({ path: d.path, reason: String(d.reason) })),
-      warnings: snapshot.warnings.map((w) => ({
-        path: w.path,
-        field: String(w.field),
-        value: w.value,
-      })),
-      areasTruncated: snapshot.areasTruncated,
-    },
+    ...(snapshot.fileError === undefined ? {} : { fileError: snapshot.fileError }),
+    ruleErrors: snapshot.ruleErrors,
+    dropped: snapshot.dropped,
+    warnings: snapshot.warnings,
+    areasTruncated: snapshot.areasTruncated,
+  }
+}
+
+function ruleDocument(snapshot: CustomDataRulesSnapshot): {
+  rules: CustomDataRuleDeclaration[]
+  diagnostics: ReturnType<typeof diagnosticsOf>
+} {
+  return {
+    rules: snapshot.rules.map((rule) => ({
+      id: rule.id,
+      name: rule.name,
+      dataDirsVersion: rule.dataDirsVersion,
+      dataDirs: rule.dataDirs,
+    })),
+    diagnostics: diagnosticsOf(snapshot),
   }
 }
 
@@ -81,17 +89,20 @@ export function customDataRoutes(env: RoutesEnv): WebRoute[] {
           for (const name of claimedDshHomeTopLevels()) dshHome.add(name)
           const dshTop = topLevelOf(path.relative(host.osHomeDir ?? '', host.homeDir))
           if (dshTop !== null) osHome.add(dshTop)
+          const claimEntries = (entries: readonly PluginDataEntryRef[]): void => {
+            for (const entry of entries) {
+              if (entry.area.root === 'absolute') continue
+              const top = topLevelOf(entry.area.relPath)
+              if (top === null) continue
+              if (entry.area.root === 'dshHome') dshHome.add(top)
+              else osHome.add(top)
+            }
+          }
           const claimAreas = (
             sources: readonly typeof BUILTIN_PLUGIN_DATA_SOURCES[number][],
           ): void => {
             for (const section of ['pluginData', 'pluginAssets'] as const) {
-              for (const entry of areasForSection(sources, section)) {
-                if (entry.area.root === 'absolute') continue
-                const top = topLevelOf(entry.area.relPath)
-                if (top === null) continue
-                if (entry.area.root === 'dshHome') dshHome.add(top)
-                else osHome.add(top)
-              }
+              claimEntries(areasForSection(sources, section))
             }
           }
           claimAreas(BUILTIN_PLUGIN_DATA_SOURCES)
@@ -101,7 +112,7 @@ export function customDataRoutes(env: RoutesEnv): WebRoute[] {
           } catch {
             // 插件声明读不出不影响发现清单（本机规则/内置认领仍生效）
           }
-          if (snapshot.source !== null) claimAreas([snapshot.source])
+          claimEntries(areasForSection(snapshot.sources, 'customData'))
           const candidates = await scanCustomDataCandidates({
             osHomeDir: host.osHomeDir ?? '',
             dshHomeDir: host.homeDir,
@@ -121,17 +132,30 @@ export function customDataRoutes(env: RoutesEnv): WebRoute[] {
         writeJsonError(res, 400, error instanceof Error ? error.message : String(error))
         return
       }
-      if (body['dataDirs'] !== undefined && !Array.isArray(body['dataDirs'])) {
-        writeJsonError(res, 400, 'dataDirs must be an array when provided')
+      if (!Array.isArray(body['rules'])) {
+        writeJsonError(res, 400, 'rules must be an array')
         return
       }
-      if (body['dataDirsVersion'] !== undefined && body['dataDirsVersion'] !== 1 && body['dataDirsVersion'] !== 2) {
-        writeJsonError(res, 400, 'dataDirsVersion must be 1 or 2')
+      const parsed = parseCustomDataRules(body)
+      if (parsed.fileError !== undefined) {
+        writeJsonError(res, 400, parsed.fileError)
+        return
+      }
+      const hasCrossRuleConflict = parsed.dropped.some((item) => item.reason === 'duplicate-rule-path')
+      if (parsed.ruleErrors.length > 0 || hasCrossRuleConflict) {
+        writeJson(res, 400, {
+          error: parsed.ruleErrors.length > 0 ? 'rules contain invalid entries' : 'rules declare overlapping paths',
+          diagnostics: diagnosticsOf(parsed),
+        })
         return
       }
       const declaration = {
-        ...(body['dataDirsVersion'] === undefined ? {} : { dataDirsVersion: body['dataDirsVersion'] as 1 | 2 }),
-        dataDirs: body['dataDirs'] ?? [],
+        rules: parsed.rules.map((rule) => ({
+          id: rule.id,
+          name: rule.name,
+          dataDirsVersion: rule.dataDirsVersion,
+          dataDirs: rule.dataDirs,
+        })),
       }
       try {
         await runWithMutationLock(

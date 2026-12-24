@@ -1924,7 +1924,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   private attachUnitGroups(units: ExportUnit[], activeEntries: readonly PluginDataEntry[]): ExportUnit[] {
     const groupByUnitKey = new Map<string, { group: string; root: PluginDataRoot }>();
     for (const entry of activeEntries) {
-      const group = entry.source.packages[0] ?? entry.source.id;
+      const group = entry.source.groupLabel ?? entry.source.packages[0] ?? entry.source.id;
       if (group === '') continue;
       const ref = encodeRootRef(entry.area.root, entry.area.relPath);
       if (ref === null) continue;

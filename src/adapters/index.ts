@@ -77,7 +77,7 @@ export function createAdapters(options: AdapterRegistryOptions = {}): ConfigAdap
       sources: [],
       dynamicSources: async (ctx) => {
         const snapshot = await readCustomDataRules(ctx.homeDir);
-        return snapshot.source === null ? [] : [snapshot.source];
+        return snapshot.sources;
       },
     }),
   ];

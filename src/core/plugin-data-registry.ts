@@ -191,6 +191,11 @@ export interface PluginDataSource {
   readonly evidence: PluginDataEvidence;
   readonly areas: readonly PluginDataArea[];
   /**
+   * 可选的展示分组名：导出 / 备份 / 同步选择器按它把单元归到同一组。
+   * 目前仅用户自定义数据规则使用（规则名）；不进单元身份、不进包。
+   */
+  readonly groupLabel?: string;
+  /**
    * 来源的协议版本（仅自述声明来源会带）。
    *
    * 省略 = v1 语义：env/resolve 解析结果永远按 OS 主目录归类；2 = v2 语义：按物理包含归

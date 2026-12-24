@@ -237,6 +237,46 @@ test('单元 = 区域：单元 id 就是区域路径，且预览与导出的体�
   assert.deepEqual(only.data.files.map((f) => f.relativePath), ['.mnemon/runtime/MEMORY.md']);
 });
 
+test('customData 多规则：规则名进入单元 group，按单元 id 可只选其中一条规则的数据', async () => {
+  const ctx = ctxFor(HOME);
+  await ctx.fs.writeFile('plugin1-data/a.txt', bytes('a'));
+  await ctx.fs.writeFile('plugin2-data/b.txt', bytes('bb'));
+  const sources: readonly PluginDataSource[] = [
+    {
+      id: 'custom-data-plugin1',
+      packages: ['custom-data-plugin1'],
+      evidence: 'measured',
+      groupLabel: '插件1数据',
+      areas: [{ root: 'osHome', relPath: 'plugin1-data', role: 'config' }],
+    },
+    {
+      id: 'custom-data-plugin2',
+      packages: ['custom-data-plugin2'],
+      evidence: 'measured',
+      groupLabel: '插件2数据',
+      areas: [{ root: 'osHome', relPath: 'plugin2-data', role: 'config' }],
+    },
+  ];
+  const adapter = new PluginDataAdapter('customData', { sources: [], dynamicSources: async () => sources });
+
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  const units = adapter.listUnits(out);
+  assert.deepEqual(units.map((u) => u.group).sort(), ['插件1数据', '插件2数据']);
+  assert.equal(new Set(units.map((u) => u.id)).size, 2);
+  const plugin1Unit = units.find((u) => u.group === '插件1数据');
+  assert.ok(plugin1Unit !== undefined);
+  assert.match(plugin1Unit.id, /^customData:/);
+
+  const preview = await adapter.preview(ctx, { includeSecrets: false });
+  assert.deepEqual(preview.items, units);
+
+  const only = await adapter.export(ctx, {
+    includeSecrets: false,
+    includeItems: { customData: [plugin1Unit.id] },
+  });
+  assert.deepEqual(only.data.files.map((file) => file.relativePath), ['plugin1-data/a.txt']);
+});
+
 test('环境变量覆盖：报码跳过、不猜位置；设成与默认相同不算覆盖', async () => {
   const ctx = ctxFor(HOME);
   await seedHome(ctx);

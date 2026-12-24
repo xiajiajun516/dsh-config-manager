@@ -27,28 +27,42 @@ test('absoluteRootKey 对同一绝对根稳定、不同根不同，且不包含�
   assert.equal(a.includes('GameData'), false)
 })
 
-test('sync 扫描把 customData 的 absolute 导出路径映射为 @abs（不含原始路径），home 路径保持不变', async () => {
+test('sync 扫描遍历全部 customData 规则的 absolute 路径映射为 @abs（不含原始路径），home 路径保持不变', async () => {
   const home = await mkdtemp(path.join(tmpdir(), 'dcm-abs-map-'))
   try {
     await mkdir(path.join(home, 'dsh-config-manager'), { recursive: true })
     await writeFile(
       path.join(home, 'dsh-config-manager', 'custom-data.json'),
       JSON.stringify({
-        dataDirsVersion: 2,
-        dataDirs: [{ path: 'D:/GameData/media', id: 'media', role: 'assets', allowOutsideHome: true }],
+        rules: [
+          {
+            id: 'rule1',
+            name: '媒体数据',
+            dataDirsVersion: 2,
+            dataDirs: [{ path: 'D:/GameData/media', id: 'media', role: 'assets', allowOutsideHome: true }],
+          },
+          {
+            id: 'rule2',
+            name: '其它数据',
+            dataDirsVersion: 2,
+            dataDirs: [{ path: 'D:/GameData/other', id: 'other', role: 'assets', allowOutsideHome: true }],
+          },
+        ],
       }),
       'utf8',
     )
     const host = { homeDir: home, osHomeDir: '/nonexistent-os-home' } as HostContext
     const files = new Map<string, Uint8Array>([
       ['//D:/GameData/media/a.bin', new Uint8Array([1])],
+      ['//D:/GameData/other/b.bin', new Uint8Array([3])],
       ['notes/x.txt', new Uint8Array([2])],
     ])
     const mapped = mapSectionObjectPaths('customData', files, host)
-    const absoluteKey = [...mapped.keys()].find((key) => key.startsWith('@abs/'))
-    assert.ok(absoluteKey !== undefined)
-    assert.match(absoluteKey, /^@abs\/[0-9a-f]{32}\/a\.bin$/)
-    assert.equal(absoluteKey.includes('GameData'), false)
+    const absoluteKeys = [...mapped.keys()].filter((key) => key.startsWith('@abs/'))
+    assert.equal(absoluteKeys.length, 2, '两条规则里的 absolute 区域都应映射')
+    assert.ok(absoluteKeys.some((key) => /^@abs\/[0-9a-f]{32}\/a\.bin$/.test(key)))
+    assert.ok(absoluteKeys.some((key) => /^@abs\/[0-9a-f]{32}\/b\.bin$/.test(key)))
+    assert.equal(absoluteKeys.some((key) => key.includes('GameData')), false)
     assert.ok(mapped.has('notes/x.txt'))
   } finally {
     await rm(home, { recursive: true, force: true })
