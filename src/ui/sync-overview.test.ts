@@ -160,10 +160,11 @@ test('P1 v2PushPreviewFromDiff：与顶部概览同源，正确归类待推与�
   const preview = v2PushPreviewFromDiff(
     diff,
     ['settings', 'skills', 'agentInstructions', 'prompts'],
-    { encrypted: false, includeSecrets: false },
+    { encrypted: false },
   )
   assert.equal(preview.ok, true)
   assert.equal('remoteSnapshotCount' in preview, false, 'v2 预览不伪造 v1 快照份数')
+  assert.equal(preview.credentialsIncluded, false, 'v2 推送不搬运凭据，预览不得显示「含凭据」')
   assert.deepEqual(preview.sections, [
     { section: 'settings', count: 1, changed: false },
     { section: 'skills', count: 2, changed: true },

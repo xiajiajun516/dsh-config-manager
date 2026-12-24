@@ -1011,6 +1011,17 @@ export function includeSecretsToggle(
 }
 
 /**
+ * 该通道的同步路径是否搬运凭据（「导出密钥」开关是否有意义）。
+ *
+ * Sync v2 通道（git / webdav / s3）按对象同步配置，没有凭据载荷槽位；
+ * 只有仍走 v1 快照的 Gist 支持。选 1A（issue #226）：v2 不搬运凭据，
+ * 跨机迁移走导出页「加密备份 + 导出密钥」→ 另一台导入。
+ */
+export function syncChannelCarriesSecrets(channel: SyncChannelName | undefined): boolean {
+  return channel === 'gist'
+}
+
+/**
  * 加密推送校验（加密/导出密钥已勾选时）：
  * - 输入框填了 → 必须与确认框一致（半截密码不算数）；
  * - 输入框留空 → 必须本机凭据库里已有密码（留空即沿用）。

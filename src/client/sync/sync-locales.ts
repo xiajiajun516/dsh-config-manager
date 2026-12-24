@@ -7,7 +7,7 @@
 export const zh = {
   // 入口
   'section.label': '远程同步',
-  'section.description': '通过 Git 私有仓库在设备间同步可移植配置（密钥默认不同步；勾选「导出密钥」并加密后可随加密快照迁移）',
+  'section.description': '通过 Git 私有仓库在设备间同步可移植配置（密钥默认不同步；Git / WebDAV / S3 的同步 2.0 通道不搬运凭据，换机迁移请用加密备份导出/导入）',
   // 私有仓库强制提示（常驻警示横幅）
   'privateRepoHint': '安全要求：同步仓库必须为私有仓库（public 仓库会公开你的配置内容）。认证 token 仅用于仓库访问，绝不写入同步文件、提交内容或日志。',
   // 仓库配置表单
@@ -315,6 +315,7 @@ export const zh = {
   'mode.encryptAutosyncNotice': '开启加密后自动同步将停用（远端有加密快照时持续跳过），请改为手动推送/拉取。',
   'mode.includeSecrets': '导出密钥',
   'mode.includeSecretsHint': '把真实凭据值（~/.dsh/.credentials.yaml）写入加密快照，可在另一台机器上随同步一并写回本机凭据；勾选时自动选中加密，密钥绝不进入未加密快照。',
+  'mode.syncNoCredentialsHint': '同步 2.0 通道不搬运凭据。换机迁移凭据请在「导出」页使用「加密备份 + 导出密钥」生成加密备份，再到另一台机器导入；Gist 通道仍可勾选「导出密钥」随同步迁移。',
   'mode.decryptPassword': '解密密码（加密快照拉取/同步用，可选）',
   'mode.decryptPasswordHint': '输入后保存在本机凭据库，下次拉取自动使用；只有拉取的快照确实加密时才会用到 —— 未加密的备份不会使用密码。',
   'mode.decryptPasswordSaved': '已保存到本机',
@@ -705,7 +706,7 @@ export const zh = {
   // 行式设置行里这行标签只放「是什么」（长括注会把 240 宽控件挤到第二行），机制挂在 mode.decryptPasswordHint 的 title 上
   'mode.decryptPasswordShort': '解密密码',
   // 段名与行标签的悬停说明（2026-11-14 用户要求「同步页面的标题都要有能读到的 title」）
-  'mode.securityHint': '这一段管两件事：加密备份把同步快照上密码，导出密钥把本机真实凭据一起放进加密快照。两者都需要加密开启；密码与凭据都存本机凭据库，不进同步文件、日志或备份。',
+  'mode.securityHint': '这一段管加密：加密备份用密码保护同步数据。Gist 通道还可勾选「导出密钥」，把本机真实凭据一起放进加密快照。密码与凭据都存本机凭据库，不进同步文件、日志或备份。',
   'mode.passwordHint': '两个框填一致才会保存；失焦即落库，之后留空表示沿用已保存的密码。取消勾选「加密备份」会删掉已存密码。',
   'mode.pluginsGroupHint': '这一段的设置只作用于「插件」分区：远端已删、本机没改过的插件会被卸载，失败逐项提示、其余同步照常完成。',
   // ADV-15 / ADV-16（计划 §11.3）：沿用远端副本的行，与「这次不进远端最新快照」的分区（提示，不是错误）
@@ -1132,7 +1133,7 @@ export const zh = {
 
 export const en: Record<keyof typeof zh, string> = {
   'section.label': 'Remote Sync',
-  'section.description': 'Sync portable configuration across devices via a private Git repository (secrets do not sync by default; checking "Export secrets" with encryption lets them travel inside the encrypted snapshot)',
+  'section.description': 'Sync portable configuration across devices via a private Git repository (secrets do not sync by default; Git / WebDAV / S3 v2 channels do not carry credentials — use an encrypted backup export/import to move them)',
   'privateRepoHint': 'Security requirement: the sync repository MUST be private (a public repo would expose your configuration). The auth token is only used for repository access and is never written into sync files, commit content, or logs.',
   'config.title': 'Repository',
   'config.repoUrl': 'Repository URL',
@@ -1424,6 +1425,7 @@ export const en: Record<keyof typeof zh, string> = {
   'mode.encryptAutosyncNotice': 'Background auto sync is disabled once encrypted snapshots are used (auto sync skips encrypted snapshots) — sync manually instead.',
   'mode.includeSecrets': 'Export secrets',
   'mode.includeSecretsHint': 'Write real credential values (~/.dsh/.credentials.yaml) into the encrypted snapshot so another machine can restore them with the sync; checking this auto-selects encryption, and secrets never enter a plaintext snapshot.',
+  'mode.syncNoCredentialsHint': 'Sync v2 channels do not carry credentials. To move credentials to another machine, use "Encrypt backup + Export secrets" on the Export page and import the backup there; the Gist channel can still carry them with "Export secrets".',
   'mode.decryptPassword': 'Decryption password (for encrypted snapshot pull/sync, optional)',
   'mode.decryptPasswordHint': 'Once entered it is saved in the local credential store and reused automatically; it is only ever used when the pulled snapshot is actually encrypted — plaintext backups never use the password.',
   'mode.decryptPasswordSaved': 'Saved locally',
@@ -1794,7 +1796,7 @@ export const en: Record<keyof typeof zh, string> = {
   'mode.decryptGroup': 'Decryption password',
   'mode.decryptPasswordShort': 'Decryption password',
   // Hover text for section titles and row labels (2026-11-14: every title on the sync page must be readable on hover)
-  'mode.securityHint': 'This section covers two things: encrypted backups seal the snapshot with a password, and "export secrets" puts the real credential values into that encrypted snapshot. Both require encryption; the password and credentials stay in the local credential store and never enter sync files, logs or backups.',
+  'mode.securityHint': 'This section handles encryption: encrypted sync protects your sync data with a password. On the Gist channel you can also check "Export secrets" to include the real credential values in the encrypted snapshot. The password and credentials stay in the local credential store and never enter sync files, logs or backups.',
   'mode.passwordHint': 'Saved only when both fields match; saving happens on blur, and an empty field later means reuse what is saved. Turning encryption off deletes the saved password.',
   'mode.pluginsGroupHint': 'These settings apply only to the "plugins" section: plugins deleted on the remote and untouched locally get uninstalled; failures are listed per item and the rest of the sync still completes.',
   // ADV-15 / ADV-16: the row that reuses the remote copy, and the sections that will not reach the latest snapshot

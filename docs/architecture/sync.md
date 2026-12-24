@@ -144,6 +144,7 @@ git 通道另维护一个**只读派生视图** `latest/`（issue #141，契约 
 - 四个 transport 各自维护 HTTP 客户端（超时、状态分类、错误类），重复度高；只有重试策略共享（细节易漂移，证据见 `docs/evidence/sync-channel.md`）。
 - 快照 JSON 自身载荷上限 512 MiB（`src/utils/json.ts:24`），超大快照仍会整体进内存。
 - 自动同步的并发保护是宿主进程内单例（`running` 标志），跨进程多开不互斥。
+- **同步 2.0 通道不搬运凭据**（issue #226）：git / webdav / s3 的对象/版本模型没有凭据载荷槽位（`src/sync/v2/engine/section-scan.ts:70-71` 恒 `includeSecrets: false`），通道设置不提供「导出密钥」，推送预览也不显示含凭据；只有仍走 v1 快照的 Gist 支持。跨机迁移凭据走导出页「加密备份 + 导出密钥」→ 导入；`sync-selection.json` 的 `includeSecrets` 字段保留只为兼容旧配置与 Gist。未来若让 v2 承载凭据：不进版本历史/归档、不参与自动同步、恢复逐条确认、覆盖写。
 
 ## 9. 测试锚点
 
