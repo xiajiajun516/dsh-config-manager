@@ -348,3 +348,18 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **安全副本**：统一 `<syncDir>/v2/restore-tx/<token>/{meta.json,before.bin}`（token 32 hex，随机不可猜），`safetyCopy = { token, createdAt, existed }`；原本不存在也返回凭证（退回 = 删除）。`GET/POST /restore-copies` 列出与按 `planId` 退回；保留 50 份 / 14 天，在恢复写路径收尾清理，无定时任务。
 - **已知边界**：归档对象复制使 S3/WebDAV 每份变化对象多存一份（保留期 50 版）；归档写入/回收失败只记 notice，不阻断已提交主清单，但该版可能缺归档字节；`restore-tx` 的退回写本身也会生成新的安全副本（链式，受上限裁剪）；批量不提供中途取消；`v2hist` 恢复依赖归档清单为包装格式。
 - **判据**：`src/sync/v2/engine/restore-batch.test.ts`、`src/sync/v2/model/history-archive-store.test.ts`、`src/sync/v2/timeline/remote-timeline.test.ts`、`src/sync/v2/engine/host-restore.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
+
+## 40. Git 同步 2.0 同分支 `objects/` 与旧 v1 客户端兼容门槛（阶段 1）
+
+- **什么时候会遇到**：旧版 v1 客户端与 Sync 2.0 共用同一个默认分支（v2 数据在 `<subdir>/objects/`）时，≤v0.13.0 的 `adopt`（换仓库/采纳远端历史）可能因顶层出现 `objects` 而拒绝；v0.15.0 及以上已把 `objects` 纳入 adopt 白名单与 sparse 面。日常 list/pull/upload 在旧版仍可用（v1 sparse 只含自身四目录，不会落地/删除 `objects/`）。
+- **`sync-config.json` schemaVersion 5**：新增可选 `git.branch`；旧插件读到 v5 会判为未配置（界面提示升级/未配置），不会静默丢掉分支写到错误分支。仍停留在 `dsh-sync-v2` 的旧 v2 数据会自动继续沿用旧分支，用户也可显式迁移到默认分支（旧分支保留不删）；显式配置了 `git.branch` 时迁移不可用（`branch-explicit`）。
+- **WebDAV/S3 统一命名空间**：阶段 2 已把云端 v2 统一到 v1 命名空间内的 `objects/` 子集合/子前缀；旧 `/v2` 位置自动探测沿用，可通过 `/sync/v2/namespace` 显式迁移（见 §41）。
+- **判据**：`src/sync/v2/namespace/git.test.ts`、`api.test.ts`、`src/sync/v2/providers/git-shared-branch*.test.ts`、`src/sync/git/git-transport.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
+
+## 41. WebDAV / S3 统一命名空间与旧 `/v2` 兼容（阶段 2）
+
+- **什么时候会遇到**：升级前已用 Sync v2 的 WebDAV/S3 用户，数据仍在 `<webdav.url>/v2` 或 `<prefix>/v2`；新用户/仅 v1 数据的用户，v2 数据落在 `<webdav.url>/dsh-config-manager/objects` 或 `<prefix>/objects`。自动探测统一位置与旧位置的 `manifest.json`：统一有优先，仅旧有继续用旧位置（不自动切换/复制），都无则用统一；认证/网络/5xx 等探测错误 fail-closed，不猜位置。
+- **显式迁移**：`/sync/v2/namespace` 的 `migrate-preview`/`migrate-apply` 复制旧 `/v2` 全部原始键到统一 `objects/`（含 chunks/history/密文，相对键不变），`manifest.json` 最后以条件写落盘并读回校验；旧 `/v2` 零删除。目标已有不同 v2 清单、不同字节对象或额外键时阻断不覆盖；相同字节对象跳过，中断后目标无 manifest 仍走旧位置，重新 preview 可续跑。迁移期间旧位置若仍被其他设备写入，apply 前重读旧 manifest 不一致会返回 `plan-changed`；建议迁移前所有设备停止写旧位置。统一与旧位置存在不同 v2 数据时不会自动合并。
+- **WebDAV 深路径**：统一 base 首次写入时在配置根下逐级创建 `dsh-config-manager` 与 `objects` 集合（409 以 PROPFIND 确证），不越过配置根；旧位置只读不创建。真实坚果云/OSS/COS/MinIO 等服务的探测/条件写/建集合行为未在真机复验，由 provider 单测与假服务覆盖。
+- **Gist / github-rest / rest**：Gist 的 v2 未启用，`/sync/v2/namespace` 返回 `unsupported`；github-rest/rest 不变。
+- **判据**：`src/sync/v2/namespace/{cloud,migrate-cloud,api}.test.ts`、`src/sync/v2/engine/host-diff.test.ts`、`src/sync/v2/providers/{webdav-provider,observe-webdav,observe-s3}.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。

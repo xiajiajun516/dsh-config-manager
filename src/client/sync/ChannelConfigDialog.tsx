@@ -20,7 +20,7 @@ import {
 } from './sync-view.ts'
 import { GIST_LARGE_SECTION_HINT_KEY } from './sync-view.ts'
 import type { GithubLoginView } from './sync-view.ts'
-import { S3_PROVIDERS } from '../../ui/sync-settings-view.ts'
+import { S3_PROVIDERS, validateGitBranchInput } from '../../ui/sync-settings-view.ts'
 import type { CloudFormIssue, SyncFormSnapshot } from '../../ui/sync-settings-view.ts'
 import css from '../config-manager.module.css'
 
@@ -34,6 +34,7 @@ const SAVED_TICK_MS = 2400
 export type ChannelFormPatch = {
   repoUrl?: string
   gitSubdir?: string
+  gitBranch?: string
   token?: string
   webdavUrl?: string
   webdavUsername?: string
@@ -89,12 +90,14 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
 }) {
   const channel = form.channel
   const {
-    repoUrl, gitSubdir, token, webdavUrl, webdavUsername, webdavPassword,
+    repoUrl, gitSubdir, gitBranch, token, webdavUrl, webdavUsername, webdavPassword,
     s3Provider, s3Endpoint, s3Region, s3Bucket, s3Prefix, s3AccessKeyId, s3PathStyle, s3Secret,
     gistId, gistApiBaseUrl, gistFilePrefix, gistToken,
   } = form
   /** 密钥槽位引用名（与宿主 cloudSecretRef 同构；只用于提示文案，值从不经过前端） */
   const cloudSecretRef = cloudSecretRefName(channel)
+  /** 分支草稿是否非法（与后端 normalizeGitBranch 同规则）；非法时内联红字并停止自动保存。 */
+  const gitBranchInvalid = channel === 'git' && !validateGitBranchInput(gitBranch).ok
 
   /**
    * 静默自动保存的可见回执（四通道共用）：每来一个新的 saveTick 就闪一次「已保存」，SAVED_TICK_MS 后隐藏。
@@ -177,6 +180,25 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
                 onFormChange({ gitSubdir: e.target.value }) // 改动自动保存（防抖；空 = 仓库根）
               }}
             />
+          </div>
+          <div className={css.field}>
+            <span className={css.fieldLabel} title={t('config.gitBranchHint')}>{t('config.gitBranch')}</span>
+            <input aria-label={t('config.gitBranch')}
+              type="text"
+              className={css.input}
+              value={gitBranch}
+              placeholder={t('config.gitBranchPlaceholder')}
+              disabled={busy}
+              autoComplete="off"
+              aria-invalid={gitBranchInvalid || undefined}
+              aria-describedby={`${channel}-git-branch-note`}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                onFormChange({ gitBranch: e.target.value }) // 改动自动保存（非法值在 buildSyncConfigBody 处拦截）
+              }}
+            />
+            {gitBranchInvalid
+              ? <div id={`${channel}-git-branch-note`} className={css.formError} role="alert">{t('config.gitBranchInvalid')}</div>
+              : <div id={`${channel}-git-branch-note`} className={css.hint} title={t('config.gitBranchHint')}>{t('config.gitBranchHint')}</div>}
           </div>
           <div className={css.field}>
             <span className={css.fieldLabel} title={t('config.tokenHint', { ref: SYNC_CREDENTIAL_REF })}>

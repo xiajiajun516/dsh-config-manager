@@ -141,6 +141,8 @@ export interface SyncStoreSlice {
   repoUrl: string
   /** git 通道：仓库内子目录前缀（空 = 仓库根；非敏感，随切片持久化） */
   gitSubdir: string
+  /** git 通道：仓库分支（空 = 自动；非敏感，随切片持久化） */
+  gitBranch: string
   /** 仅内存：成功后清空（已写入 DSH credentials），绝不持久化/回显 */
   token: string
   webdavUrl: string
@@ -631,6 +633,7 @@ function defaultSyncState(): SyncStoreSlice {
     channel: 'git',
     repoUrl: '',
     gitSubdir: '',
+    gitBranch: '',
     token: '',
     webdavUrl: '',
     webdavUsername: '',
@@ -807,6 +810,7 @@ export function toSyncStoreSlice(s: SyncStoreSlice): SyncStoreSlice {
     channel: s.channel,
     repoUrl: s.repoUrl,
     gitSubdir: s.gitSubdir,
+    gitBranch: s.gitBranch,
     token: s.token,
     webdavUrl: s.webdavUrl,
     webdavUsername: s.webdavUsername,
@@ -1009,6 +1013,7 @@ export function toPersistedState(state: StoreState): PersistedState {
       // webdavUsername 是**非敏感**字段（保留可读），刻意不掩（掩了会让回填的表单变 ***）。
       repoUrl: redactPersistedValue(sync.repoUrl),
       gitSubdir: sync.gitSubdir,
+      gitBranch: sync.gitBranch,
       webdavUrl: redactPersistedValue(sync.webdavUrl),
       webdavUsername: sync.webdavUsername,
       byChannel: channelMapOf((ch) => pickChannel(sync.byChannel[ch])),

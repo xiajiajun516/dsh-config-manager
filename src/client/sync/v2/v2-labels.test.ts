@@ -53,7 +53,7 @@ test('6 个队列状态 / 5 类不可用原因全部有字典键', () => {
   assertKeysExist(Object.values(STATE_LABEL_KEYS), 'STATE_LABEL_KEYS')
   assertKeysExist(Object.values(UNAVAILABLE_REASON_KEYS), 'UNAVAILABLE_REASON_KEYS')
   assert.equal(Object.keys(STATE_LABEL_KEYS).length, 6)
-  assert.equal(Object.keys(UNAVAILABLE_REASON_KEYS).length, 6, '五类原因 + unknown 兜底')
+  assert.equal(Object.keys(UNAVAILABLE_REASON_KEYS).length, 7, '六类原因 + unknown 兜底（含 baseline-unowned）')
 })
 
 test('时间差七档 / 倒计时四档都有字典键', () => {
@@ -299,4 +299,27 @@ test('conflictResolveFailureKey/Text：旧宿主 404 无 detail 也给出明确�
     conflictResolveFailureText({ reason: 'state-unreadable', detail: 'conflict-source-failed' }, fakeT),
     'v2Conflict.reason.sourceFailed#conflict-source-failed',
   )
+})
+
+test('baseline-unowned 与 state-unreadable/remote-vanished 的独立文案键（不落未知、不落本机状态读不出）', () => {
+  assert.equal(UNAVAILABLE_REASON_KEYS['state-unreadable'], 'v2.unavailable.reason.stateUnreadable')
+  assert.equal(unavailableReasonKey('baseline-unowned'), 'v2.unavailable.reason.baselineUnowned')
+  assert.equal(unavailableReasonKey('baseline-unowned', 'origin-unknown'), 'v2.unavailable.reason.baselineUnowned')
+  assert.notEqual(unavailableReasonKey('baseline-unowned'), UNAVAILABLE_REASON_KEYS.unknown)
+  assert.equal(unavailableReasonKey('state-unreadable', 'remote-vanished'), 'v2.unavailable.reason.remoteVanished')
+  assert.notEqual(
+    unavailableReasonKey('state-unreadable', 'remote-vanished'),
+    STATE_UNREADABLE_TIER_KEYS.unknown,
+    'remote-vanished 不再落入「未识别的读取失败」',
+  )
+  assert.equal(unavailableReasonKey('state-unreadable', 'remote-vanished'), STATE_UNREADABLE_ENGINE_KEYS['remote-vanished'])
+  const keys = ['v2.unavailable.reason.baselineUnowned', 'v2.unavailable.reason.remoteVanished'] as const
+  for (const key of keys) {
+    assert.ok((syncZh[key] ?? '').length > 0, `zh 缺 ${key}`)
+    assert.ok((syncEn[key] ?? '').length > 0, `en 缺 ${key}`)
+    assert.notEqual(syncZh[key], syncZh['v2.unavailable.reason.stateUnreadableUnknown'])
+    assert.notEqual(syncZh[key], syncZh['v2.unavailable.reason.unknown'])
+  }
+  const t = (key: string, params?: Record<string, string>) => key + (params?.['code'] === undefined ? '' : '#' + params['code'])
+  assert.equal(unavailableReasonText('baseline-unowned', 'origin-unknown', t), 'v2.unavailable.reason.baselineUnowned#origin-unknown')
 })

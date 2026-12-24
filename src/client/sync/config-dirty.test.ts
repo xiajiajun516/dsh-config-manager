@@ -58,6 +58,7 @@ test('D-6 resetDirty 返回空集合', () => {
 const status: StatusFormSource = {
   repoUrl: 'https://host.invalid/repo.git',
   subdir: 'nested',
+  branch: 'release',
   webdav: { url: 'https://dav.invalid/dav', username: 'alice' },
   s3: {
     provider: 'r2', endpoint: 'https://s3.invalid', region: 'auto', bucket: 'b',
@@ -71,6 +72,7 @@ test('D-7 formPatchFromStatus：dirty 命中键不被宿主旧值覆盖，其余
   assert.equal('repoUrl' in out, false, '用户正在输入的键必须缺席（否则会覆盖输入）');
   assert.equal('webdavUsername' in out, false);
   assert.equal(out.gitSubdir, 'nested');
+  assert.equal(out.gitBranch, 'release', 'git 分支随状态回填');
   assert.equal(out.webdavUrl, 'https://dav.invalid/dav');
   assert.equal(out.s3Bucket, 'b');
   assert.equal(out.s3PathStyle, true);
@@ -82,10 +84,18 @@ test('D-8 formPatchFromStatus：dirty 为空 = 全量回填；缺失视图按空
   assert.equal(full.repoUrl, 'https://host.invalid/repo.git');
   const empty = formPatchFromStatus({}, new Set());
   assert.deepEqual(empty, {
-    repoUrl: '', gitSubdir: '', webdavUrl: '', webdavUsername: '',
+    repoUrl: '', gitSubdir: '', gitBranch: '', webdavUrl: '', webdavUsername: '',
     s3Provider: 's3', s3Endpoint: '', s3Region: '', s3Bucket: '', s3Prefix: '',
     s3AccessKeyId: '', s3PathStyle: false, gistId: '', gistApiBaseUrl: '', gistFilePrefix: '',
   });
   assert.equal('s3Secret' in empty, false);
   assert.equal('gistToken' in empty, false, '密钥字段永不参与回填（宿主也不回传值）');
+});
+
+test('D-9 formPatchFromStatus：gitBranch 参与 dirty 保护；被用户改动时不回填', () => {
+  const out = formPatchFromStatus(status, new Set(['gitBranch']));
+  assert.equal('gitBranch' in out, false, '用户正在输入的分支草稿不被宿主回填覆盖');
+  assert.equal(out.repoUrl, 'https://host.invalid/repo.git');
+  const full = formPatchFromStatus({ repoUrl: 'https://host.invalid/repo.git' }, new Set());
+  assert.equal(full.gitBranch, '', '宿主未返回 branch 时回填空（自动）');
 });

@@ -68,6 +68,7 @@ const KNOWN_UNAVAILABLE_REASONS: Readonly<Record<SyncV2UnavailableReason, true>>
   timeout: true,
   'invalid-request': true,
   'not-found': true,
+  'baseline-unowned': true,
 }
 
 function isUnavailableReason(value: unknown): value is SyncV2UnavailableReason {

@@ -206,7 +206,7 @@ test('S-10 fetch 网络失败明确抛出 network（可重试 transient），不
   }
 });
 
-test('S-10 远端历史分叉（非快进）：connect/openRemotePin 抛 conflict 且旧 pin 读面/远端/本地提交零变化', async () => {
+test('S-10 远端历史分叉（managed workdir）：openRemotePin 自愈到远端 pin 并通知，旧未推提交被丢弃、远端不变', async () => {
   const { root, bare, workdir } = await makeEnv('dsh-t1-diverge-');
   try {
     const pinA = await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, {
@@ -234,26 +234,17 @@ test('S-10 远端历史分叉（非快进）：connect/openRemotePin 抛 conflic
     });
     assert.notEqual(remoteHeadD, pinA);
 
-    const err = await provider.openRemotePin().then(() => null, (e: unknown) => e);
-    assert.ok(err !== null, '分叉必须报非快进错误，不得静默重置');
-    assert.ok(isSyncTransportError(err));
-    assert.equal(err.kind, 'conflict');
-    assert.equal(err.retryable, false);
-    assert.equal(err.code, 'git-non-fast-forward');
-    assert.equal(classifyError(err).class, 'conflict');
-
-    // 旧 pin 保留且读面仍是 A tree
+    await provider.openRemotePin();
     const pin = provider.defaultReadPin;
     assert.ok(pin !== undefined && pin.kind === 'git-commit');
-    if (pin?.kind === 'git-commit') assert.equal(pin.oid, pinA);
+    if (pin?.kind === 'git-commit') assert.equal(pin.oid, remoteHeadD, '自愈后 pin 指向远端真值');
     const listed = await provider.listDetailed('');
     assert.equal(listed.kind, 'ok');
-    if (listed.kind === 'ok') assert.deepEqual(listed.objects.map((o) => o.key), ['base.json', 'manifest.json']);
-    assert.deepEqual(Buffer.from(await provider.read({ key: 'manifest.json' })), encBuf('{"v":1}'));
-    assert.equal(await provider.getVersion('remote.json'), undefined);
-    // 失败不得销毁本地提交与远端
-    assert.equal((await gitAsync(['rev-parse', 'HEAD'], workdir)).stdout.trim(), localHead);
-    assert.equal(await readFile(join(workdir, 'objects', 'local.json'), 'utf8'), '{"local":1}');
+    if (listed.kind === 'ok') assert.deepEqual(listed.objects.map((o) => o.key), ['base.json', 'manifest.json', 'remote.json']);
+    assert.deepEqual(Buffer.from(await provider.read({ key: 'manifest.json' })), encBuf('{"v":2}'));
+    // managed 镜像被重置到远端 pin；本地未推提交被丢弃，远端不变
+    assert.equal((await gitAsync(['rev-parse', 'HEAD'], workdir)).stdout.trim(), remoteHeadD);
+    await assert.rejects(readFile(join(workdir, 'objects', 'local.json'), 'utf8'));
     assert.deepEqual(await remoteTree(bare, GIT_V2_DEFAULT_BRANCH), [
       'objects/base.json',
       'objects/manifest.json',

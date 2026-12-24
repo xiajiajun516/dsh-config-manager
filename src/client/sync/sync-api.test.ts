@@ -11,6 +11,7 @@ import {
   unlandedRoundsOf, workdirBusyFromStatus, type WorkdirLockInfo,
 } from './sync-api.ts';
 import { SYNC_V2_API } from '../common/infra/routes.ts';
+import { namespaceMigrationErrorKind } from '../../ui/sync-namespace/model.ts';
 import { zhUiT } from '../../ui/i18n.ts';
 import { en as syncEn, zh as syncZh, type SyncKey } from './sync-locales.ts';
 import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts';
@@ -1350,3 +1351,144 @@ test('api.getSyncV2LedgerSpace/preview/apply：GET 统计、POST preview/apply�
   assert.equal(stale.available, false);
   if (!stale.available) assert.equal(stale.detail, 'plan-changed');
 });
+
+test('NS-API-1 GET/POST /sync/v2/namespace：单 view 载荷透传，preview/apply 带 channel', async () => {
+  const calls: Array<{ url: string; method: string; body: string }> = [];
+  installFetchMock((call) => {
+    const body = typeof call.init?.body === 'string' ? call.init.body : '';
+    calls.push({ url: call.url, method: String(call.init?.method ?? 'GET'), body });
+    if (call.url.endsWith('/sync/v2/namespace') && String(call.init?.method ?? 'GET') === 'GET') {
+      return jsonResponse(200, { available: true, data: { channel: 'git', mode: 'unified', active: { kind: 'git-branch', label: 'main', branch: 'main', path: 'objects/' }, target: null, configuredBranch: null, legacy: null } });
+    }
+    const parsed = JSON.parse(body || '{}') as { action?: string };
+    return jsonResponse(200, {
+      available: true,
+      data: parsed.action === 'migrate-preview'
+        ? { planId: 'sha256:plan', channel: 's3', from: {}, to: {}, status: 'ready', objects: 12, bytes: 345 }
+        : { channel: 's3', from: {}, to: {}, migrated: true, status: 'migrated', objects: 12, bytes: 345, legacyKept: true },
+    });
+  });
+  const api = new SyncApi(zhUiT, zhSyncT);
+  const got = await api.getSyncV2Namespace();
+  assert.equal(got.available, true);
+  const previewNoChannel = await api.previewSyncV2NamespaceMigration();
+  assert.equal(previewNoChannel.available, true);
+  const preview = await api.previewSyncV2NamespaceMigration('s3');
+  assert.equal(preview.available, true);
+  const applied = await api.applySyncV2NamespaceMigration('sha256:plan', 's3');
+  assert.equal(applied.available, true);
+  assert.equal(calls.length, 4);
+  assert.equal(calls[0]?.url, SYNC_V2_API.namespace);
+  assert.equal(calls[0]?.method, 'GET');
+  assert.equal(calls[1]?.url, SYNC_V2_API.namespace);
+  assert.equal(calls[1]?.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[1]?.body ?? '{}'), { action: 'migrate-preview' });
+  assert.deepEqual(JSON.parse(calls[2]?.body ?? '{}'), { action: 'migrate-preview', channel: 's3' });
+  assert.deepEqual(JSON.parse(calls[3]?.body ?? '{}'), { action: 'migrate-apply', planId: 'sha256:plan', channel: 's3' });
+});
+
+test('NS-API-2 409 plan-changed / migration-blocked 以 unavailable 原样交回（不抛错）', async () => {
+  installFetchMock((call) => {
+    const parsed = JSON.parse(String(call.init?.body ?? '{}')) as { action?: string };
+    if (parsed.action === 'migrate-preview') {
+      return jsonResponse(409, { available: false, reason: 'invalid-request', detail: 'plan-changed' });
+    }
+    return jsonResponse(409, { available: false, reason: 'state-unreadable', detail: 'migration-blocked' });
+  });
+  const api = new SyncApi(zhUiT, zhSyncT);
+  const preview = await api.previewSyncV2NamespaceMigration('git');
+  assert.equal(preview.available, false);
+  if (!preview.available) {
+    assert.equal(preview.reason, 'invalid-request');
+    assert.equal(preview.detail, 'plan-changed');
+  }
+  const applied = await api.applySyncV2NamespaceMigration('sha256:stale', 'git');
+  assert.equal(applied.available, false);
+  if (!applied.available) {
+    assert.equal(applied.reason, 'state-unreadable');
+    assert.equal(applied.detail, 'migration-blocked');
+  }
+});
+
+test('NS-API-3 400 channel-unsupported / channel-unconfigured 保留 detail 供界面映射', async () => {
+  installFetchMock((call) => {
+    const parsed = JSON.parse(String(call.init?.body ?? '{}')) as { channel?: string };
+    return parsed.channel === 'gist'
+      ? jsonResponse(400, { available: false, reason: 'invalid-request', detail: 'channel-unsupported' })
+      : jsonResponse(400, { available: false, reason: 'invalid-request', detail: 'channel-unconfigured' });
+  });
+  const api = new SyncApi(zhUiT, zhSyncT);
+  const unsupported = await api.previewSyncV2NamespaceMigration('gist');
+  assert.equal(unsupported.available, false);
+  if (!unsupported.available) assert.equal(unsupported.detail, 'channel-unsupported');
+  const unconfigured = await api.applySyncV2NamespaceMigration('sha256:x', 'webdav');
+  assert.equal(unconfigured.available, false);
+  if (!unconfigured.available) assert.equal(unconfigured.detail, 'channel-unconfigured');
+});
+
+test('NS-API-4 baseline-reset-preview/apply：URL、请求体精确形状（无 channel 不带 channel）与成功载荷', async () => {
+  const calls: Array<{ url: string; method: string; body: string }> = [];
+  installFetchMock((call) => {
+    const body = typeof call.init?.body === 'string' ? call.init.body : '';
+    calls.push({ url: call.url, method: String(call.init?.method ?? 'GET'), body });
+    const parsed = JSON.parse(body || '{}') as { action?: string; channel?: string };
+    if (parsed.action === 'baseline-reset-preview') {
+      return jsonResponse(200, { available: true, data: { channel: parsed.channel ?? 'git', status: 'ready', planId: 'sha256:reset-plan' } });
+    }
+    return jsonResponse(200, { available: true, data: { channel: parsed.channel ?? 'git', status: 'reset', reset: true } });
+  });
+  const api = new SyncApi(zhUiT, zhSyncT);
+  const p1 = await api.previewSyncV2BaselineReset();
+  const p2 = await api.previewSyncV2BaselineReset('git');
+  const a1 = await api.applySyncV2BaselineReset('sha256:reset-plan');
+  const a2 = await api.applySyncV2BaselineReset('sha256:reset-plan', 'webdav');
+  assert.equal(p1.available, true);
+  if (p1.available) assert.deepEqual(p1.data, { channel: 'git', status: 'ready', planId: 'sha256:reset-plan' });
+  assert.equal(p2.available, true);
+  assert.equal(a1.available, true);
+  if (a1.available) assert.deepEqual(a1.data, { channel: 'git', status: 'reset', reset: true });
+  assert.equal(a2.available, true);
+  assert.equal(calls.length, 4);
+  for (const call of calls) {
+    assert.equal(call.url, SYNC_V2_API.namespace);
+    assert.equal(call.method, 'POST');
+  }
+  assert.deepEqual(JSON.parse(calls[0]?.body ?? '{}'), { action: 'baseline-reset-preview' });
+  assert.deepEqual(JSON.parse(calls[0]?.body ?? '{}'), { action: 'baseline-reset-preview' });
+  assert.equal('channel' in JSON.parse(calls[0]?.body ?? '{}'), false, '不传 channel 时不得带 channel');
+  assert.deepEqual(JSON.parse(calls[1]?.body ?? '{}'), { action: 'baseline-reset-preview', channel: 'git' });
+  assert.deepEqual(JSON.parse(calls[2]?.body ?? '{}'), { action: 'baseline-reset-apply', planId: 'sha256:reset-plan' });
+  assert.equal('channel' in JSON.parse(calls[2]?.body ?? '{}'), false, '不传 channel 时不得带 channel');
+  assert.deepEqual(JSON.parse(calls[3]?.body ?? '{}'), { action: 'baseline-reset-apply', planId: 'sha256:reset-plan', channel: 'webdav' });
+})
+
+test('NS-API-5 baseline-reset：409 plan-changed 分类为 plan-changed；400 channel-unconfigured/unsupported 与失败信封不被吞', async () => {
+  let mode: 'plan-changed' | 'unconfigured' | 'unsupported' = 'plan-changed';
+  installFetchMock(() => {
+    if (mode === 'plan-changed') return jsonResponse(409, { available: false, reason: 'invalid-request', detail: 'plan-changed' });
+    if (mode === 'unconfigured') return jsonResponse(400, { available: false, reason: 'invalid-request', detail: 'channel-unconfigured' });
+    return jsonResponse(400, { available: false, reason: 'invalid-request', detail: 'channel-unsupported' });
+  });
+  const api = new SyncApi(zhUiT, zhSyncT);
+  const changed = await api.applySyncV2BaselineReset('sha256:old', 'git');
+  assert.equal(changed.available, false);
+  if (!changed.available) {
+    assert.equal(changed.reason, 'invalid-request');
+    assert.equal(changed.detail, 'plan-changed');
+    assert.equal(namespaceMigrationErrorKind(changed), 'plan-changed');
+  }
+  mode = 'unconfigured';
+  const unconfigured = await api.previewSyncV2BaselineReset('gist');
+  assert.equal(unconfigured.available, false);
+  if (!unconfigured.available) {
+    assert.equal(unconfigured.detail, 'channel-unconfigured');
+    assert.equal(namespaceMigrationErrorKind(unconfigured), 'unconfigured');
+  }
+  mode = 'unsupported';
+  const unsupported = await api.previewSyncV2BaselineReset('gist');
+  assert.equal(unsupported.available, false);
+  if (!unsupported.available) {
+    assert.equal(unsupported.detail, 'channel-unsupported');
+    assert.equal(namespaceMigrationErrorKind(unsupported), 'unsupported');
+  }
+})

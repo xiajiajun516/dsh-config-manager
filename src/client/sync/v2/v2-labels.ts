@@ -105,6 +105,7 @@ export const UNAVAILABLE_REASON_KEYS: Readonly<Record<SyncV2UnavailableReason | 
   timeout: 'v2.unavailable.reason.timeout',
   'invalid-request': 'v2.unavailable.reason.invalidRequest',
   'not-found': 'v2.unavailable.reason.notFound',
+  'baseline-unowned': 'v2.unavailable.reason.baselineUnowned',
   unknown: 'v2.unavailable.reason.unknown',
 }
 
@@ -232,6 +233,7 @@ export const STATE_UNREADABLE_ENGINE_KEYS: Readonly<Record<string, SyncKey>> = {
   'remote-manifest-corrupt': 'v2.unavailable.reason.remoteManifestCorrupt',
   'diff-source-failed': 'v2.unavailable.reason.diffSourceFailed',
   'version-not-retained': 'v2.unavailable.reason.versionNotRetained',
+  'remote-vanished': 'v2.unavailable.reason.remoteVanished',
 }
 
 /**

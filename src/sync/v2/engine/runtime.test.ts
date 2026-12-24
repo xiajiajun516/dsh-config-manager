@@ -33,7 +33,8 @@ import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2RuntimeOptions } from './runtime.ts'
 import { DEGRADED_WRITE_NOTICE } from '../providers/write-guard.ts'
-import { createBaselineStore } from './baseline-store.ts'
+import { baselineOriginFor, createBaselineStore } from './baseline-store.ts'
+const TEST_ORIGIN = baselineOriginFor({ channel: 'git', repoUrl: '', branch: 'auto', objectsRoot: 'objects' })
 import { createSyncV2Ledger } from '../state/ledger.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { GitProvider, GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts'
@@ -769,7 +770,7 @@ test('l) PROBE-03 反向断言：连续两次 pull 后，未推送的本机新�
     fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
     { local: local.source },
   )
-  const store = createBaselineStore({ syncDir: harness.dir })
+  const store = createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN })
   await store.write('default', baseline)
 
   try {
@@ -831,7 +832,7 @@ test('o) BUG-04：已提交墓碑 + 本机未改 ⇒ 允许跟随远端删除本
     fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
     { local: local.source },
   )
-  const store = createBaselineStore({ syncDir: harness.dir })
+  const store = createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN })
   await store.write('default', baseline)
 
   try {
@@ -864,7 +865,7 @@ test('p) BUG-04：远端缺失但**没有墓碑** ⇒ 报冲突且本机零删�
     fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
     { local: local.source },
   )
-  const store = createBaselineStore({ syncDir: harness.dir })
+  const store = createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN })
   await store.write('default', baseline)
 
   try {
@@ -901,7 +902,7 @@ test('q) BUG-04：水位截断（baseline.generation < minTombstoneGeneration）
     fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
     { local: local.source },
   )
-  const store = createBaselineStore({ syncDir: harness.dir })
+  const store = createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN })
   await store.write('default', baseline)
 
   try {
@@ -932,7 +933,7 @@ test('m) pull 保留的本机编辑，下一轮必须走「单侧本机改 → p
     fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
     { local: local.source },
   )
-  const store = createBaselineStore({ syncDir: harness.dir })
+  const store = createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN })
   await store.write('default', baseline)
 
   try {
@@ -982,7 +983,7 @@ test('r) BUG-10：单分区 pull 部分落地后遇冲突失败 ⇒ 撤销账本
     fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
     { local: local.source },
   )
-  const store = createBaselineStore({ syncDir: harness.dir })
+  const store = createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN })
   await store.write('default', baseline)
 
   try {
@@ -1036,7 +1037,7 @@ test('s) BUG-10：任务被 AbortSignal 中止在已落地对象之后 ⇒ 撤�
     fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
     { local: abortingLocal },
   )
-  const store = createBaselineStore({ syncDir: harness.dir })
+  const store = createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN })
   await store.write('default', baseline)
 
   try {
@@ -1104,7 +1105,7 @@ test('t) BUG-10：多任务队列中前一条部分落地后失败、后一条�
     fakeObserver(async () => ({ status: 'ok', manifest: remoteManifest })),
     { local: scopedLocal },
   )
-  const store = createBaselineStore({ syncDir: harness.dir })
+  const store = createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN })
   await store.write('default', baseline)
 
   try {
@@ -1319,7 +1320,7 @@ test('T3：runtime onConflict/onPathConverged 接入冲突状态机：v2 记录 
   try {
     harness.provider.seed('manifest.json', writeManifestV2(initialManifest))
     harness.provider.seed('skills/a.md', enc('remote-R'))
-    await createBaselineStore({ syncDir: harness.dir }).write(
+    await createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN }).write(
       'default',
       snapshotOf({ 'skills/a.md': 'base' }, { groupId: 'default', providerId: 'provider-a', deviceId: 'device-local' }),
     )
@@ -1657,7 +1658,7 @@ test('runtime 轮末回收：一轮内两条事务时按上限保留 1 条', asy
       ledgerRetention: { maxTxCount: 1, maxBytes: 256 * 1024 * 1024, minBlobAgeMs: 0 },
     },
   )
-  const store = createBaselineStore({ syncDir: harness.dir })
+  const store = createBaselineStore({ syncDir: harness.dir, origin: TEST_ORIGIN })
   await store.write('default', baseline)
   try {
     harness.provider.seed('settings/a.md', enc('A1-remote'))
@@ -1821,7 +1822,10 @@ test('M1/M3 补充：真实裸仓+真实 GitProvider 双向无变化轮零 Git �
 
     const syncDir = join(root, 'sync')
     const workdir = join(syncDir, 'v2', 'work')
-    await createBaselineStore({ syncDir }).write('default', manifest)
+    await createBaselineStore({
+      syncDir,
+      origin: baselineOriginFor({ channel: 'git', repoUrl: bare, branch: 'auto', objectsRoot: 'objects' }),
+    }).write('default', manifest)
     const provider = new GitProvider({
       workdir,
       repoUrl: bare,

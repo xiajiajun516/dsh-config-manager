@@ -10,6 +10,7 @@
  *    busy 守卫，实现零前端协议破坏与零 `src/index.ts` 行数膨胀。
  */
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 import { zhMsg } from '../../core/messages.ts';
@@ -25,6 +26,8 @@ import {
   type GitWorkDirFacts,
 } from '../git/git-transport.ts';
 import { normalizeGitSubdir } from '../sync-config.ts';
+import { resolveGitV2Namespace } from '../v2/namespace/git.ts';
+import { readWorkIdentity } from '../v2/providers/git-remote-view.ts';
 import { classifyNetworkErrorText, DEFAULT_SYNC_TIMEOUT_MS } from '../transport.ts';
 import {
   GIT_DEFAULT_OBJECTS_ROOT,
@@ -160,7 +163,8 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
   private readonly repoUrl: string;
   private readonly subdir: string;
   private readonly objectsRoot: string;
-  private readonly branch: string;
+  private readonly configuredBranch: string | undefined;
+  private branch: string;
   private readonly credentials: GitProviderCredentials | undefined;
   private readonly exec: GitExecFn;
   private readonly timeoutMs: number;
@@ -174,7 +178,8 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
     this.objectsRoot = this.subdir === ''
       ? GIT_DEFAULT_OBJECTS_ROOT
       : `${this.subdir}/${GIT_DEFAULT_OBJECTS_ROOT}`;
-    this.branch = options.branch?.trim() || GIT_V2_DEFAULT_BRANCH;
+    this.configuredBranch = options.branch?.trim() || undefined;
+    this.branch = this.configuredBranch ?? GIT_V2_DEFAULT_BRANCH;
     this.credentials = options.credentials;
     this.exec = options.exec ?? defaultGitExec;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS;
@@ -184,7 +189,7 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
   /** 自检 `<syncDir>/v2/work`：有界等锁、撞锁返回 `busy` 形态（不抛错）、10s 短缓存。 */
   async inspectWorkDir(opts: { detail?: boolean } = {}): Promise<GitWorkDirFacts> {
     const detail = opts.detail === true;
-    const key = inspectCacheKey(this.workDir, this.repoUrl, this.objectsRoot, this.branch);
+    const key = inspectCacheKey(this.workDir, this.repoUrl, this.objectsRoot, this.configuredBranch ?? 'auto');
     const hit = inspectFactsCache.get(key);
     if (hit !== undefined && Date.now() - hit.at < INSPECT_FACTS_TTL_MS && (hit.detail || !detail)) {
       return { ...hit.facts };
@@ -230,6 +235,7 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
     const originRaw = originRes.code === 0 ? originRes.stdout.trim() : '';
     const pushRes = await this.runGit(['remote', 'get-url', '--push', 'origin'], { allowNonZero: true });
     const pushRaw = pushRes.code === 0 ? pushRes.stdout.trim() : '';
+    const effectiveBranch = await this.resolveEffectiveBranchLocked();
 
     let ahead: number | null = null;
     let dirty: boolean | null = null;
@@ -253,11 +259,8 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
       const statusRes = await this.runGit(['status', '--porcelain'], { allowNonZero: true });
       dirty = statusRes.code === 0 ? statusRes.stdout.trim() !== '' : null;
 
-      const branchRes = await this.runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { allowNonZero: true });
-      const currentBranch = branchRes.code === 0 ? branchRes.stdout.trim() : '';
-      const targetBranch = currentBranch !== '' && currentBranch !== 'HEAD' ? currentBranch : this.branch;
       const treeRes = await this.runGit(
-        ['ls-tree', '--name-only', `origin/${targetBranch}:${this.objectsRoot}`],
+        ['ls-tree', '--name-only', `origin/${effectiveBranch}:${this.objectsRoot}`],
         { allowNonZero: true },
       );
       if (treeRes.code === 0) {
@@ -380,25 +383,26 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
     await fs.mkdir(this.workDir, { recursive: true });
     await this.runGit(['init']);
     await this.reconcileOrigin();
+    const branch = await this.resolveEffectiveBranchLocked();
 
-    const remoteHasBranch = await this.remoteHasV2Branch();
+    const remoteHasBranch = await this.remoteHasV2Branch(branch);
     if (remoteHasBranch) {
-      await this.runGit(['fetch', 'origin', this.branch], { withCredential: true });
-      await this.runGit(['checkout', '-B', this.branch, `origin/${this.branch}`]);
+      await this.runGit(['fetch', 'origin', branch], { withCredential: true });
+      await this.runGit(['checkout', '-B', branch, `origin/${branch}`]);
       return;
     }
 
-    await this.runGit(['checkout', '--orphan', this.branch]);
+    await this.runGit(['checkout', '--orphan', branch]);
     await this.runGit(['rm', '-rf', '--cached', '--ignore-unmatch', '.'], { allowNonZero: true });
   }
 
   /** 探测远端是否存在 `refs/heads/<branch>`；网络或认证错误显式抛出，不静默当空分支。 */
-  private async remoteHasV2Branch(): Promise<boolean> {
-    const res = await this.runGit(['ls-remote', '--heads', 'origin', this.branch], { withCredential: true });
+  private async remoteHasV2Branch(branch: string): Promise<boolean> {
+    const res = await this.runGit(['ls-remote', '--heads', 'origin', branch], { withCredential: true });
     return res.stdout
       .split('\n')
       .map((line) => line.trim())
-      .some((line) => line.endsWith(`\trefs/heads/${this.branch}`));
+      .some((line) => line.endsWith(`\trefs/heads/${branch}`));
   }
 
   private async adoptRemoteV2History(): Promise<void> {
@@ -410,6 +414,7 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
       );
     }
     await this.reconcileOrigin();
+    const branch = await this.resolveEffectiveBranchLocked();
 
     const branchRes = await this.runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { allowNonZero: true });
     const currentBranch = branchRes.code === 0 ? branchRes.stdout.trim() : '';
@@ -420,17 +425,17 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
       );
     }
 
-    const remoteHasBranch = await this.remoteHasV2Branch();
+    const remoteHasBranch = await this.remoteHasV2Branch(branch);
     if (!remoteHasBranch) return;
 
-    await this.runGit(['fetch', 'origin', this.branch], { withCredential: true });
+    await this.runGit(['fetch', 'origin', branch], { withCredential: true });
 
-    const treeish = this.subdir === '' ? `origin/${this.branch}` : `origin/${this.branch}:${this.subdir}`;
+    const treeish = this.subdir === '' ? `origin/${branch}` : `origin/${branch}:${this.subdir}`;
     const treeRes = await this.runGit(['ls-tree', '--name-only', treeish], { allowNonZero: true });
     if (treeRes.code !== 0 && this.subdir === '') {
       throw new GitTransportError(
         this.msg('sync.git.cmdFailed', {
-          args: `ls-tree --name-only origin/${this.branch}`,
+          args: `ls-tree --name-only origin/${branch}`,
           code: String(treeRes.code),
           err: treeRes.stderr.trim(),
         }),
@@ -450,31 +455,69 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
 
     const hasHead = (await this.runGit(['rev-parse', '--verify', '--quiet', 'HEAD'], { allowNonZero: true })).code === 0;
     if (!hasHead) {
-      await this.runGit(['checkout', '-B', this.branch, `origin/${this.branch}`]);
+      await this.runGit(['checkout', '-B', branch, `origin/${branch}`]);
       return;
     }
 
     const mergeRes = await this.runGit(
-      ['merge', '--allow-unrelated-histories', '--no-edit', `origin/${this.branch}`],
+      ['merge', '--allow-unrelated-histories', '--no-edit', `origin/${branch}`],
       { allowNonZero: true },
     );
     if (mergeRes.code !== 0) {
       await this.runGit(['merge', '--abort'], { allowNonZero: true });
       throw new GitTransportError(
-        this.msg('sync.git.adoptMergeConflict', { branch: this.branch }),
+        this.msg('sync.git.adoptMergeConflict', { branch }),
         { kind: 'conflict', retryable: false },
       );
     }
-    const targetBranch = currentBranch === '' ? this.branch : currentBranch;
-    await this.runGit(['branch', '--set-upstream-to', `origin/${this.branch}`, targetBranch], { allowNonZero: true });
+    const targetBranch = currentBranch === '' ? branch : currentBranch;
+    await this.runGit(['branch', '--set-upstream-to', `origin/${branch}`, targetBranch], { allowNonZero: true });
+  }
+
+  /** 自动模式解析有效分支；探测失败时退回 identity/当前 HEAD，不猜新命名空间。 */
+  private async resolveEffectiveBranchLocked(): Promise<string> {
+    if (this.configuredBranch !== undefined) return this.configuredBranch;
+    try {
+      const identityRead = await readWorkIdentity(this.workDir);
+      const identityBranch = identityRead.kind === 'ok' ? identityRead.identity.branch : undefined;
+      const probeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-workdir-ns-'));
+      try {
+        await this.runGit(['init', '-q'], { cwd: probeDir });
+        const resolved = await resolveGitV2Namespace({
+          run: (args) => this.runGit(args, { allowNonZero: true, withCredential: true, cwd: probeDir }),
+          repoUrl: this.repoUrl,
+          objectsRoot: this.objectsRoot,
+          ...(identityBranch === undefined ? {} : { identityBranch }),
+        });
+        this.branch = resolved.effectiveBranch;
+        return resolved.effectiveBranch;
+      } finally {
+        await fs.rm(probeDir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    } catch {
+      const identityRead = await readWorkIdentity(this.workDir).catch(() => null);
+      if (identityRead?.kind === 'ok' && identityRead.identity.branch !== '') {
+        this.branch = identityRead.identity.branch;
+        return this.branch;
+      }
+      const head = await this.runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { allowNonZero: true }).catch(() => null);
+      const name = head?.code === 0 ? head.stdout.trim() : '';
+      if (name !== '' && name !== 'HEAD') {
+        this.branch = name;
+        return name;
+      }
+      return this.branch;
+    }
   }
 
   private async runGit(
     args: string[],
-    opts: { allowNonZero?: boolean; withCredential?: boolean } = {},
+    opts: { allowNonZero?: boolean; withCredential?: boolean; cwd?: string } = {},
   ): Promise<GitExecResult> {
     const isNetwork = args.some((a) => NETWORK_COMMANDS.has(a));
-    const finalArgs = isNetwork ? [...GIT_LOW_SPEED_ARGS, ...args, '--no-progress'] : args;
+    const finalArgs = isNetwork
+      ? [...GIT_LOW_SPEED_ARGS, ...args, ...(args[0] === 'ls-remote' ? [] : ['--no-progress'])]
+      : args;
     let token = '';
     const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' };
     if (
@@ -489,7 +532,7 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
       }
     }
     const result = await this.exec('git', finalArgs, {
-      cwd: this.workDir,
+      cwd: opts.cwd ?? this.workDir,
       timeoutMs: this.timeoutMs,
       env,
     });

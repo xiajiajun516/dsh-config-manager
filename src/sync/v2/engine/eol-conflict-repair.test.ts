@@ -16,7 +16,7 @@ import { GIT_V2_DEFAULT_BRANCH, GitProvider } from '../providers/git-provider.ts
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
 import type { ManifestV2, ObjectEntry, ObjectPath } from '../contracts.ts';
 import { readManifestV2, writeManifestV2 } from '../model/manifest.ts';
-import { createBaselineStore } from './baseline-store.ts';
+import { baselineOriginFor, createBaselineStore, originBaselinePath } from './baseline-store.ts';
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts';
 import { projectSectionDigest } from './landed-baseline.ts';
 import { applyEolRepair, EolRepairError, planEolRepair } from './eol-conflict-repair.ts';
@@ -103,7 +103,8 @@ async function buildFixture(): Promise<Fixture> {
     'skills/sub/crlf.txt': { hash: h(crlf), size: crlf.byteLength },
     'skills/sub/genuine.txt': { hash: h(ancestorGenuine), size: ancestorGenuine.byteLength },
   });
-  await createBaselineStore({ syncDir }).write('default', baseline);
+  const origin = baselineOriginFor({ channel: 'git', repoUrl: bare, branch: 'auto', objectsRoot: 'objects' });
+  await createBaselineStore({ syncDir, origin }).write('default', baseline);
 
   const conflicts = createSyncV2ConflictStore({ syncDir });
   await conflicts.record({
@@ -156,7 +157,11 @@ function remoteManifest(bare: string): ManifestV2 {
 test('dry-run：只把仅换行差异列为候选，真实内容差异跳过，且不写任何状态', async () => {
   const f = await buildFixture();
   try {
-    const baselinePath = join(f.syncDir, 'v2', 'baseline', 'default.json');
+    const baselinePath = originBaselinePath(
+      f.syncDir,
+      'default',
+      baselineOriginFor({ channel: 'git', repoUrl: f.bare, branch: 'auto', objectsRoot: 'objects' }),
+    );
     const conflictsPath = join(f.syncDir, 'v2', 'conflicts.json');
     const baselineBefore = await readFile(baselinePath);
     const conflictsBefore = await readFile(conflictsPath);
@@ -233,7 +238,10 @@ test('apply delete-remote：删除远端假冲突对象、推进清单/基线并
     assert.ok(manifest.tombstones['skills/sub/crlf.txt'] !== undefined, '删除必须留下墓碑');
     assert.equal(manifest.objects['skills/sub/genuine.txt']?.hash, h(enc('remote-changed\n')));
 
-    const baseline = await createBaselineStore({ syncDir: f.syncDir }).read('default');
+    const baseline = await createBaselineStore({
+      syncDir: f.syncDir,
+      origin: baselineOriginFor({ channel: 'git', repoUrl: f.bare, branch: 'auto', objectsRoot: 'objects' }),
+    }).read('default');
     assert.ok(baseline !== null);
     assert.equal(baseline?.objects['skills/sub/crlf.txt'], undefined);
     assert.equal(baseline?.tombstones['skills/sub/crlf.txt'] !== undefined, true);
@@ -272,7 +280,10 @@ test('apply restore-local：按远端字节恢复本机、对齐基线与清单�
       '恢复方向不得删除远端对象',
     );
 
-    const baseline = await createBaselineStore({ syncDir: f.syncDir }).read('default');
+    const baseline = await createBaselineStore({
+      syncDir: f.syncDir,
+      origin: baselineOriginFor({ channel: 'git', repoUrl: f.bare, branch: 'auto', objectsRoot: 'objects' }),
+    }).read('default');
     assert.equal(baseline?.objects['skills/sub/crlf.txt']?.hash, h(enc('a\nb\n')));
     const conflicts = createSyncV2ConflictStore({ syncDir: f.syncDir });
     assert.equal(await conflicts.get('skills/sub/crlf.txt'), null);

@@ -19,7 +19,7 @@ import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath } from '../contra
 import type { SectionId } from '../../../schema/types.ts';
 import { readManifestV2, writeManifestV2 } from '../model/manifest.ts';
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts';
-import { baselineKeyOf, createBaselineStore } from './baseline-store.ts';
+import { baselineOriginFor, createBaselineStore, originBaselinePath } from './baseline-store.ts';
 import { advanceLocalBaseline, buildRemoteManifest, projectSectionDigest } from './landed-baseline.ts';
 import type { LandedObjectRecord } from '../coordinator/types.ts';
 import { GitProvider } from '../providers/git-provider.ts';
@@ -113,6 +113,7 @@ interface Inspection {
   readonly baseline: ManifestV2;
   readonly conflictStore: ReturnType<typeof createSyncV2ConflictStore>;
   readonly pinOid: string;
+  readonly origin: string;
 }
 
 export class EolRepairError extends Error {
@@ -215,7 +216,21 @@ async function inspect(options: EolRepairOptions): Promise<Inspection> {
   const objectsRoot = await resolveObjectsRoot(options, workdir);
   const now = options.now ?? Date.now;
   const conflictStore = createSyncV2ConflictStore({ syncDir: options.syncDir, now });
-  const baselineStore = createBaselineStore({ syncDir: options.syncDir, now });
+  const identityForOrigin = await readWorkIdentity(workdir).catch(() => ({ kind: 'absent' as const }));
+  const repoUrlForOrigin = options.repoUrl ?? (identityForOrigin.kind === 'ok' ? identityForOrigin.identity.repoUrlNormalized : '');
+  let configuredBranch = '';
+  try {
+    const raw = await readFile(join(options.syncDir, 'sync-config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { git?: { branch?: unknown } };
+    if (typeof parsed.git?.branch === 'string') configuredBranch = parsed.git.branch.trim();
+  } catch { /* 无配置：按 auto（与 runtime/namespace 一致） */ }
+  const origin = baselineOriginFor({
+    channel: 'git',
+    repoUrl: repoUrlForOrigin,
+    branch: configuredBranch === '' ? 'auto' : configuredBranch,
+    objectsRoot,
+  });
+  const baselineStore = createBaselineStore({ syncDir: options.syncDir, now, origin });
 
   const baseline = await baselineStore.read(groupId);
   if (baseline === null) {
@@ -352,7 +367,7 @@ async function inspect(options: EolRepairOptions): Promise<Inspection> {
     skipped,
     manifestMismatchCount,
   };
-  return { plan, provider, remoteManifest, manifestBytes, baseline, conflictStore, pinOid: pin.oid };
+  return { plan, provider, remoteManifest, manifestBytes, baseline, conflictStore, pinOid: pin.oid, origin };
 }
 
 /** 与 host-diff 同口径：`sync-config.json` 的 git.subdir → `<subdir>/objects`，否则 `objects`。 */
@@ -406,7 +421,7 @@ export async function applyEolRepair(options: EolRepairApplyOptions): Promise<Eo
     }
   };
   await copyOptional(join(options.syncDir, 'v2', 'conflicts.json'), 'conflicts.json');
-  await copyOptional(join(options.syncDir, 'v2', 'baseline', `${baselineKeyOf(groupId)}.json`), 'baseline.json');
+  await copyOptional(originBaselinePath(options.syncDir, groupId, inspection.origin), 'baseline.json');
   await writeFile(join(snapshotDir, 'remote-manifest.json'), manifestBytes);
   await writeFile(join(snapshotDir, 'plan.json'), `${JSON.stringify(plan, null, 2)}\n`, 'utf8');
   await writeFile(
@@ -491,7 +506,7 @@ export async function applyEolRepair(options: EolRepairApplyOptions): Promise<Eo
 
   // 本机恢复（远端写入成功后）
   if (options.direction === 'restore-local') {
-    const baselineStore = createBaselineStore({ syncDir: options.syncDir, now: () => nowMs });
+    const baselineStore = createBaselineStore({ syncDir: options.syncDir, now: () => nowMs, origin: inspection.origin });
     for (const candidate of plan.candidates) {
       const rel = relativeToSection(sectionId, candidate.path);
       if (rel === null) throw new EolRepairError('path-out-of-section', candidate.path);
@@ -505,7 +520,7 @@ export async function applyEolRepair(options: EolRepairApplyOptions): Promise<Eo
     }
     await baselineStore.write(groupId, nextBaseline);
   } else {
-    const baselineStore = createBaselineStore({ syncDir: options.syncDir, now: () => nowMs });
+    const baselineStore = createBaselineStore({ syncDir: options.syncDir, now: () => nowMs, origin: inspection.origin });
     await baselineStore.write(groupId, nextBaseline);
   }
 

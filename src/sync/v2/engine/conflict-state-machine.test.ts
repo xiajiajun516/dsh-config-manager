@@ -28,7 +28,8 @@ import { readManifestV2, writeManifestV2 } from '../model/manifest.ts'
 import { makeSyncV2Runtime } from './runtime.ts'
 import type { SyncV2Runtime } from './runtime.ts'
 import type { DetailedLister, LocalSectionSource } from './executor.ts'
-import { createBaselineStore } from './baseline-store.ts'
+import { baselineOriginFor, createBaselineStore, originBaselinePath } from './baseline-store.ts'
+const TEST_ORIGIN = baselineOriginFor({ channel: 'git', repoUrl: '', branch: 'auto', objectsRoot: 'objects' })
 import { createSyncV2ConflictStore, type StoredConflictRecord } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
@@ -338,7 +339,7 @@ async function seedConflictScenario(options: {
   remote.store.set('skills/a.md', remoteBytes)
   remote.store.set('manifest.json', writeManifestV2(manifestOf({ [path]: remoteBytes })))
   const device = makeLocalDevice(dir, { [path]: localBytes })
-  await createBaselineStore({ syncDir: dir }).write(
+  await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write(
     'default',
     manifestOf({ [path]: ancestorBytes }, { deviceId: 'device-local' }),
   )
@@ -392,7 +393,7 @@ async function factsOf(device: LocalDevice, remote: SharedRemote): Promise<{
     .sort()
     .join('\n')
   const manifestBytes = remote.store.get('manifest.json')
-  const baselineBytes = await readFile(join(device.syncDir, 'v2', 'baseline', 'default.json')).catch(() => null)
+  const baselineBytes = await readFile(originBaselinePath(device.syncDir, 'default', TEST_ORIGIN)).catch(() => null)
   return {
     local,
     remote: remoteFacts,
@@ -430,7 +431,7 @@ test('S-01 keep-local：resolve 只写 pending；下一轮本机/远端/manifest
     assert.equal(hashBytes(s.remote.store.get('skills/a.md')!), L, '远端对象字节=L')
     const manifest = remoteManifestOf(s.remote)
     assert.equal(manifest.objects[PATH]?.hash, L, '远端 manifest objects[path]=L')
-    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: s.dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH]?.hash, L, 'baseline 推进到共同值 L')
     assert.equal(await s.conflictStore.get(PATH), null, '冲突记录已清除')
   } finally {
@@ -454,7 +455,7 @@ test('S-01 use-remote：下一轮本机=R，远端/manifest/baseline 一致，�
     assert.equal(hashBytes(s.remote.store.get('skills/a.md')!), R, '远端保持 R')
     const manifest = remoteManifestOf(s.remote)
     assert.equal(manifest.objects[PATH]?.hash, R)
-    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: s.dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH]?.hash, R)
     assert.equal(await s.conflictStore.get(PATH), null)
   } finally {
@@ -478,7 +479,7 @@ test('S-01 delete：下一轮两侧都不存在，manifest 落墓碑、baseline 
     const manifest = remoteManifestOf(s.remote)
     assert.equal(manifest.objects[PATH], undefined)
     assert.ok(manifest.tombstones[PATH] !== undefined, '远端 manifest 落墓碑')
-    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: s.dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH], undefined)
     assert.equal(await s.conflictStore.get(PATH), null)
   } finally {
@@ -525,7 +526,7 @@ test('S-24/场景 C：pending 后本机再次变化 → superseded 重开 open�
       s.device.store.set(PATH, enc('local-L2'))
       const before = await factsOf(s.device, s.remote)
       const objectWritesBefore = s.remote.store.get('skills/a.md')
-      const baselineBefore = await createBaselineStore({ syncDir: s.dir }).read('default')
+      const baselineBefore = await createBaselineStore({ syncDir: s.dir, origin: TEST_ORIGIN }).read('default')
       const localWritesBefore = s.device.writeCalls.get(PATH) ?? 0
 
       await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
@@ -534,7 +535,7 @@ test('S-24/场景 C：pending 后本机再次变化 → superseded 重开 open�
       assert.deepEqual(await factsOf(s.device, s.remote), before, `${choice}: 不得覆盖本机新文件或远端`)
       assert.deepEqual(s.remote.store.get('skills/a.md'), objectWritesBefore)
       assert.equal(s.device.writeCalls.get(PATH) ?? 0, localWritesBefore, `${choice}: 不得写本机对象`)
-      const baselineAfter = await createBaselineStore({ syncDir: s.dir }).read('default')
+      const baselineAfter = await createBaselineStore({ syncDir: s.dir, origin: TEST_ORIGIN }).read('default')
       assert.deepEqual(baselineAfter, baselineBefore, `${choice}: 失败轮不推进基线`)
 
       const reopened = await s.conflictStore.get(PATH)
@@ -872,7 +873,7 @@ test('ADR-014 共享根归属：非属主 root Section 不消费/不清理/不 s
         remote.store.set(sharedPath, Rbytes)
         remote.store.set('manifest.json', writeManifestV2(ownedManifest(sharedPath, Rbytes, pair.owner)))
         const local = makeSharedRootLocal({ [pair.owner]: { [sharedPath]: Lbytes } })
-        await createBaselineStore({ syncDir: dir }).write(
+        await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write(
           'default',
           ownedManifest(sharedPath, ancestorBytes, pair.owner),
         )
@@ -976,7 +977,7 @@ test('ADR-014 共享根归属：非属主 root Section 不消费/不清理/不 s
           assert.equal(round2.failed, 0, `${pair.owner}/${mode}: 属主应正常收敛`)
           assert.equal(await conflictStore.get(sharedPath), null, `${pair.owner}/${mode}: 冲突记录应清除`)
           const manifest = remoteManifestOf(remote)
-          const baseline = await createBaselineStore({ syncDir: dir }).read('default')
+          const baseline = await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).read('default')
           if (mode === 'keep-local') {
             assert.equal(hashBytes(local.files.get(pair.owner)!.get(sharedPath)!), L)
             assert.equal(hashBytes(remote.store.get(sharedPath)!), L)
@@ -1048,7 +1049,7 @@ async function seedSingleSidePendingScenario(options: {
   const device = makeLocalDevice(dir, localFiles)
   const baselineFiles: Record<string, Uint8Array> = { [PATH]: enc('base') }
   for (const filler of fillerPaths) baselineFiles[filler] = fillerBytes
-  await createBaselineStore({ syncDir: dir }).write(
+  await createBaselineStore({ syncDir: dir, origin: TEST_ORIGIN }).write(
     'default',
     manifestOf(baselineFiles, { deviceId: 'device-local' }),
   )
@@ -1110,7 +1111,7 @@ test('S-01 keep-local（本机已删除、远端有修改）：下一轮删除�
     const manifest = remoteManifestOf(s.remote)
     assert.equal(manifest.objects[PATH], undefined)
     assert.ok(manifest.tombstones[PATH] !== undefined, '远端 manifest 落墓碑')
-    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: s.dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH], undefined)
     assert.equal(await s.conflictStore.get(PATH), null)
     assert.equal(s.device.removeCalls.size, 0, '本机无内容可删，不应调用本地删除')
@@ -1134,7 +1135,7 @@ test('S-01 use-remote（远端已删除、本机有修改）：下一轮删除�
     const manifest = remoteManifestOf(s.remote)
     assert.equal(manifest.objects[PATH], undefined)
     assert.ok(manifest.tombstones[PATH] !== undefined, '远端 manifest 落墓碑')
-    const baseline = await createBaselineStore({ syncDir: s.dir }).read('default')
+    const baseline = await createBaselineStore({ syncDir: s.dir, origin: TEST_ORIGIN }).read('default')
     assert.equal(baseline?.objects[PATH], undefined)
     assert.equal(await s.conflictStore.get(PATH), null)
     assert.equal(s.device.removeCalls.get(PATH), 1)

@@ -36,8 +36,24 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **环境 › 空间统一为「占用与删除」**：除运行中保护的环境锁（标明不可删除）外，所有占用行（含回滚点库、备份文件、同步配置与工作副本、同步账本与祖先缓存等）都可逐项勾选删除；可重建缓存可一键勾选，含不可恢复或运行态项时逐项说明后果并要求勾选「我已知晓，删除后不可恢复」；部分失败保留失败项勾选并可重试。
   **Environment › Space is now one "Usage & deletion" page**: except the runtime environment lock (marked as not deletable), every usage row (including rollback points, backup files, sync config and working copies, and the sync ledger and ancestor cache) can be selected and deleted item by item; rebuildable caches can be selected in one click, irreversible or runtime items explain their consequences per item and require acknowledging "I understand this cannot be undone", and partially failed deletions keep the failed rows selected for retry.
+- **同步页新增「数据位置」与迁移入口**：同步页会按已配置通道列出各自的数据位置与状态（Git、WebDAV、S3、Gist 分行显示）；数据仍在旧位置时可逐通道预览并迁移到统一位置，旧位置数据保留不删；Git 通道配置新增可选的「仓库分支」，留空自动使用远端默认分支，填写非法时直接提示。
+  **Sync page now shows data locations and a migration entry**: the sync page lists each configured channel's data location and status (Git, WebDAV, S3 and Gist shown per row); data still at a legacy location can be previewed and migrated to the unified location one channel at a time while old data is kept; Git channel settings gain an optional repository branch that uses the remote default branch when left blank, with inline validation for invalid names.
+
+### 🔧 变更 · Changed
+
+- **Git 通道的同步 2.0 默认与旧版备份共用同一分支**：新仓库和只有旧版备份的仓库不再另建 `dsh-sync-v2` 分支，同步 2.0 的数据落在默认分支的 `objects/` 下，旧版的快照与 blob 原地保留；已有旧分支同步数据的设备会自动继续使用旧分支，并可在同步设置里一次性迁移到默认分支（旧分支保留不删）；也可在通道配置里固定仓库分支。旧版插件需升级到 v0.15.0 及以上才能识别同分支的 `objects/`，更低版本仅在换仓库采纳历史时可能受限。
+  **Git sync 2.0 now shares the default branch with v1 backups by default**: new repositories and repositories with only v1 data no longer create a separate `dsh-sync-v2` branch — sync 2.0 data lives under `objects/` on the default branch while existing snapshots and blobs stay in place; devices with legacy v2 data automatically keep using the old branch and can migrate it to the default branch once from sync settings (the old branch is kept), and a repository branch can also be pinned in channel settings. Older v1 clients need v0.15.0 or later to recognize `objects/` on the shared branch; older releases may only be limited when adopting another repository's history.
+- **WebDAV / S3 的同步 2.0 数据落到旧版命名空间内的 `objects/` 下**：新用户和只有旧版数据的用户使用统一位置（WebDAV 为 `dsh-config-manager/objects/`，S3 为 `dsh-config-manager/objects` 前缀），不再与旧版数据物理分叉；已有数据在旧 `/v2` 位置的设备会自动继续使用旧位置，并可在同步设置里一次性迁移到统一位置（原始字节复制，旧位置保留不删，失败可续跑）；Gist 等通道保持现状。
+  **WebDAV / S3 sync 2.0 data now lives under `objects/` inside the v1 namespace**: new users and users with only v1 data use the unified location (WebDAV `dsh-config-manager/objects/`, S3 `dsh-config-manager/objects` prefix) instead of a separate v2 namespace; devices whose data is still under the old `/v2` location keep using it automatically and can migrate to the unified location once from sync settings (raw-byte copy, old data kept, resumable after failure); Gist and other channels are unchanged.
+- **同步设置可按通道迁移旧位置的同步数据**：配置了多条同步通道时，每条已配置通道都有自己的数据位置与迁移入口（未配置的通道不显示）；Git 可迁移到默认分支，WebDAV / S3 可迁移到统一位置，Gist 标为不支持。每条迁移只作用于对应通道，旧位置数据仍保留不删；配置异常或读取失败的通道会显示读取失败，不会从列表中消失。
+  **Sync settings can migrate legacy sync data per channel**: with several sync channels configured, each configured channel shows its own data location and migration action (unconfigured channels are hidden) — Git can migrate to the default branch, WebDAV / S3 to the unified location, and Gist is marked unsupported. Each migration only affects its own channel and the old location is kept; a channel whose configuration is invalid or unreadable shows a read failure instead of disappearing from the list.
 
 ### 🐛 修复 · Fixed
+
+- **同步 2.0 的基线现在只对它同步过的远端位置生效**：换仓库、换分支或换通道不再沿用旧位置的基线；旧版本留下的无归属基线会明确提示并可在同步设置里「重新开始」——只归档本机旧基线，不会改动远端数据；纯旧版远端随后可正常首次写入同步 2.0 数据。
+  **Sync 2.0 baselines now only apply to the remote location that created them**: switching repository, branch or channel no longer inherits a baseline from another location; an unowned baseline left by older versions is clearly reported and can be reset from sync settings — only the local old baseline is archived, remote data is untouched — so a v1-only remote can safely receive sync 2.0 data for the first time.
+- **中文或含空格的同步子目录下数据位置不再误显示「尚无 v2 数据」**：远端已有 v2 清单时，数据位置卡与旧位置迁移判断都能按真实路径识别，不再被 Git 的路径转义影响。
+  **Data locations under Chinese or space-containing sync subdirectories no longer show "no v2 data yet"**: when the remote already has a v2 manifest, the data-location card and legacy migration checks recognize the real path instead of being misled by Git path quoting.
 
 - **环境空间页卡片不再重叠**：「释放空间」与「同步账本与祖先缓存」合并为同一张底部清理卡的两个分区，窗口变矮时卡片内部滚动，两套清理按钮都可达，不再被上方磁盘占用卡遮挡。
   **Space page cards no longer overlap**: "Reclaim space" and "Sync ledger and ancestor cache" now share one bottom card split by a divider; on shorter windows the card scrolls internally so both cleanup actions stay reachable instead of being covered.
@@ -49,6 +65,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **The embedded panel is no longer rejected with 403 over LAN on DSH 0.3.0**: the plugin now uses the new host trust check while remaining compatible with older DSH versions, and reports a clear retryable error when the host trust service is temporarily unavailable. (issue #221)
 - **包名含 UUID 的本地插件不再从备份里漏掉**：新版 npm 会把这类插件的打包文件名脱敏显示，备份现在仍能正确取到真实打包产物并随备份带走。（issue #222）
   **Local plugins whose package names contain a UUID are no longer dropped from backups**: newer npm masks those packed filenames, and backups now resolve the real tarball and include it as before. (issue #222)
+
+### 🗑️ 移除 · Removed
+
+- **同步页不再自动执行旧版数据迁移**：打开同步页不会在后台自动迁移旧版同步状态或自动推送；旧版的状态文件与本地快照仍保留不删，只有旧版数据的远端由同步 2.0 正常的首次同步处理（手动推送或由自动同步触发）。
+  **The sync page no longer migrates old v1 data automatically**: opening the sync page no longer migrates legacy sync state or pushes in the background; legacy state files and local snapshots are kept, and a remote with only v1 data is handled by normal first-time sync 2.0 syncing (manually or by auto sync).
 
 ## [0.17.0] - 2026-12-18
 

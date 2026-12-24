@@ -2,7 +2,7 @@
  * 本机对象扫描器：把「本机当前内容」变成一份 v2 `ManifestV2`（#W29）。
  *
  * 为什么需要它：`engine/sources.ts` 的 `diff` 只能看分区级 `lastRemoteSections`，因为本机从来没有
- * 对象级清单；`ManifestV2` 此前唯一的生产者是 `migrate/manifest-build.ts`，而那是从**历史快照**
+ * 对象级清单；`ManifestV2` 此前唯一的生产者是 `v1-compat/manifest-build.ts`，而那是从**历史快照**
  * 生成的（还带脱敏语义），生产代码里零消费者。
  *
  * 三条纪律（逐条可在测试里验）：
@@ -29,8 +29,8 @@ import { createHash } from 'node:crypto';
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
 import type { ContentHash, DeviceId, ManifestV2, ObjectEntry, ObjectPath } from '../contracts.ts';
 import { validateManifestV2 } from '../model/manifest.ts';
-import { asContentHash, joinObjectPath } from '../migrate/manifest-build.ts';
-import { resolveHomeBase } from '../migrate/home-base.ts';
+import { asContentHash, joinObjectPath } from '../v1-compat/manifest-build.ts';
+import { resolveHomeBase } from '../v1-compat/home-base.ts';
 import type { SectionId } from '../../../schema/types.ts';
 
 /** 扫描器错误码（ASCII，供上层映射人话）。 */

@@ -25,6 +25,7 @@ import {
   channelRemoteReady, syncChannelSkeletonPlan, cloudFieldIssues, cloudFormFromStatus, validateCloudApiBaseUrl, validateCloudBucket,
   validateCloudEndpoint, validateCloudForm, validateCloudPrefix, validateCloudRegion, validateGistForm,
   validateGistId, validateS3Form, DEFAULT_S3_PROVIDER, S3_PROVIDERS,
+  validateGitBranchInput,
   // issue #79：工作副本自检 → 状态 / 入口判定
   workdirStateKey, workdirStateBadgeKind, needsWorkdirRelink, canRecloneWorkdir, canAdoptWorkdir, workdirDetail,
   type SaveQueueState, type SyncChannelSettings, type SyncFormSnapshot,
@@ -38,6 +39,7 @@ function form(overrides: Partial<SyncFormSnapshot> = {}): SyncFormSnapshot {
     channel: 'git',
     repoUrl: '  https://github.com/u/repo.git  ',
     gitSubdir: '',
+    gitBranch: '',
     token: '  GIT-TOKEN  ',
     webdavUrl: '  https://dav.example.com/dav  ',
     webdavUsername: '  alice  ',
@@ -923,4 +925,28 @@ test('首屏骨架：四通道全部就绪 → 不再有添加通道行', () => 
   assert.deepEqual(plan.cards, ['git', 'webdav', 's3', 'gist'])
   assert.equal(plan.expanded, 'gist')
   assert.equal(plan.addRow, false, 'AddChannelCard 在零未配置通道时不渲染（channels.length === 0 → null）')
+})
+
+test('Git 分支：保存体带 branch（trim；空不落字段），push 体不带 branch', () => {
+  const withBranch = form({ gitBranch: '  release  ' })
+  const saved = buildSyncConfigBody(withBranch)
+  assert.ok(saved !== null)
+  assert.equal(saved.transport, 'git')
+  assert.equal(saved.branch, 'release', '保存配置时 trim 后携带 branch')
+  assert.equal('branch' in buildSyncChannelBody(withBranch), false, 'push 请求体不携带 branch')
+  assert.equal('branch' in buildSyncPushBody(withBranch, settings()), false)
+
+  for (const blank of ['', '   ']) {
+    const body = buildSyncConfigBody(form({ gitBranch: blank }))
+    assert.ok(body !== null)
+    assert.equal('branch' in body, false, '留空 = 自动，不落字段')
+  }
+})
+
+test('Git 分支：非法分支名阻止自动保存（buildSyncConfigBody = null），不伪造保存成功；不影响远端就绪判定', () => {
+  const bad = form({ gitBranch: 'feature..branch' })
+  assert.equal(buildSyncConfigBody(bad), null, '非法分支名不得发送保存请求')
+  assert.equal(channelRemoteReady(bad), true, '通道卡仍按地址就绪，不因草稿分支名抖动')
+  assert.deepEqual(validateGitBranchInput('feature..branch'), { ok: false, reason: 'gitBranchInvalid' })
+  assert.deepEqual(validateGitBranchInput('  release/1.0  '), { ok: true, value: 'release/1.0' })
 })

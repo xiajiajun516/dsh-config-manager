@@ -3,7 +3,7 @@
 > 由 `AGENTS.md` 迁出（2026-12-11），判据语义与证据指针原样保留。
 > 改规则 = 改这里；实现形状与状态机 → `docs/architecture/sync.md`；对外协议 → `docs/contracts/sync-channel-v1.md`；实测证据 → `docs/evidence/sync-channel.md`。
 
-## 15 条
+## 16 条
 
 - **分区放行逐分区、不是布尔**：`syncSectionCatalog` 由注册表派生；放行只看构造期 `optInSections`；自动同步与 model-tools 只传 `'auto'` 档。
 - **索引条件写**：远端改过即中止、绝不覆盖别人；gist 例外 = 不做条件头（PATCH 回 400），改写后复核、冲突报 `index-conflict`。
@@ -11,8 +11,9 @@
 - **「本地有改动」与导出载荷须同一份字节**：`hasLocalChanges` 比 `hashSection(export())` ⇒ 比对里剔掉的易变字段须同时从载荷剔除，否则每轮轮询都真推一次；身份字节只有 `src/adapters/file-collection.ts` 的 `comparableContent()` 一处。
 - **脱敏剥空的叶子不覆盖本机明文**：patch 行带 `redactedPaths`（缺省=未知→保守）；导入为空、本机非空且未逐行确认时保留本机并告警（给行 id 与路径、不含值）；合并不得用全局 `replace` 兜底未裁决叶级 Conflict，留下的进 `review`，终态不得「成功且零告警」（判据 → `docs/evidence/sync-channel.md`）。
 - **会话管理五条**：远端保留接 GFS（刚 push 恒保留）；重定基贯通（`sourceHome`，缺则不猜）；`sessionsInclude` 优先于 `sessionsLimit`；blob 仓缺 blob 硬失败、加密快照永不外置；墓碑不删本机数据。
-- **git 工作副本**：`origin` 随 `repoUrl`（含 `--push`，不一致即 `set-url`）；同副本操作经 `GitTransport.withWorkdir()`；拉取只许 `fetch` + `merge --ff-only`，禁 `git pull`（坏 FETCH_HEAD ⇒ SAFE MODE）。
-- **git 通道只碰同步内容**：clone 走 partial+sparse（sparse 面 = `SYNC_ROOT_DIRS`，与 `ADOPT_ROOT_ALLOW` 同源），老 git 回落全量；`--filter` 只给 promisor 副本；对象写入走对象库 plumbing（`hash-object --no-filters` / `commit-tree`），写前核对清单/基线哈希与 blob 字节一致。
+- **git 工作副本**：`origin` 随 `repoUrl`（含 `--push`，不一致即 `set-url`）；同副本操作经 `GitTransport.withWorkdir()`；拉取只许 `fetch` + `merge --ff-only`，禁 `git pull`（坏 FETCH_HEAD ⇒ SAFE MODE）；Sync v2 共用默认/跟踪分支的 `<subdir>/objects/`，不新建孤立分支，旧 `dsh-sync-v2` 只自动沿用或由用户显式迁移，绝不静默切换/删除。
+- **git 通道只碰同步内容**：v1 clone 走 partial+sparse（sparse 面 = v1 自身四目录，`ADOPT_ROOT_ALLOW` 仍接受 `objects`），老 git 回落全量；v2 managed workdir 用 `--filter=blob:none` + sparse cone 只落地 `objectsRoot`，失败回落全量；`--filter` 只给 promisor 副本；对象写入走对象库 plumbing（`hash-object --no-filters` / `commit-tree`），写前核对清单/基线哈希与 blob 字节一致。
+- **WebDAV/S3 统一命名空间**：v2 数据落在 v1 命名空间内的 `objects/` 子集合/子前缀（WebDAV `<webdav.url>/dsh-config-manager/objects`，S3 `<prefix>/objects`）；旧 `/v2` 位置自动探测沿用，不静默切换；显式迁移只做原始字节复制、manifest 最后条件写并读回校验、旧位置零删除、失败可续跑；Gist 保持现状；`/sync/v2/namespace` GET 返回全部已配置通道视图（固定顺序，单通道探测失败隔离为 `mode:'error'` 不拖垮其他行；已配置但配置读取/校验失败的通道也须返回 `mode:'error'`/`config-invalid`，行不得静默消失），POST 迁移按可选 `channel` 选择通道（缺省活动通道）且 `planId` 绑定通道。
 - **git 通道 `latest/` 是派生视图**：与快照同一次 commit、只写不读（`list`/`download`/合并/保留/冲突都不认）、按 `createdAt` 不回退、删快照时同提交移除、加密不写且告警；须同进 `ADOPT_ROOT_ALLOW` 与 `syncDirs()`，存量 cone 由 `ensureSparseConeCoversLatest` 补齐（→ `docs/contracts/sync-channel-v1.md` §1.1）。
 - **未裁决冲突与未落地分区绝不上行**：目标 = 全量 −（点名 ∪ `pendingMerge.sections` ∪ unlanded），全扣 = `snapshotId:''` + 三种 `skipped`；隔离只认冲突类；未落地守卫拒绝自成一档 `skipped:'unlanded-dropped'`（不置 `conflict`），出口只有 `force` 与已沿用远端那份；加密快照仍拒（→ `docs/evidence/sync-channel.md`）。
 - **git 网络命令有界**：稳态靠 `ls-remote` 短路（远端 sha 与本地跟踪引用相同**且** HEAD 已合并才跳过）；网络子命令恒带低速上限；超时 kill 整棵进程树、宽限到点强制收尾（证据 → `docs/evidence/sync-channel.md`）。

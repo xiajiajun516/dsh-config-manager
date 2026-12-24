@@ -43,7 +43,6 @@ import type { ExportPreviewResponse } from '../api.ts'
 import { useSyncPageTopState } from './use-sync-diff.ts'
 import { v2PushPreviewFromDiff } from '../../ui/sync-overview.ts'
 import { useSyncV2LiveProgress } from './use-sync-progress.ts'
-import { useSyncMigration } from './use-sync-migration.ts'
 import type { SyncActivityPhase } from './SyncActivityBar.tsx'
 import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts'
 import type { BaselineStaleNotice } from './SyncChannelCard.tsx'
@@ -85,6 +84,7 @@ export interface SyncUiState {
   channel: SyncChannel
   repoUrl: string
   gitSubdir: string
+  gitBranch: string
   token: string
   webdavUrl: string
   webdavUsername: string
@@ -141,6 +141,7 @@ const initial: SyncUiState = {
   channel: readStoredChannel() ?? 'git',
   repoUrl: '',
   gitSubdir: '',
+  gitBranch: '',
   token: '',
   webdavUrl: '',
   webdavUsername: '',
@@ -189,6 +190,7 @@ function initFromStore(): SyncUiState {
     channel: resolveInitialChannel(s.channel, readStoredChannel()),
     repoUrl: s.repoUrl,
     gitSubdir: s.gitSubdir,
+    gitBranch: s.gitBranch ?? '',
     token: s.token,
     webdavUrl: s.webdavUrl,
     webdavUsername: s.webdavUsername,
@@ -208,29 +210,8 @@ function initFromStore(): SyncUiState {
   }
 }
 
-export function formOfSyncUiState(s: SyncUiState): SyncFormSnapshot {
-  return {
-    channel: s.channel,
-    repoUrl: s.repoUrl,
-    gitSubdir: s.gitSubdir,
-    token: s.token,
-    webdavUrl: s.webdavUrl,
-    webdavUsername: s.webdavUsername,
-    webdavPassword: s.webdavPassword,
-    s3Provider: s.s3Provider,
-    s3Endpoint: s.s3Endpoint,
-    s3Region: s.s3Region,
-    s3Bucket: s.s3Bucket,
-    s3Prefix: s.s3Prefix,
-    s3AccessKeyId: s.s3AccessKeyId,
-    s3PathStyle: s.s3PathStyle,
-    s3Secret: s.s3Secret,
-    gistId: s.gistId,
-    gistApiBaseUrl: s.gistApiBaseUrl,
-    gistFilePrefix: s.gistFilePrefix,
-    gistToken: s.gistToken,
-  }
-}
+import { formOfSyncUiState } from './namespace/sync-form-snapshot.ts'
+export { formOfSyncUiState } from './namespace/sync-form-snapshot.ts'
 
 /**
  * issue 178：把判定层的结论翻成卡片要的两行文案（`src/sync/baseline/staleness.ts` 只给事实）。
@@ -281,6 +262,8 @@ export function useSyncPanelController(
   const mountedRef = useRef(true)
   const [channelOpen, setChannelOpen] = useState(false)
   const [saveTick, setSaveTick] = useState(0)
+  /** 成功推送/拉取/迁移后的显式 namespace 刷新 token（数据位置卡据此重读，不依赖 refreshSignal 上升沿） */
+  const [namespaceTick, setNamespaceTick] = useState(0)
   const [clearTarget, setClearTarget] = useState<SyncChannel | null>(null)
   const [syncPhase, setSyncPhase] = useState<SyncActivityPhase | null>(null)
   const [forcePush, setForcePush] = useState(false)
@@ -889,6 +872,7 @@ export function useSyncPanelController(
           }
           await loadStatus()
           pageTop.reload()
+          if (v2Notice.tone !== 'error') setNamespaceTick((n) => n + 1)
         } catch (v2Err) {
           toast.error(t('toast.syncV2Unavailable', { reason: redact(v2Err instanceof Error ? v2Err.message : String(v2Err)) }))
         }
@@ -904,6 +888,7 @@ export function useSyncPanelController(
         toast.ok(t(pushDoneToastKey(report.skipped)))
         void loadSnapshots(undefined, ch)
         pageTop.reload()
+        setNamespaceTick((n) => n + 1)
       } else {
         toast.error(t('toast.pushFailed'))
       }
@@ -1078,6 +1063,7 @@ export function useSyncPanelController(
       else toast.error(notice.text)
       await loadStatus()
       pageTop.reload()
+      if (notice.tone !== 'error') setNamespaceTick((n) => n + 1)
     } catch (err) {
       toast.error(t('toast.syncV2Unavailable', { reason: redact(err instanceof Error ? err.message : String(err)) }))
     }
@@ -1178,15 +1164,6 @@ export function useSyncPanelController(
   const baselineStaleOf = (channel: SyncChannel = state.channel): BaselineStaleNotice | undefined =>
     baselineStaleNoticeOf(channelStateOf(channel).autosync, t, sectionName)
 
-  /** Phase 2（方案 A）：v1 → v2 迁移探测/执行/受控重置（状态与编排在独立 hook，见 use-sync-migration.ts）。 */
-  const migration = useSyncMigration(
-    api,
-    t,
-    state.statusInfo?.configured === true && state.channel !== 'gist',
-    () => stateRef.current.byChannel[stateRef.current.channel].syncSections,
-    async () => { await loadStatus(); pageTop.reload() },
-  )
-
   return {
     state,
     uiT,
@@ -1199,6 +1176,7 @@ export function useSyncPanelController(
     patchChannelOf,
     channelOpen,
     saveTick,
+    namespaceTick,
     clearTarget,
     setClearTarget,
     syncPhase,
@@ -1215,8 +1193,6 @@ export function useSyncPanelController(
     loadStatus,
     loadSnapshots,
     loadRestoreVersions,
-    migrationBlocked: migration.blocked,
-    resetMigrationBlocked: migration.reset,
     onChannelCleared,
     runGithubStart,
     runGithubCancel,

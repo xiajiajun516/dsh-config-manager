@@ -99,6 +99,7 @@ export function resolveRemoteChannelPayload(
       channel: ch,
       repoUrl: status.repoUrl ?? '',
       gitSubdir: status.subdir ?? '',
+      gitBranch: status.branch ?? '',
       token: '',
       webdavUrl: status.webdav?.url ?? '',
       webdavUsername: status.webdav?.username ?? '',

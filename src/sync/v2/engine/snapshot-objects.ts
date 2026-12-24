@@ -32,9 +32,9 @@ import { join } from 'node:path'
 
 import type { SectionId } from '../../../schema/types.ts'
 import { SECTION_FILE_PREFIXES, SECTION_JSON_PATHS } from '../../../schema/section-registry.ts'
-import { resolveHomeBase } from '../migrate/home-base.ts'
-import { asContentHash, joinObjectPath } from '../migrate/manifest-build.ts'
-import { readSnapshotFacts } from '../migrate/v1-snapshots.ts'
+import { resolveHomeBase } from '../v1-compat/home-base.ts'
+import { asContentHash, joinObjectPath } from '../v1-compat/manifest-build.ts'
+import { readSnapshotFacts } from '../v1-compat/v1-snapshots.ts'
 import type { SyncV2SnapshotObject, SyncV2SnapshotObjects } from '../view-types.ts'
 import { SYNC_V2_LOCAL_SNAPSHOTS_DIR } from './local-readers.ts'
 

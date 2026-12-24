@@ -88,3 +88,43 @@ test('AC2-5：宿主新跳因 unlanded 必须映射到字典键（不得落到�
   // 与「上一轮遗留」（all-unlanded）分开：一个是本轮，一个是上轮，处置方向不同
   assert.equal(skipReasonKey('all-unlanded'), 'history.autosyncReasonAllUnlanded')
 })
+
+test('统一同步命名空间：Git 分支表单与数据位置/迁移文案 zh/en 成对且非空', () => {
+  for (const key of [
+    'config.gitBranch',
+    'config.gitBranchPlaceholder',
+    'config.gitBranchHint',
+    'config.gitBranchInvalid',
+    'syncV2.namespace.title',
+    'syncV2.namespace.mode.unified',
+    'syncV2.namespace.mode.legacy',
+    'syncV2.namespace.mode.unsupported',
+    'syncV2.namespace.mode.error',
+    'syncV2.namespace.branch.auto',
+    'syncV2.namespace.branch.explicit',
+    'syncV2.namespace.loc.git',
+    'syncV2.namespace.loc.webdav',
+    'syncV2.namespace.loc.s3',
+    'syncV2.namespace.legacyNotice',
+    'syncV2.namespace.migrate',
+    'syncV2.namespace.migrateCloud',
+    'syncV2.namespace.migrateTitle',
+    'syncV2.namespace.migrateTitleCloud',
+    'syncV2.namespace.noteKeepOld',
+    'syncV2.namespace.noteFailureSafe',
+    'syncV2.namespace.noteNoOtherDevices',
+    'syncV2.namespace.planChanged',
+    'syncV2.namespace.migrated',
+    'syncV2.namespace.migratedCloud',
+    'syncV2.namespace.alreadyUnified',
+    'syncV2.namespace.loadFailed',
+    'syncV2.namespace.error.configInvalid',
+    'syncV2.namespace.error.configInvalidTitle',
+    'syncV2.namespace.rechecking',
+  ] as const) {
+    assert.equal(typeof syncZh[key], 'string', 'zh 缺键：' + key)
+    assert.equal(typeof syncEn[key], 'string', 'en 缺键：' + key)
+    assert.notEqual(syncZh[key], '', 'zh 空值：' + key)
+    assert.notEqual(syncEn[key], '', 'en 空值：' + key)
+  }
+})

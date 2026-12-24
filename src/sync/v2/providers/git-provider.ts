@@ -23,7 +23,8 @@
  *   分类抛出；只有 `ls-remote` 确证远端完全为空才初始化空仓（本地空根提交作为 pin）。
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type {
   ContentHash,
@@ -43,6 +44,8 @@ import { classifyNetworkErrorText, isSyncTransportError, SyncTransportError } fr
 import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitAuthor, GitExecFn } from '../../git/git-transport.ts';
 import { credentialHeaderEnv } from '../../git/credential-auth.ts';
+import { resolveGitV2Namespace } from '../namespace/git.ts';
+import type { GitV2NamespaceResolution } from '../namespace/git.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../../utils/workdir-lock.ts';
 import { listCorrupt, listOk } from './listing.ts';
 import type { DetailedListing, ObjectListOutcome } from './listing.ts';
@@ -183,8 +186,11 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   private branch: string | undefined;
   private signal: AbortSignal | undefined;
   private defaultPin: ProviderReadPin | undefined;
+  private namespaceResolution: GitV2NamespaceResolution | undefined;
   /** 最近一次写/删成功后的本次远端提交（仅用于写后/删后复核；不改变 defaultPin）。 */
   private lastPostWritePin: { kind: 'git-commit'; oid: string } | undefined;
+  /** push 非快进不可恢复时已把 managed workdir 重置到远端 pin；回滚逻辑据此跳过再次 reset。 */
+  private pushRecoveredToPin = false;
   private batchActive = false;
   private batchDirty = false;
   private batchHeadCaptured = false;
@@ -529,6 +535,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
       const remote = this.remote;
       const probe = await this.probeRemoteBranchLocked(remote, branch);
       if (probe.kind === 'exists') {
+        if (this.managedV2) await this.ensureSparseCheckoutLocked();
         await this.fetchRemoteBranchLocked(remote, branch);
         const resolved = await this.gitChecked(`rev-parse ${remote}/${branch}`, [
           'rev-parse', '--verify', `refs/remotes/${remote}/${branch}`,
@@ -696,6 +703,32 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   /** 解析/校验当前分支名（未配置时必须能确定一个本地分支，拒绝 detached HEAD）。 */
   private async resolveBranchLocked(): Promise<string> {
     if (this.configuredBranch !== undefined) return this.configuredBranch;
+    if (this.remote !== '') {
+      const remoteUrl = this.repoUrl ?? await this.currentRemoteUrlLocked();
+      if (remoteUrl !== undefined && remoteUrl !== '') {
+        const identityRead = await readWorkIdentity(this.workdir);
+        const identityBranch = identityRead.kind === 'ok' && identityRead.identity.objectsRoot === this.objectsRoot
+          ? identityRead.identity.branch
+          : undefined;
+        // 自动分支探测（含 --depth=1 的 manifest 检查）必须在独立临时仓库进行：
+        // 绝不能在共享/非 managed workdir 里 fetch，否则会留下 .git/shallow 并截断历史。
+        const probeDir = await mkdtemp(join(tmpdir(), 'dsh-git-ns-resolve-'));
+        let resolved: GitV2NamespaceResolution;
+        try {
+          await this.git(['init', '-q'], undefined, probeDir);
+          resolved = await resolveGitV2Namespace({
+            run: (args) => this.git(args, undefined, probeDir),
+            repoUrl: remoteUrl,
+            objectsRoot: this.objectsRoot,
+            ...(identityBranch === undefined ? {} : { identityBranch }),
+          });
+        } finally {
+          await rm(probeDir, { recursive: true, force: true }).catch(() => undefined);
+        }
+        this.namespaceResolution = resolved;
+        return resolved.effectiveBranch;
+      }
+    }
     const head = await this.tryGit(['rev-parse', '--abbrev-ref', 'HEAD']);
     const name = head?.stdout.trim() ?? '';
     if (name !== '' && name !== 'HEAD') return name;
@@ -763,11 +796,21 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
 
   /** 显式 fetch 远端目标分支到跟踪引用；任何失败向上抛出（不吞）。 */
   private async fetchRemoteBranchLocked(remote: string, branch: string): Promise<void> {
-    const res = await this.git([
-      'fetch', '--no-tags', remote,
-      `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`,
-    ]);
+    const refspec = `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`;
+    if (this.managedV2) {
+      const filtered = await this.git(['fetch', '--no-tags', '--filter=blob:none', remote, refspec]);
+      if (filtered.code === 0) return;
+    }
+    const res = await this.git(['fetch', '--no-tags', remote, refspec]);
     if (res.code !== 0) throw this.gitFailure('fetch', res.stderr);
+  }
+
+  /** managed v2 workdir 的 sparse cone：只落地 objectsRoot，提交树仍保留 v1+v2 全树。 */
+  private async ensureSparseCheckoutLocked(): Promise<void> {
+    if (!this.managedV2) return;
+    const init = await this.tryGit(['sparse-checkout', 'init', '--cone']);
+    if (init === undefined) return;
+    await this.tryGit(['sparse-checkout', 'set', '--cone', this.objectsRoot]);
   }
 
   /** 确保工作副本签出到目标分支（isolated 分支不存在时建在 pin 上）。 */
@@ -924,7 +967,10 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         this.emitNotice({ kind: 'workdir-recovered', reason: 'local-ahead' });
         return;
       }
-      throw this.nonFastForwardError(head, pinOid);
+      await this.localChecked('reset --hard pin', ['reset', '--hard', pinOid]);
+      await this.cleanObjectsLocked();
+      this.emitNotice({ kind: 'workdir-recovered', reason: 'diverged' });
+      return;
     }
 
     if (head === undefined) {
@@ -998,7 +1044,25 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
    */
   async probeRemoteTip(): Promise<{ readonly kind: 'ok'; readonly token: string }> {
     this.throwIfAborted();
-    const branch = this.configuredBranch ?? this.branch;
+    let branch = this.configuredBranch ?? this.branch;
+    if (branch === undefined && this.remote !== '' && this.repoUrl !== undefined) {
+      // 自动分支解析需要 fetch 树对象判断 manifest 是否存在；探测一律在临时仓库里做，
+      // 不碰同步 workdir 的 refs/HEAD（探针本身保持只读，也不与同步轮争用 workdir 锁）。
+      const probeDir = await mkdtemp(join(tmpdir(), 'dsh-git-ns-probe-'));
+      await this.git(['init', '-q'], undefined, probeDir);
+      try {
+        const resolved = await resolveGitV2Namespace({
+          run: (args) => this.git(args, undefined, probeDir),
+          repoUrl: this.repoUrl,
+          objectsRoot: this.objectsRoot,
+        });
+        this.namespaceResolution = resolved;
+        branch = resolved.effectiveBranch;
+        this.branch = branch;
+      } finally {
+        await rm(probeDir, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
     if (branch === undefined) {
       throw new SyncTransportError(`provider ${this.id}  remote tip probe needs a branch`, {
         kind: 'config',
@@ -1024,6 +1088,11 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
       });
     }
     return { kind: 'ok', token: `present:${oid}` };
+  }
+
+  /** 最近一次自动分支解析结果（只读观测；未解析时为 undefined）。 */
+  get resolvedNamespace(): GitV2NamespaceResolution | undefined {
+    return this.namespaceResolution;
   }
 
   /** 自检：仓库可读 + 远端是否配置/可 fetch。 */
@@ -1876,6 +1945,10 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     commitOid: string,
     prepared: readonly PreparedObjectMutation[],
   ): Promise<void> {
+    if (this.pushRecoveredToPin) {
+      this.pushRecoveredToPin = false;
+      return;
+    }
     const head = await this.tryGitHeadLocked();
     if (head === commitOid) {
       if (prevHead !== undefined) {
@@ -1924,8 +1997,60 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
         code: 'git-branch-unknown',
       });
     }
-    const res = await this.git(['push', this.remote, `HEAD:${this.branch}`]);
-    if (res.code !== 0) throw this.gitFailure('push', res.stderr);
+    try {
+      const res = await this.git(['push', this.remote, `HEAD:${this.branch}`]);
+      if (res.code !== 0) throw this.gitFailure('push', res.stderr);
+    } catch (err) {
+      if (!isSyncTransportError(err) || err.code !== 'git-non-fast-forward') throw err;
+      await this.recoverNonFastForwardPushLocked(this.branch, err);
+    }
+  }
+
+  /**
+   * 非快进 push 有界恢复：远端只改了 objectsRoot 之外（常见为 v1 并发提交）时合并并重试一次；
+   * 若远端改动了 objectsRoot 或重试仍失败：不 force、不覆盖；managed workdir 重置到远端 pin，
+   * 非 managed 目录保持原样并如实失败。
+   */
+  private async recoverNonFastForwardPushLocked(
+    branch: string,
+    originalError: SyncTransportError,
+  ): Promise<void> {
+    await this.fetchRemoteBranchLocked(this.remote, branch);
+    const resolved = await this.gitChecked(`rev-parse ${this.remote}/${branch}`, [
+      'rev-parse', '--verify', `refs/remotes/${this.remote}/${branch}`,
+    ]);
+    const remoteOid = resolved.stdout.trim();
+    if (!GIT_OID_RE.test(remoteOid)) throw originalError;
+    const prev = await this.tryGit(['rev-parse', '--verify', '--quiet', 'HEAD^']);
+    const prevHead = prev?.stdout.trim() ?? '';
+    const localTree = prevHead === ''
+      ? ''
+      : (await this.tryGit(['rev-parse', '--verify', '--quiet', `${prevHead}:${this.objectsRoot}`]))?.stdout.trim() ?? '';
+    const remoteTree = (await this.tryGit(['rev-parse', '--verify', '--quiet', `${remoteOid}:${this.objectsRoot}`]))?.stdout.trim() ?? '';
+    if (prevHead !== '' && localTree === remoteTree) {
+      const merge = await this.git([
+        '-c', `user.name=${this.author.name}`,
+        '-c', `user.email=${this.author.email}`,
+        'merge', '--no-edit', remoteOid,
+      ]);
+      if (merge.code === 0) {
+        try {
+          const retry = await this.git(['push', this.remote, `HEAD:${branch}`]);
+          if (retry.code === 0) return;
+        } catch (retryErr) {
+          if (!isSyncTransportError(retryErr) || retryErr.code !== 'git-non-fast-forward') throw retryErr;
+        }
+      } else {
+        await this.tryGit(['merge', '--abort']);
+      }
+    }
+    if (this.managedV2) {
+      await this.localChecked('reset --hard remote pin', ['reset', '--hard', remoteOid]);
+      await this.cleanObjectsLocked();
+      this.emitNotice({ kind: 'workdir-recovered', reason: 'non-fast-forward' });
+      this.pushRecoveredToPin = true;
+    }
+    throw originalError;
   }
 
   /* ════════════════════════════════════════════════════════════════
@@ -1961,6 +2086,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   private async git(
     args: string[],
     extraEnv?: Record<string, string>,
+    cwdOverride?: string,
   ): Promise<{ stdout: string; stderr: string; code: number }> {
     this.throwIfAborted();
     const isNetwork = args.some((a) => NETWORK_COMMANDS.has(a));
@@ -1980,7 +2106,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
       }
     }
     const result = await this.exec('git', finalArgs, {
-      cwd: this.workdir,
+      cwd: cwdOverride ?? this.workdir,
       timeoutMs: this.timeoutMs,
       // 非交互：不让 git 在无终端环境下卡在凭据提示上（v1 同口径）
       env,

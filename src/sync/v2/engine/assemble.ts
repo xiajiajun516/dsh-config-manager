@@ -39,6 +39,8 @@ import { createSyncV2Sources, SyncV2SourceError } from './sources.ts'
 import type { SyncV2DiffSource } from './port.ts'
 import type { SyncV2ConflictFacts } from './sources.ts'
 import type { ChangeRecord, ContentHash, ObjectPath } from '../contracts.ts'
+import type { SyncProvider } from '../contracts.ts'
+import type { ProviderSpec } from '../providers/provider-factory.ts'
 import type { LocalObjectIndex as FrozenLocalObjectIndex, SyncV2LockScope } from '../repair-contracts.ts'
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
@@ -101,6 +103,8 @@ export interface SyncV2AssembleOptions {
   readonly scanLocal?: (groupId: string | null) => Promise<import('./scan.ts').LocalScanResult>
   /** git 通道工作副本；缺省 `join(syncDir, 'v2', 'work')`（BUG-13：与 v1 `work` 隔离）。 */
   readonly gitWorkdir?: string
+  /** 测试注入：远端读源构造 provider 用（生产缺省 createProvider）。 */
+  readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
   /** 冲突源：按对象路径取未裁决冲突；缺省时 `conflicts` 报 `capability-missing`。 */
   readonly readConflict?: (path: ObjectPath) => Promise<SyncV2ConflictFacts | null>
   /** 版本写路径（恢复某一版）；缺省时 `versions.restore` 报 `version-restore-unavailable`。 */
@@ -179,11 +183,12 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     return readers.readConflict(path)
   }
   const remoteReader = options.credentials !== undefined
-    ? createHostRemoteReader({
-        syncDir,
-        credentials: options.credentials,
-        gitWorkdir: options.gitWorkdir ?? join(syncDir, 'v2', 'work'),
-      })
+      ? createHostRemoteReader({
+          syncDir,
+          credentials: options.credentials,
+          gitWorkdir: options.gitWorkdir ?? join(syncDir, 'v2', 'work'),
+          ...(options.providerFactory === undefined ? {} : { providerFactory: options.providerFactory }),
+        })
     : null
   const versionCatalog = createSyncV2VersionCatalog({
     syncDir,

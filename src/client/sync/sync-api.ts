@@ -48,6 +48,13 @@ import { describeHostError, type HostErrorView } from '../../ui/sync-v2/host-err
 import { zh as syncZh, type SyncKey } from './sync-locales.ts';
 import type { SyncV2Result, SyncV2UnavailableReason } from '../../ui/sync-v2/availability.ts';
 import type {
+  SyncNamespaceChannel,
+  SyncNamespaceBaselineResetPreview,
+  SyncNamespaceBaselineResetResult,
+  SyncNamespaceMigrationPreview,
+  SyncNamespaceMigrationResult,
+} from '../../ui/sync-namespace/model.ts';
+import type {
   SyncV2ConflictView,
   SyncV2DashboardView,
   SyncV2DevicesView,
@@ -397,6 +404,18 @@ export function unlandedRoundsOf(
   return out;
 }
 
+/**
+ * `/sync/status` 的 `configIssues[]` 条目（与宿主 `SyncConfigIssue` 同形，type-only 本地镜像）。
+ *
+ * `message` 可能包含被安全校验拒绝的原始地址/路径（宿主既有行为），**界面只把该数组当作启用信号，
+ * 不得渲染 message**；行内容一律来自 `GET /sync/v2/namespace` 的 `mode:'error'` 视图。
+ */
+export interface SyncConfigIssueView {
+  readonly code: string
+  readonly channel: string
+  readonly message: string
+}
+
 export interface SyncStatusResponse {
   ok: boolean;
   /**
@@ -406,10 +425,18 @@ export interface SyncStatusResponse {
   hasBaseline?: boolean;
   /** 是否已保存过仓库/通道配置（sync-config.json；任一通道配置过即为 true） */
   configured: boolean;
+  /**
+   * 已落盘但被读取侧安全校验丢弃/无法读取的通道配置成因（宿主字段恒在；旧宿主缺省）。
+   * 单通道被拒时 `configured` 会是 false，但这里非空 —— 数据位置卡仍需启用并呈现 namespace 的
+   * `config-invalid` 错误行，不能静默当成「未配置」。
+   */
+  configIssues?: readonly SyncConfigIssueView[];
   /** git 通道：已配置的仓库地址（不含 token，可回显；与当前通道无关，配置过即返回） */
   repoUrl?: string;
   /** git 通道：仓库内子目录前缀（'' / 缺省 = 仓库根；issue 131，供表单回填） */
   subdir?: string;
+  /** git 通道：已配置的仓库分支（缺省/空 = 自动使用远端默认分支） */
+  branch?: string;
   /** git 通道：DSH credentials 中是否已存在 token（describe 只报状态，值永不返回） */
   credentialConfigured: boolean;
   credentialWritable: boolean;
@@ -628,6 +655,8 @@ export interface SyncPushPayload {
   /** 通道类型；缺省 'git' */
   transport?: SyncTransportType;
   repoUrl?: string;
+  /** git 通道：仓库分支（保存配置时携带；空串不落字段 = 自动） */
+  branch?: string;
   token?: string;
   /** webdav 通道字段（transport='webdav' 时使用；扁平顶层） */
   url?: string;
@@ -1533,22 +1562,6 @@ export interface SyncV2RunResponse {
   readonly report: SyncV2RunReport | null
 }
 
-/** Sync 2.0：v1 → v2 主动迁移只读探测结果（`GET /sync/v2/migration`）。 */
-export type SyncV2MigrationStatus =
-  | { readonly status: 'needed'; readonly planId: string; readonly needsLocalMigration: boolean; readonly needsRemoteBootstrap: boolean }
-  | { readonly status: 'running' }
-  | { readonly status: 'done'; readonly planId: string }
-  | { readonly status: 'not-needed'; readonly reason: 'channel-unsupported' | 'no-v1-state' }
-  | { readonly status: 'blocked'; readonly planId: string; readonly blockers: readonly string[] };
-
-/** Sync 2.0：v1 → v2 主动迁移执行结果（`POST /sync/v2/migration { action: 'run' }`）。 */
-export interface SyncV2MigrationRunResult {
-  readonly status: 'done' | 'running';
-  readonly localMigrated: boolean;
-  readonly remoteBootstrapped: boolean;
-  readonly remoteAlreadyPresent?: boolean;
-}
-
 /**
  * `previewDiff()` 的返回：**三段互斥**，对应失败真正发生的那一层。
  *
@@ -1844,6 +1857,68 @@ export class SyncApi {  readonly t: UiT
     );
   }
 
+  /**
+   * 统一同步命名空间：读取数据位置视图（`GET /sync/v2/namespace`，只读）。
+   *
+   * 返回体目前是单个 `SyncV2NamespaceView`，同步队随后会改为 `{ views: SyncV2NamespaceView[] }`；
+   * 这里不假设形状，由 `parseSyncNamespaceViews` 同时兼容两者。
+   */
+  async getSyncV2Namespace(): Promise<SyncV2Result<unknown>> {
+    return syncV2Answer<unknown>(
+      await getJsonAnswer<unknown>(SYNC_V2_API.namespace, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** 统一同步命名空间：迁移预览（`POST { action: 'migrate-preview', channel? }`，只读，产出 planId）。 */
+  async previewSyncV2NamespaceMigration(channel?: SyncNamespaceChannel): Promise<SyncV2Result<SyncNamespaceMigrationPreview>> {
+    const body = channel === undefined
+      ? { action: 'migrate-preview' }
+      : { action: 'migrate-preview', channel };
+    return syncV2Answer<SyncNamespaceMigrationPreview>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.namespace, body, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** 统一同步命名空间：执行迁移（`POST { action: 'migrate-apply', planId, channel? }`，过写门）。 */
+  async applySyncV2NamespaceMigration(planId: string, channel?: SyncNamespaceChannel): Promise<SyncV2Result<SyncNamespaceMigrationResult>> {
+    const body = channel === undefined
+      ? { action: 'migrate-apply', planId }
+      : { action: 'migrate-apply', planId, channel };
+    return syncV2Answer<SyncNamespaceMigrationResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.namespace, body, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** 统一同步命名空间：重置本机旧 v2 基线预览（`POST { action: 'baseline-reset-preview', channel? }`，只读）。 */
+  async previewSyncV2BaselineReset(channel?: SyncNamespaceChannel): Promise<SyncV2Result<SyncNamespaceBaselineResetPreview>> {
+    const body = channel === undefined
+      ? { action: 'baseline-reset-preview' }
+      : { action: 'baseline-reset-preview', channel };
+    return syncV2Answer<SyncNamespaceBaselineResetPreview>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.namespace, body, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
+  /** 统一同步命名空间：执行重置本机旧 v2 基线（`POST { action: 'baseline-reset-apply', planId, channel? }`，过写门；远端零写入）。 */
+  async applySyncV2BaselineReset(planId: string, channel?: SyncNamespaceChannel): Promise<SyncV2Result<SyncNamespaceBaselineResetResult>> {
+    const body = channel === undefined
+      ? { action: 'baseline-reset-apply', planId }
+      : { action: 'baseline-reset-apply', planId, channel };
+    return syncV2Answer<SyncNamespaceBaselineResetResult>(
+      await postJsonAnswer<unknown>(SYNC_V2_API.namespace, body, this.t, SYNC_OPTS),
+      this.t,
+      this.syncT,
+    );
+  }
+
   /** Sync 2.0：手动清理预览（`POST /sync/v2/ledger { action: 'preview' }`，只读，产出 planId）。 */
   async previewSyncV2LedgerCleanup(): Promise<SyncV2Result<SyncV2SpaceCleanupPreview>> {
     return syncV2Answer<SyncV2SpaceCleanupPreview>(
@@ -1921,36 +1996,6 @@ export class SyncApi {  readonly t: UiT
       : { action: 'run', sections, direction: options.direction };
     return syncV2Answer<SyncV2RunResponse>(
       await postJsonAnswer<unknown>(SYNC_V2_API.run, payload, this.t, SYNC_OPTS),
-      this.t,
-      this.syncT,
-    );
-  }
-
-  /** Sync 2.0：只读探测 v1 → v2 迁移状态（`GET /sync/v2/migration`）。 */
-  async getSyncV2Migration(): Promise<SyncV2Result<SyncV2MigrationStatus>> {
-    return syncV2Answer<SyncV2MigrationStatus>(
-      await getJsonAnswer<unknown>(SYNC_V2_API.migration, this.t, SYNC_OPTS),
-      this.t,
-      this.syncT,
-    );
-  }
-
-  /** Sync 2.0：执行三段式 v1 → v2 主动迁移（`POST /sync/v2/migration { action: 'run', planId, sections }`）。 */
-  async runSyncV2Migration(
-    planId: string,
-    sections: readonly SectionId[],
-  ): Promise<SyncV2Result<SyncV2MigrationRunResult>> {
-    return syncV2Answer<SyncV2MigrationRunResult>(
-      await postJsonAnswer<unknown>(SYNC_V2_API.migration, { action: 'run', planId, sections }, this.t, SYNC_OPTS),
-      this.t,
-      this.syncT,
-    );
-  }
-
-  /** Sync 2.0：受控归档并重置损坏/冲突的迁移目标（`POST /sync/v2/migration { action: 'reset' }`）。 */
-  async resetSyncV2Migration(): Promise<SyncV2Result<{ readonly archiveDir: string; readonly archivedFiles: readonly string[]; readonly removedFiles: readonly string[] }>> {
-    return syncV2Answer(
-      await postJsonAnswer<unknown>(SYNC_V2_API.migration, { action: 'reset' }, this.t, SYNC_OPTS),
       this.t,
       this.syncT,
     );

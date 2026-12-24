@@ -12,7 +12,7 @@
  * `remote-commit-tree` 在真实固定 pin 源接入前由装配处显式注入 unavailable 源；
  * 即使调用方漏传，本模块也默认按显式 unavailable 计入（绝不静默跳过等同 absent）。
  */
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { SectionId } from '../../../schema/types.ts';
@@ -22,7 +22,7 @@ import type {
   VersionEvidence,
   VersionResolution,
 } from '../repair-contracts.ts';
-import { BASELINE_DIR, createBaselineStore, type BaselineStore } from './baseline-store.ts';
+import { BASELINE_DIR, createBaselineStore, parseBaselineManifest, type BaselineStore } from './baseline-store.ts';
 import { createSyncV2Ledger, type SyncV2Ledger } from '../state/ledger.ts';
 import { createSyncV2LocalReaders, type SyncV2LocalReaders } from './local-readers.ts';
 import { resolveObjectPath } from './object-path-resolver.ts';
@@ -199,7 +199,10 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
       const groupId = name.slice(0, -'.json'.length);
       let manifest: import('../contracts.ts').ManifestV2 | null;
       try {
-        manifest = await baselineStore.read(groupId);
+        // origin 文件 `<group>.<originHash>.json` 是 v2 基线；旧文件走注入的 baselineStore（兼容测试替身）。
+        manifest = /^.+?\.[0-9a-f]{32}$/.test(groupId)
+          ? parseBaselineManifest(await readFile(join(baselineDir, name), 'utf8'), name)
+          : await baselineStore.read(groupId);
       } catch (error) {
         addUndetermined(accumulator, `baseline-manifest:${name}`, errorReason(error));
         continue;

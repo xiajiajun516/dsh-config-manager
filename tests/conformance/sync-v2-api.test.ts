@@ -1,13 +1,14 @@
 /**
  * Sync 2.0 API 可执行契约测试（对应 `docs/contracts/sync-v2-api-v1.md`）。
  *
- * 验证 12 条 `/sync/v2/*` 端点的核心对外契约：
- * 1. 客户端 `SYNC_V2_API` 与宿主 `SYNC_V2_ROUTE_PATHS` 一一对应（12/12）；
+ * 验证 14 条 `/sync/v2/*` 端点的核心对外契约：
+ * 1. 客户端 `SYNC_V2_API` 与宿主 `SYNC_V2_ROUTE_PATHS` 一一对应（14/14）；
  * 2. `POST /sync/v2/run` 校验 `direction` 白名单（合法三值通过，非法 400 `invalid-request`）；
  * 3. `POST /sync/v2/undo` 对未提交（缺 `.done`）事务返回 404 `not-found`，对已提交事务返回真实 `UndoPlan`；
  * 4. `POST /sync/v2/conflict` 返回真实对象级三侧摘要，收敛后返回 404 `not-found`。
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,6 +24,9 @@ import { createSyncV2ConflictStore } from '../../src/sync/v2/state/conflict-stor
 import { createSyncV2Ledger } from '../../src/sync/v2/state/ledger.ts';
 import { SYNC_STATE_SCHEMA_VERSION } from '../../src/sync/sync-state.ts';
 import type { ContentHash, ObjectPath } from '../../src/sync/v2/contracts.ts';
+import type { RemoteObjectRef, SyncProvider } from '../../src/sync/v2/contracts.ts';
+import type { ProviderSpec } from '../../src/sync/v2/providers/provider-factory.ts';
+import { SyncTransportError } from '../../src/sync/transport.ts';
 
 function fakeReq(method: string, url: string, body?: unknown): IncomingMessage {
   const raw = body === undefined ? '' : JSON.stringify(body);
@@ -59,11 +63,13 @@ function fakeRes(): { res: ServerResponse; status: () => number; json: () => unk
   };
 }
 
-test('conformance: SYNC_V2_API 与 SYNC_V2_ROUTE_PATHS 十四条路径一一对应', () => {
+test('conformance: SYNC_V2_API 与 SYNC_V2_ROUTE_PATHS 路径一致（宿主新增 namespace，客户端子集）', () => {
   const clientSet = new Set(Object.values(SYNC_V2_API));
   const hostSet = new Set(SYNC_V2_ROUTE_PATHS);
-  assert.equal(clientSet.size, 14);
-  assert.deepEqual([...clientSet].sort(), [...hostSet].sort());
+  assert.ok(clientSet.size >= 14);
+  assert.equal(hostSet.size, 14);
+  for (const p of clientSet) assert.ok(hostSet.has(p), `host missing client path: ${p}`);
+  assert.ok(hostSet.has('/api/dsh-config-manager/sync/v2/namespace'));
 });
 
 test('conformance: POST /sync/v2/run 校验 direction 白名单并透传合法方向', async () => {
@@ -166,6 +172,102 @@ test('conformance: POST /sync/v2/ledger wipe-preview/wipe-apply 契约（独立 
     assert.equal(getBody.data.totalBytes, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('conformance: GET/POST /sync/v2/namespace 契约（legacy 视图、planId、写门、plan-changed 与 blocked）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conf-v2-namespace-'));
+  const root = await mkdtemp(join(tmpdir(), 'dcm-conf-v2-ns-git-'));
+  try {
+    const git = (cwd: string, args: string[]): string =>
+      execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const bare = join(root, 'remote.git');
+    const seed = join(root, 'seed');
+    const legacy = join(root, 'legacy');
+    git(root, ['init', '--bare', bare]);
+    git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
+    git(root, ['init', '-b', 'main', seed]);
+    git(seed, ['config', 'user.name', 'T']);
+    git(seed, ['config', 'user.email', 't@e']);
+    git(seed, ['remote', 'add', 'origin', bare]);
+    await mkdir(join(seed, 'snapshots'), { recursive: true });
+    await writeFile(join(seed, 'snapshots', 's1.json'), '{"v1":1}\n');
+    git(seed, ['add', '.']);
+    git(seed, ['commit', '-m', 'main']);
+    git(seed, ['push', 'origin', 'main']);
+    git(root, ['init', '-b', 'dsh-sync-v2', legacy]);
+    git(legacy, ['config', 'user.name', 'T']);
+    git(legacy, ['config', 'user.email', 't@e']);
+    git(legacy, ['remote', 'add', 'origin', bare]);
+    await mkdir(join(legacy, 'objects'), { recursive: true });
+    await writeFile(join(legacy, 'objects', 'manifest.json'), '{"legacy":1}\n');
+    git(legacy, ['add', '.']);
+    git(legacy, ['commit', '-m', 'legacy']);
+    git(legacy, ['push', 'origin', 'dsh-sync-v2']);
+    await writeFile(join(dir, 'sync-config.json'), JSON.stringify({
+      schemaVersion: 5, transport: 'git', git: { repoUrl: bare },
+    }), 'utf8');
+    const gates: string[] = [];
+    const routes = syncV2Routes({
+      syncDir: dir,
+      withMutationGate: (op: string, handler: Parameters<SyncV2MutationGate>[1]) => {
+        gates.push(op);
+        return handler;
+      },
+    } as never);
+    const route = routes.find((r) => r.path === '/api/dsh-config-manager/sync/v2/namespace')!;
+
+    const getRes = fakeRes();
+    await route.handler(fakeReq('GET', route.path), getRes.res);
+    assert.equal(getRes.status(), 200);
+    const getBody = getRes.json() as { available: boolean; data: { views: Array<{ channel: string; mode: string; legacy: { canMigrate: boolean } }> } };
+    assert.equal(getBody.available, true);
+    assert.equal(getBody.data.views.length, 1);
+    assert.equal(getBody.data.views[0]?.channel, 'git');
+    assert.equal(getBody.data.views[0]?.mode, 'legacy');
+    assert.equal(getBody.data.views[0]?.legacy.canMigrate, true);
+
+    const previewRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'migrate-preview' }), previewRes.res);
+    assert.equal(previewRes.status(), 200);
+    const previewBody = previewRes.json() as { available: boolean; data: { planId: string; status: string } };
+    assert.equal(previewBody.data.status, 'ready');
+    assert.match(previewBody.data.planId, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(gates.length, 0);
+
+    const staleRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'migrate-apply', planId: 'sha256:deadbeef' }), staleRes.res);
+    assert.equal(staleRes.status(), 409);
+    assert.equal((staleRes.json() as { reason?: string }).reason, 'invalid-request');
+    assert.equal((staleRes.json() as { detail?: string }).detail, 'plan-changed');
+    assert.deepEqual(gates, ['sync-v2-namespace-migrate']);
+
+    const applyRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'migrate-apply', planId: previewBody.data.planId }), applyRes.res);
+    assert.equal(applyRes.status(), 200);
+    const applyBody = applyRes.json() as { available: boolean; data: { migrated: boolean; legacyKept: boolean } };
+    assert.equal(applyBody.available, true);
+    assert.equal(applyBody.data.migrated, true);
+    assert.equal(applyBody.data.legacyKept, true);
+
+    const againRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'migrate-preview' }), againRes.res);
+    assert.equal(againRes.status(), 200);
+    assert.equal((againRes.json() as { data: { status: string } }).data.status, 'already-unified');
+
+    const unconfiguredRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'migrate-preview', channel: 's3' }), unconfiguredRes.res);
+    assert.equal(unconfiguredRes.status(), 400);
+    assert.equal((unconfiguredRes.json() as { reason?: string }).reason, 'invalid-request');
+    assert.equal((unconfiguredRes.json() as { detail?: string }).detail, 'channel-unconfigured');
+
+    const invalidChannelRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'migrate-preview', channel: '' }), invalidChannelRes.res);
+    assert.equal(invalidChannelRes.status(), 400);
+    assert.equal((invalidChannelRes.json() as { reason?: string }).reason, 'invalid-request');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 });
 
@@ -304,6 +406,94 @@ test('conformance: /sync/v2/undo（.done 门槛）与 /sync/v2/conflict（对象
     const cleared = fakeRes();
     await conflictRoute.handler(fakeReq('POST', conflictRoute.path, { path }), cleared.res);
     assert.equal(cleared.status(), 404);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('conformance: WebDAV /sync/v2/namespace 视图、迁移写门与 plan-changed 契约', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conf-v2-cloud-ns-'));
+  try {
+    const store = new Map<string, Map<string, Uint8Array>>();
+    const factory = (spec: ProviderSpec): SyncProvider => {
+      const loc = spec.kind === 'webdav' ? (spec.baseUrl ?? '') : 'other';
+      const bucket = () => {
+        let b = store.get(loc);
+        if (b === undefined) { b = new Map(); store.set(loc, b); }
+        return b;
+      };
+      return {
+        id: `fake:${loc}`,
+        kind: spec.kind,
+        capabilities: new Set(['list', 'read', 'write', 'delete']),
+        async connect() {},
+        async list() { return [...(store.get(loc) ?? new Map()).entries()].map(([key, bytes]) => ({ key, size: bytes.byteLength })); },
+        async listDetailed() {
+          if (!store.has(loc)) return { kind: 'missing' };
+          return { kind: 'ok', objects: [...bucket().entries()].map(([key, bytes]) => ({ key, size: bytes.byteLength })) };
+        },
+        async read(ref: RemoteObjectRef) {
+          const bytes = store.get(loc)?.get(ref.key);
+          if (bytes === undefined) throw new SyncTransportError('missing', { kind: 'notfound', retryable: false });
+          return bytes;
+        },
+        async write(key: string, bytes: Uint8Array, opts?: { ifNoneMatch?: string }) {
+          const b = bucket();
+          if (opts?.ifNoneMatch === '*' && b.has(key)) throw new SyncTransportError('conflict', { kind: 'conflict', retryable: false });
+          b.set(key, bytes);
+          return { key, size: bytes.byteLength };
+        },
+        async remove() {},
+        async getVersion() { return undefined; },
+        async checkIntegrity() { return 'ok'; },
+      } as unknown as SyncProvider;
+    };
+    const legacyBase = 'https://dav.example.com/dav/v2';
+    store.set(legacyBase, new Map([
+      ['manifest.json', new TextEncoder().encode('{"m":1}\n')],
+      ['settings.json', new TextEncoder().encode('{"s":1}\n')],
+    ]));
+    await writeFile(join(dir, 'sync-config.json'), JSON.stringify({
+      schemaVersion: 5, transport: 'webdav', webdav: { url: 'https://dav.example.com/dav' },
+    }), 'utf8');
+    const gates: string[] = [];
+    const routes = syncV2Routes({
+      syncDir: dir,
+      withMutationGate: (op: string, handler: Parameters<SyncV2MutationGate>[1]) => {
+        gates.push(op);
+        return handler;
+      },
+      providerFactory: factory,
+    } as never);
+    const route = routes.find((r) => r.path === '/api/dsh-config-manager/sync/v2/namespace')!;
+
+    const getRes = fakeRes();
+    await route.handler(fakeReq('GET', route.path), getRes.res);
+    assert.equal(getRes.status(), 200);
+    const getBody = getRes.json() as { available: boolean; data: { views: Array<{ channel: string; mode: string }> } };
+    assert.equal(getBody.available, true);
+    assert.equal(getBody.data.views.length, 1);
+    assert.equal(getBody.data.views[0]?.channel, 'webdav');
+    assert.equal(getBody.data.views[0]?.mode, 'legacy');
+
+    const previewRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'migrate-preview' }), previewRes.res);
+    assert.equal(previewRes.status(), 200);
+    const previewBody = previewRes.json() as { data: { planId: string; status: string } };
+    assert.equal(previewBody.data.status, 'ready');
+    assert.equal(gates.length, 0);
+
+    const staleRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'migrate-apply', planId: 'sha256:deadbeef' }), staleRes.res);
+    assert.equal(staleRes.status(), 409);
+    assert.equal((staleRes.json() as { detail?: string }).detail, 'plan-changed');
+    assert.deepEqual(gates, ['sync-v2-namespace-migrate']);
+
+    const applyRes = fakeRes();
+    await route.handler(fakeReq('POST', route.path, { action: 'migrate-apply', planId: previewBody.data.planId }), applyRes.res);
+    assert.equal(applyRes.status(), 200);
+    assert.equal((applyRes.json() as { data: { migrated: boolean } }).data.migrated, true);
+    assert.ok(store.get('https://dav.example.com/dav/dsh-config-manager/objects')?.has('manifest.json'));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

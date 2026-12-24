@@ -71,7 +71,7 @@ test('C-6 超时/轮询常量有界（不是 0，也不会把用户卡太久）'
 });
 
 test('C-7 clearedChannelFormFields：只清本通道的表单残留', () => {
-  assert.deepEqual(clearedChannelFormFields('git'), { repoUrl: '', token: '' });
+  assert.deepEqual(clearedChannelFormFields('git'), { repoUrl: '', gitBranch: '', token: '' });
   assert.deepEqual(clearedChannelFormFields('webdav'), {
     webdavUrl: '', webdavUsername: '', webdavPassword: '',
   });

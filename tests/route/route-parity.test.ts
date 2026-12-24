@@ -165,7 +165,7 @@ const ROUTE_SNAPSHOT = [
   ['exact', 'GET', '/api/dsh-config-manager/sync/v2/devices'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/v2/diff'],
   ['exact', 'GET+POST', '/api/dsh-config-manager/sync/v2/ledger'],
-  ['exact', 'GET+POST', '/api/dsh-config-manager/sync/v2/migration'],
+  ['exact', 'GET+POST', '/api/dsh-config-manager/sync/v2/namespace'],
   ['exact', 'GET', '/api/dsh-config-manager/sync/v2/versions'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/v2/restore'],
   ['exact', 'POST', '/api/dsh-config-manager/sync/v2/restore-batch'],
@@ -266,7 +266,7 @@ test('W1 parity 解析器自检：少一条 / 改一条 / 改方法都会被检�
   assert.notDeepEqual(dropped, expected, '少一条路由必须被判为不一致');
   const renamed = [...actual.slice(1), actual[0]!.replace(/\/[^/]+$/, '/__drifted__')];
   assert.notDeepEqual(renamed, expected, '路径漂移必须被判为不一致');
-  // 解析器必须真的解析到 95 条（否则上面的 deepEqual 可能是「两边都空」的假绿）
+  // 解析器必须真的解析到 99 条（否则上面的 deepEqual 可能是「两边都空」的假绿）
   assert.equal(actual.length, 99, `解析到的路由数应为 99，实际 ${actual.length}`);
 });
 

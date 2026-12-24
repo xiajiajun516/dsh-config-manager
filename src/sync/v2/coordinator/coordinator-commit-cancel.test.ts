@@ -34,7 +34,7 @@ import { enqueueSyncTask } from '../engine/runner.ts'
 import type { RunPendingReport } from '../engine/runner.ts'
 import type { CapabilityAwareObserver } from '../providers/observe.ts'
 import { writeManifestV2 } from '../model/manifest.ts'
-import { createBaselineStore } from '../engine/baseline-store.ts'
+import { baselineOriginFor, createBaselineStore } from '../engine/baseline-store.ts'
 import type { LocalSectionSource } from '../engine/executor.ts'
 import { makeSyncV2Runtime } from '../engine/runtime.ts'
 import { hashBytes } from '../core/handlers/conflict.ts'
@@ -411,7 +411,14 @@ test('真实 runtime：进入 commit 后取消 → too-late，manifest 与 basel
     assert.equal((await coordinator.queue.peek(taskId))?.state, 'succeeded')
     assert.equal(provider.writesOf(MANIFEST_KEY), 1, 'commit 块必须完成 manifest 写入')
     assert.notDeepEqual(provider.peek(MANIFEST_KEY), writeManifestV2(observed))
-    assert.notEqual(await createBaselineStore({ syncDir: dir }).read('default'), null, '提交成功后写 baseline')
+    assert.notEqual(
+      await createBaselineStore({
+        syncDir: dir,
+        origin: baselineOriginFor({ channel: 'git', repoUrl: '', branch: 'auto', objectsRoot: 'objects' }),
+      }).read('default'),
+      null,
+      '提交成功后写 baseline',
+    )
     assert.equal((await coordinator.queue.list({ state: 'running' })).length, 0)
   } finally {
     await rm(dir, { recursive: true, force: true })

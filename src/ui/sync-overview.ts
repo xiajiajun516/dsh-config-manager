@@ -132,8 +132,11 @@ export interface SyncHeadlineInput {
  */
 export function syncHeadline(input: SyncHeadlineInput): SyncHeadline {
   if (input.busy) return { kind: 'busy' }
-  if (input.lastRunStatus === 'failed') return { kind: 'failed' }
   const { overview } = input
+  // 当前差异 fresh 且干净（total=0、pending=0）：概览已经确认「已是最新、无待处理」，
+  // 上一轮自动同步的失败（手动推送成功不会更新 lastRun）不能再把页面标题压成 failed。
+  if (isFreshCleanOverview(overview)) return { kind: 'upToDate' }
+  if (input.lastRunStatus === 'failed') return { kind: 'failed' }
   // 缓存里的旧数字只是「先画出来」：fresh 重验之前不许把 stale 的 0 说成「已是最新」，
   // 也不许把 stale 的 N 说成「N 个待推」（那两句话是用户按推送/不推的依据）。
   if (overview.kind === 'ready' && overview.stale !== true) {
@@ -150,6 +153,18 @@ export function syncHeadline(input: SyncHeadlineInput): SyncHeadline {
   const at = input.lastSyncAt
   if (at !== undefined && at !== '') return { kind: 'lastSync', at }
   return { kind: 'idle' }
+}
+
+/**
+ * 当前概览是否为「fresh 且干净」：`kind==='ready'`、非缓存（`stale !== true`）、
+ * `total === 0` 且 `pending === 0`。页面级失败横幅/失败标题仅在此状态下被抑制；
+ * unavailable / request-failed / shape-mismatch / stale / 有 pending / disabled / idle 一律不抑制。
+ */
+export function isFreshCleanOverview(overview: SyncOverview): boolean {
+  return overview.kind === 'ready'
+    && overview.stale !== true
+    && overview.total === 0
+    && overview.pending === 0
 }
 
 /* ------------------------------------------------------------ 页面级提示条 */
@@ -171,6 +186,11 @@ export interface SyncPageAlertInput {
   readonly pendingMerge: { readonly sections: number; readonly since: string } | null
   /** 上次失败原因（已过 `redact`）；`null` = 没有失败，或失败但没有可读原因。 */
   readonly lastFailure: string | null
+  /**
+   * 当前概览事实。可选（旧调用不传时保持既有语义）；仅当它是 fresh clean 时抑制失败条，
+   * 其它概览（unavailable/stale/pending/disabled/idle…）都保留失败展示。
+   */
+  readonly overview?: SyncOverview
 }
 
 /**
@@ -188,7 +208,8 @@ export function syncPageAlerts(input: SyncPageAlertInput): SyncPageAlert[] {
     alerts.push({ kind: 'conflict', n: Math.floor(pending.sections), since: pending.since })
   }
   const reason = input.lastFailure
-  if (reason !== null && reason.trim() !== '') alerts.push({ kind: 'failure', reason })
+  const suppressed = input.overview !== undefined && isFreshCleanOverview(input.overview)
+  if (!suppressed && reason !== null && reason.trim() !== '') alerts.push({ kind: 'failure', reason })
   return alerts
 }
 

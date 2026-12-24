@@ -1,0 +1,38 @@
+# 任务清单 — Git 通道 Sync v2 单分支共存与旧分支迁移（阶段 1）
+
+- [x] T1 `git.branch` 配置字段、校验与 schema v5：改 `src/sync/sync-config.ts`（`GitConfig.branch?`、`normalizeGitBranch`、`SYNC_CONFIG_SCHEMA_VERSION=5`、支持 1–5、读/写搬运）、`src/routes/route-support.ts`（`parseSyncBody` 接受 `branch` 并校验）、`src/routes/sync.ts`（`/sync/status` 回 `branch`；错误消息键 `sync.git.branchInvalid`）｜验证：`node --test src/sync/sync-config.test.ts src/index.sync.test.ts src/routes/sync.test.ts` 通过；非法分支名 400 且不回显裸值；v4 文件可读、写盘为 v5；空白视为自动不落字段
+  - 接口：Consumes 现有 `SyncConfig`/`parseSyncBody`/`readSyncConfig`/`writeSyncConfig`；Produces `GitConfig.branch?`、`normalizeGitBranch(raw)`、schemaVersion 5 读写兼容
+  - 阻塞：无
+  - 步骤：写失败测试（round-trip/非法/v4 兼容/v5 写盘）→ 跑失败 → 最小实现 → 跑通过 → 提交
+- [x] T2 Git 自动分支解析器：新增 `src/sync/v2/namespace/git.ts`（远端 heads/symref、默认分支 D、`objectsRoot/manifest.json` 存在性检查、`git.branch` 显式/自动决策、空远端本地默认分支、单/多 head 无 symref 分支、探测失败 fail-closed），并配 `src/sync/v2/namespace/git.test.ts`｜验证：真实 git 裸仓覆盖 §7 分支解析矩阵（空远端、仅 v1 默认分支、仅旧分支、默认分支有 v2、旧分支有 v2、identity 旧分支、无 HEAD symref 单/多 head、显式 branch 存在/缺失、网络失败不猜）
+  - 接口：Consumes `GitExecFn`/`defaultGitExec`、`git.branch` 配置值、`WorkIdentity` 读取；Produces `resolveGitV2Namespace(options) → { effectiveBranch, defaultBranch, mode:'unified'|'legacy', legacyBranchPresent, legacyHasV2, defaultHasV2, reason? }`（函数名可按实现微调，语义须一致）
+  - 阻塞：T1（配置值可用）
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过（先红后绿留证）→ 提交
+- [x] T3 `GitProvider` 单分支共存：改 `src/sync/v2/providers/git-provider.ts`（非空远端不再建 orphan：按解析结果 fetch+checkout 目标分支，保留 v1 全树；空远端才建初始分支；`isolatedBranch` 改为“确保签出目标分支”并更新注释/契约；`probeRemoteTip` 支持自动分支；`work-identity` 记录有效分支）与 `src/sync/v2/engine/host-diff.ts`（git spec 传 `config.git.branch`，不再恒传 `dsh-sync-v2`）；更新/新增 `git-provider.test.ts`、`git-connect-errors.test.ts`、`host-diff.test.ts` 用例｜验证：v1-only 远端 connect 成功且选默认分支（不再 `git-remote-branch-missing`）；push 后 `objects/` 与 v1 文件同在且 v1 字节不变；旧 v2 分支自动继续且不写默认分支；显式 branch 缺失/存在按规则；相关测试全绿
+  - 接口：Consumes T1 `GitConfig.branch`、T2 `resolveGitV2Namespace`、`GitProviderOptions`；Produces `GitProvider` 共享分支连接/签出/push/probe + `effectiveBranch`/`namespaceMode` 只读访问（或等价 getter）
+  - 阻塞：T2
+  - 步骤：写失败测试（真实 git：v1-only/旧分支/默认分支有 v2/空远端）→ 跑失败 → 最小实现 → 跑通过 → 更新回归并按既有行为核对 → 提交
+- [x] T4 非快进 push 恢复与 managed workdir 分叉自愈：改 `src/sync/v2/providers/git-provider.ts`（`push()` 被拒时 fetch 远端；仅非 `objectsRoot` 并发生变更 → 合并重试一次；涉及 `objectsRoot` 或重试仍失败 → managed workdir `reset --hard pin` + `clean -fd -- objectsRoot` 并抛错，不 force；非 managed 不改）+ `reconcileToPinLocked` managed 分叉时自愈并 notice（`src/sync/v2/providers/git-remote-view.ts` 的 `GitWorkdirNotice` 新 reason 如 `diverged`）；新增/扩展 `git-provider.test.ts`、`git-workdir-recovery.test.ts` 并发场景｜验证：v1 并发提交期间 v2 push 自动合并重试成功且双方数据保留；v2 并发改 `objectsRoot` 不覆盖、workdir 恢复、下一轮可同步；非 managed 保持失败且不清目录；分叉 reconcile 有 notice 且不再永久卡 `git-non-fast-forward`
+  - 接口：Consumes T3 分支/提交/签出逻辑；Produces `push()` 有界恢复、`reconcileToPinLocked()` managed 分叉恢复、`GitWorkdirNotice` 新 reason
+  - 阻塞：T3
+  - 步骤：写失败测试（先用真实 git 并发模拟）→ 跑失败 → 最小实现 → 跑通过 → 回归无 force/不丢 v1 → 提交
+- [x] T5 managed v2 workdir 稀疏/部分克隆：改 `src/sync/v2/providers/git-provider.ts`（初始化/拉取优先 `--filter=blob:none --no-checkout` + `sparse-checkout set --cone <objectsRoot>`，只落地 `objectsRoot`；远端/旧 git 拒绝 filter 时回落全量；空远端/非 managed 行为保持；清理/恢复仍只碰 `objectsRoot`），补 `git-provider.test.ts`、`git-workdir-recovery.test.ts` 用例｜验证：新 managed workdir 工作树无 v1 `snapshots/`/`blobs/` 文件而 `HEAD` 树含全树；写/删/push 保留 v1 文件；filter 不支持回落全量通过；回归现有 git/provider 测试
+  - 接口：Consumes T3 共享分支签出、现有 fetch/checkout/reconcile plumbing；Produces partial+sparse managed workdir 初始化/拉取与回落逻辑
+  - 阻塞：T3
+  - 步骤：写失败测试（工作树不出现 v1 文件 + 远端树保留）→ 跑失败 → 最小实现 → 跑通过 → 回落用例 → 提交
+- [x] T6 其它入口按有效分支接线：改 `src/sync/v2/timeline/remote-timeline.ts`（`listHostRemoteV2Timeline`/`readHostRemoteV2VersionObjects`/`readHostRemoteV2ObjectBytes` 传有效分支或调用解析器；默认不再写死 `dsh-sync-v2`）、`src/sync/workdir/v2-workdir.ts`（inspect/rebuild 接受 `branch` 或解析有效分支）、`src/index.ts:1266-1268`（`makeV2GitWorkDir` 传 `branch`）、`src/sync/v2/engine/host-diff.ts`（git `providerIdentity` 纳入 configured/effective branch；remote probe 走有效分支）；补 `remote-timeline.test.ts`、`v2-workdir.test.ts`、`remote-probe.test.ts`、`host-diff.test.ts` 用例｜验证：统一分支与 legacy 分支下时间线/版本对象/恢复字节、v2-workdir inspect/rebuild、远程变化探测均用有效分支；`git log -- objects/manifest.json` 不被 v1 提交污染；identity 变更使旧观察句柄失效
+  - 接口：Consumes T2 解析器、T3 provider 有效分支；Produces 时间线/工作副本/远端探测/identity 的有效分支透传
+  - 阻塞：T3（可与 T4/T5 并行，注意文件写冲突由编排方串行）
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 回归 → 提交
+- [x] T7 命名空间 API 与 Git 旧分支迁移：新增 `src/sync/v2/namespace/api.ts`、`src/sync/v2/namespace/migrate-git.ts`（或等价拆分）、`src/sync/v2/view-types.ts` 类型；改 `src/routes/sync-v2.ts` 增加 `GET/POST /api/dsh-config-manager/sync/v2/namespace`（`migrate-preview` 只读 / `migrate-apply` 经 `withMutationGate('sync-v2-namespace-migrate')`，错误映射 plan-changed/migration-blocked、400；`SYNC_V2_ROUTE_PATHS` + 路由计数）；在 `SyncV2RunHost`（`src/sync/v2/engine/host-run.ts`，必要时 `coordinator/run-coordinator.ts`）暴露 `invalidateRuntime(reason)` 并在迁移成功后调用；补 `src/sync/v2/namespace/api.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`、`tests/route/route-fence.test.ts`、`tests/route/route-parity.test.ts`｜验证：AC4/AC9 的场景（legacy 状态、preview planId、apply 合并默认分支并保留旧分支、幂等、plan-changed、blocked、400/409/200 形状、写门 op、迁移成功后缓存 runtime 被失效、路由登记与计数）
+  - 接口：Consumes T2 有效分支/旧分支探测、T3/T4 GitProvider/workdir 操作、既有 `available`/`unavailable`/`rejectInvalid`/`withMutationGate`；Produces `SyncV2NamespaceView`/`MigrationPreview`/`MigrationResult`、`/sync/v2/namespace` 端点与 `SyncV2RunHost.invalidateRuntime`
+  - 阻塞：T3、T4、T6（需要有效分支与恢复逻辑）
+  - 步骤：写失败测试（API/迁移/幂等/冲突）→ 跑失败 → 最小实现 → 跑通过 → conformance/路由回归 → 提交
+- [x] T8 v1 sparse 面收窄与兼容回归：改 `src/sync/git/git-transport.ts` 的 `syncDirs()` 为自身四目录（保留 `subdir` 前缀），`ADOPT_ROOT_ALLOW` 保持含 `objects`；更新 `src/sync/git/git-transport.test.ts` sparse 期望并补「含 objects 远端 adopt 仍接受 / 旧 sparse 客户端 pull+commit+push 保留 objects」用例｜验证：`node --test src/sync/git/git-transport.test.ts` 通过；新 v1 clone sparse 不含 objects；adopt 接受 objects；v1 旧数据/新数据均正常
+  - 接口：Consumes 现有 v1 GitTransport sparse/adopt 逻辑；Produces 收窄后的 `syncDirs()` 与兼容回归
+  - 阻塞：无（可与 T3–T7 并行，独立文件）
+  - 步骤：写失败测试（sparse 参数期望不含 objects、adopt 含 objects 成功）→ 跑失败 → 最小实现 → 跑通过 → 提交
+- [x] T9 文档面、CHANGELOG 与门禁收口：更新 `docs/architecture/sync-rules.md`（git 工作副本/sparse 规则）、`docs/architecture/sync.md`（新章节：单分支布局/自动分支解析/旧分支迁移/并发恢复/稀疏 workdir）、`docs/contracts/sync-v2-api-v1.md`（`/sync/v2/namespace` 端点、字段、错误码、写门、planId、迁移语义）、`docs/contracts/sync-channel-v1.md`（v1 兼容最低版本 ≥v0.15.0、`git.branch` 配置字段、v4→v5 说明）、`docs/known-issues/known-limits.md`（旧 v1 adopt 限制/显式 branch/schema v5 旧插件读为未配置）、`docs/evidence/sync-channel.md`（原型与测试证据）、`CHANGELOG.md` `## [Unreleased]` › `### 🔄 变更 · Changed` / `### 🐛 修复 · Fixed` 追加中英双语用户可见条目（保留既有条目）；运行全部门禁并把结果写入 `walkthrough.md`（状态改 done 仅在全部 AC PASS 后）｜验证：`node scripts/check-plans.mjs`、`npm run docs:lint`、`node scripts/check-doc-paths.mjs`、相关 node 测试、`npm run typecheck`、`npm run check:all`（并行阻断如实记录）、`npm run build`（TEMP/TMP 仅 build 用 `.tmp/buildtmp`）、全量 `npm test`（系统 TEMP，集成阶段）、`git remote -v` 仍 GitHub、staged 空
+  - 接口：Consumes 全部任务实现与测试证据；Produces 文档面/CHANGELOG 更新、walkthrough AC 判定
+  - 阻塞：T1–T8
+  - 步骤：基线检查 → 文档修订 → 跑门禁 → 记录证据 → 写 walkthrough（全部 AC PASS 后状态 done）

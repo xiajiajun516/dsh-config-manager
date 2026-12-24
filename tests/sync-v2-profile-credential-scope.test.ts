@@ -47,6 +47,7 @@ import {
 import type { HostCredentialPort } from '../src/sync/v2/engine/host-diff.ts';
 import { createSyncV2RunHost } from '../src/sync/v2/engine/host-run.ts';
 import { makeSyncV2Runtime } from '../src/sync/v2/engine/runtime.ts';
+import { SyncTransportError } from '../src/sync/transport.ts';
 
 const DESKTOP_WEBDAV_PASSWORD = 'DSH_CONFIG_MANAGER_SYNC_WEBDAV_PASSWORD__DESKTOP';
 const DESKTOP_S3_SECRET = 'DSH_CONFIG_MANAGER_SYNC_S3_SECRET_ACCESS_KEY__DESKTOP';
@@ -203,7 +204,7 @@ function fakeProvider(kind = 'webdav'): SyncProvider & {
     },
     async read(ref: RemoteObjectRef): Promise<Uint8Array> {
       const bytes = store.get(ref.key);
-      if (bytes === undefined) throw new Error(`not found: ${ref.key}`);
+      if (bytes === undefined) throw new SyncTransportError(`not found: ${ref.key}`, { kind: 'notfound', retryable: false });
       return bytes;
     },
     async write(key: string, body: Uint8Array): Promise<RemoteObjectRef> {
@@ -222,6 +223,13 @@ function fakeProvider(kind = 'webdav'): SyncProvider & {
   } as unknown as SyncProvider & { listDetailed(prefix: string): Promise<ObjectListOutcome> };
 }
 
+async function resolveSpec(opts: Parameters<typeof resolveHostProviderSpec>[0]) {
+  return await resolveHostProviderSpec({
+    ...opts,
+    providerFactory: opts.providerFactory ?? (() => fakeProvider()),
+  });
+}
+
 test('Issue #207：desktop WebDAV 的 v2 spec / observe 读取 __DESKTOP 槽位', async () => {
   const dataDir = await makeDataDir();
   try {
@@ -229,7 +237,7 @@ test('Issue #207：desktop WebDAV 的 v2 spec / observe 读取 __DESKTOP 槽位'
     await writeSyncConfig(syncDir, webdavConfig);
     const credentials = credentialPort(new Map([[DESKTOP_WEBDAV_PASSWORD, 'desktop-webdav-pass']]));
 
-    const spec = await resolveHostProviderSpec({ syncDir, credentials });
+    const spec = await resolveSpec({ syncDir, credentials });
     assert.ok(spec !== null && spec.kind === 'webdav');
     assert.equal(await spec.credentials?.getPassword(), 'desktop-webdav-pass');
 
@@ -253,14 +261,14 @@ test('Issue #207：desktop S3 / Git 的 v2 spec 读取带 __DESKTOP 后缀的槽
     const s3SyncDir = await makeSyncDir(dataDir, 'desktop');
     await writeSyncConfig(s3SyncDir, s3Config);
     const s3Credentials = credentialPort(new Map([[DESKTOP_S3_SECRET, 'desktop-s3-secret']]));
-    const s3Spec = await resolveHostProviderSpec({ syncDir: s3SyncDir, credentials: s3Credentials });
+    const s3Spec = await resolveSpec({ syncDir: s3SyncDir, credentials: s3Credentials });
     assert.ok(s3Spec !== null && s3Spec.kind === 's3');
     assert.equal(await s3Spec.credentials?.getSecretAccessKey(), 'desktop-s3-secret');
 
     const gitSyncDir = await makeSyncDir(dataDir, 'desktop');
     await writeSyncConfig(gitSyncDir, gitConfig);
     const gitCredentials = credentialPort(new Map([[DESKTOP_GIT_TOKEN, 'ghp_desktop_token']]));
-    const gitSpec = await resolveHostProviderSpec({
+    const gitSpec = await resolveSpec({
       syncDir: gitSyncDir,
       credentials: gitCredentials,
       gitWorkdir: join(gitSyncDir, 'v2', 'work'),
@@ -281,7 +289,7 @@ test('Issue #207：desktop Gist 的 v2 spec 读取 __DESKTOP 槽位', async () =
       'DSH_CONFIG_MANAGER_SYNC_GIST_TOKEN__DESKTOP',
       'ghp_desktop_gist',
     ]]));
-    const spec = await resolveHostProviderSpec({ syncDir, credentials });
+    const spec = await resolveSpec({ syncDir, credentials });
     assert.ok(spec !== null && spec.kind === 'gist');
     assert.equal(await spec.credentials?.getToken(), 'ghp_desktop_gist');
   } finally {
@@ -300,17 +308,17 @@ test('Issue #207：默认 web 档案继续读取历史裸槽位（零迁移）',
     ]));
 
     await writeSyncConfig(syncDir, webdavConfig);
-    const webdavSpec = await resolveHostProviderSpec({ syncDir, credentials });
+    const webdavSpec = await resolveSpec({ syncDir, credentials });
     assert.ok(webdavSpec !== null && webdavSpec.kind === 'webdav');
     assert.equal(await webdavSpec.credentials?.getPassword(), 'web-webdav-pass');
 
     await writeSyncConfig(syncDir, s3Config);
-    const s3Spec = await resolveHostProviderSpec({ syncDir, credentials });
+    const s3Spec = await resolveSpec({ syncDir, credentials });
     assert.ok(s3Spec !== null && s3Spec.kind === 's3');
     assert.equal(await s3Spec.credentials?.getSecretAccessKey(), 'web-s3-secret');
 
     await writeSyncConfig(syncDir, gitConfig);
-    const gitSpec = await resolveHostProviderSpec({
+    const gitSpec = await resolveSpec({
       syncDir,
       credentials,
       gitWorkdir: join(syncDir, 'v2', 'work'),
@@ -329,7 +337,7 @@ test('Issue #207：desktop 槽位缺失但裸槽位有值 ⇒ 必须报缺凭据
     await writeSyncConfig(syncDir, webdavConfig);
     const webdavCredentials = credentialPort(new Map([[BARE_WEBDAV_PASSWORD, 'web-secret']]));
     await assert.rejects(
-      () => resolveHostProviderSpec({ syncDir, credentials: webdavCredentials }),
+      () => resolveSpec({ syncDir, credentials: webdavCredentials }),
       (error: unknown) => {
         const coded = error as { code?: string; message?: string };
         assert.equal(coded.code, 'credential-missing');
@@ -342,7 +350,7 @@ test('Issue #207：desktop 槽位缺失但裸槽位有值 ⇒ 必须报缺凭据
     await writeSyncConfig(syncDir, s3Config);
     const s3Credentials = credentialPort(new Map([[BARE_S3_SECRET, 'web-s3-secret']]));
     await assert.rejects(
-      () => resolveHostProviderSpec({ syncDir, credentials: s3Credentials }),
+      () => resolveSpec({ syncDir, credentials: s3Credentials }),
       (error: unknown) => {
         const coded = error as { code?: string; message?: string };
         assert.equal(coded.code, 'credential-missing');
@@ -354,7 +362,7 @@ test('Issue #207：desktop 槽位缺失但裸槽位有值 ⇒ 必须报缺凭据
 
     await writeSyncConfig(syncDir, gitConfig);
     const gitCredentials = credentialPort(new Map([[BARE_GIT_TOKEN, 'ghp_web_token']]));
-    const gitSpec = await resolveHostProviderSpec({
+    const gitSpec = await resolveSpec({
       syncDir,
       credentials: gitCredentials,
       gitWorkdir: join(syncDir, 'v2', 'work'),
@@ -377,7 +385,7 @@ test('Issue #207：不同非默认档案只读自己的 __<PROFILE> 槽位', asy
       await writeSyncConfig(syncDir, webdavConfig);
       const ownRef = `${BARE_WEBDAV_PASSWORD}${suffix}`;
       const credentials = credentialPort(new Map([[ownRef, `${profile}-secret`]]));
-      const spec = await resolveHostProviderSpec({ syncDir, credentials });
+      const spec = await resolveSpec({ syncDir, credentials });
       assert.ok(spec !== null && spec.kind === 'webdav');
       assert.equal(await spec.credentials?.getPassword(), `${profile}-secret`);
     } finally {
@@ -431,7 +439,7 @@ test('Issue #207：写入与 v2 读取使用同一个槽位（WebDAV / S3 / Git�
       assert.equal(values.has(BARE_GIT_TOKEN), false);
       await writeSyncConfig(syncDir, cfg);
 
-      const spec = await resolveHostProviderSpec({
+      const spec = await resolveSpec({
         syncDir,
         credentials,
         gitWorkdir: join(syncDir, 'v2', 'work'),

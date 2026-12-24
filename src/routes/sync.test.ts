@@ -590,6 +590,40 @@ test('sync/status：只读锁（readOnly:true）不作为 workdirLock 等待态�
   });
 });
 
+test('sync/status：回显已配置的 git branch（未配置不返回该字段）', async () => {
+  await withTempDir(async (dir) => {
+    seedSyncFiles(dir, 'git');
+    writeFileSync(join(dir, 'sync-config.json'), JSON.stringify({
+      schemaVersion: 5, transport: 'git', git: { repoUrl: 'https://github.com/acme/sync.git', branch: 'release/v2' },
+    }), 'utf8');
+    const server = http.createServer((req, res) => { void statusRouteOf(statusEnv(dir)).handler(req, res); });
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', () => resolve()); });
+    try {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+      const res = await fetch(`http://127.0.0.1:${String(port)}${STATUS_BASE}?detail=0`);
+      assert.equal(res.status, 200);
+      const body = await res.json() as Record<string, unknown>;
+      assert.equal(body['branch'], 'release/v2');
+    } finally {
+      await new Promise<void>((resolve) => { server.close(() => resolve()); });
+    }
+
+    seedSyncFiles(dir, 'git');
+    const server2 = http.createServer((req, res) => { void statusRouteOf(statusEnv(dir)).handler(req, res); });
+    await new Promise<void>((resolve) => { server2.listen(0, '127.0.0.1', () => resolve()); });
+    try {
+      const addr = server2.address();
+      const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+      const res = await fetch(`http://127.0.0.1:${String(port)}${STATUS_BASE}?detail=0`);
+      const body = await res.json() as Record<string, unknown>;
+      assert.equal(body['branch'], undefined);
+    } finally {
+      await new Promise<void>((resolve) => { server2.close(() => resolve()); });
+    }
+  });
+});
+
 test('sync/selection：pluginDataInclude 归一化、回显、省略保留与非法类型 400', async () => {
   await withTempDir(async (dir) => {
     const calls: CredentialCalls = { set: 0, unset: 0 };

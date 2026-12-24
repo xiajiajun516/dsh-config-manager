@@ -1155,3 +1155,23 @@ v2 引擎 R1 的 13 项里，下面四条的共同特征是**没有异常、没�
 - **事实**：`<syncDir>/v2/ledger/` 的 `.jsonl`/`.done` 与 `blobs/` 原先没有删除路径，崩溃残留（缺 `.done`）永久不可见；`v2/base-blobs/` 已有 `prune` 但生产代码零调用；撤销列表要遍历所有已提交事务并读记录，`VersionCatalog` 每次 resolve 扫遍全部已提交事务。
 - **实现**：`src/sync/v2/state/ledger-retention.ts` 是纯规划层（最新前缀保留、去重 blob 可达集、planId、水位解析）；`ledger.ts` 新增 `planCleanup`/`collectGarbage`/`inspectSpace`/`readRetention`，删除顺序 `.done` → `.jsonl` → `.tmp` → 不可达 blob（默认 10 分钟保护窗），任一已提交事务记录读坏即 blocked 零删除；`base-blob-store.ts` 新增 `inspect`/`planPrune`，`baseline-store.ts` 新增 `collectBaselineKeepHashes`；`runtime.ts` 在轮首/轮末持 GLOBAL 执行 `runRetentionMaintenance`；`space-maintenance.ts` 组合两个 store 并支撑 `GET/POST /sync/v2/ledger` 的三段式手动清理；`version-catalog.ts`/`host-restore.ts` 用保留水位把曾发生淘汰后的无证据版本报为 `version-not-retained`。
 - **验证**：`src/sync/v2/state/ledger-retention.test.ts`（8 条：保留前缀/共享 blob 存活/最新超预算/保护窗/无主垃圾/损坏阻塞/planId 过期与盘面变化/删除断点收敛/年龄上限与只读统计）全过；`base-blob-store.test.ts`、`baseline-store.test.ts`、`runtime.test.ts`（轮首回收、轮末回收、baseline 损坏跳过）、`version-catalog.test.ts`、`host-restore.test.ts`、`src/routes/sync-v2.test.ts`（GET/preview/apply/stale/blocked）、`src/client/sync/sync-api.test.ts`、`src/ui/sync-v2/ledger-space-view.test.ts` 均通过。全量结果见 `docs/plans/2026-12-18-sync-ledger-retention/walkthrough.md`。
+
+## Git 通道 Sync v2 单分支共存（阶段 1，2026-12-22）
+
+- **实现**：`git.ts` 自动分支解析（显式 `git.branch` → 默认分支已有 manifest → identity/`dsh-sync-v2` 旧 v2 → 默认分支；无 symref 多 head 报 `git-default-branch-unknown`）；`GitProvider` 非空远端不再建 orphan，v2 `objectsRoot` 冲突不覆盖并自愈 managed workdir；managed workdir 用 `--filter=blob:none` + sparse cone 只落地 `objectsRoot`；`namespace/api.ts` 提供只读视图与 `migrate-preview`/`migrate-apply`；`V2GitWorkDir`/时间线/`probeRemoteTip`/host-diff identity 使用有效分支；v1 `syncDirs()` 收窄为四目录。
+- **验证**：真实 bare 仓库覆盖空远端、仅 v1 默认分支、默认分支已有 v2、`dsh-sync-v2` legacy、identity 旧分支、无 HEAD symref 单/多 head、并发 push 合并重试、分叉自愈、迁移/幂等/plan-changed/blocked；`src/sync/v2/namespace/*.test.ts`、`git-shared-branch*.test.ts`、`routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts` 通过（数字见 `docs/plans/2026-12-22-sync-git-shared-branch/walkthrough.md`）。
+
+## WebDAV / S3 统一同步命名空间（阶段 2，2026-12-22）
+
+- **实现**：`cloud.ts` 保留旧 `/v2` 推导并提供统一推导/位置描述/只读 manifest 探测（统一有→统一、仅旧有→旧、都无→统一、非缺失错误 fail-closed）；`host-diff.ts` 对 WebDAV/S3 构造候选 provider（先 `connect()` 携带认证）自动探测，runtime/observe/probe/timeline/read 源共享同一结果；`migrate-cloud.ts` 原始键复制（非 manifest 先复制，manifest 最后 `ifNoneMatch:'*'` 并读回校验），旧 `/v2` 零删除，目标冲突阻断不覆盖，中断可续跑，apply 前重读旧 manifest 比对哈希；`WebDavProvider` 支持 `rootUrl` 深路径逐级创建。
+- **验证**：假 provider/内存存储与本地 Basic Auth HTTP 假服务覆盖统一/旧/双有/部分目标续跑/目标冲突/plan-changed/旧位置保留/条件写；`cloud-auth.test.ts` 覆盖认证 WebDAV 自动判定、GET/preview/apply、401 fail-closed；路由/conformance 覆盖迁移写门与 runtime 失效（数字见 `docs/plans/2026-12-22-sync-cloud-unified-namespace/walkthrough.md`）。
+
+## 多通道命名空间视图与按通道迁移（增量，2026-12-23）
+
+- **实现**：`readSyncV2Namespace` 返回 `{ views }`，`listConfiguredChannels` + `readSyncConfigFor` 按 `git → webdav → s3 → gist` 构建已配置通道视图；单通道探测失败隔离为 `mode:'error'`/`probe-failed`、已配置但配置读取/校验失败为 `mode:'error'`/`config-invalid`（行不得消失、不泄露路径/凭据）；POST 接受 `channel`（缺省活动 transport；未配置→`channel-unconfigured`，Gist/不支持→`channel-unsupported`，非法/空串→`invalid-request`），跨通道 planId→`plan-changed`；`routes/sync-v2.ts` 校验/透传 channel，写门与 `invalidateRuntime('namespace-migrated')` 保持一致。
+- **验证**：`src/sync/v2/namespace/multi-channel.test.ts` 覆盖无配置/单通道/多通道顺序/各自 legacy/探测失败隔离/config-invalid/非活动 S3 与 Git 迁移/跨通道 planId/未配置与非法 channel/blocked 独立；相关回归与全量数字见 `docs/plans/2026-12-23-sync-namespace-multi-channel/walkthrough.md`。
+
+## Sync v2 baseline 归属与旧无主基线重置（2026-12-23 增量）
+
+- **实现**：`baseline-store.ts` 新增 v2 schema、`baselineOriginOf` 哈希指纹、`<groupId>.<originHash>.json` 存取、`readUnowned`、`baselineStatusOf(syncDir, origin)` 精确匹配、`archive/` 保留；runtime/host-diff 按当前远端位置（Git repoUrl+生效分支+objectsRoot，WebDAV/S3 解析后位置）读取/写入当前 origin baseline；去掉旧 v1 fallback；GC 保留所有 origin 与归档引用。namespace view 增加 `initialized`/`baseline`；新增 `baseline-reset-preview`/`baseline-reset-apply`（写门 `sync-v2-baseline-reset`，planId 绑定 channel+origin+旧文件哈希+远端无 v2，归档不删除、远端零写入、`invalidateRuntime('baseline-reset')`）；`/sync/v2/diff` 对 unowned+未初始化返回 `baseline-unowned`（detail `origin-unknown`）；`SYNC_V2_UNAVAILABLE_REASONS` 正式加入 `baseline-unowned`（界面队补 `v2-labels.ts`/`host-error.ts` 穷尽映射）。
+- **验证**：`tests/sync-v2-baseline-origin.test.ts` 真实本地 bare 仓库覆盖 origin 隔离/切回、unowned 判定、v1-only 远端 reset preview/plan-changed/归档保留/GC 保留/远端零写入/`no-legacy-baseline`/`remote-has-v2`/`baseline-corrupt`；`baseline-store.test.ts`、`multi-channel.test.ts`、`api.test.ts` 等回归通过；界面 T4 真实页面探针 13/13 PASS（`docs/plans/2026-12-23-sync-baseline-origin/ui-evidence.md`）。

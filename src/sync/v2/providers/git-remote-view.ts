@@ -39,7 +39,7 @@ export type GitWorkdirNotice =
   | { readonly kind: 'workdir-rebuilt'; readonly reason: string; readonly stalePath?: string }
   | {
       readonly kind: 'workdir-recovered';
-      readonly reason: 'dirty-objects' | 'local-ahead' | 'fast-forward';
+      readonly reason: 'dirty-objects' | 'local-ahead' | 'fast-forward' | 'diverged' | 'non-fast-forward';
     };
 
 /** 原始字节 git 执行结果。 */

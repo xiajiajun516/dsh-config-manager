@@ -23,7 +23,7 @@ import type {
   LocalObjectObservation,
 } from '../repair-contracts.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
-import { resolveHomeBase } from '../migrate/home-base.ts';
+import { resolveHomeBase } from '../v1-compat/home-base.ts';
 import { canonicalJsonBytes, extractSectionObjects } from './section-scan.ts';
 import { resolveObjectPath, type ObjectPathRoot } from './object-path-resolver.ts';
 

@@ -14,7 +14,7 @@ import { SECTION_IDS, SECTION_JSON_PATHS } from '../../../schema/section-registr
 import { sectionFileRoot } from '../../../core/backup.ts';
 import type { ObjectPath } from '../contracts.ts';
 import type { InvalidPathReason } from '../repair-contracts.ts';
-import { resolveHomeBase } from '../migrate/home-base.ts';
+import { resolveHomeBase } from '../v1-compat/home-base.ts';
 
 export type ObjectSectionId = SectionId;
 

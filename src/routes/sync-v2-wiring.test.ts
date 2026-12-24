@@ -23,10 +23,11 @@ function stubEnv(): never {
   }) as never
 }
 
-test('buildRoutes 产物包含全部 12 条 sync/v2 路径', () => {
+test('buildRoutes 产物包含全部 14 条 sync/v2 路径', () => {
   const routes = buildRoutes(stubEnv())
   const paths = new Set(routes.map((route) => route.path))
   assert.equal(SYNC_V2_ROUTE_PATHS.length, 14, 'sync/v2 端点应为 14 条')
+  assert.equal(paths.has('/api/dsh-config-manager/sync/v2/migration'), false, 'v1 → v2 自动迁移端点必须已移除')
   for (const expected of SYNC_V2_ROUTE_PATHS) {
     assert.ok(paths.has(expected), 'buildRoutes 产物里缺少 v2 路由: ' + expected)
   }

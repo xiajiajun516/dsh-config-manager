@@ -296,6 +296,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
       transport,
       repoUrl: full?.git?.repoUrl,
       subdir: full?.git?.subdir,
+      branch: full?.git?.branch,
       // 被丢弃的通道配置成因（默认空数组：字段恒在，客户端不必判 undefined；
       // 合法配置不产生幻影告警）。code 是机读 token，message 可直接展示。
       configIssues,

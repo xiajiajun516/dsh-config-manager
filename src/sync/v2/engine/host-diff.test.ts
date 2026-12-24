@@ -29,7 +29,6 @@ import {
   resolveHostProviderSpec,
 } from './host-diff.ts';
 import type { HostCredentialPort } from './host-diff.ts';
-import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts';
 import { SyncV2ObservationError } from './port.ts';
 
 async function makeSyncDir(): Promise<string> {
@@ -63,9 +62,7 @@ function fakeProvider(listing: unknown): SyncProvider {
     list: async () => [],
     listDetailed: async () => listing,
     read: async () => {
-      const error = new Error('not found');
-      (error as { code?: string }).code = 'ENOENT';
-      throw error;
+      throw new SyncTransportError('not found', { kind: 'notfound', retryable: false });
     },
     write: async (key: string) => ({ key }),
     remove: async () => undefined,
@@ -163,7 +160,19 @@ test('git 通道配置了 subdir ⇒ objectsRoot 自动落入 <subdir>/objects�
     });
     assert.ok(spec !== null && spec.kind === 'git');
     assert.equal(spec.objectsRoot, 'backup/dsh/objects');
-    assert.equal(spec.branch, GIT_V2_DEFAULT_BRANCH);
+    assert.equal(spec.branch, undefined, '未配置 git.branch 时由 provider 自动解析有效分支');
+    await writeFile(
+      join(syncDir, 'sync-config.json'),
+      JSON.stringify({ schemaVersion: 5, transport: 'git', git: { repoUrl: 'https://example.com/repo.git', branch: 'release/v2' } }),
+      'utf8',
+    );
+    const explicit = await resolveHostProviderSpec({
+      syncDir,
+      credentials: credentials({}),
+      gitWorkdir: join(syncDir, 'work'),
+    });
+    assert.ok(explicit !== null && explicit.kind === 'git');
+    assert.equal(explicit.branch, 'release/v2');
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }
@@ -254,9 +263,25 @@ test('Phase 1.1：WebDAV 与 S3 派生 /v2 隔离命名空间且幂等', async (
     const webdavSpec = await resolveHostProviderSpec({
       syncDir,
       credentials: credentials({ DSH_CONFIG_MANAGER_SYNC_WEBDAV_PASSWORD: 'pw' }),
+      providerFactory: () => fakeProvider({ kind: 'missing' }),
     });
     assert.ok(webdavSpec !== null && webdavSpec.kind === 'webdav');
-    assert.equal(webdavSpec.baseUrl, 'https://dav.example.com/dsh/v2');
+    assert.equal(webdavSpec.baseUrl, 'https://dav.example.com/dsh/dsh-config-manager/objects');
+
+    const legacySpec = await resolveHostProviderSpec({
+      syncDir,
+      credentials: credentials({ DSH_CONFIG_MANAGER_SYNC_WEBDAV_PASSWORD: 'pw' }),
+      providerFactory: (spec) => {
+        const p = fakeProvider({ kind: 'missing' }) as unknown as { read: () => Promise<Uint8Array> };
+        p.read = async () => {
+          if (spec.kind === 'webdav' && spec.baseUrl.endsWith('/v2')) return new TextEncoder().encode('{}');
+          throw new SyncTransportError('not found', { kind: 'notfound', retryable: false });
+        };
+        return p as unknown as SyncProvider;
+      },
+    });
+    assert.ok(legacySpec !== null && legacySpec.kind === 'webdav');
+    assert.equal(legacySpec.baseUrl, 'https://dav.example.com/dsh/v2');
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }
@@ -614,7 +639,7 @@ test('T7：observe 返回一次性 diff-preview 句柄（元数据/身份/pin）
     assert.equal(handle.singleUse, true);
     assert.equal(handle.groupId, null);
     assert.equal(handle.providerId, 'webdav');
-    assert.match(handle.providerIdentity, /^webdav:https:\/\/dav\.example\.com\/dsh\/v2:(plaintext|encrypted|decrypt-only)$/);
+    assert.match(handle.providerIdentity, /^webdav:https:\/\/dav\.example\.com\/dsh\/dsh-config-manager\/objects:unified:(plaintext|encrypted|decrypt-only)$/);
     assert.equal(handle.pin.kind, 'provider-version');
     assert.ok(Number.isFinite(Date.parse(handle.observedAt)));
     assert.equal(JSON.stringify(handle).includes('secret-value'), false, '句柄不得夹带凭据值');
@@ -660,7 +685,88 @@ test('T7：创建句柄前保留 await provider.connect()（P1-03/B-20）', asyn
     });
     assert.ok(source !== undefined);
     await source.observe(null);
-    assert.deepEqual(order, ['connect', 'listDetailed'], '必须先 await connect() 再观测远端');
+    assert.equal(order[order.length - 1], 'listDetailed', '必须最后才观测远端');
+    assert.ok(order.slice(0, -1).length > 0 && order.slice(0, -1).every((op) => op === 'connect'), '观测前必须先 await connect()');
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('决策13：git providerIdentity 纳入 work-identity 的有效分支（自动模式不恒为 auto）', async () => {
+  const syncDir = await makeSyncDir();
+  try {
+    await mkdir(join(syncDir, 'v2'), { recursive: true });
+    await writeFile(join(syncDir, 'v2', 'work-identity.json'), JSON.stringify({
+      schemaVersion: 1,
+      repoUrlNormalized: 'https://example.com/repo.git',
+      branch: 'main',
+      objectsRoot: 'objects',
+      createdAt: '2026-12-22T00:00:00.000Z',
+    }), 'utf8');
+    const source = await makeHostDiffDeps({
+      syncDir,
+      credentials: credentials({}),
+      gitWorkdir: join(syncDir, 'v2', 'work'),
+      scanLocal: fakeScanLocal(),
+      readConfig: async () => ({
+        schemaVersion: 2, transport: 'git',
+        git: { repoUrl: 'https://example.com/repo.git' },
+      }),
+      providerFactory: () => fakeProvider({ kind: 'ok', objects: [] }),
+    });
+    assert.ok(source !== undefined);
+    const handle = await source.observe(null);
+    assert.match(handle.providerIdentity, /:main:plaintext$/);
+  } finally {
+    await rm(syncDir, { recursive: true, force: true });
+  }
+});
+
+test('T2 云端自动判定：统一优先/仅旧走旧/都无走统一/探测错误 fail-closed；identity 含位置与模式', async () => {
+  const syncDir = await makeSyncDir();
+  try {
+    const config = {
+      schemaVersion: 2 as const,
+      transport: 'webdav' as const,
+      webdav: { url: 'https://dav.example.com/dsh' },
+    };
+    await writeFile(join(syncDir, 'sync-config.json'), JSON.stringify(config), 'utf8');
+    const makeFactory = (unifiedHas: boolean, legacyHas: boolean) => (spec: ProviderSpec): SyncProvider => {
+      const p = fakeProvider({ kind: 'missing' }) as unknown as { read: () => Promise<Uint8Array> };
+      p.read = async () => {
+        const isUnified = spec.kind === 'webdav' && (spec.baseUrl ?? '').endsWith('/dsh-config-manager/objects');
+        if (isUnified ? unifiedHas : legacyHas) return new TextEncoder().encode('{}');
+        throw new SyncTransportError('not found', { kind: 'notfound', retryable: false });
+      };
+      return p as unknown as SyncProvider;
+    };
+    const base = { syncDir, credentials: credentials({}) };
+    const both = await resolveHostProviderSpec({ ...base, providerFactory: makeFactory(true, true) });
+    assert.ok(both !== null && both.kind === 'webdav');
+    assert.equal(both.baseUrl, 'https://dav.example.com/dsh/dsh-config-manager/objects');
+    const legacy = await resolveHostProviderSpec({ ...base, providerFactory: makeFactory(false, true) });
+    assert.ok(legacy !== null && legacy.kind === 'webdav');
+    assert.equal(legacy.baseUrl, 'https://dav.example.com/dsh/v2');
+    const none = await resolveHostProviderSpec({ ...base, providerFactory: makeFactory(false, false) });
+    assert.ok(none !== null && none.kind === 'webdav');
+    assert.equal(none.baseUrl, 'https://dav.example.com/dsh/dsh-config-manager/objects');
+
+    const failing = fakeProvider({ kind: 'missing' }) as unknown as { read: () => Promise<Uint8Array> };
+    failing.read = async () => { throw new SyncTransportError('auth failed', { kind: 'auth', retryable: false }); };
+    await assert.rejects(
+      () => resolveHostProviderSpec({ ...base, providerFactory: () => failing as unknown as SyncProvider }),
+      (err: unknown) => err instanceof SyncTransportError && err.kind === 'auth',
+    );
+
+    const source = await makeHostDiffDeps({
+      ...base,
+      scanLocal: fakeScanLocal(),
+      providerFactory: makeFactory(false, true),
+      readConfig: async () => config,
+    });
+    assert.ok(source !== undefined);
+    const handle = await source.observe(null);
+    assert.match(handle.providerIdentity, /\/dsh\/v2:legacy:plaintext$/);
   } finally {
     await rm(syncDir, { recursive: true, force: true });
   }
