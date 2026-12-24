@@ -30,7 +30,7 @@ src/
 ├── security/   secret-scanner / redaction / zip-security / integrity / encryption(scrypt+AES-256-GCM)
 ├── adapters/   16 个真实配置适配器（settings/ui/providers/plugins/mcp/prompts/skills/
 │               agentPresets/agentInstructions/workspaces/credentialsStatus/pluginFiles/
-│               self/pluginData/pluginAssets/extras；含 sessions 时另加 sessions + attachments）
+│               self/pluginData/pluginAssets/customData；含 sessions 时另加 sessions + attachments）
 ├── migrations/ schema 迁移链（registry + v1→v2 占位）
 ├── ui/         框架无关 UI 逻辑层（九步导入向导 / 冲突 / 路径映射 / 进度 / 报告）
 ├── client/     React 界面（settings.section 挂载，/api/dsh-config-manager/* 调 Host）
@@ -401,37 +401,18 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 
 - **宿主路由只能经 `src/routes/kit.ts` 的 `registerRoutes()` 注册**（W1，约定级防线）：全仓唯一调用点是 `src/index.ts`（也是唯一 webServer 消费点），它逐条断言路由出自 `endpoint()`；**绕过它直接 `webServer.register(...)` 的旁路当前不存在，但未来新增第二个注册点会静默失去围栏覆盖**（route-fence 只覆盖现有注册路径）。新增注册路径时必须同时接上 `registerRoutes`，或补一条同等的结构守卫。
 
-- 16 adapter 见结构（`pluginData` / `pluginAssets` 是同一个 `PluginDataAdapter` 类的两个实例：第三方插件数据迁移；这两个分区是**唯一换根**的分区 —— 根 = 系统主目录，见 `core/backup.ts` 的 `OS_HOME_FILE_SECTIONS` / `fsForSection()` 与 `HostContext.osHomeDir` / `homeFs`）；`self`=插件自身配置（`$DSH_HOME/dsh-config-manager/` 下 `sync-*.json`/`market-config.json`/`ui-prefs.json` 白名单收，portable 默认包含；`dataDir` 在 `~/.dsh` 外不挂载）；`extras` 见下节 —— 它是**排除法**分区，必须最后挂载（`src/adapters/index.ts:84-86`），排在前面会让归属判定与收集顺序互相打脸。
+- 16 adapter 见结构（`pluginData` / `pluginAssets` / `customData` 是同一个 `PluginDataAdapter` 类的实例：第三方插件数据与用户自定义数据迁移；根由分区/规则决定，见 `core/backup.ts` 的 `fsForSection()` 与 `HostContext.osHomeDir` / `homeFs` / `absoluteFsOf` —— 根 = 系统主目录，见 `core/backup.ts` 的 `OS_HOME_FILE_SECTIONS` / `fsForSection()` 与 `HostContext.osHomeDir` / `homeFs`）；`self`=插件自身配置（`$DSH_HOME/dsh-config-manager/` 下 `sync-*.json`/`market-config.json`/`ui-prefs.json` 白名单收，portable 默认包含；`dataDir` 在 `~/.dsh` 外不挂载）；`customData` 见下节（复用 `PluginDataAdapter`）。
 
 - 同步：`SyncEngine`+`Git/WebDavTransport`+`AutoSyncScheduler`(事件驱动,远端新快照才拉/本地改动才推)+`sync-selection`；**autosync 与 sync-selection 按通道(git/webdav)独立**(schema v2，v1→git)，调度器双通道各自排期。
 
-### `extras` 适配器（baseDir / 收录面 / 预算）与体检缓存
+### `customData` 适配器与规则（issue #179）
 
-| 项 | 值 | 判据 |
-| --- | --- | --- |
-| `baseDir` | `''`（home 根）；包内路径前缀 `extras/`，与 home 相对路径 **1:1** | `src/schema/section-registry.ts:426-446` |
-| 收录面 | **排除法**：home 顶层未被其它分区认领的条目 + 非 `isSensitiveHomeRel` + `pathRuleViolations` 零命中（严格路径规则只此分区用） | `src/adapters/extras.ts:71` |
-| 预算 | `EXTRAS_BUDGET` 四项全从 `DEFAULT_ZIP_SAFETY_LIMITS` 派生（10 000 条 / 500 MiB 总量 / 100 MiB 单条 / 比值 200）；单单元确认阈值 `EXTRAS_UNIT_CONFIRM` = 200 文件 · 50 MiB；单条 home 路径上限 259 字符 | `src/adapters/extras.ts:86`、`:98`、`:107`；`src/utils/zip.ts:41-47` |
-| 载体 | 包内 `meta/extras/symlinks.json`、`meta/extras/excluded.json`（**不进** `extras/`，否则与用户同名顶层文件撞车） | `src/core/extras-import-hooks.ts:24`；`src/schema/coverage-map.ts:263-276` |
-| 挂载顺序 | 必须最后（`createAdapters()` 末尾无条件 push；扫描顺序即数组顺序，只收未被归属的条目） | `src/adapters/index.ts:84-86` |
+- `customData` 复用 `PluginDataAdapter`（第三个实例，`sources: []`、`dynamicSources` 从 `$DSH_HOME/dsh-config-manager/custom-data.json` 读取用户规则）；协议解析/校验与插件 `dsh.dataDirs` 共用 `parseDeclaredAreas`。`role: 'config'` 与 `role: 'assets'` 都进入 `customData`，`cache` 与 `backup:'skip'` 不采集。
+- 规则文件在 `SELF_CONFIG_FILES` 白名单内；发现清单 `src/core/custom-data-scan.ts` 只扫两个 home 顶层目录、不读内容、不跟链接，带预算。
+- sync v2 的 absolute 区域使用 `@abs/<rootKey>[/<rel>]`；`src/sync/v2/engine/absolute-area-authority.ts` 仅接受本地匹配规则并走 `absoluteFsOf` 受限门面；`object-path-resolver` 默认拒绝 `@abs/`。Gist(v1) 同步不支持 `customData`。
 
-- **`meta/<sectionId>/` 命名只有一处**：`ExportSection.metaFiles` 由 exporter 组装成
-  `${PACKAGE_META_PREFIX}${section.sectionId}/${meta.relativePath}`（`src/core/exporter.ts:443-447`；
-  `PACKAGE_META_PREFIX='meta/'` 在 `src/schema/coverage-map.ts:274`）⇒ 任何分区的载体都落 `meta/<分区 id>/`，
-  **不进**该分区的 `filePrefix`、也不参与单元划分；读侧按固定相对路径识别（不按 basename）。
-- **体检缓存 60 s**：`COVERAGE_AUDIT_CACHE_TTL_MS = 60_000`（`src/core/coverage-audit.ts:60`），
-  `createCoverageAuditCache()` 是闭包 TTL、命中返回同一对象（`:103`）；key = home + 档案名 +
-  `includeSessions` + 预算 + 其他档案名 + 顶层摘要（FNV-1a 折 `name|kind|mtimeMs|sizeBytes`，
-  符号链接只折 `name|symlink`，`:172`、`:197`）⇒ 顶层增删改会换 key，不必等 TTL。
-- **失效点两处**：导出包写出成功之后（`src/core/exporter.ts:553`）与导入执行收尾
-  （`src/core/analyzer.ts:1028`，仅当 `extrasGate.willWrite` 为真）。导入 `extras` 会改变 home
-  顶层的「已认领 / 未认领」分布，不失效会把旧结论继续返回；CLI 一次性进程固定 `cache:null`，不落跨进程缓存。
-- **预览成本（只读路径）**：文件类分区的 `preview()` 共用 `collect()` 的 `mode:'size'` —— 单元分组后按
-  `previewStatConcurrency = 16`（`src/adapters/file-collection.ts:91`）并发 `statInfo`→`statSize` 预取，命中即用
-  `EMPTY_DATA` + `contentHash:''`，未命中才回 `readMember`；**内容模式不预取**（真实导出会把整分区字节驻留内存）。
-  实测 20k 次 stat：串行 2356 ms / 16 路 908 ms / 24 路 841 ms（16 路已拿到绝大部分收益）。
 - **附件引用面预热**：`scheduleAttachmentRefWarmup(ctx, 10_000)`（`src/adapters/attachments.ts`，由
   `src/routes/index.ts` 的 `buildRoutes()` 触发）在启动 10 s 后用 `unref()` 定时器跑一次，
   `DCM_DISABLE_PREVIEW_WARMUP=1` 可关；`scanKeyOf()` 走双通道（`mtimeMs` 优先，缺它退回 `statInfo` 的
   `mtime+size`）⇒ 宿主不提供 `mtimeMs`（可选能力）时进程内记忆与 mtime 增量仍然成立。同机实测：附件冷 8680 → 660 ms、
-  暖 139 ms；extras 预览 7.4 → 1.7 s（另有 30 s `EXTRAS_PREVIEW_MEMO_MS` 记忆覆盖重复打开）。
+  暖 139 ms。

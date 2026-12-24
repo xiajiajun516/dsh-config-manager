@@ -111,6 +111,8 @@ export function fileSectionRedactionWarnings(
   pluginDataInclude?: readonly string[];
   /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；缺省/空 = 不带任何区域，绝不退化成全量）。 */
   pluginAssetsInclude?: readonly string[];
+  /** customData 区域白名单（`customData:<区域身份>`；缺省/空 = 不带任何区域）。 */
+  customDataInclude?: readonly string[];
 }
 
 export class SectionExporter {
@@ -161,16 +163,27 @@ export class SectionExporter {
     return { includeItems: { pluginAssets: [...(pluginAssetsInclude ?? [])] } };
   }
 
+  /** customData 分区导出选项（区域级白名单，与 pluginData 同口径：空/缺省 = 不带任何区域）。 */
+  static customDataOptions(
+    sectionId: SectionId,
+    customDataInclude: readonly string[] | undefined,
+  ): { includeItems?: Partial<Record<SectionId, string[]>> } {
+    if (sectionId !== 'customData') return {};
+    return { includeItems: { customData: [...(customDataInclude ?? [])] } };
+  }
+
   /** 合并单分区导出选项（sessions + pluginData + pluginAssets，其余分区恒为空对象）。 */
   static sectionOptions(
     sectionId: SectionId,
     sessions: SessionsExportOption | undefined,
     pluginDataInclude: readonly string[] | undefined,
     pluginAssetsInclude?: readonly string[] | undefined,
+    customDataInclude?: readonly string[] | undefined,
   ): { sessions?: { limit?: number }; includeItems?: Partial<Record<SectionId, string[]>> } {
     if (sectionId === 'sessions') return SectionExporter.sessionOptions(sectionId, sessions);
     if (sectionId === 'pluginData') return SectionExporter.pluginDataOptions(sectionId, pluginDataInclude);
     if (sectionId === 'pluginAssets') return SectionExporter.pluginAssetsOptions(sectionId, pluginAssetsInclude);
+    if (sectionId === 'customData') return SectionExporter.customDataOptions(sectionId, customDataInclude);
     return {};
   }
 
@@ -329,7 +342,7 @@ export class SectionExporter {
   ): Promise<ExportSection> {
     const section = await this.forTarget(
       adapter,
-      { includeSecrets: false, ...SectionExporter.sectionOptions(adapter.id, sessions, this.env.pluginDataInclude, this.env.pluginAssetsInclude) },
+      { includeSecrets: false, ...SectionExporter.sectionOptions(adapter.id, sessions, this.env.pluginDataInclude, this.env.pluginAssetsInclude, this.env.customDataInclude) },
       undefined,
       false,
       sessions,
@@ -353,7 +366,7 @@ export class SectionExporter {
    */
   async pushSections(
     targets: readonly ConfigAdapter[],
-    opts: { includeSecrets: boolean; sessions?: SessionsExportOption; pluginDataInclude?: readonly string[]; pluginAssetsInclude?: readonly string[] },
+    opts: { includeSecrets: boolean; sessions?: SessionsExportOption; pluginDataInclude?: readonly string[]; pluginAssetsInclude?: readonly string[]; customDataInclude?: readonly string[] },
   ): Promise<{
     sections: Partial<Record<SectionId, SectionData>>;
     warnings: string[];
@@ -379,7 +392,7 @@ export class SectionExporter {
       try {
         section = await this.forTarget(
           adapter,
-          { includeSecrets: opts.includeSecrets, ...SectionExporter.sectionOptions(adapter.id, opts.sessions, opts.pluginDataInclude ?? this.env.pluginDataInclude, opts.pluginAssetsInclude ?? this.env.pluginAssetsInclude) },
+          { includeSecrets: opts.includeSecrets, ...SectionExporter.sectionOptions(adapter.id, opts.sessions, opts.pluginDataInclude ?? this.env.pluginDataInclude, opts.pluginAssetsInclude ?? this.env.pluginAssetsInclude, opts.customDataInclude ?? this.env.customDataInclude) },
           isCompanionSection(adapter.id) ? sessionsExport : undefined,
         );
         // v1 旧路径同样守 pluginData 的 64 MiB 分区闸门：此前超限会被基类「整单元剔除」= 静默少收
@@ -447,7 +460,7 @@ export class SectionExporter {
         //（一份受限、一份全量），既多导一次，又让「本地侧字节」与「白名单」不同源。
         section = await this.forTarget(
           adapter,
-          { includeSecrets: false, ...SectionExporter.sectionOptions(adapter.id, sessions, this.env.pluginDataInclude, this.env.pluginAssetsInclude) },
+          { includeSecrets: false, ...SectionExporter.sectionOptions(adapter.id, sessions, this.env.pluginDataInclude, this.env.pluginAssetsInclude, this.env.customDataInclude) },
           sessionsSource,
           false,
           sessions,
@@ -491,7 +504,7 @@ export class SectionExporter {
       try {
         const section = await this.forTarget(
           adapter,
-          { includeSecrets: false, ...SectionExporter.sectionOptions(adapter.id, sessions, this.env.pluginDataInclude, this.env.pluginAssetsInclude) },
+          { includeSecrets: false, ...SectionExporter.sectionOptions(adapter.id, sessions, this.env.pluginDataInclude, this.env.pluginAssetsInclude, this.env.customDataInclude) },
           sessionsSource,
           true,
           sessions,

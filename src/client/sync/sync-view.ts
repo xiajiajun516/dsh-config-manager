@@ -347,7 +347,7 @@ export function isSectionUnsupportedOnChannel(
   channel: SyncChannel | undefined,
   sectionId: SectionId,
 ): boolean {
-  return channel === 'gist' && sectionId === 'attachments'
+  return channel === 'gist' && (sectionId === 'attachments' || sectionId === 'customData')
 }
 
 /**
@@ -387,6 +387,8 @@ export interface ChannelSyncState {
   pluginDataInclude?: string[]
   /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；undefined = 尚未播种；[] = 明确不带任何区域） */
   pluginAssetsInclude?: string[]
+  /** customData 区域白名单（`customData:<区域身份>`；undefined = 尚未播种；[] = 明确不带任何区域） */
+  customDataInclude?: string[]
   /** 手动推送默认加密快照（持久化开关；密码不持久化） */
   encrypt: boolean
   /** 手动推送默认导出真实凭据值（持久化开关；必须同时 encrypt） */

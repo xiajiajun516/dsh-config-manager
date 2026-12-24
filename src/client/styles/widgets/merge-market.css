@@ -904,3 +904,16 @@
   white-space: nowrap;
   color: var(--cm-text-1);
 }
+
+.v2CardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-sp-2);
+}
+
+.v2Detail {
+  font-size: var(--cm-fs-meta);
+  color: var(--cm-text-3);
+  word-break: break-all;
+}
+

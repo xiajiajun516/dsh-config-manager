@@ -160,7 +160,7 @@ v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPa
 
 ### 2.4 对象的显式分区归属：`ObjectEntry.sectionId`（BUG-06）
 
-**问题**：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是同一条 `''`。只靠路径前缀反推归属会**串台** —— 只推 `extras` 会把远端的 `pluginData` 对象算进本分区，再按「本机没有 = 本机删了」把它们删掉。
+**问题**：`pluginData` / `pluginFiles` / `pluginAssets` / `customData` 四个分区的对象根都是同一条 `''`。只靠路径前缀反推归属会**串台** —— 只推 `customData` 会把远端的 `pluginData` 对象算进本分区，再按「本机没有 = 本机删了」把它们删掉。
 
 **字段**：`ObjectEntry.sectionId?: SectionId`（`contracts.ts:50`）。**可选**，缺省 = **归属未知**：消费侧不得填默认值、不得按路径猜、也不强制升级清单。
 
@@ -651,7 +651,7 @@ GUI 走 `:123` 的 `ctx.fs` 包装，离线 CLI 直接传 `node:fs/promises`。�
 
 差异的成因不是「忘了做」，而是位置解析（绝对路径授权、环境变量归一化）住在 adapter 里、要读 `HostContext`；
 离线侧不复现它，只如实报「这块没带」。同一条边界在别处还有两个同族事实：`pluginAssets` 仍只走 GUI、
-`extras` 同样不进离线（`OFFLINE_EXCLUDED_SECTIONS`，`src/core/backup-plan.ts:92`）。
+`customData` 同样不进离线（`OFFLINE_EXCLUDED_SECTIONS`，`src/core/backup-plan.ts:92`）。
 
 ### 8.4 离线 CLI 的参数（已落地）
 
@@ -676,3 +676,11 @@ GUI 走 `:123` 的 `ctx.fs` 包装，离线 CLI 直接传 `node:fs/promises`。�
 5. **区域内容不做三方合并**：按区域**整块哈希**，冲突只能整区域取舍（保留本机 / 用远端），没有文件级裁决。
 
 落地后的实测与复跑记录进 `docs/evidence/plugin-data-sync.md`；在那之前不要把本节当成「已支持」引用。
+
+## customData（自定义数据，issue #179）
+
+- 仅 sync v2 通道（Git / WebDAV / S3）支持 `customData`；Gist(v1) 同步不支持，按通道不支持处理并在预览/结果报告。
+- `osHome`/`dshHome` 区域沿用现有 home 对象路径；absolute 区域使用 `@abs/<rootKey>[/<rel>]`（rootKey = 绝对规则路径 SHA-256 前 32 位 hex），原始绝对路径不进同步对象路径。
+- `@abs/` 默认被 `object-path-resolver` 拒绝；只有本地 `customData` 规则（`allowOutsideHome: true`、固定 `id`、rootKey 匹配）生成的 authority 才能解析，读写经 `absoluteFsOf(root)` 受限门面；无规则/路径不一致/符号链接/禁区一律跳过并报告、零写入。
+- absolute 单元必须显式列入 `customDataInclude`；仅勾选分区不自动带入。版本恢复与 undo 同样受授权约束。
+- 旧 v1 快照中的 `extras` section id 显式忽略；不波及其它未知 section 的校验。

@@ -209,6 +209,16 @@ export function postJson<T>(path: string, body: unknown, t: UiT, opts?: RequestO
   );
 }
 
+/** PUT JSON 请求体 + JSON 解析。 */
+export function putJson<T>(path: string, body: unknown, t: UiT, opts?: RequestOptions): Promise<T> {
+  return runJson<T>(
+    path,
+    { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+    t,
+    opts,
+  );
+}
+
 /** 构造与 fetch 同口径的 AbortError（兼容无 DOMException 的精简运行环境）。 */
 function makeAbortError(): Error {
   const err = new Error('The operation was aborted.');

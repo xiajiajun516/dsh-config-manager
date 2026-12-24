@@ -87,7 +87,7 @@ function makeCtx(): { ctx: HostContext; fs: DirFs } {
 function fileEntry(ref: string, existed: boolean, copiedTo?: string): SnapshotEntry {
   return {
     kind: 'file',
-    adapter: 'extras',
+    adapter: 'customData',
     ref,
     before: existed ? { contentHash: 'deadbeef' } : null,
     existed,

@@ -29,6 +29,7 @@ export type PaletteTitleKey =
   | 'nav.market' | 'task.title.publish'
   | 'nav.export' | 'nav.import' | 'environment.tab.maintenance' | 'foreign.source.title'
   | 'task.title.runs' | 'task.title.history' | 'task.title.about'
+  | 'task.title.custom-data'
   | 'palette.rescue.recovery' | 'palette.rescue.mode' | 'palette.rescue.rollback'
   | 'library.source.all' | 'library.kind.snapshot' | 'library.kind.backupFile'
   | 'library.kind.remote' | 'library.kind.market'
@@ -125,6 +126,12 @@ export const COMMANDS: readonly CommandItem[] = [
     group: 'action',
     titleKey: 'nav.export',
     keywords: ['export', 'zip', '导出'],
+  },
+  {
+    id: 'customData.open',
+    group: 'action',
+    titleKey: 'task.title.custom-data',
+    keywords: ['custom data', 'data dirs', '自定义数据', '数据目录', '规则'],
   },
   {
     // 导入同理：它不是页面（goto('import') 会落到产物库并开面板）。

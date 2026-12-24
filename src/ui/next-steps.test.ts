@@ -168,9 +168,9 @@ test('doneAllowed: 计划里有缺口（extras 危险目标 / 目标机已存在
     planItem({
       id: 'extras:env',
       kind: 'Conflict',
-      adapter: 'extras',
+      adapter: 'customData',
       severity: 'error',
-      target: { adapter: 'extras', ref: '.env' },
+      target: { adapter: 'customData', ref: '.env' },
     }),
   ]);
   const steps = importNextSteps(p, result([{ itemId: 'settings:c', status: 'ok' }]));

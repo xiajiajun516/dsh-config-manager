@@ -65,6 +65,7 @@ import { FileCollectionAdapter } from './file-collection.ts';
  * 导入侧的包内容不受白名单约束，所以另有 `SELF_IMPORT_BLOCKED_RELS` 显式挡下。
  */
 export const SELF_CONFIG_FILES: readonly string[] = [
+  'custom-data.json',
   'sync/sync-selection.json',
   'sync/ui-prefs.json',
   'sync/backup-schedule.json',

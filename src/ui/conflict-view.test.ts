@@ -87,7 +87,7 @@ test('conflict-view: severity:error 项默认不进批量，includePerItem 才�
   // 默认批量仍只作用普通冲突；顶部「全部…」按钮显式传 includePerItem:true 才连危险目标一起决策。
   const plan = makePlan({
     items: [
-      makePlanItem({ id: 'extras:cordis.patch.yml', kind: 'Conflict', adapter: 'extras', severity: 'error', description: '启动补丁与目标不同' }),
+      makePlanItem({ id: 'extras:cordis.patch.yml', kind: 'Conflict', adapter: 'customData', severity: 'error', description: '启动补丁与目标不同' }),
       makePlanItem({ id: 'settings:b', kind: 'Conflict', description: '设置 b 与目标不同' }),
     ],
   });
@@ -122,8 +122,8 @@ test('conflict-view: resolveMany 只作用给定 id（组内批量），未知/�
   // 危险组组内批量：只作用本组，普通分区保持未决
   const mixed = new ConflictCollector(makePlan({
     items: [
-      makePlanItem({ id: 'extras:cordis.patch.yml', kind: 'Conflict', adapter: 'extras', severity: 'error', description: '启动补丁不同' }),
-      makePlanItem({ id: 'extras:run.sh', kind: 'Conflict', adapter: 'extras', severity: 'error', description: '脚本不同' }),
+      makePlanItem({ id: 'extras:cordis.patch.yml', kind: 'Conflict', adapter: 'customData', severity: 'error', description: '启动补丁不同' }),
+      makePlanItem({ id: 'extras:run.sh', kind: 'Conflict', adapter: 'customData', severity: 'error', description: '脚本不同' }),
       makePlanItem({ id: 'settings:b', kind: 'Conflict', description: '设置 b 与目标不同' }),
     ],
   }));

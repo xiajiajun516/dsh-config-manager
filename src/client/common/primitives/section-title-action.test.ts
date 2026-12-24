@@ -149,8 +149,8 @@ function auditRecoveryEntry(src: string): string[] {
       problems.push('下钻页头必须带刷新图标（RefreshIcon）：下钻后要能重新拉数');
     }
     const wired = (drillBlock.match(/onClick=/g) ?? []).length;
-    if (wired < 4) {
-      problems.push(`drillActions 里只有 ${wired} 处可点动作：四个下钻页的页头都必须有真实动作`);
+    if (wired < 3) {
+      problems.push(`drillActions 里只有 ${wired} 处可点动作：三个下钻页的页头都必须有真实动作`);
     }
   }
 
@@ -174,14 +174,14 @@ function auditRecoveryEntry(src: string): string[] {
     }
   }
 
-  // ⑤ refreshAll 必须真的重拉四路数据 —— 少接一路，刷新后那半边就是旧数据。
+  // ⑤ refreshAll 必须真的重拉三路数据 —— 少接一路，刷新后那半边就是旧数据。
   const fnAt = src.indexOf('const refreshAll = (): void => {');
   if (fnAt < 0) {
     problems.push('缺少 refreshAll（恢复页的总刷新入口）');
   } else {
     const end = src.indexOf('\n  }', fnAt);
     const body = end < 0 ? src.slice(fnAt) : src.slice(fnAt, end);
-    for (const call of ['load()', 'loadCoverage(true)', 'loadSessions(true)', 'rollbackCtrl.load(']) {
+    for (const call of ['load()', 'loadSessions(true)', 'rollbackCtrl.load(']) {
       if (!body.includes(call)) problems.push(`refreshAll 少了 ${call}：刷新后该路数据不会更新`);
     }
   }

@@ -59,6 +59,7 @@ interface SelectionPatch {
   sessionsInclude?: string[]
   pluginDataInclude?: string[]
   pluginAssetsInclude?: string[]
+  customDataInclude?: string[]
   encrypt?: boolean
   includeSecrets?: boolean
   deletePlugins?: boolean
@@ -316,16 +317,19 @@ export function useSyncPanelController(
     sections: SectionId[],
     pluginDataInclude: string[] | undefined,
     pluginAssetsInclude?: string[] | undefined,
+    customDataInclude?: string[] | undefined,
   ): void => {
     patchChannelOf(channel, {
       syncSections: sections,
       ...(pluginDataInclude === undefined ? {} : { pluginDataInclude }),
       ...(pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude }),
+      ...(customDataInclude === undefined ? {} : { customDataInclude }),
     })
     void saveSelection(channel, {
       sections,
       ...(pluginDataInclude === undefined ? {} : { pluginDataInclude }),
       ...(pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude }),
+      ...(customDataInclude === undefined ? {} : { customDataInclude }),
     })
   }
 
@@ -910,6 +914,7 @@ export function useSyncPanelController(
         decryptPasswordSaved: res.decryptPasswordConfigured === true,
         ...(res.pluginDataInclude === undefined ? {} : { pluginDataInclude: res.pluginDataInclude }),
         ...(res.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: res.pluginAssetsInclude }),
+        ...(res.customDataInclude === undefined ? {} : { customDataInclude: res.customDataInclude }),
       })
     } catch (err) {
       toast.error(t('toast.selectionSaveFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))

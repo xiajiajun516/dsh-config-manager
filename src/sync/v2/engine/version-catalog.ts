@@ -26,6 +26,7 @@ import { BASELINE_DIR, createBaselineStore, parseBaselineManifest, type Baseline
 import { createSyncV2Ledger, type SyncV2Ledger } from '../state/ledger.ts';
 import { createSyncV2LocalReaders, type SyncV2LocalReaders } from './local-readers.ts';
 import { resolveObjectPath } from './object-path-resolver.ts';
+import { ABSOLUTE_OBJECT_PREFIX } from './absolute-area-authority.ts';
 
 const HASH_SHAPE = /^sha256:[0-9a-f]{64}$/;
 
@@ -250,7 +251,10 @@ export function createSyncV2VersionCatalog(options: VersionCatalogOptions): Vers
         undeterminedSources: ['input'],
       };
     }
-    const resolved = resolveObjectPath(path);
+    const isAbsoluteObject = path.startsWith(ABSOLUTE_OBJECT_PREFIX);
+    const resolved = isAbsoluteObject
+      ? ({ ok: true as const, sectionId: 'customData' as const })
+      : resolveObjectPath(path);
     if (!resolved.ok) {
       return {
         kind: 'undetermined',

@@ -55,7 +55,7 @@ const HISTORICAL_SECTION_IDS: readonly SectionId[] = [
   // 2026-12-12 追加：共享 Agents 目录（~/.agents/skills + ~/.agents/AGENTS.md），位于 extras 之前（extras 恒为末位）。
   'sharedAgents',
   // 2026-11-24 追加：附加文件（未被其它分区归属的 home 顶层条目）——恒为 applyOrder 末位。
-  'extras',
+  'customData',
 ];
 const HISTORICAL_JSON_PATHS: ReadonlyArray<readonly [SectionId, string]> = [
   ['settings', 'config/settings.json'],
@@ -78,7 +78,7 @@ const HISTORICAL_FILE_PREFIXES: ReadonlyArray<readonly [SectionId, string]> = [
   ['pluginAssets', 'plugin-assets/'],
   ['attachments', 'attachments/'],
   ['sharedAgents', 'custom/shared-agents/'],
-  ['extras', 'extras/'],
+  ['customData', 'custom-data/'],
 ];
 
 /* ---------------- 行为等价（顺序 + 内容） ---------------- */
@@ -110,7 +110,7 @@ test('registry: 派生的可移植性 / 可选分区 / 默认勾选与既有声�
     'settings', 'ui', 'providers', 'plugins', 'prompts', 'skills',
     'agentPresets', 'agentInstructions', 'self',
   ]);
-  assert.deepEqual([...OPT_IN_SYNC_SECTION_IDS], ['mcp', 'workspaces', 'sessions', 'pluginData', 'pluginAssets', 'sharedAgents'], '可选分区 = syncOptIn !== off（issue #78；#127 起 workspaces 手动可选；pluginData/pluginAssets 手动可选；sharedAgents 自动可选）');
+  assert.deepEqual([...OPT_IN_SYNC_SECTION_IDS], ['mcp', 'workspaces', 'sessions', 'pluginData', 'pluginAssets', 'sharedAgents', 'customData'], '可选分区 = syncOptIn !== off（issue #78；#127 起 workspaces 手动可选；pluginData/pluginAssets/customData 手动可选；sharedAgents 自动可选）');
   assert.deepEqual([...DEFAULT_INCLUDED_SECTION_IDS], [
     'settings', 'ui', 'providers', 'plugins', 'mcp', 'prompts', 'skills',
     'agentPresets', 'agentInstructions', 'workspaces', 'credentialsStatus', 'self',
@@ -237,8 +237,8 @@ const HISTORICAL_RISK_TIERS: Readonly<Record<string, SectionRiskTier>> = {
   pluginData: 'high', pluginAssets: 'high',
   // 会话附件（P1）：二进制内容不可审阅、且与具体会话耦合 → 与 sessions 同级 high
   attachments: 'high',
-  // 附加文件：目标路径不确定（任意未归属顶层条目）→ 与 pluginFiles 同级 high
-  extras: 'high',
+  // 自定义数据：目标路径由用户规则决定 → 与 pluginFiles 同级 high
+  customData: 'high',
   // 共享 Agents 目录：技能与全局指令（~/.agents/skills + ~/.agents/AGENTS.md），与 skills/agentInstructions 同级 low
   sharedAgents: 'low',
 };

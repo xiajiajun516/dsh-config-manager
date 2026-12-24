@@ -337,7 +337,7 @@ test('ADR-014：缺 sectionId 的旧记录在共享根歧义路径上 fail-close
     const sharedPath = 'notes/shared.txt'
     const L = hashBytes(enc('local'))
     const R = hashBytes(enc('remote'))
-    const rootSections = ['pluginData', 'pluginFiles', 'pluginAssets', 'extras'] as const
+    const rootSections = ['pluginData', 'pluginFiles', 'pluginAssets', 'customData'] as const
 
     // 1) open 冲突 + 双方都不存在（S-17）：所有 root Section 都不得清理
     await store.record({

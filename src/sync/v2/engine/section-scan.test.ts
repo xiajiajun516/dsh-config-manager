@@ -300,7 +300,7 @@ const FIXTURES: readonly SectionFixture[] = [
     objects: ['.probe-plugin/assets/hero.bin'],
   },
   {
-    section: 'extras',
+    section: 'customData',
     scope: 'extras-notes',
     files: [['extras-notes/todo.md', '- todo\n']],
     objects: ['extras-notes/todo.md'],

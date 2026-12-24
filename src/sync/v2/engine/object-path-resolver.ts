@@ -106,6 +106,9 @@ export function resolveObjectPath(path: string): ObjectPathResolution | ObjectPa
   if (CONTROL_CHAR.test(path)) return reject('control-char');
   if (DRIVE_PREFIX.test(path)) return reject('drive');
   if (path.startsWith('/')) return reject('absolute');
+  // `@abs/...` 是 customData 绝对路径同步的保留命名空间：必须经本地规则授权 +
+  // `absoluteFsOf` 受限门面解析（见 absolute-area-authority.ts），默认解析器一律拒绝。
+  if (path === '@abs' || path.startsWith('@abs/')) return reject('reserved');
   if (path.includes('\\')) return reject('backslash');
   if (utf8ByteLength(path) > MAX_OBJECT_PATH_BYTES) return reject('too-long');
 

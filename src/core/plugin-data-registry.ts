@@ -51,8 +51,8 @@ export interface DataDirDiagnostic {
   readonly message: string;
 }
 
-/** 第三方插件数据分区（两个：配置类与资产类） */
-export type PluginDataSection = Extract<SectionId, 'pluginData' | 'pluginAssets'>;
+/** 插件数据分区（pluginData / pluginAssets；customData 复用同一套区域协议与适配器） */
+export type PluginDataSection = Extract<SectionId, 'pluginData' | 'pluginAssets' | 'customData'>;
 
 /**
  * 区域角色 —— 决定它进哪个分区（与冻结的 `dsh.dataDirs` v1 契约三角色一致）：
@@ -312,7 +312,11 @@ export function areasForSection(
   const out: PluginDataEntryRef[] = [];
   for (const source of sources) {
     for (const area of source.areas) {
-      if (areaSection(area) !== section) continue;
+      const target = section === 'customData'
+        // 用户规则：config/assets 都进 customData；cache 与 backup:skip 仍不采集
+        ? (area.role === 'cache' || areaBackup(area) === 'skip' ? null : 'customData')
+        : areaSection(area);
+      if (target !== section) continue;
       out.push({ source, area: withDeductions(area, deductions.get(area) ?? []) });
     }
   }
@@ -2145,7 +2149,7 @@ export function parseDeclaredAreas(
   interface ParentContext {
     readonly index: number;
     readonly relPath: string;
-    readonly root: 'osHome' | 'dshHome';
+    readonly root: PluginDataRoot;
     readonly areaId?: string;
     readonly literalExcludes: readonly string[];
   }
@@ -2207,28 +2211,52 @@ export function parseDeclaredAreas(
         continue;
       }
       const relSeg = normalizeDeclaredRel(rec.path);
-      if (relSeg === null) {
+      const directAbs = relSeg === null ? normalizeAbsolutePath(rec.path) : null;
+      if (relSeg === null && directAbs === null) {
         dropped.push({ path: describeDeclaredPath(rec.path), reason: 'invalid-path' });
         continue;
       }
+      // 自定义数据（issue #179）也允许直接写绝对路径（主目录外图形化手选目录）：v2 + 顶层 +
+      // allowOutsideHome: true + 固定 id；仍须通过禁区校验。文件/目录同形，协议其余字段照常解析。
+      if (relSeg === null) {
+        if (
+          version !== 2
+          || parent !== null
+          || rec.allowOutsideHome !== true
+          || typeof rec.id !== 'string'
+          || rec.id.trim() === ''
+          || directAbs === null
+          || isForbiddenAbsolutePath(directAbs)
+        ) {
+          dropped.push({ path: describeDeclaredPath(rec.path), reason: 'invalid-path' });
+          continue;
+        }
+      }
       // 根：v1 恒为 osHome（root 字段按未知键告警忽略）；v2 顶层缺省 osHome、子区域随父继承，
       // 显式写另一根视为脱离父目录独立生效。
-      let root: 'osHome' | 'dshHome';
-      if (version === 1 || rec.root === undefined) {
-        root = version === 1 ? 'osHome' : (parent !== null ? parent.root : 'osHome');
-      } else if (rec.root === 'osHome' || rec.root === 'dshHome') {
-        root = rec.root;
+      let root: PluginDataRoot;
+      let fullRelPath: string;
+      let detached = false;
+      if (relSeg === null) {
+        root = 'absolute';
+        fullRelPath = directAbs!.startsWith('/') ? directAbs!.slice(1) : directAbs!;
       } else {
-        dropped.push({ path: describeDeclaredPath(rec.path), reason: 'invalid-root' });
-        continue;
-      }
-      const detached = parent !== null && root !== parent.root;
-      const fullRelPath = parent !== null && !detached ? parent.relPath + '/' + relSeg : relSeg;
-      if (parent !== null && !detached) {
-        const excludedByParent = parent.literalExcludes.some((ex) => ex === relSeg || relSeg.startsWith(ex + '/'));
-        if (excludedByParent) {
-          dropped.push({ path: fullRelPath, reason: 'child-excluded-by-parent' });
+        if (version === 1 || rec.root === undefined) {
+          root = version === 1 ? 'osHome' : (parent !== null ? parent.root : 'osHome');
+        } else if (rec.root === 'osHome' || rec.root === 'dshHome') {
+          root = rec.root;
+        } else {
+          dropped.push({ path: describeDeclaredPath(rec.path), reason: 'invalid-root' });
           continue;
+        }
+        detached = parent !== null && root !== parent.root;
+        fullRelPath = parent !== null && !detached ? parent.relPath + '/' + relSeg : relSeg;
+        if (parent !== null && !detached) {
+          const excludedByParent = parent.literalExcludes.some((ex) => ex === relSeg || relSeg.startsWith(ex + '/'));
+          if (excludedByParent) {
+            dropped.push({ path: fullRelPath, reason: 'child-excluded-by-parent' });
+            continue;
+          }
         }
       }
       if (root === 'dshHome' && isForbiddenDshHomeRel(fullRelPath)) {
@@ -2314,7 +2342,7 @@ export function parseDeclaredAreas(
           });
         }
       }
-      const derivedId = parent?.areaId !== undefined ? parent.areaId + '/' + relSeg : undefined;
+      const derivedId = parent?.areaId !== undefined && relSeg !== null ? parent.areaId + '/' + relSeg : undefined;
       const areaId = declaredId ?? derivedId;
       // 主目录外的位置无法用路径拼出稳定身份（换个盘就换身份），所以必须由作者给 id（或继承父的稳定 id）。
       if (allowOutsideHome && areaId === undefined) {
@@ -2334,7 +2362,7 @@ export function parseDeclaredAreas(
         ...(backup !== undefined ? { backup } : {}),
         ...(areaId !== undefined ? { areaId } : {}),
         ...(declaredId !== null ? { declaredId } : {}),
-        ...(parent !== null && !detached ? { parentIndex: parent.index, parentRelPath: relSeg } : {}),
+        ...(parent !== null && !detached && relSeg !== null ? { parentIndex: parent.index, parentRelPath: relSeg } : {}),
         ...(resolve !== undefined ? { resolve } : {}),
         ...(allowOutsideHome ? { allowOutsideHome: true } : {}),
         ...(includes.length > 0 ? { includeRel: includes } : {}),

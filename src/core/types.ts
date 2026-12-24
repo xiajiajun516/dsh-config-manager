@@ -5,7 +5,7 @@
  * HostContext 是 m3 定义、m5 实现的 DSH Service 门面（研究报告 §3.2 的叶子方法最小集），
  * 测试用内存 mock 即可驱动完整导出→导入往返。
  */
-import type { EncryptionInfo, Manifest, ManifestExtrasSkipped, SectionId, WorkspaceRecord } from '../schema/types.ts';
+import type { EncryptionInfo, Manifest, ManifestCustomDataSkipped, SectionId, WorkspaceRecord } from '../schema/types.ts';
 import type { TombstoneKind } from '../schema/tombstones.ts';
 import type { MutationLockPort } from '../utils/env-lock.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
@@ -102,13 +102,13 @@ export interface ExportSection<T = unknown> {
    */
   droppedUnits?: { unitId: string; paths?: string[] }[];
   /**
-   * 预算超限清单（`manifest.extrasSkipped` 的产出源；当前只有 extras 分区会给）。
+ * 预算超限清单（`manifest.customDataSkipped` 的产出源；当前只有 customData 分区会给）。
    *
    * 为什么挂在 section 上而不是让 adapter 直接写 manifest：manifest 由 exporter 组装
    * （`buildManifest`），adapter 拿不到它；section 是两者之间**已有**的那条数据通道，
    * 多一条通道就等于多一处「谁说了算」。
    */
-  extrasSkipped?: ManifestExtrasSkipped[];
+  customDataSkipped?: ManifestCustomDataSkipped[];
   /**
    * 包内**元数据**条目（当前只有 extras 的 `symlinks.json` / `excluded.json`）。
    *
@@ -251,6 +251,8 @@ export interface ExportUnit {
    * （工作区标题 / 项目键），UI 渲染前同样要过 redact()。
    */
   group?: string;
+  /** 数据根（pluginData / pluginAssets / customData 单元；absolute 仅 customData 同步需显式勾选） */
+  dataRoot?: 'osHome' | 'dshHome' | 'absolute';
   /**
    * 本单元**挂在哪些父单元下面**（跨分区的展示嵌套；附件单元专用）。
    *

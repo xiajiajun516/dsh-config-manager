@@ -43,7 +43,7 @@ const SELF_BASE_PREFIX = 'dsh-config-manager/';
  * 这个数字是给人看的刹车 —— 想改它，必须同时改 GUI 白名单、CLI 清单与本行三处，
  * 并在变更说明里写清「新增的这份文件为什么可以跨机搬运」。
  */
-const SELF_FILE_COUNT_BASELINE = 5;
+const SELF_FILE_COUNT_BASELINE = 6;
 
 function stripBasePrefix(rel: string): string {
   return rel.startsWith(SELF_BASE_PREFIX) ? rel.slice(SELF_BASE_PREFIX.length) : rel;

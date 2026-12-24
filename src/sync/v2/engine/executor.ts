@@ -62,6 +62,7 @@ import {
   canonicalJsonBytes,
 } from './section-scan.ts';
 import type { ScanScopeProvider } from './section-scan.ts';
+import { ABSOLUTE_OBJECT_PREFIX, createAbsoluteAreaAuthority } from './absolute-area-authority.ts';
 import { localChangedDuringSyncError } from './local-errors.ts';
 
 /** 三态列表的结构面：六个 provider 都实现了它（契约之外的增量，不改冻结接口）。 */
@@ -1726,6 +1727,13 @@ function localTargetOf(
   section: SectionId,
   objectPath: ObjectPath,
 ): { readonly fs: FileSystemFacade; readonly rel: string; readonly abs: string; readonly rootAbs: string } {
+  if (objectPath === '@abs' || objectPath.startsWith(ABSOLUTE_OBJECT_PREFIX)) {
+    const target = createAbsoluteAreaAuthority(host).resolve(objectPath)
+    if (target === null) {
+      throw localTargetRejected(section, objectPath, 'absolute area is not authorized by a local rule')
+    }
+    return { fs: target.fs, rel: target.rel, abs: target.targetAbs, rootAbs: target.ruleAbs }
+  }
   const base = resolveSyncV2ObjectBase(section);
   const basePath = base === null || base === undefined
     ? ''

@@ -1013,7 +1013,7 @@ v2 引擎 R1 的 13 项里，下面四条的共同特征是**没有异常、没�
 
 ### BUG-01 文件分区扫描恒为 0 文件
 
-- **现场**：文件类分区（`pluginData` / `pluginAssets` / `extras` / `attachments` 等）在 v2 扫描结果里 `objects` 为空，而远端明明有对象。因为「本机 0 个对象」在 diff 里表现为「本机没改」，链路继续往下走。
+- **现场**：文件类分区（`pluginData` / `pluginAssets` / `customData` / `attachments` 等）在 v2 扫描结果里 `objects` 为空，而远端明明有对象。因为「本机 0 个对象」在 diff 里表现为「本机没改」，链路继续往下走。
 - **根因**：对象提取没读 `section.data.files`，改读之前那个字段在这些分区上恒为空（`src/adapters/file-collection.ts:678`、`:740`）。
 - **判据**：扫描出的对象数必须等于 `data.files` 条数；对 10 个文件分区逐一比对。
 - **证据**：`src/adapters/file-collection.test.ts` 的文件分区用例；`aaca15e3`。

@@ -18,7 +18,6 @@ function warmEnvironmentScans(api: ConfigManagerApi): void {
   if (envScansWarmed) return
   envScansWarmed = true
   void api.getDiskUsage().catch(() => undefined)
-  void api.runCoverageAudit({}).catch(() => undefined)
 }
 
 type PanelState = ProfilesStoreSlice

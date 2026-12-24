@@ -22,8 +22,8 @@ export type SectionId =
   | 'pluginData' | 'pluginAssets'
   // P1（2026-11-21）：被会话引用过的附件（图片 / 文件对象），只带对话真正用到的
   | 'attachments'
-  // 附加文件（2026-11-24）：未被其它分区归属的 home 顶层条目，仅显式勾选时携带
-  | 'extras'
+  // 自定义数据（2026-12-24，issue #179）：用户用 dsh.dataDirs 协议声明的数据目录（用户规则），仅显式勾选时携带
+  | 'customData'
   // 共享 Agents 目录（~/.agents/skills + ~/.agents/AGENTS.md）：跨工具共享，同步设置里显式勾选（手动 + 自动）
   | 'sharedAgents';
 
@@ -75,10 +75,10 @@ export interface ManifestForeignOrigin {
 }
 
 /**
- * `manifest.extrasSkipped` 的单项：**路径 + 体积 + 原因（机器码）**，不含任何内容。
- * 附加文件分区（extras）导出时被体积/条目预算挡下的条目落在这里，供缺口清单与结果页计数。
+ * `manifest.customDataSkipped` 的单项：**路径 + 体积 + 原因（机器码）**，不含任何内容。
+ * 自定义数据分区（customData）导出时被体积/条目预算挡下的条目落在这里，供缺口清单与结果页计数。
  */
-export interface ManifestExtrasSkipped {
+export interface ManifestCustomDataSkipped {
   path: string;
   bytes: number;
   reason: string;
@@ -156,12 +156,12 @@ export interface Manifest {
    */
   foreign?: ManifestForeignOrigin;
   /**
-   * **附加文件（extras）被预算挡下的条目**（可选；旧包没有该字段）。
+   * **自定义数据（customData）被预算挡下的条目**（可选；旧包没有该字段）。
    *
    * 宽容读取：缺省 = 旧包（合法）；存在但形状/字段类型不对 = 仅 warning（绝不因此拒绝导入）。
    * 只有路径、体积与机器码原因，**不含任何内容**。
    */
-  extrasSkipped?: ManifestExtrasSkipped[];
+  customDataSkipped?: ManifestCustomDataSkipped[];
   /**
    * **文件类分区的凭据处理清单**（issue #164 起；旧包没有该字段）。
    *

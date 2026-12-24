@@ -38,7 +38,7 @@ export const MAX_MARKET_ZIP_BYTES = 64 * 1024 * 1024;
  *  - self：本地环境专属（sync 通道 URL / WebDAV 地址 / 市场配置 / UI 偏好），无分享价值且泄漏环境信息。
  * 发布（prepare）与下载（validateMarketItem）两端强制拒绝。
  */
-export const BANNED_MARKET_SECTIONS: readonly SectionId[] = ['sessions', 'pluginFiles', 'extras', 'self'] as const;
+export const BANNED_MARKET_SECTIONS: readonly SectionId[] = ['sessions', 'pluginFiles', 'customData', 'self'] as const;
 
 /**
  * itemId / 仓库 url-hash 的安全字符集（防路径穿越 + 用作目录名）：

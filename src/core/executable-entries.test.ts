@@ -3,7 +3,7 @@
  *
  * 钉住三件容易回退的判定：
  *  ① 分区归属**精确 JSON 优先于目录前缀**（`custom/prompts.json` 是 prompts，不是 skills）；
- *  ② 未登记前缀一律 `unknown`（`meta/extras/symlinks.json` 看着像 extras，但 extras 的前缀是 `extras/`）；
+ *  ② 未登记前缀一律 `unknown`（`meta/custom-data/symlinks.json` 看着像 extras，但 extras 的前缀是 `custom-data/`）；
  *  ③ 排序 = `SECTION_IDS` 的 applyOrder + `unknown` 最后 + 组内路径字典序（界面按出现顺序分组）。
  */
 import test from 'node:test';
@@ -61,13 +61,13 @@ test('sectionOfArchivePath：精确 JSON 文件优先（不被同名目录前缀
 
 test('sectionOfArchivePath：最长目录前缀 + 未登记前缀 → unknown', () => {
   assert.equal(sectionOfArchivePath('plugin-files/x.exe'), 'pluginFiles');
-  assert.equal(sectionOfArchivePath('extras/dsh-runtimes/node-v22/node.exe'), 'extras');
+  assert.equal(sectionOfArchivePath('custom-data/dsh-runtimes/node-v22/node.exe'), 'customData');
   assert.equal(sectionOfArchivePath('sessions/2026-11-28/abc.jsonl'), 'sessions');
   assert.equal(sectionOfArchivePath('custom/skills/foo/SKILL.md'), 'skills');
   assert.equal(sectionOfArchivePath('agents/presets/team.yaml'), 'agentPresets');
   assert.equal(sectionOfArchivePath('plugin-data/npm-pkg/state.bin'), 'pluginData');
   // 反例三：extras 的**载体**在 meta/ 下，没有分区认领它
-  assert.equal(sectionOfArchivePath('meta/extras/symlinks.json'), UNKNOWN_SECTION);
+  assert.equal(sectionOfArchivePath('meta/custom-data/symlinks.json'), UNKNOWN_SECTION);
   assert.equal(sectionOfArchivePath('totally-new-section/a.dll'), UNKNOWN_SECTION);
   // 文件类前缀全表回环（前缀自身即该分区的条目）
   for (const id of SECTION_IDS) {
@@ -80,14 +80,14 @@ test('sectionOfArchivePath：最长目录前缀 + 未登记前缀 → unknown', 
 test('sectionOfArchivePath：反斜杠与前导 ./ 归一后再判定', () => {
   assert.equal(sectionOfArchivePath('.\\plugin-files\\a.exe'), 'pluginFiles');
   assert.equal(sectionOfArchivePath('./config/settings.json'), 'settings');
-  assert.equal(sectionOfArchivePath('extras\\a\\b\\node.exe'), 'extras');
+  assert.equal(sectionOfArchivePath('custom-data\\a\\b\\node.exe'), 'customData');
 });
 
 test('sectionOfArchivePath：`..` 按段折叠，不把越界的可执行文件算进别的分区（H5）', () => {
   // 归档里合法、解压后落在 custom/skills-archive/x.sh —— 只剥 `./` 会误判成 skills
   assert.equal(sectionOfArchivePath('custom/skills/../skills-archive/x.sh'), UNKNOWN_SECTION);
   assert.equal(sectionOfArchivePath('config/tmp/../settings.json'), 'settings');
-  assert.equal(sectionOfArchivePath('extras/a/../b/node.exe'), 'extras');
+  assert.equal(sectionOfArchivePath('custom-data/a/../b/node.exe'), 'customData');
   // `..` 越根：保留原段（不折成合法分区名，那等于给越界条目编造归属）
   assert.equal(sectionOfArchivePath('../plugin-files/a.exe'), UNKNOWN_SECTION);
   assert.equal(sectionOfArchivePath('../../config/settings.json'), UNKNOWN_SECTION);
@@ -99,7 +99,7 @@ test('executableEntriesOf：过滤非可执行条目，按分区 applyOrder 排�
     'sessions/2026-11-28/tool.exe',
     'plugin-files/node.exe',
     'config/settings.json', // 非可执行 → 丢弃
-    'extras/dsh-runtimes/node.exe',
+    'custom-data/dsh-runtimes/node.exe',
     'readme.md', // 非可执行 → 丢弃
     'plugin-files/aaa.exe',
   ]);
@@ -108,11 +108,11 @@ test('executableEntriesOf：过滤非可执行条目，按分区 applyOrder 排�
     'plugin-files/aaa.exe',
     'plugin-files/node.exe',
     'sessions/2026-11-28/tool.exe',
-    'extras/dsh-runtimes/node.exe',
+    'custom-data/dsh-runtimes/node.exe',
     'totally-new-section/a.dll',
   ]);
   assert.deepEqual(entries.map((e) => e.section), [
-    'pluginFiles', 'pluginFiles', 'sessions', 'extras', UNKNOWN_SECTION,
+    'pluginFiles', 'pluginFiles', 'sessions', 'customData', UNKNOWN_SECTION,
   ]);
   // 判据自证：分区序列本身单调（rank 不下降），组内路径字典序
   for (let i = 1; i < entries.length; i += 1) {
@@ -140,24 +140,24 @@ test('executableEntriesFromAnalysis：缺失 / 非法载荷一律回退空数组
     executableEntriesFromAnalysis({
       executableEntries: [
         { section: 'not-a-section', path: 'weird/a.exe' },
-        { section: 'extras', path: 42 },
+        { section: 'customData', path: 42 },
         null,
-        { section: 'extras', path: 'extras/node.exe' },
+        { section: 'customData', path: 'custom-data/node.exe' },
         { section: 'pluginFiles', path: 'plugin-files/node.exe' },
       ],
     }),
     [
       { section: 'pluginFiles', path: 'plugin-files/node.exe' },
-      { section: 'extras', path: 'extras/node.exe' },
+      { section: 'customData', path: 'custom-data/node.exe' },
       { section: UNKNOWN_SECTION, path: 'weird/a.exe' },
     ],
   );
 });
 
 test('executableEntriesOf：path 用折叠后的相对路径，越根条目不收录（B-03）', () => {
-  // 原样回填会产出 `section=sessions path="extras/../sessions/x.sh"` 的幻影行：
+  // 原样回填会产出 `section=sessions path="custom-data/../sessions/x.sh"` 的幻影行：
   // 分区按折叠后算，路径却还是没折叠的原文，UI 里两半自相矛盾。
-  assert.deepEqual(executableEntriesOf(['extras/../sessions/x.sh']), [
+  assert.deepEqual(executableEntriesOf(['custom-data/../sessions/x.sh']), [
     { section: 'sessions', path: 'sessions/x.sh' },
   ]);
   // 折叠后仍越根（以 `..` 开头）⇒ 没有合法落点，不收录（与该条目在解包阶段被拒同口径）

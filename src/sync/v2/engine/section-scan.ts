@@ -17,6 +17,7 @@ import type { FilesSection, SectionId } from '../../../schema/types.ts'
 import { isFileSection, jsonPathOf } from '../../../schema/section-registry.ts'
 import { assertPluginDataSectionBytes, PLUGIN_DATA_SYNC_MAX_BYTES } from '../../plugin-data-limit.ts'
 import { resolveHomeBase } from '../v1-compat/home-base.ts'
+import { createAbsoluteAreaAuthority } from './absolute-area-authority.ts'
 import { createLocalScanner } from './scan.ts'
 import type { LocalScanResult, LocalScanSectionSurface } from './scan.ts'
 
@@ -261,6 +262,31 @@ export function extractSectionObjects(
   return files
 }
 
+/**
+ * 同步对象路径映射（issue #179）：customData 的 absolute 区域导出相对路径是 `//abs`
+ * （ZIP 同形编码），同步对象面必须换成 `@abs/<rootKey>[/<rel>]`，不把原始绝对路径写进远端。
+ * 其余分区/路径原样返回（零行为变化）。
+ */
+export function mapSectionObjectPaths(
+  sectionId: SectionId,
+  files: Map<string, Uint8Array>,
+  host: HostContext,
+): Map<string, Uint8Array> {
+  if (sectionId !== 'customData') return files
+  if (![...files.keys()].some((key) => key.startsWith('//'))) return files
+  const authority = createAbsoluteAreaAuthority(host)
+  const mapped = new Map<string, Uint8Array>()
+  for (const [relativePath, bytes] of files) {
+    if (!relativePath.startsWith('//')) {
+      mapped.set(relativePath, bytes)
+      continue
+    }
+    const encoded = authority.encode(relativePath)
+    if (encoded !== null) mapped.set(encoded, bytes)
+  }
+  return mapped
+}
+
 /** 每个分区只 export 一次：一次 scan 里 listRelPaths + readBytes 会重复问同一分区。 */
 async function collectSectionFiles(
   adapters: readonly ConfigAdapter<unknown>[],
@@ -277,7 +303,7 @@ async function collectSectionFiles(
     // 「扫了又丢」留静默路径）。
     if (allowed !== undefined && !allowed.includes(adapter.id)) continue
     const section = await adapter.export(host, exportOptionsFor(adapter.id, includeItems))
-    const files = extractSectionObjects(adapter.id, section)
+    const files = mapSectionObjectPaths(adapter.id, extractSectionObjects(adapter.id, section), host)
     if (files.size === 0) continue
     assertSectionBytes(adapter.id, files, pluginDataMaxBytes)
     out.set(adapter.id, { files })
@@ -322,7 +348,7 @@ export function makeSectionSurfaceOf(
     const scope = options.scope === undefined ? undefined : await options.scope()
     const includeItems = scope?.includeItems ?? options.includeItems
     const section = await adapter.export(options.host, exportOptionsFor(adapter.id, includeItems))
-    const files = extractSectionObjects(adapter.id, section)
+    const files = mapSectionObjectPaths(adapter.id, extractSectionObjects(adapter.id, section), options.host)
     assertSectionBytes(adapter.id, files, pluginDataMaxBytes)
     return files
   }

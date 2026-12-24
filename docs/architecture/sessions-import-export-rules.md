@@ -1,7 +1,7 @@
 # 会话 / 导入导出 / 外部来源：硬判据
 
 > 由 `AGENTS.md` 迁出（2026-12-11），判据语义与证据指针原样保留。
-> 改规则 = 改这里；实现形状 → `docs/architecture/backup-restore.md`、`docs/architecture/foreign-import.md`；实测证据 → `docs/evidence/sessions-import-export.md`、`docs/evidence/coverage-audit.md`。
+> 改规则 = 改这里；实现形状 → `docs/architecture/backup-restore.md`、`docs/architecture/foreign-import.md`；实测证据 → `docs/evidence/sessions-import-export.md`。
 
 ## 22 条
 
@@ -25,5 +25,5 @@
 - **附件只挂在会话行下，分区行本身不渲染**：导出请求按「哪些对话被勾选」推导附件白名单（`buildExportRequest`），孤儿对象永不入包；引用面缓存键 `mtime+size`（判据 → `docs/evidence/sessions-import-export.md` G5/G6 节）。
 - **导入前逐条比对六态**：事件行比对前 JSON 键排序 + `cwd` 值归一成 `<cwd>`（否则跨机必误判 diverged）；解不出 → `skipped`/`unreadable`，绝不猜 `new`，覆盖暴露须报数。
 - **归档 / 置顶 / 工作区顺序都交给宿主**：两个集合按被选工作区的 `sessionIds` 收窄，缺字段的老包绝不做对应动作（不「对齐成空集」）；置顶须倒序调用（宿主前插）且归档优先；无能力只告警（判据 → `docs/evidence/sessions-import-export.md` 置顶节）。
-- **`extras` 收录边界**：只收未被其它分区认领的 home 顶层条目（排除法）、链接不跟随、载体在 `meta/extras/`；根是系统主目录（`HostContext.osHomeDir`/`homeFs`），不是 `$DSH_HOME`（判据 → `docs/evidence/coverage-audit.md`）。
-- **`extras` 导入决策**：缺省不覆盖、危险目标恢复逐项决策（写侧只认逐项 `useImported`，`replace` 不算许可）、敏感文件名任何决议不写（判据 → `docs/evidence/coverage-audit.md` §4.5–§6）。
+- **`customData` 规则边界**：用户规则文件 `$DSH_HOME/dsh-config-manager/custom-data.json` 直接使用完整 `dsh.dataDirs` 协议（与插件声明共用解析/诊断）；规则归属固定为 `customData`，`config`/`assets` 都进入、`cache` 与 `backup:'skip'` 不采集；单条非法只跳过自身并报告。发现清单只扫 `osHome`/`dshHome` 顶层目录、不读内容、不跟随链接。
+- **`customData` 导入决策与同步**：导出/备份/导入沿用 pluginData 的区域白名单与缺省不覆盖口径；绝对路径区域在导出/备份/导入走 `//…` 编码 + 受限绝对路径通道（跨机路径不一致整块拒绝）。同步仅 sync v2（Git/WebDAV/S3）支持；absolute 区域对象路径为 `@abs/<rootKey>[/<rel>]`，必须由本地匹配规则授权且逐项显式列入 `customDataInclude`；Gist(v1) 同步不支持。

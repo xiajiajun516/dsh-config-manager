@@ -22,17 +22,17 @@ function view(id: string, adapter: SectionId, requiresPerItem = false): Conflict
 
 test('conflict-groups: 按 applyOrder 分区排序（不看输入顺序）', () => {
   const groups = groupConflictViews([
-    view('extras:.env', 'extras'),
+    view('extras:.env', 'customData'),
     view('prompt:p', 'prompts'),
     view('mcp:m', 'mcp'),
     view('settings:a', 'settings'),
   ]);
-  assert.deepEqual(groups.map((g) => g.key), ['settings', 'mcp', 'prompts', 'extras']);
+  assert.deepEqual(groups.map((g) => g.key), ['settings', 'mcp', 'prompts', 'customData']);
   assert.deepEqual(groups.every((g) => g.danger === false), true);
 });
 
 test('conflict-groups: 顺序与 SECTION_IDS 一致（不含 unknown/danger 段）', () => {
-  const adapters: SectionId[] = ['attachments', 'mcp', 'settings', 'ui', 'extras', 'sessions'];
+  const adapters: SectionId[] = ['attachments', 'mcp', 'settings', 'ui', 'customData', 'sessions'];
   const groups = groupConflictViews(adapters.map((a) => view(a + ':x', a)));
   const expected = SECTION_IDS.filter((id) => adapters.includes(id));
   assert.deepEqual(groups.map((g) => g.key), expected);
@@ -40,7 +40,7 @@ test('conflict-groups: 顺序与 SECTION_IDS 一致（不含 unknown/danger 段�
 
 test('conflict-groups: unknown 居中（分区之后、danger 之前）', () => {
   const groups = groupConflictViews([
-    view('extras:cordis.patch.yml', 'extras', true),
+    view('extras:cordis.patch.yml', 'customData', true),
     view('future:x', 'future-section' as SectionId),
     view('settings:a', 'settings'),
   ]);
@@ -51,7 +51,7 @@ test('conflict-groups: unknown 居中（分区之后、danger 之前）', () => 
 
 test('conflict-groups: danger 恒最后（即使输入里排第一）', () => {
   const groups = groupConflictViews([
-    view('extras:run.sh', 'extras', true),
+    view('extras:run.sh', 'customData', true),
     view('settings:a', 'settings'),
     view('prompt:p', 'prompts'),
   ]);
@@ -81,10 +81,10 @@ test('conflict-groups: 组内保持输入顺序（稳定，不重排计划项）
 
 test('conflict-groups: requiresPerItem 优先于 adapter（同分区也可进 danger）', () => {
   const groups = groupConflictViews([
-    view('extras:run.sh', 'extras', true),
-    view('extras:.npmrc', 'extras'),
+    view('extras:run.sh', 'customData', true),
+    view('extras:.npmrc', 'customData'),
   ]);
-  assert.deepEqual(groups.map((g) => g.key), ['extras', 'danger']);
+  assert.deepEqual(groups.map((g) => g.key), ['customData', 'danger']);
   assert.deepEqual(groups[0]!.items.map((v) => v.item.id), ['extras:.npmrc']);
   assert.deepEqual(groups[1]!.items.map((v) => v.item.id), ['extras:run.sh']);
 });

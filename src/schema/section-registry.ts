@@ -425,23 +425,24 @@ export const SECTION_REGISTRY: Record<SectionId, SectionMeta> = {
     defaultIncluded: false,
     configSnapshot: false,
   },
-  extras: {
-    id: 'extras',
-    // displayName 一律英文（与其它 18 个分区同一口径）；中文标签 = 字典 section.extras
-    displayName: 'Extra files',
+  customData: {
+    id: 'customData',
+    // displayName 一律英文（与其它 18 个分区同一口径）；中文标签 = 字典 section.customData
+    displayName: 'Custom data',
     // 与 pluginFiles 同组：都是「散落在 home 里的文件」，不是某个结构化配置
     group: 'extensions',
-    payload: { kind: 'files', filePrefix: 'extras/' },
+    payload: { kind: 'files', filePrefix: 'custom-data/' },
     dataVersion: SECTION_DATA_VERSION,
-    // 末位：既满足「连续且从 1 起」，又让写回与文本扫描排在其它分区之后（extras 恒为末位）
+    // 末位：既满足「连续且从 1 起」，又让写回与文本扫描排在其它分区之后（customData 恒为末位）
     applyOrder: 20,
-    // 目标路径不确定（未归属顶层条目可以是任意文件）⇒ 与 pluginFiles 同级 high
+    // 目标路径不确定（用户规则可指向任意路径）⇒ 与 pluginFiles 同级 high
     riskTier: 'high',
     // 绝对路径 / 机器相关：换机后同一条目未必存在、内容也未必有意义
     portability: 'deviceSpecific',
-    syncOptIn: 'off',
+    // 与 pluginData 同档：仅手动勾选同步；Gist(v1) 与 absolute 路径另有按通道/授权限制
+    syncOptIn: 'manual',
     defaultIncluded: false,
-    // 体量由用户数据主导（任意顶层目录），与 sessions / pluginAssets 同理不进配置状态口径
+    // 体量由用户数据主导（任意目录），与 sessions / pluginAssets 同理不进配置状态口径
     configSnapshot: false,
   },
   pluginAssets: {

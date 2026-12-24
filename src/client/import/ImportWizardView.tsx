@@ -31,7 +31,6 @@ import {
   importBasePathNotices, importItemCount, importPreviewStageAfter, isSkippablePluginInstall, pendingSecretRequests,
 } from '../../ui/import-wizard.ts'
 import { pickerSummary, sectionsFromPlan, type Selection } from '../../ui/selection-model.ts'
-import { ReadOnlyPlanCard } from './import-gap-panels.tsx'
 import {
   sessionFormatSkippedItems,
   type SessionFormatDisposition,
@@ -39,7 +38,6 @@ import {
 } from '../../ui/session-format-disposition.ts'
 import { sessionCompareFactsFromAnalysis } from '../../ui/session-compare-facts.ts'
 import type { ImportPreviewSummary } from '../../ui/types.ts'
-import type { ImportPlan } from '../../core/types.ts'
 import type { UiT } from '../../ui/i18n.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
@@ -75,7 +73,6 @@ function ContentSelectStage(props: {
   selectionValue: Selection
   onSelectionChange: (next: Selection) => void
   error: string | null
-  readOnlyPlan: ImportPlan | null
   /** T1：会话格式处置（选择 / 事实 / 是否已被宿主按 abort 拦下 / 实际跳过的会话条数） */
   sessionFormatDisposition: SessionFormatDisposition
   onSessionFormatDispositionChange: (next: SessionFormatDisposition) => void
@@ -91,7 +88,7 @@ function ContentSelectStage(props: {
 }) {
   const {
     summary, rebaseNotices, isEncrypted, hasPlan, nothingSelected, selectionNodes, selectionValue, onSelectionChange,
-    error, onNext, onReset, apiT, t, readOnlyPlan,
+  error, onNext, onReset, apiT, t,
     sessionFormatDisposition, onSessionFormatDispositionChange, sessionFormatFacts, sessionFormatBlocked,
     sessionFormatSkipped, onRetryPlan,
   } = props
@@ -130,7 +127,6 @@ function ContentSelectStage(props: {
         </Banner>
       ))}
       {summary.needsRestart && <Banner kind="warn">{t('import.preview.restart')}</Banner>}
-      <ReadOnlyPlanCard plan={readOnlyPlan} t={t} />
       {error !== null && <ErrorBanner error={error} onRetry={onNext} t={apiT} />}
       {hasPlan && (
         <Card className={css.optionsCard}>
@@ -369,7 +365,6 @@ function ImportWizardBody({ api, t }: ImportWizardViewProps) {
         selectionValue={selectionValue}
         onSelectionChange={applyImportSelection}
         error={error}
-        readOnlyPlan={imp.plan}
         sessionFormatDisposition={sessionFormatDisposition}
         onSessionFormatDispositionChange={setSessionFormatDisposition}
         sessionFormatFacts={sessionFormatFacts}

@@ -13,6 +13,7 @@ import { toast } from './common/feedback/toast-store.ts'
 import { COMMANDS, type CommandContext } from '../ui/commands.ts'
 import { CommandPalette } from './common/primitives/CommandPalette.tsx'
 import { TaskShell } from './shell/TaskShell.tsx'
+import { CustomDataPage } from './custom-data/CustomDataPage.tsx'
 import { LibraryPanel } from './library/LibraryPanel.tsx'
 import { LibraryActions } from './library/LibraryActions.tsx'
 import type { ArtifactPendingAction } from './library/ArtifactRow.tsx'
@@ -233,6 +234,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
       case 'activity.open': openTask('runs'); return
       case 'history.open': openTask('history'); return
       case 'about.open': openTask('about'); return
+      case 'customData.open': openTask('custom-data'); return
       case 'recovery.open': openMaintenance(); return
       case 'rescue.open': openMaintenance(); return
       case 'rollback.open':
@@ -439,6 +441,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
             {renderedTask.kind === 'about' && (
               <AboutPanel api={api} t={t} onOpenMaintenance={openMaintenance} />
             )}
+            {renderedTask.kind === 'custom-data' && <CustomDataPage api={api} t={t} />}
           </TaskShell>
         )}
       </div>

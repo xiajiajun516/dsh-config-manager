@@ -218,6 +218,8 @@ export interface SyncEngineOptions {
   pluginDataInclude?: readonly string[];
   /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；缺省/空 = 不带任何区域，绝不退化成全量）。 */
   pluginAssetsInclude?: readonly string[];
+  /** customData 区域白名单（`customData:<区域身份>`；缺省/空 = 不带任何区域）。 */
+  customDataInclude?: readonly string[];
   /**
    * 本插件自己的包名（跟随删除时**永不**碰它；'' = 不设防，只用于不关心自身的测试）。
    * 宿主注入 `PLUGIN_NAME`：删掉正在运行的宿主插件会让下一次启动直接缺功能。
@@ -260,6 +262,8 @@ export interface SyncPushOptions {
   pluginDataInclude?: readonly string[];
   /** 覆盖本次推送的 pluginAssets 区域白名单（缺省沿用构造期 pluginAssetsInclude）。 */
   pluginAssetsInclude?: readonly string[];
+  /** 覆盖本次推送的 customData 区域白名单（缺省沿用构造期 customDataInclude）。 */
+  customDataInclude?: readonly string[];
   /**
    * 本轮**必须扣下**的分区（issue #146）：未裁决冲突的分区绝不上行。语义看「传没传」，不是「空不空」：
    * - 不传（`undefined`）= 手动推送：只按本参数扣，**不读磁盘**上的历史待裁决；
@@ -561,6 +565,7 @@ export class SyncEngine {
   private readonly installPlugins: boolean;
   private readonly pluginDataInclude: readonly string[] | undefined;
   private readonly pluginAssetsInclude: readonly string[] | undefined;
+  private readonly customDataInclude: readonly string[] | undefined;
   /** 本插件自己的包名（永不跟随删除；'' = 不设防） */
   private readonly selfPluginName: string;
   /** I 项：单轮自动同步作用域内的本地导出缓存（null = 停用，外部手动 API 不走缓存）。 */
@@ -588,6 +593,7 @@ export class SyncEngine {
       msg: this.msg,
       ...(this.pluginDataInclude === undefined ? {} : { pluginDataInclude: this.pluginDataInclude }),
       ...(this.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: this.pluginAssetsInclude }),
+      ...(this.customDataInclude === undefined ? {} : { customDataInclude: this.customDataInclude }),
     });
   }
 
@@ -627,6 +633,7 @@ export class SyncEngine {
     this.installPlugins = opts.installPlugins !== false;
     this.pluginDataInclude = opts.pluginDataInclude === undefined ? undefined : [...opts.pluginDataInclude];
     this.pluginAssetsInclude = opts.pluginAssetsInclude === undefined ? undefined : [...opts.pluginAssetsInclude];
+    this.customDataInclude = opts.customDataInclude === undefined ? undefined : [...opts.customDataInclude];
     this.selfPluginName = opts.selfPluginName ?? '';
   }
 
@@ -891,6 +898,7 @@ export class SyncEngine {
         sessions: opts.sessions,
         ...(opts.pluginDataInclude === undefined ? {} : { pluginDataInclude: opts.pluginDataInclude }),
         ...(opts.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: opts.pluginAssetsInclude }),
+        ...(opts.customDataInclude === undefined ? {} : { customDataInclude: opts.customDataInclude }),
       });
     warnings.push(...exportWarnings);
     // ADV-12 / ADV-16：导出失败 ≠ 分区没了 ⇒ 远端带着它时沿用远端副本（计划 §11），沿不了才整轮拒绝。ADV-14：走隔离时不拦 —— buildConflictIsolatedSnapshot 已沿用该分区。
@@ -1136,7 +1144,7 @@ export class SyncEngine {
       const exportOptions = {
         includeSecrets,
         // 与 push 同口径：显式勾选清单 > 「最新 N 个」上限；pluginData 走区域白名单
-        ...SectionExporter.sectionOptions(adapter.id, opts.sessions, opts.pluginDataInclude ?? this.pluginDataInclude, opts.pluginAssetsInclude ?? this.pluginAssetsInclude),
+        ...SectionExporter.sectionOptions(adapter.id, opts.sessions, opts.pluginDataInclude ?? this.pluginDataInclude, opts.pluginAssetsInclude ?? this.pluginAssetsInclude, opts.customDataInclude ?? this.customDataInclude),
       };
       let section: ExportSection;
       try {

@@ -17,7 +17,7 @@
 ## 插件数据与外部集成
 
 - **插件数据分区收录面**：只有内置来源表 + 已安装插件自述的 `dsh.dataDirs`（包内声明绝不构成写入授权）；`cache` 与 `excludeRel` 命中永不收录；区域被环境变量覆盖即报码跳过。
-- **`pluginData` 与 `extras` 的根是系统主目录**（`HostContext.osHomeDir`/`homeFs`），不是 `$DSH_HOME`：I/O 均 `fsForSection()`；缺 `homeFs` 显式报码，绝不退回 `ctx.fs`。
+- **`pluginData` / `pluginAssets` 的根是系统主目录**（`HostContext.osHomeDir`/`homeFs`），不是 `$DSH_HOME`：I/O 均 `fsForSection()`；缺 `homeFs` 显式报码，绝不退回 `ctx.fs`。`customData` 的根由用户规则（`osHome`/`dshHome`/绝对路径）决定，绝对路径走 `absoluteFsOf` 受限门面。
 - **离线 CLI 收 `pluginData`**（`--sections pluginData`，区域来自已装插件自述声明，归档名带 `root/` 段；`pluginAssets` 仍只走 GUI）；`pluginFiles` 无包名即不猜。
 - **dsh-Go 原生插件在 `integrations/dsh-go/config-manager/`**：只做界面，数据走宿主回环 API；包名 `local-` 三处一致，改后跑插件自带测试 + `check.mjs --load`（缺口 → `docs/evidence/dsh-go-native-plugin.md`）。
 - **更新检查与自更新**：检查只读、绝不自动安装；`POST /update-apply` 过 mutation gate、钉精确版本、非 registry 与 desktop 档案带码拒绝；成功后须重启、绝不自动重启。

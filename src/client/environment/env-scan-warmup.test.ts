@@ -26,7 +26,7 @@ test('宿主启动阶段不预热这两块体检（旧的启动预热模块必�
   assert.equal(index.includes('scheduleEnvironmentScanWarmup'), false, '装配点不得再排启动期预热')
 })
 
-test('预热挂在环境页挂载：进程内只打一次，两枪都不等待、失败静默', async () => {
+test('预热挂在环境页挂载：进程内只打一次，磁盘体检不等待、失败静默', async () => {
   const src = await readPanel()
 
   assert.match(src, /let envScansWarmed = false/, '必须有进程内一次性标记')
@@ -36,7 +36,7 @@ test('预热挂在环境页挂载：进程内只打一次，两枪都不等待�
   assert.match(body, /if \(envScansWarmed\) return/, '必须先生效一次性标记')
   assert.match(body, /envScansWarmed = true/)
   assert.match(body, /api\.getDiskUsage\(\)\.catch\(/, '磁盘体检必须 fire-and-forget 且失败静默')
-  assert.match(body, /api\.runCoverageAudit\(\{\}\)\.catch\(/, '覆盖面体检必须 fire-and-forget 且失败静默')
+  assert.equal(body.includes('runCoverageAudit'), false, '覆盖体检已删除，不得再预热')
   assert.equal(body.includes('await'), false, '预热不得阻塞面板挂载')
 
   assert.match(

@@ -25,6 +25,7 @@ const TITLES: Record<string, string> = {
   'task.title.history': '迁移历史',
   'task.title.about': '关于',
   'task.title.publish': '发布到市场',
+  'task.title.custom-data': '自定义数据',
   'palette.rescue.recovery': '事故恢复',
   'palette.rescue.mode': '救援模式',
   'palette.rescue.rollback': '回滚点（工作区 + 会话回退）',

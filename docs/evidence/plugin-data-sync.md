@@ -72,7 +72,7 @@
 差异成因：位置解析住在 adapter 里、要读 `HostContext`（`ctx.env` / `ctx.absoluteFsOf` / `process.platform`），
 离线侧不复现它。**宁可少带并报，不猜一个位置** —— 猜错的后果是把 A 机器的数据写成 B 机器的路径。
 
-顺带两条同族边界：`pluginAssets` 仍只走 GUI、`extras` 不进离线（`OFFLINE_EXCLUDED_SECTIONS`，
+顺带两条同族边界：`pluginAssets` 仍只走 GUI、`customData` 不进离线（`OFFLINE_EXCLUDED_SECTIONS`，
 `src/core/backup-plan.ts:92`）。
 
 ## 7 CLI 参数与校验时机

@@ -31,7 +31,7 @@ export const CONDITIONS = {
       '|---|---|',
       '| 备份 / 恢复 / 回滚点 | `docs/architecture/recovery-rules.md` |',
       '| 同步通道 / 合并 | `docs/architecture/sync-rules.md` |',
-      '| 会话 / 导入导出 / `extras` | `docs/architecture/sessions-import-export-rules.md` |',
+      '| 会话 / 导入导出 / `customData` | `docs/architecture/sessions-import-export-rules.md` |',
       '| Profile / 打包 / 发版 | `docs/architecture/profiles-and-packaging-rules.md` |',
       '| 客户端 / UI / i18n | `docs/architecture/client-ui-rules.md` |',
       '| Agent 工具面 | `docs/architecture/agent-tools.md` |',

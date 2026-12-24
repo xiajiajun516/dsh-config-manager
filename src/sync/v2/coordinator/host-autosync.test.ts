@@ -22,7 +22,7 @@ test('sync-rules #1：selectAutoSyncV2Sections 严格剥离手动专属与禁用
     'pluginData',
     'pluginAssets',
     'attachments',
-    'extras',
+    'customData',
     'secrets',
   ]);
   assert.deepEqual(filtered, ['settings', 'skills', 'mcp']);

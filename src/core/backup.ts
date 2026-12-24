@@ -170,9 +170,8 @@ export const FILE_BASES: Readonly<Partial<Record<SectionId, string>>> = {
   sessions: 'sessions',
   // P1：附件库（宿主 attachments 服务的存储根，$DSH_HOME 内）
   attachments: 'attachments',
-  // 附加文件：baseDir '' = home 根，ref 是**完整的 home 相对路径**
-  // （未被其它分区归属的顶层条目，如 notes/ 或 todo.md）
-  extras: '',
+  // 自定义数据：baseDir '' = home 根，ref 是**完整的 home 相对路径**（规则区域编码）
+  customData: '',
   // 共享 Agents 目录：以系统 home 为根，基准目录 '.agents'（~/.agents/skills + ~/.agents/AGENTS.md）
   sharedAgents: '.agents',
   self: 'dsh-config-manager',
@@ -489,7 +488,7 @@ async function engineSnapshotEntry(ctx: HostContext, target: SnapshotTarget): Pr
     case 'pluginAssets':
     case 'sessions':
     case 'attachments':
-    case 'extras':
+    case 'customData':
     case 'self': {
       // 门面跟 ref 的根走（pluginData 的 @$/ 在 $DSH_HOME、裸路径在系统 home，见 resolveFileTargetWithFs）
       const fileTarget = resolveFileTargetWithFs(ctx, target.adapter, target.ref);

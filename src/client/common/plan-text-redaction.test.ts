@@ -105,14 +105,7 @@ const RENDER_POINTS: RenderPoint[] = [
     bare: R('className={css.logDetail} data-kind={detail.kind}>{detail.text}</div>'),
     why: '导入日志的明细行（子进程命令行 / 引擎说明文本）',
   },
-  /* ---------------- 导入：extras 只读面 / 缺口清单（S9） ---------------- */
-  {
-    id: 'import-extras-readonly-text',
-    file: 'src/client/import/import-gap-panels.tsx',
-    redacted: R('{redact(readOnlyItemText(item))}'),
-    bare: R('{readOnlyItemText(item)}'),
-    why: '只读面的路径/原因（宿主按包内条目拼装，可能内联 home 路径与嵌套目录名）',
-  },
+  /* ---------------- 导入：缺口清单（S9） ---------------- */
   {
     id: 'import-gaps-path',
     file: 'src/client/import/import-gap-panels.tsx',

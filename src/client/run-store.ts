@@ -92,7 +92,7 @@ export type PanelId = 'home' | 'library' | 'sync' | 'environment'
  *
  * 判据：多阶段向导 → Task；单次决策 + 报告 → Modal（恢复/咨询/查看对比仍是弹窗）。
  */
-export type TaskKind = 'export' | 'import' | 'market' | 'runs' | 'history' | 'about' | 'sync-merge'
+export type TaskKind = 'export' | 'import' | 'market' | 'runs' | 'history' | 'about' | 'sync-merge' | 'custom-data'
 
 export interface TaskState {
   kind: TaskKind
@@ -957,6 +957,7 @@ export function toPersistedState(state: StoreState): PersistedState {
     sessionsInclude: [...c.sessionsInclude], // 显式点名清单（非敏感；空 = 「最新 N 个」模式）
     ...(c.pluginDataInclude === undefined ? {} : { pluginDataInclude: [...c.pluginDataInclude] }),
     ...(c.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: [...c.pluginAssetsInclude] }),
+    ...(c.customDataInclude === undefined ? {} : { customDataInclude: [...c.customDataInclude] }),
     encrypt: c.encrypt,
     includeSecrets: c.includeSecrets,
     deletePlugins: c.deletePlugins, installPlugins: c.installPlugins, // issue 132/152：用户配置、非敏感，必须落盘（丢了 = 重启后静默翻转成缺省）

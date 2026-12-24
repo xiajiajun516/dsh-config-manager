@@ -859,7 +859,7 @@ function makeSharedRootLocal(
 test('ADR-014 共享根归属：非属主 root Section 不消费/不清理/不 supersede；属主收敛最终事实', async () => {
   const pairs = [
     { owner: 'pluginAssets' as const, nonOwner: 'pluginData' as const },
-    { owner: 'extras' as const, nonOwner: 'pluginFiles' as const },
+    { owner: 'customData' as const, nonOwner: 'pluginFiles' as const },
   ]
   for (const pair of pairs) {
     for (const mode of ['open', 'keep-local', 'use-remote', 'delete'] as const) {

@@ -17,14 +17,14 @@ import type { SectionId } from '../schema/types.ts';
 function item(partial: Partial<PlanItem> & { kind: PlanItemKind; id: string; adapter?: SectionId }): PlanItem {
   return {
     ...partial,
-    adapter: partial.adapter ?? 'extras',
+    adapter: partial.adapter ?? 'customData',
     description: partial.description ?? `描述 ${partial.id}`,
     severity: partial.severity ?? 'info',
   } as PlanItem;
 }
 
 const extrasFile = (id: string, ref: string, kind: PlanItemKind, extra: Partial<PlanItem> = {}): PlanItem =>
-  item({ id, kind, adapter: 'extras', target: { adapter: 'extras', ref }, ...extra });
+  item({ id, kind, adapter: 'customData', target: { adapter: 'customData', ref }, ...extra });
 
 test('needsRestart：插件安装、MCP 写入、启动关键文件的逐项裸写各一条', () => {
   const gaps = buildImportGaps({
@@ -42,7 +42,7 @@ test('needsRestart：插件安装、MCP 写入、启动关键文件的逐项裸�
   assert.deepEqual(codes.sort(), ['mcp-restart', 'plugin-install', 'raw-write']);
   const raw = gaps.needsRestart.find((g) => g.code === 'raw-write');
   assert.equal(raw?.path, 'cordis.patch.yml');
-  assert.equal(raw?.sectionId, 'extras');
+  assert.equal(raw?.sectionId, 'customData');
 });
 
 test('needsManual：结构覆盖不足、凭据、外部依赖、profile 内文件', () => {
@@ -117,8 +117,8 @@ test('target 带 file/ref 缺失时不得抛错：缺什么清单本身不能成
   // 类型上 `SnapshotTarget.ref` 是必填，所以这里要断言的是**运行期**形状 —— 计划项由解析出的
   // 计划 JSON 构造，`ref` 缺失的项照样会流进来（结构不可写类最常见），取值必须兜住缺省。
   const broken = {
-    id: 'extras:broken', kind: 'Error', adapter: 'extras', severity: 'error',
-    description: '危险', target: { adapter: 'extras' },
+    id: 'extras:broken', kind: 'Error', adapter: 'customData', severity: 'error',
+    description: '危险', target: { adapter: 'customData' },
   } as unknown as PlanItem;
   const gaps = buildImportGaps({ items: [broken] });
   assert.equal(gaps.needsManual.some((g) => g.code === 'profile-manual'), false, '无 ref 时不应判成 profile 内文件');
@@ -128,9 +128,9 @@ test('skipped：敏感剔除以 skipCode:sensitive 进表，目标机已存在�
   const gaps = buildImportGaps({
     items: [
       // 敏感判定只有一份实现（`isSensitiveFileName`）：`.credentials.yaml` 整文件即秘密
-      item({ id: 'extras:.credentials.yaml', kind: 'Error', adapter: 'extras', severity: 'error', target: { adapter: 'extras', ref: '.credentials.yaml' }, description: '危险' }),
+      item({ id: 'extras:.credentials.yaml', kind: 'Error', adapter: 'customData', severity: 'error', target: { adapter: 'customData', ref: '.credentials.yaml' }, description: '危险' }),
       // 结构上不可写但不是敏感文件（非法名 / 越界）→ unwritable，沿用适配器给的描述
-      item({ id: 'extras:a/../b', kind: 'Error', adapter: 'extras', severity: 'error', target: { adapter: 'extras', ref: 'a/../b' }, description: '路径越界' }),
+      item({ id: 'extras:a/../b', kind: 'Error', adapter: 'customData', severity: 'error', target: { adapter: 'customData', ref: 'a/../b' }, description: '路径越界' }),
       extrasFile('extras:notes/a.md', 'notes/a.md', 'Conflict', { severity: 'warning' }),
     ],
     targetFacts: new Map([['notes/a.md', { sizeBytes: 1234, mtimeMs: Date.UTC(2026, 10, 24, 12, 0, 0) }]]),
@@ -154,10 +154,10 @@ test('skipped：预算（计数型 + 逐条）与链接结构（读不出 ≠ �
   const budget = buildImportGaps({
     items: [],
     manifestSkipped: [{ code: 'too-many-entries', count: 7 }],
-    extrasSkipped: [{ path: 'huge.bin', bytes: 104857601, reason: 'single-too-large' }],
+    customDataSkipped: [{ path: 'huge.bin', bytes: 104857601, reason: 'single-too-large' }],
   });
   assert.equal(budget.skipped.find((g) => g.code === 'budget')?.count, 7);
-  assert.equal(budget.skipped.find((g) => g.code === 'extras-skipped')?.path, 'huge.bin');
+  assert.equal(budget.skipped.find((g) => g.code === 'custom-data-skipped')?.path, 'huge.bin');
 
   const unreadable = buildImportGaps({ items: [], symlinks: null });
   assert.equal(unreadable.skipped.length, 1);

@@ -40,6 +40,7 @@ import { sectionLabeler } from '../common/data/section-labels.ts'
 import { ExpandChevron } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
 import { Badge, Banner, Button, Checkbox, Empty, Spinner } from '../common/primitives/ui.tsx'
+import { runStore } from '../run-store.ts'
 import { Modal } from '../common/primitives/Modal.tsx'
 import css from '../config-manager.module.css'
 
@@ -99,6 +100,7 @@ export function BackupSectionsPicker({
     includeItems === undefined ? undefined : {
       ...(includeItems.pluginData !== undefined ? { pluginData: [...includeItems.pluginData] } : {}),
       ...(includeItems.pluginAssets !== undefined ? { pluginAssets: [...includeItems.pluginAssets] } : {}),
+      ...(includeItems.customData !== undefined ? { customData: [...includeItems.customData] } : {}),
     }
   ))
   const [isDefault, setIsDefault] = useState<boolean>(sections === undefined)
@@ -107,9 +109,10 @@ export function BackupSectionsPicker({
   )
   // 展开态：已配置区域白名单的插件数据分区默认展开，方便用户一眼看到已细选的内容
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>(() => ({
-    pluginRoot: (includeItems?.pluginData !== undefined) || (includeItems?.pluginAssets !== undefined),
+    pluginRoot: (includeItems?.pluginData !== undefined) || (includeItems?.pluginAssets !== undefined) || (includeItems?.customData !== undefined),
     pluginData: includeItems?.pluginData !== undefined,
     pluginAssets: includeItems?.pluginAssets !== undefined,
+    customData: includeItems?.customData !== undefined,
     sessions: sections?.includes('sessions') ?? false,
   }))
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
@@ -119,6 +122,7 @@ export function BackupSectionsPicker({
   const [areaLoads, setAreaLoads] = useState<Record<BackupIncludeItemsSection, AreaLoadState>>({
     pluginData: { status: 'idle', units: [] },
     pluginAssets: { status: 'idle', units: [] },
+    customData: { status: 'idle', units: [] },
   })
   const mountedRef = useRef(true)
   useEffect(() => () => { mountedRef.current = false }, [])
@@ -158,6 +162,7 @@ export function BackupSectionsPicker({
   useEffect(() => {
     if (includeItems?.pluginData !== undefined) loadAreas('pluginData')
     if (includeItems?.pluginAssets !== undefined) loadAreas('pluginAssets')
+    if (includeItems?.customData !== undefined) loadAreas('customData')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -452,6 +457,15 @@ export function BackupSectionsPicker({
               </span>
             )}
           />
+          {c.id === 'customData' && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => { runStore.patch({ task: { kind: 'custom-data', origin: runStore.getSnapshot().panel } }) }}
+            >
+              {t('customData.manage')}
+            </Button>
+          )}
         </div>
 
         {areaSec !== null && (

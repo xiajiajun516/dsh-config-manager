@@ -216,7 +216,7 @@ export function syncPageAlerts(input: SyncPageAlertInput): SyncPageAlert[] {
 /* ------------------------------------------------------ Sync v2 推送预览投影 */
 
 const AGENT_INSTRUCTION_PATHS = new Set<string>(['AGENTS.md', 'CLAUDE.md'])
-const HOME_ROOT_SECTIONS = new Set<SectionId>(['pluginData', 'pluginFiles', 'pluginAssets', 'extras'])
+const HOME_ROOT_SECTIONS = new Set<SectionId>(['pluginData', 'pluginFiles', 'pluginAssets', 'customData'])
 /** 文件类分区的 home 相对目录前缀（与 `src/core/backup.ts` 的 `FILE_BASES` 一致，零 Node 依赖）。 */
 const V2_FILE_SECTION_BASES: ReadonlyArray<readonly [SectionId, string]> = [
   ['skills', 'skills'],

@@ -336,7 +336,7 @@ v2 的对象字节是「跨机可比」的**身份字节**：单机易变字段�
 | **字节兼容** | 无 `sectionId`（旧清单 / 来源不认识分区） | **逐字节相同**：该键根本不写出 | `landed-baseline.ts:170`、`:247` 的「有才写、没有不写」；`hasOwnProperty === false` 有断言 |
 | **破坏性判断** | —— | **不触发 M5**，但**必须保留回退路径**：删掉回退会让无字段的对象全部「归属未知」 | 同上 |
 
-为什么这个字段是必须的：`pluginData` / `pluginFiles` / `pluginAssets` / `extras` 四个分区的对象根都是同一条 `''`，路径前缀分不开它们；只推 `extras` 会把远端的 `pluginData` 对象当成「本机已删」删掉。字段语义、生产者链与唯一残留见 `sync-channel-v1.md` §2.4。
+为什么这个字段是必须的：`pluginData` / `pluginFiles` / `pluginAssets` / `customData` 四个分区的对象根都是同一条 `''`，路径前缀分不开它们；只推 `customData` 会把远端的 `pluginData` 对象当成「本机已删」删掉。字段语义、生产者链与唯一残留见 `sync-channel-v1.md` §2.4。
 
 ---
 

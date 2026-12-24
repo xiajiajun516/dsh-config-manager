@@ -292,6 +292,11 @@ interface CollectScope {
 export interface PluginDataAdapterOptions {
   /** 内置来源（缺省 = BUILTIN_PLUGIN_DATA_SOURCES；测试注入假来源） */
   readonly sources?: readonly PluginDataSource[];
+  /**
+   * 动态来源提供者（issue #179）：给出时替代内置来源与已安装插件声明扫描，
+   * 供 customData 适配器从用户规则文件生成来源（每次收集调用实时读取）。
+   */
+  readonly dynamicSources?: (ctx: HostContext) => Promise<readonly PluginDataSource[]> | readonly PluginDataSource[];
   /** 自述声明缓存 TTL；测试可传 0 关闭缓存 */
   readonly declaredTtlMs?: number;
   /**
@@ -315,6 +320,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   readonly baseDir = '';
 
   private readonly builtin: readonly PluginDataSource[];
+  private readonly dynamicSources: ((ctx: HostContext) => Promise<readonly PluginDataSource[]> | readonly PluginDataSource[]) | undefined;
   private readonly declaredTtlMs: number;
   private readonly env: Readonly<Record<string, string | undefined>>;
   /** @internal 宿主内部身份策略开关（缺省 false） */
@@ -349,6 +355,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     this.id = section;
     this.displayName = sectionMeta(section).displayName;
     this.builtin = options.sources ?? BUILTIN_PLUGIN_DATA_SOURCES;
+    this.dynamicSources = options.dynamicSources;
     this.declaredTtlMs = options.declaredTtlMs ?? DECLARED_TTL_MS;
     this.env = options.env ?? process.env;
     this.stableIdentity = options.stableIdentity === true;
@@ -499,6 +506,12 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   }
 
   private async allSources(ctx: HostContext): Promise<readonly PluginDataSource[]> {
+    if (this.dynamicSources !== undefined) {
+      const sources = await this.dynamicSources(ctx);
+      const scope = this.scope.getStore();
+      if (scope !== undefined) scope.declared = undefined;
+      return sources;
+    }
     const declaredSnap = await this.declaredSnapshot(ctx);
     const scope = this.scope.getStore();
     if (scope !== undefined) scope.declared = declaredSnap;
@@ -1909,18 +1922,18 @@ export class PluginDataAdapter extends FileCollectionAdapter {
 
   /** 给单元附着所属插件/内置来源名（供导出/备份/同步树形选择器归组，避免未装插件或内置来源被平铺）。 */
   private attachUnitGroups(units: ExportUnit[], activeEntries: readonly PluginDataEntry[]): ExportUnit[] {
-    const groupByUnitKey = new Map<string, string>();
+    const groupByUnitKey = new Map<string, { group: string; root: PluginDataRoot }>();
     for (const entry of activeEntries) {
       const group = entry.source.packages[0] ?? entry.source.id;
       if (group === '') continue;
       const ref = encodeRootRef(entry.area.root, entry.area.relPath);
       if (ref === null) continue;
       const unitKey = this.unitIdOf(ref);
-      if (!groupByUnitKey.has(unitKey)) groupByUnitKey.set(unitKey, group);
+      if (!groupByUnitKey.has(unitKey)) groupByUnitKey.set(unitKey, { group, root: entry.area.root });
     }
     return units.map((u) => {
-      const group = groupByUnitKey.get(u.label);
-      return group === undefined ? u : { ...u, group };
+      const info = groupByUnitKey.get(u.label);
+      return info === undefined ? u : { ...u, group: info.group, dataRoot: info.root };
     });
   }
 

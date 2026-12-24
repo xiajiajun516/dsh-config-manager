@@ -38,6 +38,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Environment › Space is now one "Usage & deletion" page**: except the runtime environment lock (marked as not deletable), every usage row (including rollback points, backup files, sync config and working copies, and the sync ledger and ancestor cache) can be selected and deleted item by item; rebuildable caches can be selected in one click, irreversible or runtime items explain their consequences per item and require acknowledging "I understand this cannot be undone", and partially failed deletions keep the failed rows selected for retry.
 - **同步页新增「数据位置」与迁移入口**：同步页会按已配置通道列出各自的数据位置与状态（Git、WebDAV、S3、Gist 分行显示）；数据仍在旧位置时可逐通道预览并迁移到统一位置，旧位置数据保留不删；Git 通道配置新增可选的「仓库分支」，留空自动使用远端默认分支，填写非法时直接提示。
   **Sync page now shows data locations and a migration entry**: the sync page lists each configured channel's data location and status (Git, WebDAV, S3 and Gist shown per row); data still at a legacy location can be previewed and migrated to the unified location one channel at a time while old data is kept; Git channel settings gain an optional repository branch that uses the remote default branch when left blank, with inline validation for invalid names.
+- **新增「自定义数据」分区与规则页**：可以用完整 `dsh.dataDirs` 协议（含 `env` / `resolve` / `children` / `allowOutsideHome`，文件或目录）声明自己的数据；规则保存在 `$DSH_HOME/dsh-config-manager/custom-data.json` 并随自身配置导出，入口在导出、定时备份、同步内容选择器的「管理自定义数据…」和命令面板；另有只读的顶层目录发现清单可一键加入规则。Git/WebDAV/S3 的同步 2.0 支持主目录外的绝对路径区域，但必须存在匹配的本地规则并在同步内容里逐项显式勾选。（issue #179）
+  **New "Custom data" section and rule page**: declare your own data with the full `dsh.dataDirs` protocol (including `env` / `resolve` / `children` / `allowOutsideHome`, files or directories); rules live in `$DSH_HOME/dsh-config-manager/custom-data.json`, travel with the self config, and open from "Manage custom data…" in the export / scheduled-backup / sync content pickers or the command palette; a read-only discovery list of top-level folders can add rules in one click. Sync 2.0 on Git/WebDAV/S3 supports absolute areas outside home only with a matching local rule and explicit per-unit selection in sync content. (issue #179)
 
 ### 🔧 变更 · Changed
 
@@ -68,6 +70,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🗑️ 移除 · Removed
 
+- **移除附加文件（extras）分区与覆盖体检**：导入旧备份时 `extras/` 会被忽略，不再恢复；`dcm audit` 命令、覆盖体检卡片与相关诊断接口、文档一并删除（旧备份中的附加文件可用新的自定义数据规则接管）。（issue #179）
+  **The extras section and coverage audit are removed**: `extras/` in old backups is ignored on import and no longer restored; the `dcm audit` command, coverage audit card, related diagnostic APIs and docs are removed (use custom data rules for files previously carried by extras). (issue #179)
 - **同步页不再自动执行旧版数据迁移**：打开同步页不会在后台自动迁移旧版同步状态或自动推送；旧版的状态文件与本地快照仍保留不删，只有旧版数据的远端由同步 2.0 正常的首次同步处理（手动推送或由自动同步触发）。
   **The sync page no longer migrates old v1 data automatically**: opening the sync page no longer migrates legacy sync state or pushes in the background; legacy state files and local snapshots are kept, and a remote with only v1 data is handled by normal first-time sync 2.0 syncing (manually or by auto sync).
 

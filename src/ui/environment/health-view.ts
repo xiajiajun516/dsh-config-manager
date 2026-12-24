@@ -8,13 +8,11 @@ import type { SessionHealthResponse } from '../session-inventory-view.ts'
 import { sessionHealthSummaryView } from '../session-inventory-view.ts'
 import type { SessionLayoutPlanView } from '../session-layout-view.ts'
 import { sessionLayoutCandidates, sessionLayoutPlanSkippedCount } from '../session-layout-view.ts'
-import type { AuditReportInput, CoverageCount } from '../coverage-audit-view.ts'
-import { buildCoverageSummary } from '../coverage-audit-view.ts'
 import type { rollbackRetentionLimits } from '../rollback-view.ts'
 
 export type RollbackRetentionLimits = ReturnType<typeof rollbackRetentionLimits>
 
-export type EnvironmentHealthDetail = 'layout' | 'coverage' | 'sessions' | 'rollback'
+export type EnvironmentHealthDetail = 'layout' | 'sessions' | 'rollback'
 
 export interface LayoutCardSummary {
   /** 待归位/待处理的条目数（优先取只读计划的 move+quarantine，未出计划时取体检候选数） */
@@ -77,35 +75,6 @@ export function buildLayoutCardSummary(
     onlyReportCount: 0,
     hasMissingCwd: false,
     ready: true,
-  }
-}
-
-export interface CoverageCardSummary {
-  ready: boolean
-  covered: CoverageCount
-  skipped: CoverageCount
-  dynamic: CoverageCount
-  partial: boolean
-  partialReasonKey: string | null
-}
-
-export function buildCoverageCardSummary(report: AuditReportInput | null): CoverageCardSummary {
-  const summary = buildCoverageSummary(report)
-  const coveredBucket = summary.buckets.find((b) => b.bucket === 'covered')
-  const skippedBucket = summary.buckets.find((b) => b.bucket === 'skipped')
-  const partialReasonKey =
-    summary.partial
-    && summary.partialReasonKey !== null
-    && summary.partialReasonKey !== 'coverageAudit.partial'
-      ? summary.partialReasonKey
-      : null
-  return {
-    ready: report !== null,
-    covered: coveredBucket?.count ?? { known: false, count: null },
-    skipped: skippedBucket?.count ?? { known: false, count: null },
-    dynamic: summary.dynamic.count,
-    partial: summary.partial,
-    partialReasonKey,
   }
 }
 

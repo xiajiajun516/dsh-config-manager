@@ -66,6 +66,8 @@ export interface ContentPickerProps {
   pendingSections?: SectionId[]
   highRisk?: (id: SectionId) => boolean
   unitBadge?: (section: SectionId, unitId: string) => ReactNode
+  /** 分区行尾动作（issue #179：customData 的「管理自定义数据…」入口） */
+  sectionAction?: (section: SectionId) => ReactNode
   mode?: 'export' | 'import'
   /** 隐藏组件内部底部合计行（当外层 Modal.Footer 承载合计时使用） */
   hideFooter?: boolean
@@ -73,7 +75,7 @@ export interface ContentPickerProps {
 
 export function ContentPicker({
   nodes, value, onChange, t, sectionLabel, loading = false, failedSections = [], mode = 'export',
-  busy = false, pendingSections = [], highRisk, unitBadge, onRequestUnits, hideFooter = false,
+  busy = false, pendingSections = [], highRisk, unitBadge, sectionAction, onRequestUnits, hideFooter = false,
 }: ContentPickerProps) {
   const pickerState = useContentPickerState({
     nodes,
@@ -213,6 +215,7 @@ export function ContentPicker({
                           </span>
                         }
                       />
+                      {sectionAction?.(node.section)}
                     </div>
                     <Collapse open={open} id={unitsId(node.section)}>
                       <div className={css.pickerChildren}>

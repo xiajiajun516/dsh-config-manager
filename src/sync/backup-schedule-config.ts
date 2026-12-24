@@ -33,7 +33,7 @@ export const BACKUP_SESSIONS_LIMIT_MIN = 1;
 export const BACKUP_SESSIONS_LIMIT_MAX = 10000;
 
 /** 定时备份支持按区域细选（includeItems）的分区集合 */
-export type BackupIncludeItemsSection = Extract<SectionId, 'pluginData' | 'pluginAssets'>;
+export type BackupIncludeItemsSection = Extract<SectionId, 'pluginData' | 'pluginAssets' | 'customData'>;
 export type BackupScheduleIncludeItems = Partial<Record<BackupIncludeItemsSection, string[]>>;
 
 /** 定时备份间隔档位（全量备份无需太频繁；默认 24h）。
@@ -162,7 +162,7 @@ export function parseBackupIncludeItems(
   if (sections === undefined || raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   const out: BackupScheduleIncludeItems = {};
-  for (const key of ['pluginData', 'pluginAssets'] as const) {
+  for (const key of ['pluginData', 'pluginAssets', 'customData'] as const) {
     if (!sections.includes(key)) continue;
     const arr = obj[key];
     if (!Array.isArray(arr)) continue;

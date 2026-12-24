@@ -37,7 +37,7 @@ export const SECTION_LABEL_KEY: Record<SectionId, ConfigManagerKey> = {
   pluginData: 'section.pluginData',
   pluginAssets: 'section.pluginAssets',
   attachments: 'section.attachments',
-  extras: 'section.extras',
+  customData: 'section.customData',
   sharedAgents: 'section.sharedAgents',
 }
 

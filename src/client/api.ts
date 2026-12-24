@@ -39,7 +39,7 @@ import type { ConsultReport } from '../core/migration-consult.ts';
 import type { Manifest, SectionId } from '../schema/types.ts';
 import type { BackupScheduleStatus, BackupRunResult, BackupScheduleDraft } from '../ui/backup-schedule.ts';
 import type { BackupFileMeta } from '../sync/backup-files.ts';
-import type { CoverageAuditRequest, CoverageAuditResponse, DiskUsageCleanupResult, PluginUpdateApplyResult, PluginUpdateCheckResult } from '../ui/types.ts';
+import type { DiskUsageCleanupResult, PluginUpdateApplyResult, PluginUpdateCheckResult } from '../ui/types.ts';
 import type { SessionExportProbe } from './recovery/session-export-view.ts';
 import type { ForeignSkip } from '../foreign/types.ts';
 import type { ForeignSourcesResponse as ForeignSourcesViewInput } from '../ui/foreign-view.ts';
@@ -58,6 +58,7 @@ import {
   LONG_REQUEST_TIMEOUT_MS,
   openStream,
   postJson,
+  putJson,
   requestJson,
   uploadBinary,
   type RequestOptions,
@@ -122,6 +123,27 @@ export interface ForeignImportResponse {
   /** 冲突策略（用户决策：同 id 不覆盖、跳过并报码） */
   conflictPolicy: string
 }
+/** 自定义数据规则响应（issue #179） */
+export interface CustomDataRulesResponse {
+  ok: true
+  dataDirsVersion: number
+  dataDirs: unknown[]
+  diagnostics: {
+    fileError?: string
+    dropped: { path: string; reason: string }[]
+    warnings: { path: string; field: string; value: string }[]
+    areasTruncated: number
+  }
+}
+
+export interface CustomDataCandidate {
+  root: 'osHome' | 'dshHome'
+  name: string
+  bytes: number
+  fileCount: number
+  truncated: boolean
+}
+
 /** export 端点响应（对齐 ExportFlow 的 ExportRunResult 前半部分；runId 为 m1 run 注册表标识） */
 export interface ExportResponse {
   zipPath: string;
@@ -917,31 +939,17 @@ export class ConfigManagerApi {
     return postJson<DiskUsageCleanupResult>(CONFIG_MANAGER_API.diskUsageCleanup, { categories }, this.t);
   }
 
-  // ------------------------------------------------- 覆盖面体检（S7）
-  /**
-   * CoverageAuditPort.runCoverageAudit：跑一次覆盖面体检（`POST /coverage-audit`）。
-   *
-   * 与 `/disk-usage` 同属**只读**体检：宿主侧 `core/coverage-audit.ts` 的 `AuditFs` 没有写入口，
-   * 这份报告永远不会修改任何文件。分页参数进 body（`offset`/`limit`）—— 条目可能上万条，
-   * 首页只回摘要 + 前 `limit` 条（§3b/§3d）；续页由调用方带新 offset 再来一次，
-   * 视图模型（`src/ui/coverage-audit-view.ts`）只计算「该请求哪一段」，自己不发请求。
-   *
-   * 业务失败（体检跑不完 / 报告不合法）以 `{ ok: false, code }` 回传而不是抛异常：
-   * 那是「这次体检没得出可信结论」这一正常结果，界面要显示原因而不是错误横幅。
-   * 传输层失败（断网 / 非 2xx）仍走 `postJson` → `ConfigManagerApiError` → `toActionableError`。
-   */
-  async runCoverageAudit(params: CoverageAuditRequest = {}): Promise<CoverageAuditResponse> {
-    return postJson<CoverageAuditResponse>(
-      CONFIG_MANAGER_API.coverageAudit,
-      {
-        ...(params.offset !== undefined ? { offset: params.offset } : {}),
-        ...(params.limit !== undefined ? { limit: params.limit } : {}),
-        // 缺省不传：宿主的「缓存 + 过期后台续扫」就是靠这个分支生效的
-        ...(params.fresh === true ? { fresh: true } : {}),
-      },
-      this.t,
-      LONG_OPTS,
-    );
+  // ------------------------------------------------- 自定义数据规则（issue #179）
+  async getCustomDataRules(): Promise<CustomDataRulesResponse> {
+    return getJson<CustomDataRulesResponse>(CONFIG_MANAGER_API.customData, this.t)
+  }
+
+  async saveCustomDataRules(body: { dataDirsVersion?: 1 | 2; dataDirs: unknown[] }): Promise<CustomDataRulesResponse> {
+    return putJson<CustomDataRulesResponse>(CONFIG_MANAGER_API.customData, body, this.t)
+  }
+
+  async scanCustomData(): Promise<{ ok: true; candidates: CustomDataCandidate[] }> {
+    return postJson<{ ok: true; candidates: CustomDataCandidate[] }>(CONFIG_MANAGER_API.customData, {}, this.t)
   }
 
   // ------------------------------------------------- 插件版本更新检查（关于 tab）

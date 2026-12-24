@@ -189,7 +189,7 @@ test('P0-02: pathBelongsToSection 对 pluginData/extras 排除 AGENTS.md 与 CLA
   assert.equal(pathBelongsToSection('CLAUDE.md', 'agentInstructions'), true);
   assert.equal(pathBelongsToSection('AGENTS.md', 'pluginData'), false);
   assert.equal(pathBelongsToSection('CLAUDE.md', 'pluginData'), false);
-  assert.equal(pathBelongsToSection('AGENTS.md', 'extras'), false);
+  assert.equal(pathBelongsToSection('AGENTS.md', 'customData'), false);
   assert.equal(pathBelongsToSection('AGENTS.md', 'pluginFiles'), false);
   assert.equal(pathBelongsToSection('.mnemon/data.db', 'pluginData'), true);
 });

@@ -96,6 +96,7 @@ export async function readScanScope(options: ScanScopeOptions): Promise<SyncScan
     // ② 白名单为空 = 不带任何区域（绝不退化成全量）
     includeItems: {
       pluginData: [...(sel.pluginDataInclude ?? [])],
+      customData: [...(sel.customDataInclude ?? [])],
       ...(pluginAssetsInScope || sel.pluginAssetsInclude !== undefined
         ? { pluginAssets: [...(sel.pluginAssetsInclude ?? [])] }
         : {}),

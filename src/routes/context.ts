@@ -43,6 +43,7 @@ export type SelectionView = {
   sessionsInclude: string[]
   pluginDataInclude?: string[]
   pluginAssetsInclude?: string[]
+  customDataInclude?: string[]
   encrypt: boolean
   includeSecrets: boolean
   deletePlugins: boolean

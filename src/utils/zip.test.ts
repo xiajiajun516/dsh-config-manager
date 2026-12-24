@@ -322,7 +322,7 @@ test('zip(S3): planZipWrite 剔除压缩比超 200 的单元，剔除后包仍�
   // 按 exporter 的口径把清单写进 manifest（剥掉 extras/ 前缀），包必须仍能被默认解析器读回
   const manifest = {
     schemaVersion: 1,
-    extrasSkipped: plan.skipped.map((s) => ({
+    customDataSkipped: plan.skipped.map((s) => ({
       path: s.name.slice('extras/'.length), bytes: s.bytes, reason: s.reason,
     })),
   }
@@ -333,10 +333,10 @@ test('zip(S3): planZipWrite 剔除压缩比超 200 的单元，剔除后包仍�
   const archive = parseZip(zip)
   assert.deepEqual(archive.names().sort(), ['extras/notes.txt', 'manifest.json', 'sessions/s1.jsonl'])
   const readBack = JSON.parse(Buffer.from(await archive.readEntry('manifest.json')).toString('utf8')) as {
-    extrasSkipped: { path: string; reason: string }[]
+    customDataSkipped: { path: string; reason: string }[]
   }
-  assert.equal(readBack.extrasSkipped[0]?.path, 'bomb.bin')
-  assert.equal(readBack.extrasSkipped[0]?.reason, 'ratio-too-high')
+  assert.equal(readBack.customDataSkipped[0]?.path, 'bomb.bin')
+  assert.equal(readBack.customDataSkipped[0]?.reason, 'ratio-too-high')
 })
 
 test('zip(S3): 不受预算约束的条目永不剔除，但仍计入累计量（否则别的分区吃满上限后 extras 仍被塞进包）', async () => {
