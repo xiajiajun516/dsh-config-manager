@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { RunRegistry } from '../../../core/run-registry.ts';
-import { AutoSyncScheduler } from '../../autosync-scheduler.ts';
+import { AutoSyncScheduler, STARTUP_TRIGGER_DELAY_MS } from '../../autosync-scheduler.ts';
 import type { AutosyncConfig } from '../../autosync-config.ts';
 import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts';
 import { makeHostV2AutosyncRunner, selectAutoSyncV2Sections } from './host-autosync.ts';
@@ -84,6 +84,7 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
     let v2Called = 0;
     let blocked = false;
     let timersCreated = 0;
+    const timers: Array<{ fn: () => void; ms: number }> = [];
 
     const scheduler = new AutoSyncScheduler({
       syncDir,
@@ -98,8 +99,9 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
       readConfig: async (channel) => (channel === 'git' ? cfg : { ...cfg, enabled: false }),
       writeConfig: async (_ch, next) => { cfg = next; },
       isBlocked: () => blocked,
-      setTimer: () => {
+      setTimer: (fn, ms) => {
         timersCreated += 1;
+        timers.push({ fn, ms });
         return {} as ReturnType<typeof setTimeout>;
       },
       clearTimer: () => undefined,
@@ -110,6 +112,9 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
     });
 
     scheduler.start();
+    const startupTimer = timers.find((t) => t.ms === STARTUP_TRIGGER_DELAY_MS);
+    assert.ok(startupTimer !== undefined, 'issue #227：启动轮延迟 2 分钟触发');
+    startupTimer.fn();
     const waitUntil = async (predicate: () => boolean, message: string): Promise<void> => {
       const deadline = Date.now() + 5000;
       while (!predicate() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));

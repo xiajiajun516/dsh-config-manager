@@ -1,0 +1,22 @@
+﻿# 任务清单 — issue #227 启动触发延迟 2 分钟
+
+- [x] T1 写失败回归：`backup-scheduler.test.ts` 与 `autosync-scheduler.test.ts` 增加延迟 2 分钟/stop 取消/触发时重读配置用例｜验证：旧实现下新增用例失败
+  - 接口：Consumes `BackupScheduler` / `AutoSyncScheduler` 现有 `start`/`stop` 与注入定时器；Produces issue #227 回归测试
+  - 阻塞：无
+  - 步骤：写失败测试 → 跑失败并记录
+- [x] T2 最小实现：`autosync-scheduler.ts` 导出 `STARTUP_TRIGGER_DELAY_MS` 并延迟启动轮；`backup-scheduler.ts` 复用常量并延迟启动备份，两边 `stop()` 清理未触发的启动定时器｜验证：新增回归通过，v2 基线自停仍不排任何定时器
+  - 接口：Consumes `shouldTriggerStartupRun`、`setTimer`/`clearTimer`；Produces 延迟启动触发与可取消定时器
+  - 阻塞：T1
+  - 步骤：最小实现 → 跑新增回归
+- [x] T3 更新受影响存量测试：`autosync-scheduler.test.ts`、`host-autosync.test.ts`、`v2-autosync-round.test.ts` 改为显式触发启动定时器并保留原断言意图｜验证：相关测试集全绿
+  - 接口：Consumes 延迟启动语义；Produces 适配后的测试桩/断言
+  - 阻塞：T2
+  - 步骤：改测试夹具 → 跑相关测试集
+- [x] T4 更新 `docs/architecture/sync.md` 启动触发描述与 `CHANGELOG.md` Unreleased › Fixed 双语 #227 条目；验证后写 `walkthrough.md`｜验证：文档 lint、`check-plans`、`audit-agent-context` 通过
+  - 接口：Consumes 实现行为；Produces 架构文档/变更记录/计划证据
+  - 阻塞：T2
+  - 步骤：修改文档 → 跑文档/计划守卫
+- [x] T5 收尾验证：相关测试、`npm run typecheck`、`npm run check:all`、全量 `npm test`（系统 TEMP），写 `walkthrough.md` 并记录真实输出与 git 状态｜验证：walkthrough 状态 done、AC 逐条 PASS
+  - 接口：Consumes 全部改动；Produces `walkthrough.md`
+  - 阻塞：T3, T4
+  - 步骤：跑验证 → 记录证据 → 写 walkthrough

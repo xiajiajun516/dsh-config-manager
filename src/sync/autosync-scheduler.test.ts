@@ -38,6 +38,9 @@ import { syncIsConfigured } from './autosync-scheduler.ts';
 import { SECTION_IDS } from '../schema/section-registry.ts';
 import { autoApplyCandidates } from './auto-apply-sections.ts';
 
+/** issue #227：启动触发延迟时长（与实现口径一致：2 分钟内部常量）。 */
+const STARTUP_DELAY_MS = 2 * 60 * 1000;
+
 test('intervalToMs: 间隔换算正确', () => {
   assert.equal(intervalToMs('5m'), 5 * 60 * 1000);
   assert.equal(intervalToMs('15m'), 15 * 60 * 1000);
@@ -764,6 +767,7 @@ test('Group B(a): remote-poll upToDate 只刷 lastRunAt 不刷 lastSuccessAt；�
   // 1 分钟后重启宿主（远低于 5 分钟 startupMinIntervalMs，但距 lastSuccessAt 已超 11 分钟）
   nowMs += 60_000;
   let startupRan = false;
+  const startupTimers: Array<{ fn: () => void; ms: number }> = [];
   const s2 = new AutoSyncScheduler({
     syncDir: '/tmp/b-a2',
     host: { log: nullLogger() },
@@ -780,10 +784,16 @@ test('Group B(a): remote-poll upToDate 只刷 lastRunAt 不刷 lastSuccessAt；�
     readSyncConfigFn: async () => ({ schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git' } }),
     readHistoryFn: async () => ({ schemaVersion: 1, autosyncEntries: [], updatedAt: '' }),
     appendHistoryFn: async () => {},
-    setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    setTimer: (fn, ms) => {
+      startupTimers.push({ fn, ms });
+      return startupTimers.length as unknown as ReturnType<typeof setTimeout>;
+    },
     clearTimer: () => {},
   });
   s2.start();
+  const startupTimer = startupTimers.find((t) => t.ms === STARTUP_DELAY_MS);
+  assert.ok(startupTimer !== undefined, 'issue #227：重启后的启动轮延迟 2 分钟触发');
+  startupTimer.fn();
   await new Promise((r) => setTimeout(r, 20));
   s2.stop();
   assert.equal(startupRan, true, '空轮后 1 分钟重启必须仍执行启动检查（按 lastSuccessAt 节流）');
@@ -1433,7 +1443,7 @@ test('S2-T11: 契约外形状 ok:true + unlandedSections → 不得按 success �
 test('start(): 定时器触发后自动重排下一次（周期性后台同步）', async () => {
   // realtime:false 关掉「远端轮询定时器」，本用例只测 interval 兜底排期与重排（每个通道 1 个定时器）。
   const cfg: AutosyncConfig = { enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0, realtime: false };
-  const pending: Array<() => void> = [];
+  const pending: Array<{ fn: () => void; ms: number }> = [];
   let timerSeq = 0;
   const engine = {
     merge: async (): Promise<MergePlan> => makeMergePlan([]),
@@ -1450,27 +1460,109 @@ test('start(): 定时器触发后自动重排下一次（周期性后台同步�
     readSyncConfigFn: async (_channel: SyncTransportType) => ({ schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git' } }),
     readHistoryFn: async () => ({ schemaVersion: 1, autosyncEntries: [], updatedAt: '' }),
     appendHistoryFn: async () => {},
-    setTimer: (fn) => { pending.push(fn); timerSeq += 1; return String(timerSeq) as unknown as ReturnType<typeof setTimeout>; },
+    setTimer: (fn, ms) => { pending.push({ fn, ms }); timerSeq += 1; return String(timerSeq) as unknown as ReturnType<typeof setTimeout>; },
     clearTimer: () => {},
   });
   scheduler.start();
-  // start() → refreshTimer 异步读配置后排入首个定时器（startupRun 不会排定时器）
+  // start() → refreshTimers 异步读配置后排入 channel interval 定时器；启动触发另排 2 分钟延迟定时器
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(pending.length, 1, '启动后已排入首个定时器');
+  const intervalTimers = () => pending.filter((t) => t.ms === 30 * 60 * 1000).map((t) => t.fn);
+  assert.equal(intervalTimers().length, 1, '启动后已排入首个 interval 定时器');
+  assert.equal(pending.filter((t) => t.ms === STARTUP_DELAY_MS).length, 1, '启动触发延迟定时器单独排一个');
   // 触发一次定时回调：应执行 runOnce 并在结束后重新排定下一次
-  const firstTimer = pending[0];
+  const firstTimer = intervalTimers()[0];
   assert.ok(firstTimer, '首个定时器句柄存在');
   firstTimer();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.ok(pending.length >= 2, '一轮执行后重新排入下一次定时器（循环调度）');
+  assert.ok(intervalTimers().length >= 2, '一轮执行后重新排入下一次定时器（循环调度）');
   scheduler.stop();
   // stop 后触发已排定时器不再重排
-  const countAfterStop = pending.length;
-  const lastTimer = pending[countAfterStop - 1];
+  const countAfterStop = intervalTimers().length;
+  const lastTimer = intervalTimers()[countAfterStop - 1];
   assert.ok(lastTimer, '停止前最后一次排期的定时器存在');
   lastTimer();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(pending.length, countAfterStop, 'stop 后不再排期');
+  assert.equal(intervalTimers().length, countAfterStop, 'stop 后不再排期');
+});
+
+/** issue #227 夹具：只开 git 通道，记录全部注入定时器与启动轮是否被调用。 */
+function makeDelayedStartupHarness(cfg: AutosyncConfig) {
+  const timers: Array<{ fn: () => void; ms: number; id: number; cleared: boolean }> = [];
+  let seq = 0;
+  const calls = { remoteChecks: 0 };
+  const engine = {
+    hasNewRemoteSnapshot: async () => { calls.remoteChecks += 1; return false; },
+    hasLocalChanges: async () => false,
+    merge: async (): Promise<MergePlan> => makeMergePlan([]),
+  };
+  const scheduler = new AutoSyncScheduler({
+    syncDir: '/tmp/issue-227',
+    host: { log: nullLogger() },
+    makeSyncEngine: () => engine as unknown as SyncEngine,
+    msg: (k: string) => k,
+    runs: new RunRegistry(),
+    now: () => new Date(1_000_000_000_000),
+    readConfig: async (channel: SyncTransportType) => (channel === 'git' ? cfg : { ...cfg, enabled: false }),
+    writeConfig: async () => {},
+    readSyncConfigFn: async () => ({ schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git' } }),
+    readHistoryFn: async () => ({ schemaVersion: 1, autosyncEntries: [], updatedAt: '' }),
+    appendHistoryFn: async () => {},
+    setTimer: (fn, ms) => {
+      seq += 1;
+      timers.push({ fn, ms, id: seq, cleared: false });
+      return seq as unknown as ReturnType<typeof setTimeout>;
+    },
+    clearTimer: (timer) => {
+      const rec = timers.find((x) => x.id === Number(timer));
+      if (rec !== undefined) rec.cleared = true;
+    },
+  });
+  return { scheduler, timers, calls };
+}
+
+test('issue #227：start() 的启动同步延迟 2 分钟，激活期不跑启动轮；到点后执行', async () => {
+  const cfg: AutosyncConfig = { enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0, realtime: false };
+  const { scheduler, timers, calls } = makeDelayedStartupHarness(cfg);
+  scheduler.start();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls.remoteChecks, 0, '激活期不得立刻跑启动同步');
+  const startupTimers = timers.filter((t) => t.ms === STARTUP_DELAY_MS);
+  assert.equal(startupTimers.length, 1, 'start() 应只排一个 2 分钟的启动触发定时器');
+  startupTimers[0]!.fn();
+  const deadline = Date.now() + 5000;
+  while (calls.remoteChecks === 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.ok(calls.remoteChecks >= 1, '到点后执行启动轮（hasNewRemoteSnapshot 被调用）');
+  scheduler.stop();
+});
+
+test('issue #227：stop() 取消未触发的启动同步定时器，迟到回调也不执行', async () => {
+  const cfg: AutosyncConfig = { enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0, realtime: false };
+  const { scheduler, timers, calls } = makeDelayedStartupHarness(cfg);
+  scheduler.start();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const startup = timers.find((t) => t.ms === STARTUP_DELAY_MS);
+  assert.ok(startup, '启动触发定时器应已排上');
+  scheduler.stop();
+  assert.equal(startup!.cleared, true, 'stop() 必须清掉未触发的启动定时器');
+  startup!.fn();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls.remoteChecks, 0, 'stop 后迟到回调不得执行启动轮');
+});
+
+test('issue #227：启动同步触发时重读配置，延迟期间关闭通道则跳过', async () => {
+  const cfg: AutosyncConfig = { enabled: true, interval: '30m', startupMinIntervalMs: 300000, consecutiveFailures: 0, realtime: false };
+  const { scheduler, timers, calls } = makeDelayedStartupHarness(cfg);
+  scheduler.start();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  cfg.enabled = false;
+  const startup = timers.find((t) => t.ms === STARTUP_DELAY_MS);
+  assert.ok(startup, '启动触发定时器应已排上');
+  startup!.fn();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls.remoteChecks, 0, '触发时 enabled=false 应跳过启动轮');
+  scheduler.stop();
 });
 
 test('buildAutoApplyPlan: 把非 skip 非 conflict 项归入 autoApply', () => {
@@ -1543,7 +1635,7 @@ test('双通道：git/webdav 同时 enabled → 各自独立排期；runOnce 写
   }
   configs.git = gitCfg;
   configs.webdav = webdavCfg;
-  const pending: Array<() => void> = [];
+  const pending: Array<{ fn: () => void; ms: number }> = [];
   let timerSeq = 0;
   const engine = {
     hasNewRemoteSnapshot: async () => false,
@@ -1564,22 +1656,23 @@ test('双通道：git/webdav 同时 enabled → 各自独立排期；runOnce 写
       : ({ schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git' } } as SyncConfig),
     readHistoryFn: async () => ({ schemaVersion: 1, autosyncEntries: [], updatedAt: '' }),
     appendHistoryFn: async () => {},
-    setTimer: (fn) => { pending.push(fn); timerSeq += 1; return String(timerSeq) as unknown as ReturnType<typeof setTimeout>; },
+    setTimer: (fn, ms) => { pending.push({ fn, ms }); timerSeq += 1; return String(timerSeq) as unknown as ReturnType<typeof setTimeout>; },
     clearTimer: () => {},
   });
   scheduler.start();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(pending.length, 2, '两个 enabled 通道各自排期');
+  const intervalTimers = () => pending.filter((t) => t.ms !== STARTUP_DELAY_MS);
+  assert.equal(intervalTimers().length, 2, '两个 enabled 通道各自排期（不含启动延迟定时器）');
+  assert.equal(pending.filter((t) => t.ms === STARTUP_DELAY_MS).length, 1, '启动触发延迟定时器只排一个');
   scheduler.stop();
   // 停止后不再重排
-  const countAfterStop = pending.length;
-  const lastTimer = pending[countAfterStop - 1];
+  const countAfterStop = intervalTimers().length;
+  const lastTimer = intervalTimers()[countAfterStop - 1]?.fn;
   assert.ok(lastTimer, '停止前最后一次排期的定时器存在');
   lastTimer();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(pending.length, countAfterStop, 'stop 后不再排期');
+  assert.equal(intervalTimers().length, countAfterStop, 'stop 后不再排期');
   // runOnce 按通道独立：只跑 webdav 时 git 配置不受影响
-  // （start() 的启动触发已对 git 通道跑过一次 startup 变体，故先记录基线再对比）
   const gitBefore = { ...configs.git };
   const result = await scheduler.runOnce('webdav');
   assert.equal(result.status, 'success', 'webdav 通道照常执行');
@@ -1619,7 +1712,13 @@ test('审计 P5-2：一条通道到点只重排它自己，不得连带清掉另
       : ({ schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git' } } as SyncConfig),
     readHistoryFn: async () => ({ schemaVersion: 1, autosyncEntries: [], updatedAt: '' }),
     appendHistoryFn: async () => {},
-    setTimer: (fn) => { seq += 1; const id = `t${seq}`; armed.set(id, fn); return id as unknown as ReturnType<typeof setTimeout>; },
+    setTimer: (fn, ms) => {
+      seq += 1;
+      const id = `t${seq}`;
+      // 启动触发延迟定时器单独计时，不混入按通道归属的 armed 表
+      if (ms !== STARTUP_DELAY_MS) armed.set(id, fn);
+      return id as unknown as ReturnType<typeof setTimeout>;
+    },
     clearTimer: (timer) => { cleared.push(String(timer)); armed.delete(String(timer)); },
   });
   scheduler.start();
@@ -1646,7 +1745,7 @@ test('审计 P5-2：一条通道到点只重排它自己，不得连带清掉另
 
 test('t32：排期覆盖 SYNC_CHANNELS 的每个通道（长度取自枚举，不硬编码 2；此前同一数组写两遍）', async () => {
   const seen: SyncTransportType[] = [];
-  const pending: Array<() => void> = [];
+  const pending: Array<{ fn: () => void; ms: number }> = [];
   let timerSeq = 0;
   const scheduler = new AutoSyncScheduler({
     syncDir: '/tmp',
@@ -1664,13 +1763,15 @@ test('t32：排期覆盖 SYNC_CHANNELS 的每个通道（长度取自枚举，�
     readSyncConfigFn: async () => null,
     readHistoryFn: async () => ({ schemaVersion: 1, autosyncEntries: [], updatedAt: '' }),
     appendHistoryFn: async () => {},
-    setTimer: (fn) => { pending.push(fn); timerSeq += 1; return String(timerSeq) as unknown as ReturnType<typeof setTimeout>; },
+    setTimer: (fn, ms) => { pending.push({ fn, ms }); timerSeq += 1; return String(timerSeq) as unknown as ReturnType<typeof setTimeout>; },
     clearTimer: () => {},
   });
   scheduler.start();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual([...new Set(seen)].sort(), [...SYNC_CHANNELS].sort(), '每个通道都被请求过配置（refreshTimers + startupRuns 两处都不漏）');
-  assert.equal(pending.length, SYNC_CHANNELS.length, '排期数 = 枚举长度（不得硬编码 2）');
+  assert.deepEqual([...new Set(seen)].sort(), [...SYNC_CHANNELS].sort(), '每个通道都被 refreshTimers 请求过配置');
+  const intervalTimers = pending.filter((t) => t.ms !== STARTUP_DELAY_MS);
+  assert.equal(intervalTimers.length, SYNC_CHANNELS.length, '排期数 = 枚举长度（不得硬编码 2）');
+  assert.equal(pending.filter((t) => t.ms === STARTUP_DELAY_MS).length, 1, '启动触发延迟定时器只排一个');
   scheduler.stop();
 });
 
@@ -1679,6 +1780,8 @@ test('t32：排期覆盖 SYNC_CHANNELS 的每个通道（长度取自枚举，�
 interface RealtimeHarness {
   scheduler: AutoSyncScheduler;
   timers: Array<() => void>;
+  /** issue #227：显式触发 2 分钟启动定时器 */
+  fireStartup: () => void;
   /** 模拟监听器发现本地改动 */
   fireLocalChange: (changed?: readonly string[]) => void;
   /** 监听器生命周期（started/stopped/suspended/resumed 计数） */
@@ -1690,6 +1793,7 @@ interface RealtimeHarness {
 
 function makeRealtimeScheduler(cfg: AutosyncConfig, opts: { minTriggerGapMs?: number } = {}): RealtimeHarness {
   const timers: Array<() => void> = [];
+  const startupTimers: Array<() => void> = [];
   const watcher = { started: false, stopped: false, suspended: 0, resumed: 0 };
   const engineCalls = { merge: 0, push: 0 };
   let flush: ((changed: readonly string[]) => void) | null = null;
@@ -1716,8 +1820,17 @@ function makeRealtimeScheduler(cfg: AutosyncConfig, opts: { minTriggerGapMs?: nu
     readSyncConfigFn: async () => ({ schemaVersion: 2, transport: 'git', git: { repoUrl: 'git@github.com:foo/bar.git' } }),
     readHistoryFn: async () => ({ schemaVersion: 1, autosyncEntries: [], updatedAt: '' }),
     appendHistoryFn: async () => {},
-    setTimer: (fn) => { timers.push(fn); return timers.length as unknown as ReturnType<typeof setTimeout>; },
-    clearTimer: () => {},
+    setTimer: (fn, ms) => {
+      if (ms === STARTUP_DELAY_MS) {
+        startupTimers.push(fn);
+        return 'startup' as unknown as ReturnType<typeof setTimeout>;
+      }
+      timers.push(fn);
+      return timers.length as unknown as ReturnType<typeof setTimeout>;
+    },
+    clearTimer: (timer) => {
+      if (String(timer) === 'startup') startupTimers.length = 0;
+    },
     homeDir: '/home/u/.dsh',
     minTriggerGapMs: opts.minTriggerGapMs ?? 3000,
     makeWatcher: (wopts) => {
@@ -1736,6 +1849,11 @@ function makeRealtimeScheduler(cfg: AutosyncConfig, opts: { minTriggerGapMs?: nu
   });
   return {
     scheduler, timers, watcher, engineCalls,
+    fireStartup: () => {
+      const fn = startupTimers.shift();
+      assert.ok(fn !== undefined, '启动触发延迟定时器未排上');
+      fn();
+    },
     advance: (ms: number) => { clockMs += ms; },
     fireLocalChange: (changed = ['settings.yaml']) => {
       assert.ok(flush !== null, '监听器尚未创建（start() 未跑或 realtime 关闭）');
@@ -1752,6 +1870,7 @@ const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0
  * CI 负载高时两个 tick 不够，本地改动会抢在启动轮之前触发 → 直接跑成新一轮而不是排 gap 延迟定时器。
  */
 const waitForStartupRound = async (h: RealtimeHarness): Promise<void> => {
+  h.fireStartup();
   for (let i = 0; i < 500; i += 1) {
     await tick();
     if (h.engineCalls.push >= 1 && Reflect.get(h.scheduler, 'running') !== true) return;

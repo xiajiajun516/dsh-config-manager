@@ -5,9 +5,9 @@
  * 完整配置导出为全量备份 ZIP（复用 Exporter 引擎，走 exportsDir）。
  *
  * 生命周期：
- *  - start()：读 backup-schedule.json；enabled 时启动定时器；无条件执行一次
+ *  - start()：读 backup-schedule.json；enabled 时启动定时器；延迟 2 分钟后执行一次
  *    「启动触发备份」（受 startupMinIntervalMs 阈值约束）。
- *  - stop()：清定时器、标记不再调度。
+ *  - stop()：清定时器（含尚未触发的启动定时器）、标记不再调度；进行中的任务允许自然结束。
  *  - reload()：重新读配置并重排定时器（配置保存路由调用）。
  *  - runOnce({ manual })：执行一次全量备份（受 runs.register('backup-schedule') 防重）。
  *    `manual: true` = 用户显式点「立即备份」：**不受自动调度开关 enabled 约束**（issue #43 ——
@@ -36,7 +36,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { readBackupSchedule, writeBackupSchedule, nextBackupDelayMs } from './backup-schedule-config.ts';
 import type { BackupScheduleConfig, BackupRunStatus } from './backup-schedule-config.ts';
-import { shouldTriggerStartupRun } from './autosync-scheduler.ts';
+import { STARTUP_TRIGGER_DELAY_MS, shouldTriggerStartupRun } from './autosync-scheduler.ts';
 import { AUTO_BACKUP_PREFIX, pruneAutoBackupsByPolicy } from './backup-files.ts';
 import { DEFAULT_RETENTION_POLICY } from './retention-policy.ts';
 import type { RetentionPolicy } from './retention-policy.ts';
@@ -136,6 +136,8 @@ export class BackupScheduler {
   private readonly appendHistoryFn: BackupSchedulerOptions['appendHistoryFn'];
 
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** issue #227：启动触发备份的延迟定时器（未触发时由 stop() 清除）。 */
+  private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private running = false;
 
@@ -164,19 +166,27 @@ export class BackupScheduler {
     this.appendHistoryFn = opts.appendHistoryFn;
   }
 
-  /** 启动：读配置 → enabled 时排定时器 → 执行一次启动触发备份。 */
+  /** 启动：读配置 → enabled 时排定时器 → 2 分钟后执行一次启动触发备份。 */
   start(): void {
     if (this.stopped) return;
     this.refreshTimer();
-    void this.startupRun();
+    this.startupTimer = this.setTimer(() => {
+      this.startupTimer = undefined;
+      if (this.stopped) return;
+      void this.startupRun();
+    }, STARTUP_TRIGGER_DELAY_MS);
   }
 
-  /** 停止：清定时器、标记不再调度；正在执行的任务允许自然结束。 */
+  /** 停止：清定时器（含尚未触发的启动定时器）、标记不再调度；正在执行的任务允许自然结束。 */
   stop(): void {
     this.stopped = true;
     if (this.timer !== undefined) {
       this.clearTimer(this.timer);
       this.timer = undefined;
+    }
+    if (this.startupTimer !== undefined) {
+      this.clearTimer(this.startupTimer);
+      this.startupTimer = undefined;
     }
   }
 
@@ -419,5 +429,4 @@ export class BackupScheduler {
     }
   }
 }
-
 

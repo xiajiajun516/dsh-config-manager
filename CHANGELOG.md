@@ -49,6 +49,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **The embedded panel is no longer rejected with 403 over LAN on DSH 0.3.0**: the plugin now uses the new host trust check while remaining compatible with older DSH versions, and reports a clear retryable error when the host trust service is temporarily unavailable. (issue #221)
 - **包名含 UUID 的本地插件不再从备份里漏掉**：新版 npm 会把这类插件的打包文件名脱敏显示，备份现在仍能正确取到真实打包产物并随备份带走。（issue #222）
   **Local plugins whose package names contain a UUID are no longer dropped from backups**: newer npm masks those packed filenames, and backups now resolve the real tarball and include it as before. (issue #222)
+- **启动后的定时备份与自动同步改为延迟 2 分钟再执行**：插件加载时不再立刻开始备份或同步，避免大型配置在 DSH 启动阶段卡住；定时与手动路径不受影响。（issue #227）
+  **Startup-triggered backups and auto-sync now wait 2 minutes before running**: the plugin no longer starts a backup or sync immediately while DSH is loading plugins, so large configurations are not held up during startup; scheduled and manual paths are unchanged. (issue #227)
 
 ## [0.17.0] - 2026-12-18
 

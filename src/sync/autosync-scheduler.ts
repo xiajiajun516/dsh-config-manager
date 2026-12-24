@@ -3,7 +3,7 @@
  *
  * 生命周期：
  *  - start()：读两个通道（git/webdav）的 autosync 配置；每个 enabled 通道启动独立定时器
- *    （按各自 interval）；无条件对每个 enabled 通道执行一次「启动触发下载合并」
+ *    （按各自 interval）；延迟 2 分钟后对每个 enabled 通道执行一次「启动触发下载合并」
  *    （受各自 startupMinIntervalMs 阈值约束）。
  *  - stop()：清全部定时器、标记不再调度。
  *  - runOnce(channel)：对指定通道执行一次完整双向自动同步（§6.1 流程）。
@@ -128,6 +128,9 @@ export function shouldTriggerStartupRun(
   if (Number.isNaN(lastMs)) return true;
   return nowMs - lastMs >= startupMinIntervalMs;
 }
+
+/** issue #227：启动触发延迟 2 分钟，避开宿主插件激活期；内部常量，不做成配置项。 */
+export const STARTUP_TRIGGER_DELAY_MS = 2 * 60 * 1000;
 
 /**
  * 审计 AS2-4：自动同步的失败原因会进持久化台账（`lastRunMessage`）、历史条目、通知与界面，
@@ -423,6 +426,8 @@ export class AutoSyncScheduler {
   private readonly lockRetryAttempts = new Map<SyncTransportType, number>();
   /** SEC-03：已 warn 过的「地址被拒」成因（键 = 通道 + 成因文本），进程内去重。 */
   private readonly reportedConfigIssues = new Set<string>();
+  /** issue #227：启动触发首轮的延迟定时器（未触发时由 stop() 清除）。 */
+  private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
   private running = false;
   /**
@@ -522,7 +527,7 @@ export class AutoSyncScheduler {
     this.host.log.warn(`自动同步已跳过（${channel}）：同步通道配置被安全校验拒绝，请重新填写地址（${detail}）`);
   }
 
-  /** 启动：读两个通道配置 → enabled 通道各自排定时器 → 对每个 enabled 通道执行一次启动触发。 */
+  /** 启动：读两个通道配置 → enabled 通道各自排定时器 → 2 分钟后对每个 enabled 通道执行一次启动触发。 */
   start(): void {
     if (this.stopped) return;
     if (this.runV2Round === undefined && hasV2BaselineOnDisk(this.syncDir)) {
@@ -531,12 +536,20 @@ export class AutoSyncScheduler {
       return;
     }
     this.refreshTimers();
-    void this.startupRuns();
+    this.startupTimer = this.setTimer(() => {
+      this.startupTimer = undefined;
+      if (this.stopped) return;
+      void this.startupRuns();
+    }, STARTUP_TRIGGER_DELAY_MS);
   }
 
   /** 停止：清全部定时器、拆掉文件监听、标记不再调度；正在执行的任务允许自然结束。 */
   stop(): void {
     this.stopped = true;
+    if (this.startupTimer !== undefined) {
+      this.clearTimer(this.startupTimer);
+      this.startupTimer = undefined;
+    }
     for (const timer of this.timers.values()) this.clearTimer(timer);
     this.timers.clear();
     for (const timer of this.remoteTimers.values()) this.clearTimer(timer);

@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { RunRegistry, appendCurrentOperationLog, isHiddenAutosyncRun, updateCurrentOperation } from '../../../core/run-registry.ts'
-import { AutoSyncScheduler } from '../../autosync-scheduler.ts'
+import { AutoSyncScheduler, STARTUP_TRIGGER_DELAY_MS } from '../../autosync-scheduler.ts'
 import type { AutosyncConfig } from '../../autosync-config.ts'
 import type { AutosyncHistoryEntry } from '../../sync-history.ts'
 import type { SyncConfig } from '../../sync-config.ts'
@@ -36,7 +36,7 @@ test('v2 自动轮失败/partial/成功/锁忙：history、连续失败、skipRe
       lastRunSkipCount: 4,
     }
     const history: AutosyncHistoryEntry[] = []
-    const timers: Array<{ ms: number }> = []
+    const timers: Array<{ fn: () => void; ms: number }> = []
     let nextOutcome: AutosyncV2RoundOutcome = { status: 'success' }
     const warnings: string[] = []
 
@@ -60,8 +60,8 @@ test('v2 自动轮失败/partial/成功/锁忙：history、连续失败、skipRe
       readConfig: async () => cfg,
       writeConfig: async (_ch, next) => { cfg = next },
       appendHistoryFn: async (entry) => { history.push(entry) },
-      setTimer: (_fn, ms) => {
-        timers.push({ ms })
+      setTimer: (fn, ms) => {
+        timers.push({ fn, ms })
         return { unref: () => undefined } as unknown as ReturnType<typeof setTimeout>
       },
       clearTimer: () => undefined,
@@ -69,6 +69,9 @@ test('v2 自动轮失败/partial/成功/锁忙：history、连续失败、skipRe
     })
 
     scheduler.start()
+    const startupTimer = timers.find((t) => t.ms === STARTUP_TRIGGER_DELAY_MS)
+    assert.ok(startupTimer !== undefined, 'issue #227：启动轮延迟 2 分钟触发')
+    startupTimer.fn()
     await new Promise((resolve) => setTimeout(resolve, 30))
     assert.equal(history.length, 0, 'startup 因 lastSuccessAt 足够新而跳过，不消费脚本 outcome')
 
