@@ -300,7 +300,7 @@ function sectionDigestsOf(
     pluginAssets: pick('pluginAssets'),
     attachments: pick('attachments'),
     sharedAgents: pick('sharedAgents'),
-    extras: pick('customData'),
+    customData: pick('customData'),
   };
   return sections;
 }

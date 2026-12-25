@@ -81,6 +81,7 @@ function makeCtx(): { ctx: HostContext; fs: DirFs } {
   const mock = makeContext('win32', HOME, 'web');
   const fs = new DirFs(HOME);
   mock.fs = fs;
+  mock.withOsHome();
   return { ctx: mock, fs };
 }
 
@@ -207,6 +208,7 @@ test('回滚：保留前缀（profiles/ 等）即使本次创建也不剪，只�
   const mock = makeContext('win32', HOME, 'web');
   const fs = new DirFs(HOME);
   mock.fs = fs;
+  mock.withOsHome();
   mock.log = { ...mock.log, warn: (m: string) => { warns.push(m); } } as never;
   const ctx: HostContext = mock;
   await fs.writeFile('profiles/web/agent.yml', new Uint8Array([1]));
