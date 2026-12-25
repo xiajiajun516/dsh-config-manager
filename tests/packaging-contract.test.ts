@@ -142,7 +142,12 @@ test('exports["./schema"] 指向 lib/schema/index.{js,d.ts}（而非纯类型产
  *   改前（^0.1.0-rc.6）+ runtime 0.2.0-rc.1 → INCOMPATIBLE（14 条 peer 全中）；
  *   改后 + runtime 0.1.5-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.1 → 全部 COMPATIBLE。
  */
-const DSH_PEER_RANGE = '>=0.1.0-rc.6 <0.4.0-0';
+/**
+ * 2026-12-24（issue #228）：DSH 0.4 线（当前 npm 只有 0.4.0-alpha.1）上线。
+ * 0.4 的兼容闸在存在 `engines.dsh` 时只看它；上界仍用 `-0` 锚住整条 0.4 线，
+ * 所以 0.4.0 的任何预发布版都放行，0.5.0-0 及以上被挡。
+ */
+const DSH_PEER_RANGE = '>=0.1.0-rc.6 <0.5.0-0';
 
 /**
  * DSH peer 条数期望值（**恒定**，不是下界）。
@@ -318,4 +323,3 @@ V-1（版本四处一致，2026-09 新增）：把 `src/index.ts` 的 `PLUGIN_VE
 改回 `'0.1.67'` 后 11/11 全绿，并用 `node` 读回确认磁盘上恢复原值。
 （P-1 / P-2 / P-3 的变异验证记录见 `docs/known-issues/known-gaps.md` §1 L1 与 issue #53。）
 */
-

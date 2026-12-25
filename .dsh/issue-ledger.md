@@ -15,6 +15,7 @@
 | 225 | v1 Git 仓库升级因缺 dsh-sync-v2 分支死锁（PR #229） | awaiting-release | d2605c29 | 2026-12-24 |
 | 226 | Sync v2 手动推送不含凭据但「导出密钥」开关/推送预览仍显示含凭据 | awaiting-release | e4112505 | 2026-12-24 |
 | 227 | 启动触发的备份/自动同步在插件激活期抢锁，宿主卡在加载插件 | awaiting-release | ebe90d88 | 2026-12-24 |
+| 228 | DSH 0.4.x 安装后被兼容性检查拒绝，无法激活 | awaiting-release | 4fbc64ba | 2026-12-24 |
 
 ## 环境页 backlog（非 GitHub issue，待立项）
 
