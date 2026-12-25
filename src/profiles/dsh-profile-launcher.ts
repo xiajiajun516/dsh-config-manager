@@ -170,6 +170,13 @@ export interface DshCliResolutionProbe {
   findOnPath?: (names: readonly string[]) => string | null
   /** 桌面载体探测；缺省 `resolveDesktopCarrier({ argv1 })`（与上面的 `argv1` 同一个值，注入才可复现；传 `() => null` 表示当作没有载体）。 */
   resolveCarrier?: () => DesktopCarrier | null
+  /** 直启 bin.js 的运行时解析；缺省 `resolveDirectCliRunner`（测试注入，避免依赖宿主 Electron 版本）。 */
+  resolveRunner?: () => DshCliRunner
+}
+
+export interface DshCliRunner {
+  readonly command: string
+  readonly env?: Readonly<Record<string, string>>
 }
 
 /**
@@ -180,7 +187,13 @@ export interface DshCliResolutionProbe {
 export function defaultResolveCli(probe: DshCliResolutionProbe = {}): DshCliCommand | null {
   const argv1 = probe.argv1 !== undefined ? probe.argv1 : process.argv[1]
   if (typeof argv1 === 'string' && argv1.endsWith('bin.js') && isDshBinPath(argv1)) {
-    return { command: process.execPath, prefixArgs: [argv1], shell: false }
+    const runner = (probe.resolveRunner ?? resolveDirectCliRunner)()
+    return {
+      command: runner.command,
+      prefixArgs: [argv1],
+      shell: false,
+      ...(runner.env === undefined ? {} : { env: runner.env }),
+    }
   }
   const lookup = probe.findOnPath ?? findOnPath
   const fromPath = lookup(['dsh.cmd', 'dsh.exe', 'dsh'])
@@ -209,7 +222,7 @@ export function defaultResolveCli(probe: DshCliResolutionProbe = {}): DshCliComm
   if (needsShell) {
     const entry = findCliEntryForShim(fromPath)
     if (entry !== null) {
-      const runner = resolveDirectCliRunner()
+      const runner = (probe.resolveRunner ?? resolveDirectCliRunner)()
       return { command: runner.command, prefixArgs: [entry], shell: false, env: runner.env }
     }
   }
@@ -240,11 +253,23 @@ function findOnPath(names: readonly string[]): string | null {
 }
 
 /**
- * 直启 bin.js 用的运行时：宿主是 Electron 时必须以 `ELECTRON_RUN_AS_NODE=1` 当 node 用
- * （桌面端宿主 `process.execPath` 是 DeepSeek Harness.exe，真机实测可正常跑 CLI）。
+ * 直启 bin.js 用的运行时：
+ * - 普通 Node 宿主：用当前 `process.execPath`。
+ * - Electron 宿主：**优先 PATH 上的普通 `node`**。Electron 的 `ELECTRON_RUN_AS_NODE` 运行时
+ *   会让 DSH 加载 `node-addon-require-builtin`，而该原生 addon 对 Electron 版本有指纹白名单；
+ *   宿主 Electron 升级后未入表时会直接抛 `unsupported Electron runtime fingerprint`（环境页
+ *   启动档案失败）。普通 Node 不走这条 Electron 专用探测，且 `dsh.cmd` 本身也是用 PATH node 起。
+ *   只有 PATH 上完全没有 node 时才回退 Electron 运行时（保证仅装桌面端的机器仍可用）。
  */
-export function resolveDirectCliRunner(versions: Readonly<Record<string, string | undefined>> = process.versions): { command: string; env?: Readonly<Record<string, string>> } {
-  if (versions['electron'] !== undefined) return { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }
+export function resolveDirectCliRunner(
+  versions: Readonly<Record<string, string | undefined>> = process.versions,
+  findNode: () => string | null = () => findOnPath(['node.exe', 'node']),
+): DshCliRunner {
+  if (versions['electron'] !== undefined) {
+    const node = findNode()
+    if (node !== null) return { command: node }
+    return { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }
+  }
   return { command: process.execPath }
 }
 

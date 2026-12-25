@@ -2993,7 +2993,7 @@ test('R-47 自适应预算：被截断 ⇒ 下次翻倍；提前收工 ⇒ 下�
     captureBudgetMs: 1_000,
     captureBudgetMinMs: 500,
     captureBudgetMaxMs: 4_000,
-    now: () => (stepped ? (tick += 1_000) : Date.now()),
+    now: () => (stepped ? (tick += 1_000) : tick),
   })
   const budgetOf = (): number => (engine as unknown as { captureBudgetMs: number }).captureBudgetMs
   assert.equal(budgetOf(), 1_000, '初值 = 选项值')
@@ -3001,7 +3001,7 @@ test('R-47 自适应预算：被截断 ⇒ 下次翻倍；提前收工 ⇒ 下�
   const truncated = await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
   assert.equal(truncated.point?.workspace.payload?.truncated, true)
   assert.equal(budgetOf(), 2_000, '被截断 ⇒ 翻倍')
-  // ② 真实时钟 ⇒ 两个小文件毫秒级跑完（用不到 1/4）⇒ 下次减半；继续跑到下界为止
+  // ② 冻结时钟（不推进）⇒ 两个小文件提前收工（用不到 1/4）⇒ 下次减半；继续跑到下界为止
   stepped = false
   await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
   assert.equal(budgetOf(), 1_000, '提前收工 ⇒ 减半')
