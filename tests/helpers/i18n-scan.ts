@@ -551,7 +551,7 @@ export const I18N_ALLOWLIST: readonly I18nAllowlistEntry[] = [
   },
   {
     file: 'src/ui/commands.ts',
-    expectedHits: 53,
+    expectedHits: 51,
     reason: 'COMMANDS[].keywords 是命令面板的**检索同义词**、不是文案：唯一消费方 filterCommands → matchScore 只对关键词做 toLowerCase / startsWith / includes 并折成分档数值（本文件 :196-207），返回值 CommandMatch 只带 {item, disabled}，关键词从不作为文本离开本模块；面板可见标题由调用方注入 titleOf(titleKey)（:222 / :237），由壳层 src/client/common/CommandPalette.tsx:20+ 用 t(item.titleKey) 渲染客户端字典 src/client/locales.ts；文件头 :7-12 自述「零依赖、与语言无关：文案键只声明字面量联合」。中文词只是让中文用户搜得到命令，删掉只会让检索退化、不改变任何显示文本',
   },
   {
@@ -563,7 +563,7 @@ export const I18N_ALLOWLIST: readonly I18nAllowlistEntry[] = [
 
 /** 白名单总命中数（A5 锚定：t1 初始 73 + t12 授权增量 55 + 2026-10-08 checkpoint 命令 4 + 2026-10-18 truth-table 取证文本 1
  * + 2026-11-12 truth-table trae 2.3.x 取证文本 1，issue #134）。 */
-export const ALLOWLIST_TOTAL_HITS = 134;
+export const ALLOWLIST_TOTAL_HITS = 132;
 /** 白名单条目数（A5 锚定「迁移期不得新增豁免」：t1 初始 2 + t12 授权的 2）。 */
 export const ALLOWLIST_ENTRY_COUNT = 4;
 

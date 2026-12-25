@@ -1492,3 +1492,48 @@ test('NS-API-5 baseline-reset：409 plan-changed 分类为 plan-changed；400 ch
     assert.equal(namespaceMigrationErrorKind(unsupported), 'unsupported');
   }
 })
+
+test('issue #223：SyncApi 把 channel 透传到 v2 请求（body / query）', async () => {
+  const calls: FetchCall[] = []
+  installFetchMock((call) => {
+    calls.push(call)
+    if (call.url.includes('/sync/v2/diff')) {
+      return jsonResponse(200, {
+        available: true,
+        data: { total: 0, byClass: { 'local-only': 0, 'remote-only': 0, both: 0, new: 0, conflict: 0, unknown: 0 }, entries: [] },
+      })
+    }
+    if (call.url.includes('/sync/v2/run')) return jsonResponse(200, { available: true, data: { enqueued: [], busy: false, report: null } })
+    if (call.url.includes('/sync/v2/versions')) return jsonResponse(200, { available: true, data: { versions: [] } })
+    if (call.url.includes('/sync/v2/snapshot-objects')) {
+      return jsonResponse(200, {
+        available: true,
+        data: { snapshotId: 'v2git:abc', objects: [], nonObjectSections: [], skipped: { redacted: 0, excluded: 0, other: 0 } },
+      })
+    }
+    if (call.url.includes('/sync/v2/restore-batch')) {
+      return jsonResponse(200, { available: true, data: { snapshotId: 'v2hist:x', items: [], restored: 0, noop: 0, failed: 0 } })
+    }
+    return jsonResponse(200, { available: true, data: {} })
+  })
+  const api = new SyncApi(zhUiT, zhSyncT)
+  await api.previewDiff('webdav')
+  await api.runSyncV2(['settings'], { direction: 'push', channel: 's3' })
+  await api.v2Versions({ channel: 'webdav', fetch: false })
+  await api.snapshotObjects('v2git:abc', 's3')
+  await api.restoreBatch('v2hist:x', [], 'webdav')
+  const find = (path: string): FetchCall => {
+    const call = calls.find((c) => c.url.includes(path))
+    assert.ok(call !== undefined, 'missing request: ' + path)
+    return call
+  }
+  assert.deepEqual(JSON.parse(String(find('/sync/v2/diff').init?.body ?? '{}')), { channel: 'webdav' })
+  const runBody = JSON.parse(String(find('/sync/v2/run').init?.body ?? '{}')) as Record<string, unknown>
+  assert.equal(runBody['channel'], 's3')
+  const versionsUrl = new URL('http://x' + find('/sync/v2/versions').url)
+  assert.equal(versionsUrl.searchParams.get('channel'), 'webdav')
+  const objectsUrl = new URL('http://x' + find('/sync/v2/snapshot-objects').url)
+  assert.equal(objectsUrl.searchParams.get('channel'), 's3')
+  const restoreBody = JSON.parse(String(find('/sync/v2/restore-batch').init?.body ?? '{}')) as Record<string, unknown>
+  assert.equal(restoreBody['channel'], 'webdav')
+})

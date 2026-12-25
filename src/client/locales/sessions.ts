@@ -117,9 +117,6 @@ export const zh = {
   // 来源档案（originProfile）：快照行徽章 + 列表筛选。档案名本身不翻译，只有这三条通用文案需要。
   'library.kind.snapshot': '本机快照',
   'library.kind.backupFile': '备份文件',
-  'library.kind.remote': '远端快照',
-  // cloud-sync 借鉴项 ⑥：快照的推送方设备（仅当快照 manifest 带 deviceName 时才渲染；旧快照不显示占位）
-  'library.remoteDevice': '由 {device} 推送',
   'library.kind.market': '市场配置',
   'library.title': '产物库',
   'library.searchPlaceholder': '搜索文件名 / 备注 / 快照 id',
@@ -133,19 +130,14 @@ export const zh = {
   'library.snapshotReferenceUnreadable': '读不到恢复引用清单，已保守拒绝删除（请重试）',
   'library.retry': '重试',
   'library.emptyFiltered': '没有匹配的产物',
-  // 全空（四源都没有）：产物库自己的文案（D4）。此前借用 backupFiles.empty「暂无备份文件」，
-  // 而这一页同时装着快照 / 远端 / 市场 —— 拿一个来源的解释去说四个来源（台账 B2）。
+  // 全空（三源都没有）：产物库自己的文案（D4）。此前借用 backupFiles.empty「暂无备份文件」，
+  // 而这一页同时装着快照 / 备份文件 / 市场 —— 拿一个来源的解释去说全部来源（台账 B2）。
   'library.empty': '暂无产物',
-  'library.emptyHint': '本机快照、备份文件、远端快照与市场配置都汇总到这一页。先做一份备份，这里就有东西了。',
+  'library.emptyHint': '本机快照、备份文件与市场配置都汇总到这一页。先做一份备份，这里就有东西了。',
   // 排序（D2）：两档切换，按钮上显示**当前**这一档
   'library.sort.time': '时间倒序',
   'library.sort.name': '名称',
   'library.sort.hint': '切换排序：时间倒序 / 名称',
-  'library.delete': '删除',
-  'library.remoteDeleteTitle': '删除远端快照',
-  'library.remoteDeleteConfirm': '确认删除远端快照 {time}？该文件将从远端仓库中删除，不可恢复。',
-  'library.remoteDeleteBaseline': '注意：这是当前的同步基线（本机上次同步到的那份）。删除不会改动本机配置，但下次同步会重新比对远端最新快照。',
-  'library.remoteDeleted': '已删除远端快照',
   'library.summary.count': '共 {count} 个',
   'library.summary.filtered': '{shown} / {total} 个',
   'library.new.export': '手动导出',
@@ -269,8 +261,6 @@ export const en: Record<keyof typeof zh, string> = {
   'library.source.all': 'All',
   'library.kind.snapshot': 'Local snapshot',
   'library.kind.backupFile': 'Backup file',
-  'library.kind.remote': 'Remote snapshot',
-  'library.remoteDevice': 'Pushed by {device}',
   'library.kind.market': 'Market config',
   'library.title': 'Artifact library',
   'library.searchPlaceholder': 'Search file name / note / snapshot id',
@@ -285,15 +275,10 @@ export const en: Record<keyof typeof zh, string> = {
   'library.retry': 'Retry',
   'library.emptyFiltered': 'No matching artifacts',
   'library.empty': 'No artifacts yet',
-  'library.emptyHint': 'Local snapshots, backup files, remote snapshots and market configs all land on this page. Make one backup and this page fills up.',
+  'library.emptyHint': 'Local snapshots, backup files and market configs all land on this page. Make one backup and this page fills up.',
   'library.sort.time': 'Newest first',
   'library.sort.name': 'Name',
   'library.sort.hint': 'Switch sorting: newest first / name',
-  'library.delete': 'Delete',
-  'library.remoteDeleteTitle': 'Delete remote snapshot',
-  'library.remoteDeleteConfirm': 'Delete remote snapshot {time}? The file will be removed from the remote repository and cannot be recovered.',
-  'library.remoteDeleteBaseline': 'Note: this is the current sync baseline (the snapshot this machine last synced to). Deleting it does not change this machine, but the next sync will re-compare against the latest remote snapshot.',
-  'library.remoteDeleted': 'Remote snapshot deleted',
   'library.summary.count': '{count} total',
   'library.summary.filtered': '{shown} of {total}',
   'library.new.export': 'Export',

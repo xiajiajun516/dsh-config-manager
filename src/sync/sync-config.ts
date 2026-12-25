@@ -23,11 +23,31 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { parseJsonSafe, stringifyJsonSafe } from '../utils/json.ts';
 import { atomicWriteFile } from '../utils/atomic-write.ts';
+
+/**
+ * issue #223：显式目标通道上下文。
+ *
+ * 读配置的消费者很多（扫描作用域 / host-diff / runtime / 恢复 / 插件策略），逐个加 channel
+ * 参数既侵入又容易漏；这里让「按哪个通道解析」成为一次同步操作的显式上下文，由路由 /
+ * 协调器等入口在边界进入，`readSyncConfig` 在上下文内按 `readSyncConfigFor` 读取。
+ * 没有上下文时仍按活动 transport 读取（旧调用与全局视图保持兼容）。
+ */
+const syncChannelContext = new AsyncLocalStorage<SyncTransportType>();
+
+export function runWithSyncChannel<T>(channel: SyncTransportType | undefined, fn: () => T): T {
+  if (channel === undefined) return fn();
+  return syncChannelContext.run(channel, fn);
+}
+
+export function currentSyncChannel(): SyncTransportType | undefined {
+  return syncChannelContext.getStore();
+}
 import { SYNC_CHANNELS } from '../utils/shared-constants.ts';
 // t88：S3 兼容商清单 / 云端点密钥槽位引用也来自同一个零依赖模块（客户端镜像必须与宿主同源）。
 // 注意：上面那条**单独一行**的 SYNC_CHANNELS import 是 t32 源码守卫的字面断言
@@ -209,6 +229,8 @@ function acceptPersistedRepoUrl(repoUrl: string, issues?: SyncConfigIssue[]): bo
  * 供 UI/日志如实呈现（不静默吞掉）。
  */
 export async function readSyncConfig(dir: string, issues?: SyncConfigIssue[]): Promise<SyncConfig | null> {
+  const scopedChannel = currentSyncChannel();
+  if (scopedChannel !== undefined) return await readSyncConfigFor(dir, scopedChannel, issues);
   const file = path.join(dir, SYNC_CONFIG_FILE);
   let raw: string;
   try {

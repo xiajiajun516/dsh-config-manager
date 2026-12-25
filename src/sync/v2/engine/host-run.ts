@@ -15,6 +15,8 @@ import type { SyncTask } from '../contracts.ts'
 import { SyncTransportError } from '../../transport.ts'
 import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts'
 import type { LockBlockReason } from '../../../utils/env-lock.ts'
+import { runWithSyncChannel } from '../../sync-config.ts'
+import type { SyncTransportType } from '../../sync-config.ts'
 import type { CancelDecision, RunOutcome, SyncV2LockScope, TaskControlResult } from '../repair-contracts.ts'
 import type { SyncV2RuntimeIntent, SyncV2RuntimeOptions } from './runtime.ts'
 import type { RunPendingReport } from './runner.ts'
@@ -51,7 +53,7 @@ export interface SyncV2RunHost {
   /** 排任务（只入队，不消费）。通道未配置时抛 `channel-unconfigured`。 */
   enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]>
   /** 消费一轮；已有轮在跑时回 `busy`。 */
-  runOnce(options?: { readonly maxTasks?: number; readonly signal?: AbortSignal }): Promise<SyncV2RunOutcome>
+  runOnce(options?: { readonly maxTasks?: number; readonly signal?: AbortSignal; readonly channel?: SyncTransportType }): Promise<SyncV2RunOutcome>
   /** 精准取消指定任务；不存在等语义见 `CancelDecision`（绝不无差别 abort 整轮）。 */
   requestCancel(taskId: string): Promise<CancelDecision>
   /** 暂停/恢复指定 queued 任务（非 queued 回 invalid-state，不 abort）。 */
@@ -111,19 +113,19 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
    * `invalidateRuntime('credentials-changed')` 让协调器走同一工厂重建 runtime。指纹本身
    * 绝不写日志/盘；顺序化检查避免并发调用互相覆盖「上一次指纹」。
    */
-  let fingerprintSeen = false
-  let lastCredentialFingerprint: string | undefined
+  const lastCredentialFingerprints = new Map<string, string>()
   let fingerprintChain: Promise<void> = Promise.resolve()
-  const ensureFreshRuntime = (): Promise<void> => {
+  const ensureFreshRuntime = (channel?: SyncTransportType): Promise<void> => {
     const run = async (): Promise<void> => {
-      const fingerprint = await computeSyncChannelCredentialFingerprint(fingerprintOptions)
-      if (!fingerprintSeen) {
-        fingerprintSeen = true
-        lastCredentialFingerprint = fingerprint
+      const fingerprint = await runWithSyncChannel(channel, () => computeSyncChannelCredentialFingerprint(fingerprintOptions))
+      const key = channel ?? ''
+      const previous = lastCredentialFingerprints.get(key)
+      if (previous === undefined) {
+        lastCredentialFingerprints.set(key, fingerprint)
         return
       }
-      if (fingerprint === lastCredentialFingerprint) return
-      lastCredentialFingerprint = fingerprint
+      if (fingerprint === previous) return
+      lastCredentialFingerprints.set(key, fingerprint)
       coordinator.invalidateRuntime('credentials-changed')
     }
     const next = fingerprintChain.then(run, run)
@@ -134,25 +136,26 @@ export function createSyncV2RunHost(options: SyncV2RunHostOptions): SyncV2RunHos
   const baseAutoRoundHost = createSyncV2AutoRoundHost(coordinator)
   const autoRoundHost: SyncV2AutoRoundHost = {
     async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
-      await ensureFreshRuntime()
+      await ensureFreshRuntime(intent.channel)
       return await baseAutoRoundHost.enqueue(intent)
     },
     async runOnce(runOptions = {}): Promise<Awaited<ReturnType<SyncV2AutoRoundHost['runOnce']>>> {
-      await ensureFreshRuntime()
+      await ensureFreshRuntime(runOptions.channel)
       return await baseAutoRoundHost.runOnce(runOptions)
     },
   }
   return {
     async enqueue(intent: SyncV2RuntimeIntent): Promise<SyncTask[]> {
       assertSections(intent)
-      await ensureFreshRuntime()
+      await ensureFreshRuntime(intent.channel)
       return await coordinator.enqueue(intent)
     },
     async runOnce(runOptions = {}): Promise<SyncV2RunOutcome> {
-      await ensureFreshRuntime()
+      await ensureFreshRuntime(runOptions.channel)
       const outcome = await coordinator.runOnce({
         ...(runOptions.maxTasks === undefined ? {} : { maxTasks: runOptions.maxTasks }),
         ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
+        ...(runOptions.channel === undefined ? {} : { channel: runOptions.channel }),
         trigger: 'manual',
       })
       return toLegacyOutcome(outcome)

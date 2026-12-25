@@ -27,6 +27,7 @@ import { AutoSyncScheduler } from '../../autosync-scheduler.ts'
 import type { SyncV2RunRuntime } from './host-run.ts'
 import type { SyncV2RuntimeIntent } from './runtime.ts'
 import type { RunPendingReport } from './runner.ts'
+import { currentSyncChannel } from '../../sync-config.ts'
 
 /**
  * 注入假运行时时用不到宿主上下文（真实现里由 `makeAdapterSectionSource` 消费），
@@ -459,4 +460,42 @@ test('T6/H3：凭据指纹变化经协调器失效重建（runtimeFactory 注入
   credentials.delete(encRef)
   await host.runOnce()
   assert.equal(builds, 4, '同槽位 有→无 必须失效重建')
+})
+
+test('issue #223：host 按显式 channel 建 runtime 并保持通道上下文；同通道复用、跨通道隔离', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-v2-host-channel-'))
+  try {
+    const seen: Array<{ readonly stage: string; readonly channel: string | undefined }> = []
+    let builds = 0
+    const host = createSyncV2RunHost({
+      ...baseOptions(dir),
+      runtimeFactory: async () => {
+        builds += 1
+        seen.push({ stage: 'factory', channel: currentSyncChannel() })
+        return fakeRuntime({
+          async enqueue() {
+            seen.push({ stage: 'enqueue', channel: currentSyncChannel() })
+            return [{ id: 'task-1' } as SyncTask]
+          },
+          async runOnce() {
+            seen.push({ stage: 'runOnce', channel: currentSyncChannel() })
+            return REPORT
+          },
+        })
+      },
+    })
+    await host.enqueue({ sections: ['settings'], channel: 'webdav' })
+    assert.equal((await host.runOnce({ channel: 'webdav' })).kind, 'ran')
+    await host.enqueue({ sections: ['settings'], channel: 'git' })
+    assert.equal((await host.runOnce({ channel: 'git' })).kind, 'ran')
+    assert.equal(builds, 2, '不同通道各建一份 runtime')
+    assert.deepEqual(seen.map((entry) => entry.channel), [
+      'webdav', 'webdav', 'webdav',
+      'git', 'git', 'git',
+    ], '工厂、入队、执行都在请求的通道上下文内')
+    await host.enqueue({ sections: ['settings'], channel: 'webdav' })
+    assert.equal(builds, 2, '同通道复用缓存 runtime')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
 })

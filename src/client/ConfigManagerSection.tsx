@@ -222,7 +222,6 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
       case 'library.source.all': openLibrarySource(null); return
       case 'library.source.snapshot': openLibrarySource('snapshot'); return
       case 'library.source.backupFile': openLibrarySource('backup-file'); return
-      case 'library.source.remote': openLibrarySource('remote-snapshot'); return
       case 'library.source.market': openLibrarySource('market'); return
       case 'export.open': openTask('export'); return
       case 'import.open': openTask('import'); return
@@ -261,7 +260,6 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
       page = (
         <LibraryPanel
           api={api}
-          syncApi={syncApi}
           marketApi={marketApi}
           t={t}
           uiT={uiT}
@@ -375,7 +373,6 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
         </main>
         <LibraryActions
           api={api}
-          syncApi={syncApi}
           t={t}
           target={libraryAction}
           onDone={() => { setLibraryAction(null) }}

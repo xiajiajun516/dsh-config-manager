@@ -1,9 +1,9 @@
 /**
- * 产物库（UI v2 §6）—— 四源合并成一张混合平铺列表。
+ * 产物库（UI v2 §6）—— 本机快照 / 备份文件 / 市场配置三源合并成一张混合平铺列表。
  *
  * 用户找「我上周那份」时不该先想它落在哪个源里（§1.3），所以**来源只是筛选维度**，不是分组。
  * 行结构与动作分派全在 `ui/artifact-view.ts`（纯函数、node 可测）与 `ArtifactRow.tsx`；
- * 本组件只管：拉四份清单、把行接上真实动作、渲染五种态。
+ * 本组件只管：拉三份清单、把行接上真实动作、渲染五种态。
  *
  * 容器判据（§1）：本页的动作大多是**单次决策 + 报告**（恢复计划预览、查看与对比、迁移前咨询）
  * —— 走 Modal；只有多阶段流程（导入向导、逛市场）才进 Task 面板。
@@ -17,12 +17,9 @@ import type { UiT } from '../../ui/i18n.ts'
 import type { ConfigManagerApi } from '../api.ts'
 import type { BackupFileMeta } from '../../sync/backup-files.ts'
 import type { SnapshotMeta } from '../../core/restore.ts'
-import type { SyncApi, SyncSnapshotLite } from '../sync/sync-api.ts'
 import type { MarketApi } from '../market/market-api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import { formatDateTimeFull } from '../common/infra/date-format.ts'
-import { deviceLabelsById } from '../common/infra/remote-device-view.ts'
-import { isClientChannel, type SyncChannel } from '../sync/sync-view.ts'
 import { runStore, type LibraryStoreSlice } from '../run-store.ts'
 import { Badge, Button, Card, Empty, Segmented } from '../common/primitives/ui.tsx'
 import { Select } from '../common/primitives/Select.tsx'
@@ -32,12 +29,10 @@ import { snapshotOriginOf, snapshotOriginState } from '../../ui/snapshots-view.t
 import { SkeletonRows } from '../common/feedback/Skeleton.tsx'
 import { redact } from '../../security/redaction.ts'
 import { ArtifactRowView, type ArtifactPendingAction } from './ArtifactRow.tsx'
-import { resolveRemoteChannelPayload } from './LibraryActions.tsx'
 import css from '../config-manager.module.css'
 
 export interface LibraryPanelProps {
   api: ConfigManagerApi
-  syncApi: SyncApi
   marketApi: MarketApi
   t: TranslateNS<'config-manager'>
   uiT: UiT
@@ -54,7 +49,7 @@ export interface LibraryPanelProps {
   onOpenExport: () => void
   /** 「发布到市场」：市场退出导航后（v3 §3.1），这里是它的常驻入口之一（另一条是 ⌘K 命令） */
   onOpenPublish: () => void
-  /** 外部刷新信号（动作完成 / 恢复 / 删除后递增）→ 重拉四份清单 */
+  /** 外部刷新信号（动作完成 / 恢复 / 删除后递增）→ 重拉三份清单 */
   refreshTick: number
   /**
    * 行内动作的进行中态（DESIGN §8.11「行内动作 pending」）。
@@ -75,18 +70,15 @@ interface SourceState<T> {
 
 function initialSource<T>(): SourceState<T> { return { status: 'loading', items: [], error: null } }
 
-export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpenTask, onOpenExport, onOpenPublish, refreshTick, pending }: LibraryPanelProps) {
+export function LibraryPanel({ api, marketApi, t, uiT, onAction, onOpenTask, onOpenExport, onOpenPublish, refreshTick, pending }: LibraryPanelProps) {
   const state = useSyncExternalStore(runStore.subscribe, runStore.getSnapshot)
   const lib = state.library
 
   const [snapshots, setSnapshots] = useState<SourceState<SnapshotMeta>>(initialSource)
   const [files, setFiles] = useState<SourceState<BackupFileMeta>>(initialSource)
-  const [remote, setRemote] = useState<SourceState<SyncSnapshotLite>>(initialSource)
   const [market, setMarket] = useState<SourceState<{ id: string; name: string; author?: string; version?: string; updatedAt?: string }>>(initialSource)
   /** 快照目录读不出来的事实（宿主 out.unreadable；null = 正常） */
   const [snapshotsUnreadable, setSnapshotsUnreadable] = useState<string | null>(null)
-  const [currentRemoteId, setCurrentRemoteId] = useState<string | null>(null)
-  const [remoteChannel, setRemoteChannel] = useState<SyncChannel | null>(null)
   /** 面板内部的刷新信号（失败源卡片里的「重试」）；外部的走 props.refreshTick */
   const [localTick, setLocalTick] = useState(0)
   /**
@@ -124,22 +116,8 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
       return res.snapshots
     }))
     put(setFiles, api.listBackupFiles())
-    // 远端快照：payload 必须带通道与地址 —— 宿主 prepareSync 需要 repoUrl/url，
-    // 只传 {} 会被 400 `repoUrl is required` 挡回（此前该源恒失败，页面显示「1 个来源读取失败」）。
-    // 先取 /sync/status 拿到通道与地址，再据此发请求；两处都不可用时该源如实标失败，绝不空手请求。
-    put(setRemote, syncApi.status({ workDirDetail: false }).then((status) => {
-      if (!mounted.current) return [] as SyncSnapshotLite[]
-      const resolved = resolveRemoteChannelPayload(status)
-      setRemoteChannel(resolved?.channel ?? (isClientChannel(status.lastSyncChannel) ? status.lastSyncChannel : null))
-      const configured = status.configured === true
-      if (!configured || resolved === null) return [] as SyncSnapshotLite[]
-      return syncApi.snapshotsList(resolved.payload).then((res) => {
-        if (mounted.current) setCurrentRemoteId(res.currentSnapshotId ?? null)
-        return res.snapshots
-      })
-    }))
     put(setMarket, marketApi.browse().then((res) => res.items))
-    // 当前档案：与上面四源并行、**失败不影响任何源的状态**（只是少一个对照值）。
+    // 当前档案：与上面三源并行、**失败不影响任何源的状态**（只是少一个对照值）。
     // 这是插件自身的 /status（只要一个档案名），与 /sync/status 的 workDir 自检无关。
     api.status().then(
       (status) => {
@@ -148,37 +126,21 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
       },
       () => { if (mounted.current) setCurrentProfile(null) },
     )
-    // 通道类型与远端地址都从 /sync/status 取（已并入上面的远端源加载，避免同一接口打两次）
-  }, [api, syncApi, marketApi, localTick, refreshTick])
+  }, [api, marketApi, localTick, refreshTick])
 
   const rows: ArtifactRow[] = useMemo(() => toArtifactRows({
     snapshots: snapshots.status === 'ready' ? snapshots.items : [],
     backupFiles: files.status === 'ready' ? files.items : [],
-    remoteSnapshots: remote.status === 'ready' ? remote.items : [],
-    remoteCurrentId: currentRemoteId,
-    remoteChannel,
     marketItems: market.status === 'ready' ? market.items : [],
-  }, uiT), [snapshots, files, remote, market, currentRemoteId, remoteChannel, uiT])
+  }, uiT), [snapshots, files, market, uiT])
 
   const filtered = useMemo(
     () => filterArtifacts(rows, { kind: lib.sourceFilter, text: lib.query, sort: lib.sort }),
     [rows, lib.sourceFilter, lib.query, lib.sort],
   )
 
-  /**
-   * cloud-sync 借鉴项 ⑥：远端快照 id → 「由 <设备名> 推送」文案。
-   * **只有**快照 manifest 真的带 deviceName 的行才进表：旧快照没有该字段，界面就不显示设备行
-   * （绝不渲染空串占位，也绝不把 undefined 变成文案）。
-   */
-  const deviceLabelOf = useMemo(
-    () => deviceLabelsById(
-      remote.status === 'ready' ? remote.items : [],
-      (device) => t('library.remoteDevice', { device }),
-    ),
-    [remote, t],
-  )
   const counts = countByKind(rows)
-  const failedSources = [snapshots, files, remote, market].filter((s) => s.status === 'error').length
+  const failedSources = [snapshots, files, market].filter((s) => s.status === 'error').length
 
   const formatTime = (iso: string): string => formatDateTimeFull(iso)
 
@@ -189,14 +151,13 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
     { id: null, label: t('library.source.all'), count: rows.length },
     { id: 'snapshot', label: t('library.kind.snapshot'), count: snapshots.status === 'ready' ? counts['snapshot'] : null },
     { id: 'backup-file', label: t('library.kind.backupFile'), count: files.status === 'ready' ? counts['backup-file'] : null },
-    { id: 'remote-snapshot', label: t('library.kind.remote'), count: remote.status === 'ready' ? counts['remote-snapshot'] : null },
     { id: 'market', label: t('library.kind.market'), count: market.status === 'ready' ? counts['market'] : null },
   ]
 
 
   /**
    * 快照 id → 来源档案（只收**真的带来源**的）：徽章只挂在本机快照行上，
-   * 其它三个来源没有「档案」语义。
+   * 其它两个来源没有「档案」语义。
    */
   const originOfSnapshot = useMemo(() => {
     const map = new Map<string, string>()
@@ -223,12 +184,12 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
   /** 加密项计数：只数**当前筛选后**的行（底部徽章必须与眼前列表一致，见 footer 注释） */
   const encryptedCount = useMemo(() => filtered.filter((row) => row.badges.includes('encrypted')).length, [filtered])
 
-  /** 首屏「本机两个源已就绪但为空」时仍需等其余来源：远端要串行打 /sync/status + /sync/snapshots、
-   *  市场要走网络，通常慢于本机两源。若只按本机两源判空，页面会先写「暂无备份文件」，
-   *  几百毫秒后远端/市场行才冒出来 —— 中间那段窗口用户会以为产物库是空的。
+  /** 首屏「本机两个源已就绪但为空」时仍需等其余来源：市场要走网络，通常慢于本机两源。
+   *  若只按本机两源判空，页面会先写「暂无备份文件」，几百毫秒后市场行才冒出来
+   *  —— 中间那段窗口用户会以为产物库是空的。
    *  注意这里**只影响空态**：已有行时照旧原地渲染（stale-while-revalidate 不被破坏）。 */
   const anySourcePending = snapshots.status === 'loading' || files.status === 'loading'
-    || remote.status === 'loading' || market.status === 'loading'
+    || market.status === 'loading'
   const loading = snapshots.status === 'loading' || files.status === 'loading'
 
   return (
@@ -332,14 +293,13 @@ export function LibraryPanel({ api, syncApi, marketApi, t, uiT, onAction, onOpen
               onAction={onAction}
               // 只把**本行**的进行中动作交给行组件：其余行保持可点（一次只挡同一行）
               pending={pending !== null && pending.key === row.key ? pending.capability : null}
-              deviceLabel={row.kind === 'remote-snapshot' ? deviceLabelOf.get(row.ref.remoteId ?? '') : undefined}
               originBadge={originBadgeOf(row)}
             />
           ))}
         </ul>
       )}
 
-      {/* 计数条：**不显示合计体积** —— 四源里只有备份文件有体积，求和会把「未知」混进「合计」（§6.8 ①） */}
+      {/* 计数条：**不显示合计体积** —— 三源里只有备份文件有体积，求和会把「未知」混进「合计」（§6.8 ①） */}
       <PageFooter
         leading={(
           <>

@@ -31,7 +31,6 @@ const TITLES: Record<string, string> = {
   'library.source.all': '全部',
   'library.kind.snapshot': '快照',
   'library.kind.backupFile': '备份文件',
-  'library.kind.remote': '同步快照',
   'library.kind.market': '市场配置',
 }
 const titleOf = (key: string): string => TITLES[key] ?? key

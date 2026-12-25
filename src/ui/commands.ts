@@ -31,7 +31,7 @@ export type PaletteTitleKey =
   | 'task.title.runs' | 'task.title.history' | 'task.title.about'
   | 'palette.rescue.recovery' | 'palette.rescue.mode' | 'palette.rescue.rollback'
   | 'library.source.all' | 'library.kind.snapshot' | 'library.kind.backupFile'
-  | 'library.kind.remote' | 'library.kind.market'
+  | 'library.kind.market'
 
 /** 可用性上下文：由壳层从 runStore 现算（不要在注册表里读 store）。 */
 export interface CommandContext {
@@ -97,7 +97,6 @@ export const COMMANDS: readonly CommandItem[] = [
   { id: 'library.source.all', group: 'library', titleKey: 'library.source.all', keywords: ['all', '全部', '来源', '筛选'] },
   { id: 'library.source.snapshot', group: 'library', titleKey: 'library.kind.snapshot', keywords: ['snapshot', '快照', '还原点'] },
   { id: 'library.source.backupFile', group: 'library', titleKey: 'library.kind.backupFile', keywords: ['backup', 'file', 'zip', '备份', '归档'] },
-  { id: 'library.source.remote', group: 'library', titleKey: 'library.kind.remote', keywords: ['remote', 'sync', '远端', '同步快照'] },
   { id: 'library.source.market', group: 'library', titleKey: 'library.kind.market', keywords: ['market', '市场', '配置'] },
 
   // —— 动作：市场（流程面板）+ 导出/导入 + 维护与诊断 ——

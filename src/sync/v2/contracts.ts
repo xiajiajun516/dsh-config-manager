@@ -365,7 +365,8 @@ export interface SyncTask {
 /** 持久化任务队列（实现进 `src/sync/v2/core/`）。 */
 export interface TaskQueue {
   enqueue(task: Omit<SyncTask, 'id' | 'attempts' | 'state' | 'createdAt' | 'updatedAt'>): Promise<SyncTask>;
-  claim(): Promise<SyncTask | null>; // 原子取最高优先级可用任务
+  /** 原子取最高优先级可用任务；可选过滤（如只领取本通道任务）。 */
+  claim(filter?: (task: SyncTask) => boolean): Promise<SyncTask | null>;
   complete(id: string, result?: unknown): Promise<void>;
   fail(id: string, error: SyncTask['error']): Promise<void>; // 决定退避或 dead
   cancel(id: string): Promise<void>;

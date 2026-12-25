@@ -21,6 +21,7 @@ import type { SyncApi, SyncDiffFetch } from './sync-api.ts'
 import type { SyncV2Result } from '../../ui/sync-v2/availability.ts'
 import type { SyncV2ConflictView, SyncV2DiffView } from '../../ui/sync-v2/read-models.ts'
 import type { SyncDiffFilter } from '../../ui/sync-diff.ts'
+import type { SyncChannel } from './sync-view.ts'
 import { SyncDiffView } from './SyncDiffView.tsx'
 import { SyncV2UnavailableNote } from './v2/SyncV2UnavailableNote.tsx'
 
@@ -28,6 +29,8 @@ export interface SyncDiffDialogProps {
   open: boolean
   api: SyncApi
   t: TranslateNS<'config-manager-sync'>
+  /** issue #223：目标通道（缺省走活动通道兼容旧调用） */
+  channel?: SyncChannel
   onClose: () => void
 }
 
@@ -45,7 +48,7 @@ type ConflictInspectState =
   | { readonly kind: 'error'; readonly path: string; readonly message: string }
 
 /** 差异预览弹窗（只读；打开即取一次，重试再取一次，无轮询）。 */
-export function SyncDiffDialog({ open, api, t, onClose }: SyncDiffDialogProps) {
+export function SyncDiffDialog({ open, api, t, channel, onClose }: SyncDiffDialogProps) {
   const [state, setState] = useState<DiffPanelState>({ kind: 'loading' })
   const [filter, setFilter] = useState<SyncDiffFilter>('all')
   const [conflictState, setConflictState] = useState<ConflictInspectState>({ kind: 'idle' })
@@ -53,7 +56,7 @@ export function SyncDiffDialog({ open, api, t, onClose }: SyncDiffDialogProps) {
   const load = useCallback(async (): Promise<void> => {
     setState({ kind: 'loading' })
     setConflictState({ kind: 'idle' })
-    const result: SyncDiffFetch = await api.previewDiff()
+    const result: SyncDiffFetch = await api.previewDiff(channel)
     if (result.stage === 'answer') {
       setState({ kind: 'ready', answer: result.answer })
       return
@@ -63,7 +66,7 @@ export function SyncDiffDialog({ open, api, t, onClose }: SyncDiffDialogProps) {
       return
     }
     setState({ kind: 'failed', stage: 'shape-mismatch', status: result.status })
-  }, [api])
+  }, [api, channel])
 
   const inspectConflict = useCallback(async (path: string): Promise<void> => {
     setConflictState({ kind: 'loading', path })

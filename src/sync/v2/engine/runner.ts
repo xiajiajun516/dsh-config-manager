@@ -38,6 +38,8 @@ export interface SyncIntent {
   readonly groupId: string;
   readonly providerId: string;
   readonly sections: readonly SectionId[];
+  /** issue #223：本意图的目标通道（写入 payload.channel，供队列按通道领取）。 */
+  readonly channel?: string;
   /** 缺省 `manual`；必须是小写字母数字连字符（队列对 payload.trigger 收形）。 */
   readonly trigger?: TriggerSource;
   /** 同步方向（pull / push / bidirectional）；缺省由运行时按既有默认（push）处理。 */
@@ -96,6 +98,7 @@ export async function enqueueSyncTask(queue: TaskQueue, intent: SyncIntent): Pro
           sectionId,
           trigger,
           ...(intent.direction === undefined ? {} : { direction: intent.direction }),
+          ...(intent.channel === undefined ? {} : { channel: intent.channel }),
         },
       }),
     );
@@ -142,6 +145,8 @@ export interface RunPendingOptions {
   ) => (SyncRunInput & { readonly groupId: string; readonly runKey: string }) | Promise<SyncRunInput & { readonly groupId: string; readonly runKey: string }>;
   /** 单轮最多消费多少条；缺省 10。不是「无限跑」，避免一次请求把队列抽干。 */
   readonly maxTasks?: number;
+  /** issue #223：只领取满足条件的任务（按目标通道隔离队列任务的归属）。 */
+  readonly claimFilter?: (task: SyncTask) => boolean;
   /** 中止信号：已 claim 的那一条会跑完并记账，队列里剩下的不动。 */
   readonly signal?: AbortSignal;
   readonly onTaskResult?: (task: SyncTask, result: SyncRunResult) => void;
@@ -396,7 +401,7 @@ export async function runPending(
     if (claimed >= limit) {
       return { claimed, succeeded, failed, retried, stopped: 'limit' };
     }
-    const task = await queue.claim();
+    const task = await queue.claim(options.claimFilter);
     if (task === null) {
       return { claimed, succeeded, failed, retried, stopped: 'idle' };
     }

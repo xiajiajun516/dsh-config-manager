@@ -1629,7 +1629,7 @@ export class RunStore {
       // 产物库：非法值归一（筛选来源 / 排序都是窄值域，坏值一律回默认）
       library: {
         sourceFilter: parsed.library.sourceFilter === 'snapshot' || parsed.library.sourceFilter === 'backup-file'
-          || parsed.library.sourceFilter === 'remote-snapshot' || parsed.library.sourceFilter === 'market'
+          || parsed.library.sourceFilter === 'market'
           ? parsed.library.sourceFilter
           : null,
         query: typeof parsed.library.query === 'string' ? parsed.library.query : '',

@@ -2,13 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RestoreReport } from '../../core/restore.ts'
 import type { ConsultReport } from '../../core/migration-consult.ts'
 import type { ArtifactCapability, ArtifactRow } from '../../ui/artifact-view.ts'
-import { remoteSnapshotFileName } from '../../ui/artifact-view.ts'
-import {
-  buildSyncChannelBody, channelRemoteReady, cloudFormFromStatus,
-  type SyncFormSnapshot, type SyncPushBody,
-} from '../../ui/sync-settings-view.ts'
-import { isClientChannel, SYNC_CHANNEL_ORDER, type SyncChannel } from '../sync/sync-view.ts'
-import type { SyncApi, SyncStatusResponse } from '../sync/sync-api.ts'
 import { runStore } from '../run-store.ts'
 import type { ConfigManagerApi, BackupInspectResult } from '../api.ts'
 import { formatDateTimeFull } from '../common/infra/date-format.ts'
@@ -41,16 +34,8 @@ export interface PlanState {
   error: string | null
 }
 
-export interface PullState {
-  row: ArtifactRow
-  mode: 'pull' | 'download'
-  phase: 'running' | 'failed'
-  error: string | null
-}
-
 export interface UseLibraryActionsOptions {
   api: ConfigManagerApi
-  syncApi: SyncApi
   t: TranslateNS<'config-manager'>
   target: LibraryActionTarget | null
   onDone: () => void
@@ -64,7 +49,6 @@ function titleText(row: ArtifactRow): string {
 }
 
 export function fileNameOf(row: ArtifactRow): string {
-  if (row.kind === 'remote-snapshot') return remoteSnapshotFileName(row.at ?? '', row.ref.remoteId ?? '')
   const text = titleText(row)
   return text.split(/[\\/]/).pop() ?? text
 }
@@ -73,70 +57,11 @@ export function timeText(row: ArtifactRow): string {
   return row.title.kind === 'time' ? formatDateTimeFull(row.title.iso) : ''
 }
 
-export function pullTitle(pull: PullState | null, t: TranslateNS<'config-manager'>): string {
-  return pull?.mode === 'download' ? t('library.downloadTitle') : t('library.pullTitle')
-}
-
-export function pullProgressLabel(mode: PullState['mode'], t: TranslateNS<'config-manager'>): string {
-  return mode === 'download' ? t('library.downloading') : t('library.pulling')
-}
-
-export function resolveRemoteChannelPayload(
-  status: SyncStatusResponse,
-): { channel: SyncChannel; payload: SyncPushBody } | null {
-  const preferred: SyncChannel = isClientChannel(status.lastSyncChannel)
-    ? status.lastSyncChannel
-    : isClientChannel(status.transport?.type)
-      ? status.transport.type
-      : 'git'
-  const candidates: SyncChannel[] = [
-    preferred,
-    ...SYNC_CHANNEL_ORDER.filter((ch) => ch !== preferred),
-  ]
-  const cloud = cloudFormFromStatus(status)
-  for (const ch of candidates) {
-    const form: SyncFormSnapshot = {
-      channel: ch,
-      repoUrl: status.repoUrl ?? '',
-      gitSubdir: status.subdir ?? '',
-      gitBranch: status.branch ?? '',
-      token: '',
-      webdavUrl: status.webdav?.url ?? '',
-      webdavUsername: status.webdav?.username ?? '',
-      webdavPassword: '',
-      ...cloud,
-      s3Secret: '',
-      gistToken: '',
-    }
-    if (channelRemoteReady(form)) {
-      return { channel: ch, payload: buildSyncChannelBody(form) }
-    }
-  }
-  return null
-}
-
-async function remotePayload(syncApi: SyncApi): Promise<SyncPushBody> {
-  const status = await syncApi.status({ workDirDetail: false })
-  const resolved = resolveRemoteChannelPayload(status)
-  if (resolved === null) throw new Error('sync channel address is unavailable')
-  return resolved.payload
-}
-
-async function consultInput(
+function consultInput(
   row: ArtifactRow,
-  syncApi: SyncApi,
-): Promise<SyncPushBody & { type: 'export-zip' | 'local-snapshot' | 'remote-snapshot'; id: string; snapshotId?: string }> {
+): { type: 'export-zip' | 'local-snapshot'; id: string; snapshotId?: string } {
   if (row.kind === 'snapshot') return { type: 'local-snapshot', id: row.ref.snapshotId ?? '', snapshotId: row.ref.snapshotId }
-  if (row.kind === 'remote-snapshot') {
-    const remote = await remotePayload(syncApi)
-    return { ...remote, type: 'remote-snapshot', id: row.ref.remoteId ?? '', snapshotId: row.ref.remoteId }
-  }
   return { type: 'export-zip', id: row.ref.path ?? '' }
-}
-
-async function runRemoteDownload(row: ArtifactRow, syncApi: SyncApi): Promise<{ ok: boolean; zipPath: string; snapshotId: string }> {
-  const payload = await remotePayload(syncApi)
-  return await syncApi.download({ ...payload, snapshotId: row.ref.remoteId ?? '', name: fileNameOf(row) })
 }
 
 function runStorePatchImport(row: ArtifactRow): void {
@@ -155,7 +80,6 @@ function runStorePatchImport(row: ArtifactRow): void {
 
 export function useLibraryActions({
   api,
-  syncApi,
   t,
   target,
   onDone,
@@ -168,7 +92,6 @@ export function useLibraryActions({
 
   const [plan, setPlan] = useState<PlanState | null>(null)
   const [consult, setConsult] = useState<{ row: ArtifactRow; loading: boolean; error: string | null; report: ConsultReport | null } | null>(null)
-  const [pull, setPull] = useState<PullState | null>(null)
   const [running, setRunning] = useState(false)
   const [report, setReport] = useState<RestoreReport | null>(null)
   const [confirmRestore, setConfirmRestore] = useState(false)
@@ -208,25 +131,6 @@ export function useLibraryActions({
         onDone()
         return
       }
-      case 'pull': {
-        setPull({ row, mode: 'pull', phase: 'running', error: null })
-        void runRemoteDownload(row, syncApi).then(
-          (result) => {
-            if (!mounted.current) return
-            runStorePatchImport({ ...row, ref: { ...row.ref, path: result.zipPath } } as ArtifactRow)
-            setPull(null)
-            onChanged()
-            onOpenTask('import')
-            onDone()
-          },
-          (err) => {
-            const message = redactErrorText(err)
-            if (mounted.current) setPull({ row, mode: 'pull', phase: 'failed', error: message })
-            toast.error(message)
-          },
-        )
-        return
-      }
       case 'install': {
         onOpenTask('market', row.ref.marketId)
         onDone()
@@ -241,9 +145,7 @@ export function useLibraryActions({
         setInspect({ name, loading: true, error: null, result: null })
         void (async () => {
           try {
-            const zipPath = row.kind === 'remote-snapshot'
-              ? (await runRemoteDownload(row, syncApi)).zipPath
-              : (row.ref.path ?? '')
+            const zipPath = row.ref.path ?? ''
             const result = await api.inspectBackup(zipPath)
             if (mounted.current && gen === generation.current) setInspect({ name, loading: false, error: null, result })
           } catch (err) {
@@ -255,24 +157,6 @@ export function useLibraryActions({
         return
       }
       case 'download': {
-        if (row.kind === 'remote-snapshot') {
-          setPull({ row, mode: 'download', phase: 'running', error: null })
-          void runRemoteDownload(row, syncApi).then(
-            (staged) => {
-              if (!mounted.current) return
-              setPull(null)
-              void api.download(staged.zipPath)
-                .catch((err) => { toast.error(redactErrorText(err)) })
-                .finally(() => { if (mounted.current) onDone() })
-            },
-            (err) => {
-              const message = redactErrorText(err)
-              if (mounted.current) setPull({ row, mode: 'download', phase: 'failed', error: message })
-              toast.error(message)
-            },
-          )
-          return
-        }
         reportPending(row.key, 'download')
         void api.download(row.ref.path ?? '')
           .catch((err) => { toast.error(redactErrorText(err)) })
@@ -288,7 +172,7 @@ export function useLibraryActions({
         reportPending(row.key, 'consult')
         void (async () => {
           try {
-            const input = await consultInput(row, syncApi)
+            const input = consultInput(row)
             if (!mounted.current) return
             const rep = await api.consult(input)
             if (mounted.current) setConsult({ row, loading: false, error: null, report: rep })
@@ -305,7 +189,7 @@ export function useLibraryActions({
       default:
         onDone()
     }
-  }, [api, syncApi, t, onDone, onChanged, onOpenTask, reportPending])
+  }, [api, t, onDone, onChanged, onOpenTask, reportPending])
 
   const consumed = useRef<LibraryActionTarget | null>(null)
   useEffect(() => {
@@ -360,12 +244,6 @@ export function useLibraryActions({
         done()
         return
       }
-      if (row.kind === 'remote-snapshot') {
-        const payload = await remotePayload(syncApi)
-        await syncApi.deleteSnapshot({ ...payload, snapshotId: row.ref.remoteId ?? '' })
-        toast.ok(t('library.remoteDeleted'))
-        done()
-      }
     } catch (err) {
       toast.error(row.kind === 'snapshot' ? snapshotDeleteErrorText(err, t) : redactErrorText(err))
     }
@@ -376,8 +254,6 @@ export function useLibraryActions({
     setPlan,
     consult,
     setConsult,
-    pull,
-    setPull,
     running,
     report,
     setReport,

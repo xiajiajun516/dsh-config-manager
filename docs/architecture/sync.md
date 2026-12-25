@@ -32,6 +32,13 @@
 - **远端轮询**：`remoteTimers`（缺省 5 min，2026-11-09 由 60 s 上调；见 `src/sync/autosync-config.ts:41`）。本地改动的即时性由文件监听负责，远端新快照晚 5 分钟发现不影响上行。
 - **收尾补跑**：`running` 期间的新触发按通道记进 `pendingTriggers`（`:233`、`:311-318`），本轮收尾逐通道补跑（`:450-457`）；`stop()` 清三张 timer 表、启动延迟定时器、`pendingTriggers.clear()` 并断 watcher（`:282-293`）。
 
+### 2.2b 操作目标通道（issue #223）
+
+- 通道卡上的 v2 动作显式寻址：`/sync/v2/diff`、`/run`、`/versions`、`/restore`、`/restore-batch`、`/snapshot-objects` 接受可选 `channel`，缺省才回落活动 `transport`（兼容旧调用）；非法值 400 `invalid-request`。显式通道请求在 `runWithSyncChannel` 上下文内执行（`src/sync/sync-config.ts`），`readSyncConfig` 在上下文内按 `readSyncConfigFor` 解析通道配置，扫描作用域 / host-diff / runtime / host-restore 因此都按目标通道读配置。
+- 宿主 runtime 缓存按 `(channel, 配置/凭据指纹)` 分桶；任务 payload 记 `channel`，runtime 只 claim 本通道任务（升级前无 channel 的任务只允许活动通道 claim）；自动同步 v2 runner 按自己的通道读配置、入队与执行，不再被 `cfg.transport !== channel` 跳过。全局单轮锁保持不变，不做多通道并行。
+- UI 通道卡动作用该卡 `channel`；`switchChannel` 只改 UI 选中态与 `lastSyncChannel` 偏好，不改 `sync-config.json.transport`；推送/恢复弹窗显示目标通道。页面级 `tasks` / `dashboard` / `devices` / `conflict` / `undo` / `ledger` 仍按活动通道 / 全局状态（本轮不在通道化范围）。
+- 产物库不再展示「远端快照」来源：远端历史统一在同步页（v1 历史快照下拉与 v2「从某一版恢复对象」）；产物库只保留本机快照、备份文件与市场配置。
+
 ### 2.3 宿主工具与 CLI
 
 - Agent 工具经 `registerModelTools`（依赖装配：`src/routes/model-tools-deps.ts`）复用同一 `makeSyncEngine`，只放行 `'auto'` 档分区。

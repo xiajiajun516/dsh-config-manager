@@ -517,12 +517,12 @@ test('工作副本占锁自愈与 Phase 1 默认 v2 守卫：首屏不拉 v1 快
   );
   assert.match(
     controller,
-    /const diffRes = await api\.previewDiff\(\)[\s\S]*v2PushPreviewFromDiff/,
+    /const diffRes = await api\.previewDiff\(ch\)[\s\S]*v2PushPreviewFromDiff/,
     '非 Gist 通道的推送预览必须默认走 Sync v2 差异投影',
   );
   assert.match(
     controller,
-    /if \(ch !== 'gist'\) \{[\s\S]*runV2SyncAndClassify\(api, sections, \{ direction: 'push' \}\)/,
+    /if \(ch !== 'gist'\) \{[\s\S]*runV2SyncAndClassify\(api, sections, \{ direction: 'push', channel: ch \}\)/,
     '非 Gist 通道的确认推送必须默认直走 Sync v2（不再前置跑 v1 api.push）',
   );
   assert.match(

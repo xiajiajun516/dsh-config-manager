@@ -1472,3 +1472,25 @@ test('T10 提交顺序：快照 seq 覆盖账本最后事件，重开不回放�
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('issue #223：claim(filter) 只领取本通道任务；被过滤任务保持 queued；无 filter 兼容旧行为', async () => {
+  const h = await makeQueue();
+  try {
+    const q = h.open();
+    await q.enqueue(taskInput('k-git', { payload: { channel: 'git' } }));
+    await q.enqueue(taskInput('k-webdav', { payload: { channel: 'webdav' } }));
+    const claimed = await q.claim((task) => (task.payload as { channel?: string }).channel === 'webdav');
+    assert.equal(claimed?.idempotencyKey, 'k-webdav', '只领取匹配过滤条件的任务');
+    assert.equal(claimed?.state, 'running');
+    const remaining = await q.list({ state: 'queued' });
+    assert.deepEqual(remaining.map((t) => t.idempotencyKey), ['k-git'], '被过滤的任务不得被顺带消费');
+    const claimed2 = await q.claim((task) => (task.payload as { channel?: string }).channel === 'webdav');
+    assert.equal(claimed2, null, '没有目标通道任务时不得误领其它通道');
+    await q.complete(claimed!.id);
+    const claimedGit = await q.claim();
+    assert.equal(claimedGit?.idempotencyKey, 'k-git', '无 filter 时保持原有领取行为');
+    await q.complete(claimedGit!.id);
+  } finally {
+    await fs.rm(h.dir, { recursive: true, force: true });
+  }
+});

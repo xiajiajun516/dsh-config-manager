@@ -35,7 +35,7 @@ test('时间线：左列竖轴 + 来源色轴点，且轴整列 aria-hidden', ()
   assert.match(CSS, /\.artifactRow:last-child \.artifactAxis::before \{ bottom: calc\(100% - 16px\); \}/, '末行竖线内缩')
 })
 
-test('时间线：轴点 7px 实心圆，四来源各一档色', () => {
+test('时间线：轴点 7px 实心圆，三来源各一档色', () => {
   const dot = rule('.artifactDot')
   assert.match(dot, /width: 7px/, '轴点 7px（稿 .lb-dot）')
   assert.match(dot, /border-radius: 50%/, '圆的')
@@ -43,7 +43,6 @@ test('时间线：轴点 7px 实心圆，四来源各一档色', () => {
   const kinds = {
     snapshot: '--cm-info',
     'backup-file': '--cm-ok',
-    'remote-snapshot': '--cm-warn',
     market: '--cm-accent',
   }
   for (const [kind, token] of Object.entries(kinds)) {
@@ -69,13 +68,13 @@ test('时间线：分隔线由竖轴取代 —— .artifactRow 不再画 border-
 test('时间线：相对时间并入元数据行首项，且不与「标题就是时间」的行重复', () => {
   assert.match(
     ROW,
-    /\[\.\.\.\(relative === null \? \[\] : \[relative\]\), \.\.\.row\.meta, \.\.\.\(deviceLabel === undefined \? \[\] : \[deviceLabel\]\)\]\.join\(' · '\)/,
-    '元数据行拼装顺序必须是 相对时间 → meta → 设备名',
+    /\[\.\.\.\(relative === null \? \[\] : \[relative\]\), \.\.\.row\.meta\]\.join\(' · '\)/,
+    '元数据行拼装顺序必须是 相对时间 → meta',
   )
   assert.match(
     ROW,
     /const relative = row\.title\.kind === 'text' && row\.at !== null \? relTimeLabel\(row\.at, t\) : null/,
-    '只有「标题是文本」的行才补相对时间（快照/远端的标题本身是时间，补了就是同一行说两遍）',
+    '只有「标题是文本」的行才补相对时间（快照的标题本身是时间，补了就是同一行说两遍）',
   )
   assert.match(ROW, /from '\.\.\/\.\.\/ui\/overview-view\.ts'/, '相对时间复用 ui 层唯一实现（relTime），不在这里再写阈值')
 })
