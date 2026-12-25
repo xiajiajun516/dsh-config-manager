@@ -123,17 +123,27 @@ export interface ForeignImportResponse {
   /** 冲突策略（用户决策：同 id 不覆盖、跳过并报码） */
   conflictPolicy: string
 }
-/** 自定义数据规则响应（issue #179） */
+/** 自定义数据规则（issue #179 多规则版）：GET/PUT 的 `rules[]` 元素 */
+export interface CustomDataRule {
+  id: string
+  name: string
+  dataDirsVersion?: 1 | 2
+  dataDirs: unknown[]
+}
+
+export interface CustomDataDiagnostics {
+  fileError?: string
+  ruleErrors: { index: number; ruleId?: string; reason: string }[]
+  dropped: { ruleId: string; path: string; reason: string }[]
+  warnings: { ruleId: string; path: string; field: string; value: string }[]
+  areasTruncated: number
+}
+
+/** 自定义数据规则响应（issue #179 多规则版） */
 export interface CustomDataRulesResponse {
   ok: true
-  dataDirsVersion: number
-  dataDirs: unknown[]
-  diagnostics: {
-    fileError?: string
-    dropped: { path: string; reason: string }[]
-    warnings: { path: string; field: string; value: string }[]
-    areasTruncated: number
-  }
+  rules: CustomDataRule[]
+  diagnostics: CustomDataDiagnostics
 }
 
 export interface CustomDataCandidate {
@@ -944,7 +954,7 @@ export class ConfigManagerApi {
     return getJson<CustomDataRulesResponse>(CONFIG_MANAGER_API.customData, this.t)
   }
 
-  async saveCustomDataRules(body: { dataDirsVersion?: 1 | 2; dataDirs: unknown[] }): Promise<CustomDataRulesResponse> {
+  async saveCustomDataRules(body: { rules: CustomDataRule[] }): Promise<CustomDataRulesResponse> {
     return putJson<CustomDataRulesResponse>(CONFIG_MANAGER_API.customData, body, this.t)
   }
 

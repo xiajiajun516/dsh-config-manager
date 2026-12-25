@@ -75,6 +75,8 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
   const [exitingTask, setExitingTask] = useState<TaskState | null>(null)
   const [versionMismatch, setVersionMismatch] = useState<HostClientVersionMismatch | null>(null)
   const [hostRuns, setHostRuns] = useState<RunState[]>([])
+  /** 自定义数据页把「未保存 / 保存」放进 TaskShell 头部槽（页面自己持有草稿状态）。 */
+  const [customDataActions, setCustomDataActions] = useState<ReactNode>(null)
 
   useEffect(() => {
     const clientVer = typeof __DCM_CLIENT_VERSION__ === 'string' ? __DCM_CLIENT_VERSION__ : undefined
@@ -394,6 +396,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
             resetKey={renderedTask.kind}
             closing={taskClosing}
             onCloseEnd={handleTaskCloseEnd}
+            trailing={renderedTask.kind === 'custom-data' ? customDataActions : undefined}
           >
             {renderedTask.kind === 'export' && <ExportView api={api} t={t} uiT={uiT} />}
             {renderedTask.kind === 'sync-merge' && (
@@ -441,7 +444,7 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
             {renderedTask.kind === 'about' && (
               <AboutPanel api={api} t={t} onOpenMaintenance={openMaintenance} />
             )}
-            {renderedTask.kind === 'custom-data' && <CustomDataPage api={api} t={t} />}
+            {renderedTask.kind === 'custom-data' && <CustomDataPage api={api} t={t} onActionsChange={setCustomDataActions} />}
           </TaskShell>
         )}
       </div>

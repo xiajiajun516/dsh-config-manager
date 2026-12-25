@@ -1,0 +1,27 @@
+# Walkthrough — 自定义数据页（多规则）UI 落地
+
+> 状态：done
+
+## 1 改动
+
+- `src/client/api.ts`：`CustomDataRulesResponse` 切到 `{ ok, rules, diagnostics }`；新增 `CustomDataRule`、`CustomDataDiagnostics`；`saveCustomDataRules` 入参改为 `{ rules }`。
+- `src/client/common/infra/http.ts`：`ConfigManagerApiError` 增加 `payload`（非 2xx 响应体 JSON），`readJson` 抛出时带上响应体；保存失败时页面据此读回 `diagnostics`。
+- `src/client/custom-data/CustomDataPage.tsx`：按 mockup 重写。每条规则一张 `Card`（内联改名、`N 个区域` Chip、列表 / JSON、添加目录折叠行、删除）；区域行单行紧凑、被跳过的区域带「已跳过」Badge；`未声明目录` 卡带「加入至」目标规则 Select 与扫描；`诊断` 卡按 `ruleErrors` / `dropped` / `warnings` 单行列出并带规则名；保存失败按 400 响应诊断显示顶部 Banner（重叠 / 规则无效 / 其他）。只使用现有组件与 `config-manager.module.css`，没有新增组件或样式类。
+- `src/client/ConfigManagerSection.tsx`：新增 `customDataActions` 状态；custom-data 任务把页面回传的「未保存 / 保存」作为 `TaskShell` 的 `trailing`；其余任务不受影响。
+- `src/client/locales/common.ts`：新增多规则页 zh/en 文案（新建规则、规则名称、区域计数、删除规则 / 移除区域、列表 / JSON、未保存、加入至、诊断计数与说明、保存失败文案等）；`customData.rules` 改为「规则 / Rules」，`customData.root` 改为「所在位置 / Location」。
+- 计划三件套：`docs/plans/2026-12-25-custom-data-page-ui/`。
+
+## 2 验证
+
+- `npm run typecheck` → PASS。
+- `npm run check:all` → PASS（首次被 `css-token-guard` 的 textarea 字面量 padding 与 i18n 硬编码中文拦下：改为 `var(--cm-sp-2) var(--cm-sp-4)`、`common.labelSeparator`、新增 `customData.fileCount` 后通过）。
+- `node --test tests/i18n-hardcoded-guard.test.ts src/client/common/infra/http.test.ts src/client/css-token-guard.test.ts tests/route/custom-data-routes.test.ts` → 58/58 PASS。
+- `npm run build` + `node --test src/client/bundle-selfcontained.test.ts` → 构建通过，1/1 PASS。
+- mockup 画布：5 屏通过 `_check.mjs`（12px 以下文字 0 处、无元素越出任务面板）、`_smoke.mjs`（新增 / 改名 / JSON / 保存 / 重叠与重名 400 / 诊断屏修复后保存等全过）。
+- 真实组件验收：`.tmp/design/custom-data-page/_real-entry.tsx` 把**真实 `CustomDataPage`** 挂进设计台外壳（mock api）→ `_real-smoke.mjs` 通过：加载规则、保存禁用；浏览→加入后头部出现「未保存」、保存可用；扫描出 2 个候选；保存后回到已保存、保存禁用；无页面错误；截图与设计稿默认屏一致（`_real.png`）。
+
+## 3 遗留 / 注意
+
+- 设计台验收要求正文 ≥ 12px，画布 `preview-tokens.css` 把 meta 档 token 提到 12px（只影响设计稿）；产品侧 `--cm-fs-meta` 仍是宿主提供的 11px（DESIGN.md 允许），本次没有改产品字号，真实页面 meta 行会比设计稿小 1px。
+- 真机逐屏走查（实际 DSH 宿主加载本工作树构建产物）未做；页面按 mockup 同组件、同 CSS 装配，已通过类型、守卫、构建与 mockup 冒烟。
+- 旧 `custom-data.json` 单列表格式不兼容（后端阶段已定），本轮无迁移逻辑。

@@ -106,12 +106,15 @@ export class ConfigManagerApiError extends Error {
   readonly status?: number
   /** 路由 error 体里的机器可读错误码（如 `sessionFormatUnsupported`；缺省 = 路由没给）。 */
   readonly code?: string
+  /** 非 2xx 响应体的完整 JSON（如规则校验失败返回的 `diagnostics`）；缺省 = 没有响应体。 */
+  readonly payload?: unknown
 
-  constructor(message: string, status?: number, code?: string) {
+  constructor(message: string, status?: number, code?: string, payload?: unknown) {
     super(message);
     this.name = 'ConfigManagerApiError';
     if (status !== undefined) this.status = status;
     if (code !== undefined) this.code = code;
+    if (payload !== undefined) this.payload = payload;
   }
 }
 
@@ -149,7 +152,7 @@ export async function readJson<T>(response: Response, t: UiT): Promise<T> {
             ? notMountedMessage
             : `HTTP ${response.status}`;
     // code 只在**是字符串**时透传（畸形/缺失 → undefined，界面按普通错误处理）
-    throw new ConfigManagerApiError(message, response.status, typeof record?.code === 'string' ? record.code : undefined);
+    throw new ConfigManagerApiError(message, response.status, typeof record?.code === 'string' ? record.code : undefined, body);
   }
   return body as T;
 }
