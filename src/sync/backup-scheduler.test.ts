@@ -29,6 +29,8 @@ import { createSecretScanner } from '../security/secret-scanner.ts';
 import type { SecretScanner } from '../core/types.ts';
 
 const NS = ['general', 'theme'];
+/** issue #227：启动触发延迟时长（与实现口径一致：2 分钟内部常量）。 */
+const STARTUP_DELAY_MS = 2 * 60 * 1000;
 
 function seedSettings(ctx: ReturnType<typeof makeContext>): void {
   ctx.settings.ns.set('general', { value: { theme: 'dark', language: 'zh-CN' }, revision: 3, secrets: [] });
@@ -43,6 +45,9 @@ function makeScheduler(opts: {
   scanner?: SecretScanner;
   /** issue #43：可选收集迁移历史条目（验证「手动/定时」来源词与 kind） */
   history?: { kind: string; result: string; summary: string }[];
+  /** issue #227：可选注入假定时器（验证启动触发延迟与 stop 取消） */
+  setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
 }) {
   const runs = new RunRegistry();
   let config = opts.cfg;
@@ -61,6 +66,8 @@ function makeScheduler(opts: {
     readConfig: async () => config,
     writeConfig: async (c) => { config = c; },
     log: nullLogger(),
+    ...(opts.setTimer === undefined ? {} : { setTimer: opts.setTimer }),
+    ...(opts.clearTimer === undefined ? {} : { clearTimer: opts.clearTimer }),
     // 测试不用真实定时器：不调 start()
     // M1：缺省不传 scanner（保持旧行为：Exporter 落回 defaultSecretScanner，无 scanText）
     ...(opts.scanner === undefined ? {} : { scanner: opts.scanner }),
@@ -134,6 +141,111 @@ test('shouldTriggerStartupRun: 阈值判断（复用 autosync 实现）', () => 
   assert.equal(shouldTriggerStartupRun(new Date(now - 60 * 1000).toISOString(), threshold, now), false);
   assert.equal(shouldTriggerStartupRun(new Date(now - 61 * 60 * 1000).toISOString(), threshold, now), true);
   assert.equal(shouldTriggerStartupRun(undefined, threshold, now), true);
+});
+
+test('issue #227：start() 的启动触发备份延迟 2 分钟，激活期不导出；到点后执行并写状态', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-backup-sched-'));
+  try {
+    const cfg: BackupScheduleConfig = { enabled: true, interval: '24h', startupMinIntervalMs: 3600000, consecutiveFailures: 0 };
+    const timers: Array<{ fn: () => void; ms: number; id: number; cleared: boolean }> = [];
+    let seq = 0;
+    const { scheduler, getConfig } = makeScheduler({
+      cfg,
+      tmp,
+      setTimer: (fn, ms) => {
+        seq += 1;
+        timers.push({ fn, ms, id: seq, cleared: false });
+        return seq as unknown as ReturnType<typeof setTimeout>;
+      },
+      clearTimer: (timer) => {
+        const rec = timers.find((x) => x.id === Number(timer));
+        if (rec !== undefined) rec.cleared = true;
+      },
+    });
+    scheduler.start();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(getConfig().lastRunAt, undefined, '激活期不得立刻执行启动备份');
+    assert.deepEqual(await fs.readdir(path.join(tmp, 'exports')).catch(() => []), [], '延迟期内不得产出备份文件');
+    const startupTimers = timers.filter((t) => t.ms === STARTUP_DELAY_MS);
+    assert.equal(startupTimers.length, 1, 'start() 应只排一个 2 分钟的启动触发定时器');
+    startupTimers[0]!.fn();
+    const deadline = Date.now() + 10_000;
+    while (getConfig().lastRunAt === undefined && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(getConfig().lastRunAt !== undefined, '到点后执行启动备份并写 lastRunAt');
+    const files = await fs.readdir(path.join(tmp, 'exports'));
+    assert.ok(files.some((name) => name.endsWith('.zip')), '到点后真实产出一份备份 ZIP');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('issue #227：stop() 取消未触发的启动备份定时器，迟到回调也不再执行', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-backup-sched-'));
+  try {
+    const cfg: BackupScheduleConfig = { enabled: true, interval: '24h', startupMinIntervalMs: 3600000, consecutiveFailures: 0 };
+    const timers: Array<{ fn: () => void; ms: number; id: number; cleared: boolean }> = [];
+    let seq = 0;
+    const { scheduler, getConfig } = makeScheduler({
+      cfg,
+      tmp,
+      setTimer: (fn, ms) => {
+        seq += 1;
+        timers.push({ fn, ms, id: seq, cleared: false });
+        return seq as unknown as ReturnType<typeof setTimeout>;
+      },
+      clearTimer: (timer) => {
+        const rec = timers.find((x) => x.id === Number(timer));
+        if (rec !== undefined) rec.cleared = true;
+      },
+    });
+    scheduler.start();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const startup = timers.find((t) => t.ms === STARTUP_DELAY_MS);
+    assert.ok(startup, '启动触发定时器应已排上');
+    scheduler.stop();
+    assert.equal(startup!.cleared, true, 'stop() 必须清掉未触发的启动定时器');
+    startup!.fn();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(getConfig().lastRunAt, undefined, 'stop 后迟到的回调不得执行启动备份');
+    assert.deepEqual(await fs.readdir(path.join(tmp, 'exports')).catch(() => []), [], 'stop 后不得产出备份文件');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('issue #227：启动定时器到点时重读配置，延迟期间关闭 enabled 则跳过', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-backup-sched-'));
+  try {
+    const cfg: BackupScheduleConfig = { enabled: true, interval: '24h', startupMinIntervalMs: 3600000, consecutiveFailures: 0 };
+    const timers: Array<{ fn: () => void; ms: number; id: number; cleared: boolean }> = [];
+    let seq = 0;
+    const { scheduler, getConfig } = makeScheduler({
+      cfg,
+      tmp,
+      setTimer: (fn, ms) => {
+        seq += 1;
+        timers.push({ fn, ms, id: seq, cleared: false });
+        return seq as unknown as ReturnType<typeof setTimeout>;
+      },
+      clearTimer: (timer) => {
+        const rec = timers.find((x) => x.id === Number(timer));
+        if (rec !== undefined) rec.cleared = true;
+      },
+    });
+    scheduler.start();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    cfg.enabled = false;
+    const startup = timers.find((t) => t.ms === STARTUP_DELAY_MS);
+    assert.ok(startup, '启动触发定时器应已排上');
+    startup!.fn();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(getConfig().lastRunAt, undefined, '触发时 enabled=false 应跳过启动备份');
+    assert.deepEqual(await fs.readdir(path.join(tmp, 'exports')).catch(() => []), [], '跳过时不得产出备份文件');
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
 });
 
 test('runOnce: enabled=false → skipped(disabled)，不写配置', async () => {

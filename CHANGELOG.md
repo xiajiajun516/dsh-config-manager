@@ -67,6 +67,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Local plugins whose package names contain a UUID are no longer dropped from backups**: newer npm masks those packed filenames, and backups now resolve the real tarball and include it as before. (issue #222)
 - **Gitee 同步不再因认证头大小写被 401 拒绝**：发往远端的 Basic 认证头改为标准大小写，Gitee 私有仓库的 Git 同步可正常连接。（issue #224）
   **Gitee sync is no longer rejected with 401 by the auth header casing**: the Basic authorization header sent to remotes now uses the canonical casing, so Git sync to private Gitee repositories connects normally. (issue #224)
+- **启动后的定时备份与自动同步改为延迟 2 分钟再执行**：插件加载时不再立刻开始备份或同步，避免大型配置在 DSH 启动阶段卡住；定时与手动路径不受影响。（issue #227）
+  **Startup-triggered backups and auto-sync now wait 2 minutes before running**: the plugin no longer starts a backup or sync immediately while DSH is loading plugins, so large configurations are not held up during startup; scheduled and manual paths are unchanged. (issue #227)
 
 ### 🗑️ 移除 · Removed
 
