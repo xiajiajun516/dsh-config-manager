@@ -460,7 +460,7 @@ test('issue #120：credential helper 无法执行（Android 没有可用 shell�
   assert.equal(env['GIT_CONFIG_KEY_1'], 'http.https://github.com/.extraheader');
   assert.equal(
     env['GIT_CONFIG_VALUE_1'],
-    'AUTHORIZATION: basic ' + Buffer.from('oauth2:' + TEST_TOKEN, 'utf8').toString('base64'),
+    'Authorization: Basic ' + Buffer.from('oauth2:' + TEST_TOKEN, 'utf8').toString('base64'),
   );
   for (const arg of retry.args) assert.ok(!arg.includes(TEST_TOKEN), '重试的 argv 不得含 token');
 });

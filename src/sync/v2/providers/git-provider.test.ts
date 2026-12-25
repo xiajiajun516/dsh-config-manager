@@ -416,7 +416,7 @@ test('HTTP(S) 远端网络命令经 GIT_CONFIG_COUNT 注入认证头，token 不
     assert.equal(fetchCall.args.join(' ').includes(secretToken), false, 'token 绝不能出现在 argv');
     const envValues = Object.values(fetchCall.env ?? {});
     assert.ok(
-      envValues.some((v) => v.startsWith('AUTHORIZATION: basic ')),
+      envValues.some((v) => v.startsWith('Authorization: Basic ')),
       'HTTP(S) 网络命令必须通过 GIT_CONFIG_COUNT 注入 Basic 认证头',
     );
   } finally {

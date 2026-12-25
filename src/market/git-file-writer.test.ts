@@ -322,7 +322,7 @@ test('git-file-writer: credential helper 无法执行 → 用 env 注入认证�
   assert.equal(retry.opts.env?.['GIT_CONFIG_KEY_1'], 'http.https://github.com/.extraheader');
   assert.equal(
     retry.opts.env?.['GIT_CONFIG_VALUE_1'],
-    'AUTHORIZATION: basic ' + Buffer.from('oauth2:' + TEST_TOKEN).toString('base64'),
+    'Authorization: Basic ' + Buffer.from('oauth2:' + TEST_TOKEN).toString('base64'),
   );
   assert.ok(!retry.args.join(' ').includes(TEST_TOKEN), 'token 不得进 argv');
 });
