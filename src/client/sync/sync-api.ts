@@ -556,6 +556,7 @@ export interface SyncSelectionPayload {
   pluginDataInclude?: string[];
   /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；undefined = 未播种；[] = 不带任何区域） */
   pluginAssetsInclude?: string[];
+  customDataInclude?: string[];
   /** 手动推送默认加密快照（开关持久化；密码存 DSH credentials，见下） */
   encrypt?: boolean;
   /** 手动推送默认导出真实凭据值（必须同时 encrypt） */
@@ -668,6 +669,7 @@ export interface SyncPushPayload {
   pluginDataInclude?: string[];
   /** pluginAssets 区域白名单（与 sync-selection.json 同形，仅勾选 pluginAssets 时携带） */
   pluginAssetsInclude?: string[];
+  customDataInclude?: string[];
   /**
    * sessions（历史会话）分区选项。**只有显式提供它**，sessions 才被允许进入同步通道；
    * limit = 只带「最新 N 个会话」（缺省 5；0 = 不带）。未提供 → 会话分区按普通

@@ -48,6 +48,7 @@ import type { LocalObjectIndex } from './local-object-index.ts'
 import { createSyncV2VersionCatalog, createUnavailableRemoteCommitTreeSource } from './version-catalog.ts'
 import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
 import { resolveObjectPath } from './object-path-resolver.ts'
+import { ABSOLUTE_OBJECT_PREFIX, createAbsoluteAreaAuthority } from './absolute-area-authority.ts'
 import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts'
 import type { SyncV2LockScope } from '../repair-contracts.ts'
 import {
@@ -157,13 +158,6 @@ function jsonSectionOf(path: ObjectPath): SectionId | null {
   return null
 }
 
-function assertSafePath(path: ObjectPath): void {
-  const resolved = resolveObjectPath(path)
-  if (!resolved.ok) {
-    throw new SyncV2SourceError('version-record-invalid', `unsafe object path (${resolved.reason})`)
-  }
-}
-
 /**
  * 构造 host 恢复执行器。依赖收窄到 `fs` 四个方法 + 三个路径字段，不 import
  * `ConfigManagerHostContext`；`makeRestoreExecutor` 需要的其余宿主字段在 fileRestore 分支
@@ -182,6 +176,19 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
     host: indexHost,
     adapters: options.adapters ?? [],
   })
+  const absoluteAreas = createAbsoluteAreaAuthority(options.host ?? indexHost)
+  const assertSafePath = (path: ObjectPath): void => {
+    if (path === '@abs' || path.startsWith(ABSOLUTE_OBJECT_PREFIX)) {
+      if (absoluteAreas.resolve(path) === null) {
+        throw new SyncV2SourceError('version-record-invalid', 'unsafe object path (reserved)')
+      }
+      return
+    }
+    const resolved = resolveObjectPath(path)
+    if (!resolved.ok) {
+      throw new SyncV2SourceError('version-record-invalid', `unsafe object path (${resolved.reason})`)
+    }
+  }
   const versionCatalog = createSyncV2VersionCatalog({
     syncDir: options.syncDir,
     readers,
@@ -214,6 +221,13 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
    *   绝不把 `@$/...` 或 `pluginData/...` 字面量拼进 osHome 根。
    */
   const targetOf = (path: ObjectPath): ResolvedTarget => {
+    if (path === '@abs' || path.startsWith(ABSOLUTE_OBJECT_PREFIX)) {
+      const target = absoluteAreas.resolve(path)
+      if (target === null) {
+        throw new SyncV2SourceError('version-record-invalid', 'unsafe object path (reserved)')
+      }
+      return { fs: target.fs as HostRestoreFs, rel: target.rel }
+    }
     const resolved = resolveObjectPath(path)
     if (!resolved.ok) {
       throw new SyncV2SourceError('version-record-invalid', `unsafe object path (${resolved.reason})`)

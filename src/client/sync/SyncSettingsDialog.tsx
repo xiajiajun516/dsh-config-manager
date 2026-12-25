@@ -43,6 +43,7 @@ import {
 } from '../../ui/backup-schedule.ts'
 import { formatBytes } from '../../ui/report.ts'
 import { redact } from '../../security/redaction.ts'
+import { runStore } from '../run-store.ts'
 import { Modal } from '../common/primitives/Modal.tsx'
 import { ContentPicker } from '../common/data/ContentPicker.tsx'
 import { Skeleton } from '../common/feedback/Skeleton.tsx'
@@ -103,7 +104,7 @@ const UNIT_NAME_MAX = 44
  * 勾选与开关**即时生效并持久化**（与导出选择器一致的弹窗语义），因此底部只有「完成」——
  * 没有「取消」（取消会让用户以为改动被丢弃）。
  */
-export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sectionName, catalog, catalogLoading = false, catalogError = null, sections, sessionsLimit, sessionsInclude, pluginDataInclude, pluginAssetsInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, loadPluginDataPreview, onToggleSection, onSessionsLimit, onSessionsInclude, onPluginDataSelection, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
+export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sectionName, catalog, catalogLoading = false, catalogError = null, sections, sessionsLimit, sessionsInclude, pluginDataInclude, pluginAssetsInclude, customDataInclude, deletePlugins, installPlugins, sessionNode, sessionPending, sessionFailed, busy, settings, pendingMerge, loadPluginDataPreview, onToggleSection, onSessionsLimit, onSessionsInclude, onPluginDataSelection, onTogglePluginSwitch, onToggleAutosync, onUpdateAutosyncInterval, onUpdateAutosyncOptions, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword, onClose }: {
   t: TranslateNS<'config-manager-sync'>
   /** ui 命名空间的翻译器（UiT）：分区描述与分组说明的**字典键**由它解析（英文界面零中文） */
   uiT: UiT
@@ -128,6 +129,8 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
   pluginDataInclude?: readonly string[]
   /** pluginAssets 区域白名单（`pluginAssets:<relPath>`；undefined = 尚未播种；[] = 明确不带任何区域） */
   pluginAssetsInclude?: readonly string[]
+  /** customData 区域白名单（`customData:<区域身份>`；absolute 单元必须显式列出） */
+  customDataInclude?: readonly string[]
   /** 跟随远端删除插件（issue 132；只在 plugins 分区被勾选时可操作） */
   deletePlugins: boolean
   /** 恢复时安装/升级插件（issue 152；缺省开，关掉 = 只写配置、不碰插件环境） */
@@ -153,6 +156,7 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
     nextSections: SectionId[],
     nextDataInclude: string[] | undefined,
     nextAssetsInclude?: string[] | undefined,
+    nextCustomDataInclude?: string[] | undefined,
   ) => void
   onTogglePluginSwitch: (key: 'deletePlugins' | 'installPlugins', next: boolean) => void
   /** 自动同步（2026-11-14 从通道卡搬进本弹窗；文案与倒计时仍由 AutosyncCard 派生） */
@@ -182,17 +186,20 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
   const [pluginSectionsExpanded, setPluginSectionsExpanded] = useState<Record<SyncPluginAreaSection, boolean>>(() => ({
     pluginData: sections.includes('pluginData'),
     pluginAssets: sections.includes('pluginAssets'),
+    customData: sections.includes('customData'),
   }))
   const [pluginDataGroupsExpanded, setPluginDataGroupsExpanded] = useState<Record<string, boolean>>({})
   const [pluginDataLoad, setPluginDataLoad] = useState<{
     status: 'idle' | 'loading' | 'ready' | 'error'
     pluginData: ExportUnit[]
     pluginAssets: ExportUnit[]
+    customData: ExportUnit[]
     pluginUnits: ExportUnit[]
-  }>({ status: 'idle', pluginData: [], pluginAssets: [], pluginUnits: [] })
+  }>({ status: 'idle', pluginData: [], pluginAssets: [], customData: [], pluginUnits: [] })
   const pendingSelectAllRef = useRef<Record<SyncPluginAreaSection, boolean>>({
     pluginData: false,
     pluginAssets: false,
+    customData: false,
   })
   const sectionsRef = useRef(sections)
   sectionsRef.current = sections
@@ -200,6 +207,8 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
   pluginDataIncludeRef.current = pluginDataInclude
   const pluginAssetsIncludeRef = useRef(pluginAssetsInclude)
   pluginAssetsIncludeRef.current = pluginAssetsInclude
+  const customDataIncludeRef = useRef(customDataInclude)
+  customDataIncludeRef.current = customDataInclude
   const mountedRef = useRef(true)
   useEffect(() => () => { mountedRef.current = false }, [])
 
@@ -213,9 +222,11 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
       return
     }
     if (sec === 'pluginData') {
-      onPluginDataSelection(nextSections, nextInclude, pluginAssetsIncludeRef.current === undefined ? undefined : [...pluginAssetsIncludeRef.current])
+      onPluginDataSelection(nextSections, nextInclude, pluginAssetsIncludeRef.current === undefined ? undefined : [...pluginAssetsIncludeRef.current], customDataIncludeRef.current === undefined ? undefined : [...customDataIncludeRef.current])
+    } else if (sec === 'pluginAssets') {
+      onPluginDataSelection(nextSections, pluginDataIncludeRef.current === undefined ? undefined : [...pluginDataIncludeRef.current], nextInclude, customDataIncludeRef.current === undefined ? undefined : [...customDataIncludeRef.current])
     } else {
-      onPluginDataSelection(nextSections, pluginDataIncludeRef.current === undefined ? undefined : [...pluginDataIncludeRef.current], nextInclude)
+      onPluginDataSelection(nextSections, pluginDataIncludeRef.current === undefined ? undefined : [...pluginDataIncludeRef.current], pluginAssetsIncludeRef.current === undefined ? undefined : [...pluginAssetsIncludeRef.current], nextInclude)
     }
   }
 
@@ -228,14 +239,17 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
         const pluginUnits = res.sections.find((s) => s.section === 'plugins')?.items ?? []
         const dataUnits = res.sections.find((s) => s.section === 'pluginData')?.items ?? []
         const assetUnits = res.sections.find((s) => s.section === 'pluginAssets')?.items ?? []
-        setPluginDataLoad({ status: 'ready', pluginData: dataUnits, pluginAssets: assetUnits, pluginUnits })
+        const customUnits = res.sections.find((s) => s.section === 'customData')?.items ?? []
+        setPluginDataLoad({ status: 'ready', pluginData: dataUnits, pluginAssets: assetUnits, customData: customUnits, pluginUnits })
         const pendingData = pendingSelectAllRef.current.pluginData
         const pendingAssets = pendingSelectAllRef.current.pluginAssets
-        pendingSelectAllRef.current = { pluginData: false, pluginAssets: false }
-        if ((pendingData || pendingAssets) && onPluginDataSelection !== undefined) {
+        const pendingCustom = pendingSelectAllRef.current.customData
+        pendingSelectAllRef.current = { pluginData: false, pluginAssets: false, customData: false }
+        if ((pendingData || pendingAssets || pendingCustom) && onPluginDataSelection !== undefined) {
           let nextSections = [...sectionsRef.current]
           let nextData = pluginDataIncludeRef.current === undefined ? undefined : [...pluginDataIncludeRef.current]
           let nextAssets = pluginAssetsIncludeRef.current === undefined ? undefined : [...pluginAssetsIncludeRef.current]
+          let nextCustom = customDataIncludeRef.current === undefined ? undefined : [...customDataIncludeRef.current]
           if (pendingData) {
             const tData = buildBackupAreaTree('pluginData', dataUnits, pluginUnits)
             const ids = [
@@ -260,12 +274,20 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
               nextAssets = r.include
             }
           }
-          onPluginDataSelection(nextSections, nextData, nextAssets)
+          if (pendingCustom) {
+            const ids = customUnits.filter((u) => u.dataRoot !== 'absolute').map((u) => u.id)
+            if (ids.length > 0) {
+              const r = toggleSyncPluginAreaSection('customData', true, ids, nextSections, nextCustom)
+              nextSections = r.sections
+              nextCustom = r.include
+            }
+          }
+          onPluginDataSelection(nextSections, nextData, nextAssets, nextCustom)
         }
       },
       () => {
         if (!mountedRef.current) return
-        pendingSelectAllRef.current = { pluginData: false, pluginAssets: false }
+        pendingSelectAllRef.current = { pluginData: false, pluginAssets: false, customData: false }
         setPluginDataLoad((prev) => ({ ...prev, status: 'error' }))
       },
     )
@@ -276,14 +298,15 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
       setView('sections')
       setAutoApplyPending(false)
       setContentQuery('')
-      pendingSelectAllRef.current = { pluginData: false, pluginAssets: false }
+      pendingSelectAllRef.current = { pluginData: false, pluginAssets: false, customData: false }
       return
     }
-    if (tab === 'content' && (sections.includes('pluginData') || sections.includes('pluginAssets'))) {
+    if (tab === 'content' && (sections.includes('pluginData') || sections.includes('pluginAssets') || sections.includes('customData'))) {
       setPluginRootExpanded(true)
       setPluginSectionsExpanded((prev) => ({
         pluginData: prev.pluginData || sections.includes('pluginData'),
         pluginAssets: prev.pluginAssets || sections.includes('pluginAssets'),
+        customData: prev.customData || sections.includes('customData'),
       }))
       if (pluginDataLoad.status === 'idle') loadPluginDataAreas()
     }
@@ -392,7 +415,7 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
     .filter((g) => g.items.length > 0)
 
   const includeOfPluginSec = (sec: SyncPluginAreaSection): readonly string[] | undefined => (
-    sec === 'pluginData' ? pluginDataInclude : pluginAssetsInclude
+    sec === 'pluginData' ? pluginDataInclude : sec === 'pluginAssets' ? pluginAssetsInclude : customDataInclude
   )
 
   const pluginAreaTrees: Record<SyncPluginAreaSection, ReturnType<typeof buildBackupAreaTree> | null> = {
@@ -401,6 +424,9 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
       : null,
     pluginAssets: pluginDataLoad.status === 'ready'
       ? buildBackupAreaTree('pluginAssets', pluginDataLoad.pluginAssets, pluginDataLoad.pluginUnits)
+      : null,
+    customData: pluginDataLoad.status === 'ready'
+      ? buildBackupAreaTree('customData', pluginDataLoad.customData, pluginDataLoad.pluginUnits)
       : null,
   }
 
@@ -411,6 +437,14 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
       ...tree.groups.flatMap((g) => g.presentIds),
       ...tree.ungrouped.filter((l) => l.state === 'present').map((l) => l.unitId),
     ]
+  }
+
+  /** customData 的 absolute 单元必须逐个显式勾选：分区级「全选」不带入它们。 */
+  const selectAllIdsOfPluginSec = (sec: SyncPluginAreaSection): string[] | undefined => {
+    const ids = presentIdsOfPluginSec(sec)
+    if (ids === undefined || sec !== 'customData') return ids
+    const absolute = new Set(pluginDataLoad.customData.filter((u) => u.dataRoot === 'absolute').map((u) => u.id))
+    return ids.filter((id) => !absolute.has(id))
   }
 
   const toggleExpandPluginSec = (sec: SyncPluginAreaSection): void => {
@@ -432,7 +466,7 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
     const next = toggleSyncPluginAreaSection(
       sec,
       nextChecked,
-      presentIdsOfPluginSec(sec),
+      selectAllIdsOfPluginSec(sec),
       sections,
       includeOfPluginSec(sec),
     )
@@ -664,6 +698,16 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
               </span>
             )}
           />
+          {s.id === 'customData' && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={css.customDataManageButton}
+              onClick={() => { runStore.patch({ task: { kind: 'custom-data', origin: runStore.getSnapshot().panel } }) }}
+            >
+              {cmT('customData.manage')}
+            </Button>
+          )}
         </div>
         {/* 插件数据 / 插件资产区域树：各自内联展开（与定时备份分区选择器同结构）。 */}
         {areaSec !== null && (

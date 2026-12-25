@@ -23,7 +23,7 @@ import { historyRoutes } from './history.ts'
 import { recoveryRoutes } from './recovery.ts'
 import { sessionExportRoutes } from './session-export.ts'
 import { pathBrowseRoutes } from './path-browse.ts'
-import { auditRoutes } from './audit.ts'
+import { customDataRoutes } from './custom-data.ts'
 import { scheduleAttachmentRefWarmup } from '../adapters/attachments.ts'
 
 export function buildRoutes(env: RoutesEnv): WebRoute[] {
@@ -47,6 +47,6 @@ export function buildRoutes(env: RoutesEnv): WebRoute[] {
     ...recoveryRoutes(env),
     ...sessionExportRoutes(env),
     ...pathBrowseRoutes(env),
-    ...auditRoutes(env),
+    ...customDataRoutes(env),
   ]
 }

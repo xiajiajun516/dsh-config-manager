@@ -8,6 +8,8 @@
 >
 > **Outside-home paths**: When `allowOutsideHome: true` resolves to a valid, non-forbidden directory outside the user's home, the host constructs a per-area confined file facade strictly scoped to that directory, supporting end-to-end export, restore, pre-import snapshots, and rollback. Forbidden system paths, drive roots, home ancestors, and symlink/junction roots are refused; cross-machine restores refuse with 0 bytes written if the target machine resolves to a different absolute path. Older hosts without this channel safely skip the area with an explicit diagnostic and never fall back to the home directory.
 >
+> **Direct absolute paths (v2)**: a top-level area may declare an absolute `path` when it also sets `allowOutsideHome: true` and a fixed `id` (the rule UI generates this shape when you pick a folder outside home); forbidden system paths and drive roots are still refused. Child areas must use relative paths or `resolve`/`env`. User-defined custom data rules (issue #179) reuse this same protocol in `$DSH_HOME/dsh-config-manager/custom-data.json`.
+>
 > This document is written for **plugin authors editing `package.json`**: how to fill in each field, what happens when something is wrong, and which rule wins when multiple fields interact.
 
 ## 1. Three-Minute Quick Start

@@ -294,12 +294,12 @@ Open the **Export** flow panel (Home toolbar → "Export", or the Library footer
 
 > Export is read-only — it writes no configuration. The file carries a manifest + per-section data + SHA-256 checksums and defaults to `dsh-config-<date>-<6 random chars>.zip` (a name clash increments instead of overwriting an existing backup).
 
-**Export extras:**
+**More export options:**
 
 - **Preview before export** — see what will be packaged (section count + estimated size, no secrets) before anything is written
 - **Custom file name & note** — name the ZIP yourself (auto-naming is the default) and attach an optional note that shows in the **Backup Files** list (the note travels with the self section when you sync/backup the config)
 
-**Files no section claims (`extras`):** anything at the top level of `$DSH_HOME` that no other section owns rides along in the export verbatim, under a section of its own that is off by default — so a backup does not silently lose files you put next to your config. On import nothing is overwritten by default: an existing file with identical content is skipped with a warning, a different one is left alone and reported, and the few boot-critical targets can only be written after you confirm them item by item. Files whose name looks like a credential are never written on either side, symlinks/junctions are recorded rather than copied, and anything dropped for size, budget or path length is named in the export warnings and in the package instead of disappearing quietly.
+**Custom data (`customData`):** declare your own data directories or files with the same `dsh.dataDirs` protocol plugins use, and create multiple independent rules (for example "Plugin 1 data" and "Plugin 2 data"). Rules live in `$DSH_HOME/dsh-config-manager/custom-data.json` as a `rules[]` array, travel with the self section, and are grouped by rule in the export / scheduled-backup / sync content pickers. Exported packages carry the declarations of the selected rules; importing on a machine without a rule adds a confirmable "create rule" item to the import plan, and an existing rule with the same id is never overwritten. Open the rule page from "Manage custom data…" in those pickers or the command palette (`customData.open`). Sync v2 (Git / WebDAV / S3) supports absolute paths only with a matching local `allowOutsideHome` rule and explicit per-unit selection (sync never creates rules); Gist(v1) sync does not support customData.
 
 ### 📥 Import (safe flow)
 
@@ -497,9 +497,6 @@ dsh-config-manager verify [<file|path>] [--json]               # read-only check
                            [--data-dir <dir>]
 dsh-config-manager sessions list   [--home <dir>] [--json]     # list local sessions
 dsh-config-manager sessions doctor [--home <dir>] [--json]     # health check + advice
-dsh-config-manager audit [--json] [--out <path>] [--deep]      # read-only coverage check of the DSH home
-                         [--absolute] [--profile <name>] [--home <dir>]
-dsh-config-manager audit --compare <a.json> <b.json> [--json]  # diff two audit reports
 
 # Backup & migrate (only writes new files)
 dsh-config-manager backup [--sections <a,b,c>] [--out <path>]  # offline file-level backup
@@ -571,18 +568,6 @@ dsh-config-manager verify my-backup.zip  # check a single file by name
 dsh-config-manager verify C:/backups/dsh-config.zip   # ...or by path
 ```
 
-**`dcm audit` — is everything my config needs actually there?** `dcm` is the short alias of the same binary. It walks `$DSH_HOME` **read-only** and sorts every path it sees into **four** buckets instead of a vague "looks fine": **covered** (under a section's own root, claimed by that section), **skipped** (with the reason — sensitive paths, caches, session logs, `node_modules`, other profiles, and symlinks/junctions, which are reported and **never followed**), **unknown** (no section claims the path — possibly one of your own files, which the `extras` section would pack), and **dynamic** (inside the current profile, where attribution depends on that profile at runtime). Paths it cannot read at all become `skipped` entries with an `unreadable` reason (`EACCES` / `EPERM` never turns into an empty directory). It reads no file contents, so it stays cheap and every entry is marked content-unverified; if the entry/time/depth budget is hit the report says `partial` and names what was not scanned rather than pretending the tree was fully walked.
-
-```bash
-dcm audit                                  # human-readable summary (covered / skipped / unknown / dynamic + warnings)
-dcm audit --json                           # the report on stdout: paths relative, home folded to <dsh-home>
-dcm audit --json --absolute                # keep absolute paths on stdout (off by default on purpose)
-dcm audit --out report/audit.json          # the only form that writes anything
-dcm audit --out report/audit.json --deep   # also hash file contents → report/audit.json.hashes.json
-```
-
-`dcm audit --compare a.json b.json` diffs two reports into four buckets — `added` / `removed` / `changed` / `unchanged` — and puts what it genuinely **cannot** decide under "unknowns". It reads the two reports plus their same-named `<report>.hashes.json` sidecars (written by `--deep`): a different size alone is enough to prove `changed`, but two files of the same size with no hash on either side are indistinguishable, so the comparison says "no hash, cannot judge content" instead of calling them `changed`. Exit codes: `0` success (gaps still count as success — a report full of skips is still a valid answer), `1` usage / I/O error, `2` a report or hash sidecar that fails the strict schema.
-
 **`backup` — backup even when DSH is down.** This is the offline counterpart of the GUI export: it packs the parts of `$DSH_HOME` that can be read **without the DSH runtime** (skills, agent presets, agent instructions, and the plugin’s own config) into a ZIP with the same structure as a GUI export (`manifest.json` + `integrity/checksums.json` + section directories), then immediately self-checks what it wrote with the same engine as `verify` — a backup command that never verified its own output would be worse than none.
 
 **Credential files never enter a backup.** `.credentials.*`, `.env`, `*.pem` and friends are excluded by an explicit blacklist, only whitelisted directories are walked (never the whole home directory), and symlinks are skipped rather than followed.
@@ -598,7 +583,7 @@ dsh-config-manager backup --out D:/rescue/config.zip      # explicit destination
 dsh-config-manager backup --sections skills,self          # narrow the scope
 ```
 
-`--sections` accepts `skills,agentPresets,agentInstructions,self,pluginFiles` (third-party plugin data — `pluginData` / `pluginAssets` — is **not** available to the offline CLI backup; naming it explicitly points you to the GUI export/import). `pluginFiles` is **opt-in** (as in the GUI): it copies third-party plugin files verbatim, and `dsh-ssh.json` holds plaintext host passwords — select it only when you have looked at what is in there. The same rule covers `extras`: `dsh-config-manager backup --sections extras` is **refused** with a message that says the offline CLI cannot collect it and points at the GUI — it never quietly packs a smaller subset under that name.
+`--sections` accepts `skills,agentPresets,agentInstructions,self,pluginFiles` (third-party plugin data — `pluginData` / `pluginAssets` — and `customData` are **not** available to the offline CLI backup; naming them explicitly points you to the GUI export/import). `pluginFiles` is **opt-in** (as in the GUI): it copies third-party plugin files verbatim, and `dsh-ssh.json` holds plaintext host passwords — select it only when you have looked at what is in there.
 
 **A typical rescue flow** when DSH won't start: ① `dsh-config-manager reinstall` to bring the launcher back (plus any clean-up), ② if DSH reports a session-log error (`corrupt session log` / `duplicate JSONL session id`), run `dsh-config-manager sessions repair --fix` — it repairs the log layout offline, ③ `dsh web` to start DSH again, ④ re-add the plugin from the registry, and ⑤ pull a snapshot from the remote repo (or run `dsh-config-manager restore`) to bring your config back. The CLI works at every step regardless of DSH's health.
 

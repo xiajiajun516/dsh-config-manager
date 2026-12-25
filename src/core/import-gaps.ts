@@ -19,7 +19,8 @@ import { isSensitiveFileName } from './backup-plan.ts';
 import { engineMsg } from './messages-core.ts';
 import type { MsgFunc } from './messages.ts';
 import type { PlanItem } from './types.ts';
-import type { SkipCode } from '../schema/coverage-map.ts';
+/** 跳过原因码（原 coverage-map 的 SkipCode；coverage 体检已随 issue #179 删除，类型留在缺口模块）。 */
+export type SkipCode = 'sensitive' | 'too-large' | 'budget' | 'unreadable' | 'symlink' | 'nodeModules';
 import type { SectionId } from '../schema/types.ts';
 
 /** 缺口分组（计划 §3b 三组；组名即界面分区） */
@@ -48,7 +49,7 @@ export type ImportGapCode =
   /** `manifest.skipped` 的计数型缺口（预算断言） */
   | 'budget'
   /** `manifest.extrasSkipped` 的逐条缺口（预算 / 超长） */
-  | 'extras-skipped'
+| 'custom-data-skipped'
   /** 敏感文件（凭据 / 密钥）已剔除 */
   | 'sensitive'
   /** 链接结构不还原（只记录目标） */
@@ -109,7 +110,7 @@ export interface ImportGapsInput {
   /** `manifest.skipped`（计数型：预算断言） */
   manifestSkipped?: readonly { code: string; count: number }[];
   /** `manifest.extrasSkipped`（逐条：path/bytes/reason） */
-  extrasSkipped?: readonly { path: string; bytes: number; reason: string }[];
+  customDataSkipped?: readonly { path: string; bytes: number; reason: string }[];
   /**
    * 包内 `meta/extras/symlinks.json` 的解析结果。
    *  - `undefined` = 包里没有这个载体（旧包）→ 不产缺口；
@@ -175,12 +176,12 @@ export function buildImportGaps(input: ImportGapsInput): ImportGaps {
 
   for (const item of input.items) {
     const ref = item.target?.ref;
-    const isExtras = item.adapter === 'extras';
+    const isCustomData = item.adapter === 'customData';
 
     // 1) 结构上不可写（计划 §3p.1 第一类）：适配器已判 Error，这里只分桶。
     if (item.kind === 'Error') {
       const sensitive = ref !== undefined && ref !== '' && isSensitiveFileName(ref);
-      if (isExtras || sensitive) {
+      if (isCustomData || sensitive) {
         skipped.push({
           kind: 'skipped',
           code: sensitive ? 'sensitive' : 'unwritable',
@@ -203,7 +204,7 @@ export function buildImportGaps(input: ImportGapsInput): ImportGaps {
     //    只有**真的会写**的项才允许进 `needsRestart`（raw-write）与 `partial-coverage`：
     //    写都没发生却报「按原样写入需重启」，就是用户可见的假话（H3；2026-11-28 对抗复现）。
     //    没写的项一律改报一条人工项，指回决策页逐项选择。
-    if (isExtras && ref !== undefined) {
+    if (isCustomData && ref !== undefined) {
       const dangerousConflict = item.kind === 'Conflict' && item.severity === 'error';
       const bootCritical = isBootCriticalRel(ref);
       const bootWriting = bootCritical && (item.kind === 'Create' || item.kind === 'Update');
@@ -238,7 +239,7 @@ export function buildImportGaps(input: ImportGapsInput): ImportGaps {
     }
 
     // 3) 普通冲突：目标机已有内容且未覆盖（§3b：逐条带 path + sizeBytes/mtimeMs）。
-    if (isExtras && item.kind === 'Conflict' && ref !== undefined) {
+    if (isCustomData && item.kind === 'Conflict' && ref !== undefined) {
       const fact = input.targetFacts?.get(ref);
       skipped.push({
         kind: 'skipped', code: 'existing-target', severity: 'info',
@@ -253,7 +254,7 @@ export function buildImportGaps(input: ImportGapsInput): ImportGaps {
     }
 
     // 4) 已复制但需重新安装（plugins/ 下的一切写入都属此类：DSH 只从自己的清单装插件）。
-    if (isExtras && (item.kind === 'Create' || item.kind === 'Update') && ref !== undefined
+    if (isCustomData && (item.kind === 'Create' || item.kind === 'Update') && ref !== undefined
       && ref.startsWith(NEEDS_INSTALL_PREFIX)) {
       const dir = ref.split('/')[0] ?? 'plugins';
       needsRestart.push({
@@ -332,9 +333,9 @@ export function buildImportGaps(input: ImportGapsInput): ImportGaps {
       count: entry.count,
     });
   }
-  for (const entry of input.extrasSkipped ?? []) {
+  for (const entry of input.customDataSkipped ?? []) {
     skipped.push({
-      kind: 'skipped', code: 'extras-skipped', severity: 'info',
+      kind: 'skipped', code: 'custom-data-skipped', severity: 'info',
       text: msg('core.gaps.skipped.extras', {
         path: entry.path, bytes: String(entry.bytes), reason: entry.reason,
       }),

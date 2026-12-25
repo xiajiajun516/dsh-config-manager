@@ -10,10 +10,8 @@
  */
 import { useEffect, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import type { UiTextKey } from '../../ui/i18n.ts'
 import { formatSessionBytes } from '../../ui/session-inventory-view.ts'
 import {
-  buildCoverageCardSummary,
   buildLayoutCardSummary,
   buildRollbackCardSummary,
   buildSessionHealthCardSummary,
@@ -28,7 +26,6 @@ import { Icon, RefreshIcon } from '../common/primitives/Icon.tsx'
 import { Collapse } from '../common/primitives/Motion.tsx'
 import { Skeleton } from '../common/feedback/Skeleton.tsx'
 import type { IncidentApi } from './incident-api.ts'
-import { CoverageAuditCard } from './CoverageAuditCard.tsx'
 import { IncompleteCopiesSection } from './IncompleteCopiesSection.tsx'
 import { SessionHealthDialog } from './SessionHealthDialog.tsx'
 import { SessionLayoutSection } from './SessionLayoutSection.tsx'
@@ -72,8 +69,6 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
   const rollbackCtrl = useRollbackLedger(recoveryApi, t)
 
   const [detailView, setDetailView] = useState<EnvironmentHealthDetail | null>(null)
-  const [coverageRefreshSignal, setCoverageRefreshSignal] = useState(0)
-  const [coverageDrillLoading, setCoverageDrillLoading] = useState(false)
 
   // 从聊天入口或命令面板直达回滚台账时，自动切入回滚下钻视图
   useEffect(() => {
@@ -95,14 +90,12 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
 
   const refreshAll = (): void => {
     load()
-    health.loadCoverage(true)
     health.loadSessions(true)
     rollbackCtrl.load({ keep: true })
     health.setLastCheckedAt(Date.now())
   }
 
   const layoutVm = buildLayoutCardSummary(health.sessionResponse, health.layoutPlan)
-  const coverageVm = buildCoverageCardSummary(health.coverageReport)
   const sessionsVm = buildSessionHealthCardSummary(health.sessionResponse)
   const rollbackVm = buildRollbackCardSummary({
     ready: rollbackCtrl.status === 'ready',
@@ -120,31 +113,16 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
     && crash?.crashed !== true
     && rescue?.active !== true
 
-  const coverageUnknown = uiT('coverageAudit.unknown')
-  const fmtCoverageCount = (known: boolean, count: number | null): string =>
-    known && count !== null ? (formatCountNumber(count) ?? String(count)) : coverageUnknown
-
   // —— 页内下钻视图 ——
   if (detailView !== null) {
     const drillTitle =
       detailView === 'layout' ? t('env.health.card.layout.title')
-        : detailView === 'coverage' ? t('env.health.card.coverage.title')
-          : detailView === 'sessions' ? t('env.health.card.sessions.title')
-            : t('env.health.card.rollback.title')
+        : detailView === 'sessions' ? t('env.health.card.sessions.title')
+          : t('env.health.card.rollback.title')
 
     const drillActions = detailView === 'layout' ? (
       <Button size="sm" variant="ghost" loading={health.sessionLoading} onClick={() => { health.loadSessions(true) }}>
         <RefreshIcon size={12} />{' '}{t('recovery.refresh')}
-      </Button>
-    ) : detailView === 'coverage' ? (
-      <Button
-        size="sm"
-        variant="ghost"
-        loading={coverageDrillLoading}
-        disabled={coverageDrillLoading}
-        onClick={() => { setCoverageRefreshSignal((n) => n + 1) }}
-      >
-        <RefreshIcon size={12} />{' '}{uiT('coverageAudit.refresh')}
       </Button>
     ) : detailView === 'sessions' ? (
       <Button
@@ -204,14 +182,6 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
               onScan={() => { health.loadSessions(true) }}
             />
           )}
-          {detailView === 'coverage' && (
-            <CoverageAuditCard
-              api={diskApi}
-              inline
-              refreshSignal={coverageRefreshSignal}
-              onLoadingChange={setCoverageDrillLoading}
-            />
-          )}
           {detailView === 'sessions' && (
             <SessionHealthDialog
               open
@@ -262,7 +232,7 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
           <IconButton
             icon={<RefreshIcon size={13} />}
             label={t('recovery.refresh')}
-            disabled={health.coverageLoading || health.sessionLoading}
+            disabled={health.sessionLoading}
             onClick={refreshAll}
           />
           {rescue !== null && !rescue.active && (
@@ -425,46 +395,6 @@ export function RecoveryPanel(props: RecoveryPanelProps) {
             )}
             {layoutVm.ready && layoutVm.pendingCount === 0 && layoutVm.onlyReportCount === 0 && (
               <span className={css.envCardLine}>{t('sessions.layout.noCandidates')}</span>
-            )}
-          </div>
-          <span className={css.envCardEnter}>
-            {t('env.health.enter')}
-            <Icon name="chevronRight" size={12} />
-          </span>
-        </button>
-
-        {/* Card 2: 覆盖面体检 */}
-        <button
-          type="button"
-          className={css.envHealthCard}
-          onClick={() => { setDetailView('coverage') }}
-        >
-          <span className={css.envCardTitle}>{t('env.health.card.coverage.title')}</span>
-          {!coverageVm.ready && health.coverageLoading ? (
-            <span className={css.skeletonBar + ' ' + css.envCardSkeletonMetric} />
-          ) : (
-            <span className={css.envCardMetric}>
-              {fmtCoverageCount(coverageVm.covered.known, coverageVm.covered.count)}
-            </span>
-          )}
-          <div className={css.envCardMeta}>
-            {coverageVm.ready && (
-              <span className={css.envCardLine}>
-                {t('env.health.card.coverage.sub', {
-                  skipped: fmtCoverageCount(coverageVm.skipped.known, coverageVm.skipped.count),
-                  dynamic: fmtCoverageCount(coverageVm.dynamic.known, coverageVm.dynamic.count),
-                })}
-              </span>
-            )}
-            {coverageVm.partial && (
-              <span className={css.envCardBadgeRow}>
-                <Badge kind="warn">{uiT('coverageAudit.partial')}</Badge>
-              </span>
-            )}
-            {coverageVm.partialReasonKey !== null && (
-              <span className={css.envCardLine}>
-                {uiT(coverageVm.partialReasonKey as UiTextKey)}
-              </span>
             )}
           </div>
           <span className={css.envCardEnter}>

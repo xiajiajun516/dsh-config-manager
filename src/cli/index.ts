@@ -38,7 +38,6 @@ import { runSessionsInspect } from './sessions-inspect.ts';
 import { runImportSource } from './import-source.ts';
 import { probeCliRestoreResume, runCliRestore } from './restore-resume.ts';
 import { renderCommandHelp, renderOverview } from './help.ts';
-import { parseCliAudit, runAuditCommand } from './audit.ts';
 import { runDoctorCommand } from './doctor.ts';
 import { executeGuardedOfflineBackup, resolveBackupOutPath } from './backup-run.ts';
 import { checkWriteGates, collectVerifyResults, readRunningInstances, SAFE_MODE_REFUSAL_CODE } from './actions.ts';
@@ -57,7 +56,7 @@ import type { SectionId } from '../schema/types.ts';
 
 export type CliCommand =
   | 'snapshots' | 'restore' | 'reinstall' | 'recover-stale-lock'
-  | 'verify' | 'backup' | 'import' | 'sessions' | 'web' | 'audit' | 'doctor' | 'help';
+  | 'verify' | 'backup' | 'import' | 'sessions' | 'web' | 'doctor' | 'help';
 
 export interface CliOptions {
   command: CliCommand;
@@ -157,13 +156,11 @@ const FLAG_ALLOWED_COMMANDS = new Map<string, ReadonlySet<CliCommand>>([
   ['--id', new Set<CliCommand>(['restore', 'verify'])],
   // --dry-run：restore（只打印计划）/ reinstall（只打印重装步骤）/ backup（只打印打包清单）。
   ['--dry-run', new Set<CliCommand>(['restore', 'reinstall', 'backup'])],
-  // --profile：restore 要恢复的档案；web 用它决定救急台操作哪个档案；audit / doctor 用它定位要检查的档案。
-  ['--profile', new Set<CliCommand>(['backup', 'restore', 'web', 'audit', 'doctor'])],
+  // --profile：restore 要恢复的档案；web 用它决定救急台操作哪个档案；doctor 用它定位要检查的档案。
+  ['--profile', new Set<CliCommand>(['backup', 'restore', 'web', 'doctor'])],
   // --settings：只有 restore 的「覆盖 settings 文件路径」用得到。
   ['--settings', new Set<CliCommand>(['restore'])],
-  // audit：--compare/--deep/--absolute 只属于它；--out/--home/--profile 与 backup、web、restore 共用。
-  ['--compare', new Set<CliCommand>(['audit'])], ['--deep', new Set<CliCommand>(['audit'])], ['--absolute', new Set<CliCommand>(['audit'])],
-  ['--out', new Set<CliCommand>(['backup', 'audit'])], ['--home', new Set<CliCommand>(['web', 'audit'])],
+  ['--out', new Set<CliCommand>(['backup'])], ['--home', new Set<CliCommand>(['web'])],
 ]);
 
 /** 仅 reinstall 子命令允许的参数 */
@@ -284,10 +281,9 @@ export function parseCli(argv: readonly string[]): ParseResult {  const command 
   }
   if (command !== 'snapshots' && command !== 'restore' && command !== 'reinstall' && command !== 'sessions'
     && command !== 'recover-stale-lock' && command !== 'verify' && command !== 'backup' && command !== 'web'
-    && command !== 'import' && command !== 'audit' && command !== 'doctor') {
+    && command !== 'import' && command !== 'doctor') {
     return { ok: false, error: `未知子命令 / unknown subcommand: ${command}` };
   }
-  if (command === 'audit') return parseCliAudit(argv, (flag) => FLAG_ALLOWED_COMMANDS.get(flag)?.has('audit') === true);
   if (command === 'sessions') return parseCliSessions(argv);
   if (command === 'import') return parseCliImport(argv);
   if (command === 'recover-stale-lock') {
@@ -987,8 +983,7 @@ export async function runCli(
   if (options.command === 'verify') {
     return runVerify(options, io, env);
   }
-  // audit / doctor：只读体检，不需要环境锁 —— 与 verify 一样在锁之前分派
-  if (options.command === 'audit') return runAuditCommand(options, io, env);
+  // doctor：只读诊断，不需要环境锁 —— 与 verify 一样在锁之前分派
   if (options.command === 'doctor') return runDoctorCommand(options, io, env);
   if (options.command === 'backup') {
     return runBackup(options, io, env);

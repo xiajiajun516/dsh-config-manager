@@ -193,7 +193,7 @@ test('RT-01 明文 v1 多分区往返：Exporter → ZIP → Importer → 目标
     const ALL_SECTIONS: SectionId[] = [
       'settings', 'ui', 'providers', 'plugins', 'mcp', 'prompts', 'skills', 'agentPresets',
       'agentInstructions', 'workspaces', 'pluginFiles', 'credentialsStatus', 'secrets', 'sessions', 'self',
-      'pluginData', 'pluginAssets', 'attachments', 'sharedAgents', 'extras',
+      'pluginData', 'pluginAssets', 'attachments', 'sharedAgents', 'customData',
     ];
     assert.deepEqual(Object.keys(manifest.sections).sort(), [...ALL_SECTIONS].sort(), 'manifest.sections 必须覆盖全部分区 id');
     for (const id of ALL_SECTIONS) {
@@ -1172,7 +1172,7 @@ test('FC-05 分区载荷 relativePath 必须非空（规格 §3.3.1 写侧硬约
   const fileSections = adapters.filter((a) => isFileSection(a.id)).map((a) => a.id).sort();
   assert.deepEqual(
     fileSections,
-    ['agentInstructions', 'agentPresets', 'attachments', 'extras', 'pluginAssets', 'pluginData', 'pluginFiles', 'self', 'sessions', 'sharedAgents', 'skills'],
+    ['agentInstructions', 'agentPresets', 'attachments', 'customData', 'pluginAssets', 'pluginData', 'pluginFiles', 'self', 'sessions', 'sharedAgents', 'skills'],
     '规格 §3.3.1 写侧硬约束表列的是这 11 个文件类分区（含 attachments / extras / sharedAgents）；集合漂移必须回来同步规格与本断言',
   );
 

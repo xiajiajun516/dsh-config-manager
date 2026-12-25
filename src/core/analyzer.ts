@@ -30,8 +30,6 @@ import {
 import { applyDuplicateTargetBlocks, applyTargetFence, planWriteOutcomeLine } from './target-fence.ts';
 import { isCredentialConfigured } from './credential-status.ts';
 import { rollback } from './rollback.ts';
-import { extrasGapLines, extrasWriteGate, refusalOutcome } from './extras-import-hooks.ts';
-import { clearCoverageAuditCache } from './coverage-audit.ts';
 import { compatibilityReasons, computeCompatibility } from './validator.ts';
 import { msgOf, type MsgFunc } from './messages.ts';
 import {
@@ -884,8 +882,6 @@ export class Analyzer {
       const totalItems = APPLY_ORDER.reduce((sum, id) => sum + (byAdapter.get(id)?.length ?? 0), 0);
       let itemIndex = 0;
 
-      const extrasGate = extrasWriteGate(plan.items, this.ctx);
-
       // issue #154：在「产生该项的那一层」记下真分区（插件项前缀是 plugin、真分区是 plugins）。
       const sectionOfItem = new Map<string, SectionId>();
 
@@ -910,9 +906,7 @@ export class Analyzer {
           } catch {
             // 埋点回调失败不影响导入执行
           }
-          const outcome = extrasGate.rescueRefuses && item.adapter === 'extras' && item.kind !== 'Error' && planItemWritesTarget(item)
-            ? refusalOutcome(this.msg, item)
-            : await this.applyOne(adapter, item, importCtx);
+          const outcome = await this.applyOne(adapter, item, importCtx);
           importCtx.signal = undefined;
           // m1 埋点：每完成一个计划项上报（真实进度；onItem 抛错不得中断导入）
           itemIndex += 1;
@@ -1002,8 +996,6 @@ export class Analyzer {
         }
         if ((cancelled && cancelDecision === 'rollback') || (opts.rollbackOnError && anyFailed)) break;
       }
-
-      if (extrasGate.willWrite) clearCoverageAuditCache();
 
       // 全部分区收尾之后的一次性收尾（issue #45）：把会话登记进工作区要求会话文件已写盘且首帧已按
       // 映射改写/归位，而 workspaces 在 APPLY_ORDER 里排在 sessions 之前 —— 只能在所有分区收尾后再做。
@@ -1176,8 +1168,6 @@ export class Analyzer {
 
       // Q15：用户必须能读出「N 项失败、其余 M 项已写入」——否则会以为整包没写，转身手工回滚把已写项弄坏。
       const writeOutcome = planWriteOutcomeLine(plan, executed, this.msg); if (writeOutcome !== null) warnings.push(writeOutcome);
-
-      warnings.push(...extrasGapLines({ plan, manifest: bundle.manifest, archive: bundle.archive, msg: this.msg, log: this.ctx.log }));
 
       return {
         // 单项失败已如实记录在 executed；无未捕获异常即完成。

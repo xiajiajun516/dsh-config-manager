@@ -43,10 +43,10 @@ export type {
 export { DEFAULT_RETENTION_POLICY, hasRetentionTiers }
 
 /** 支持树形按区域细选的分区列表 */
-export const BACKUP_TREE_ITEM_SECTIONS: readonly BackupIncludeItemsSection[] = ['pluginData', 'pluginAssets']
+export const BACKUP_TREE_ITEM_SECTIONS: readonly BackupIncludeItemsSection[] = ['pluginData', 'pluginAssets', 'customData']
 
 export function isBackupTreeItemSection(id: SectionId): id is BackupIncludeItemsSection {
-  return id === 'pluginData' || id === 'pluginAssets'
+  return id === 'pluginData' || id === 'pluginAssets' || id === 'customData'
 }
 
 /** 定时备份 sessions 数量上限值域（与 sync/backup-schedule-config.ts 同值）。 */

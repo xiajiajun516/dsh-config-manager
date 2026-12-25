@@ -56,7 +56,7 @@ import { isProbeUnsupported } from '../sync/transport.ts'
 import type { ApplyItemsReport } from '../sync/sync-engine.ts'
 import { readSyncHistory } from '../sync/sync-history.ts'
 import { readBackupSchedule } from '../sync/backup-schedule-config.ts'
-import { SYNC_SELECTION_SCHEMA_VERSION, normalizePluginAssetsInclude, normalizePluginDataInclude, normalizeSessionsInclude, normalizeSessionsLimit, seedPluginAssetsIncludeFromBackup, seedPluginDataIncludeFromBackup, writeSyncSelection } from '../sync/sync-selection.ts'
+import { SYNC_SELECTION_SCHEMA_VERSION, normalizeCustomDataInclude, normalizePluginAssetsInclude, normalizePluginDataInclude, normalizeSessionsInclude, normalizeSessionsLimit, seedCustomDataIncludeFromBackup, seedPluginAssetsIncludeFromBackup, seedPluginDataIncludeFromBackup, writeSyncSelection } from '../sync/sync-selection.ts'
 import type { SyncSelection, SyncSelectionMode } from '../sync/sync-selection.ts'
 import { loadSyncState } from '../sync/sync-state.ts'
 import { resolveSessionFormatDisposition, sessionFormatAbortResponse } from './session-format.ts'
@@ -535,15 +535,20 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
         const bodyPluginAssetsInclude = Array.isArray(body['pluginAssetsInclude'])
           ? normalizePluginAssetsInclude(body['pluginAssetsInclude'])
           : undefined
+        const bodyCustomDataInclude = Array.isArray(body['customDataInclude'])
+          ? normalizeCustomDataInclude(body['customDataInclude'])
+          : undefined
         const needSeedData = bodyPluginDataInclude === undefined && sections !== undefined && sections.includes('pluginData')
         const needSeedAssets = bodyPluginAssetsInclude === undefined && sections !== undefined && sections.includes('pluginAssets')
-        if (needSeedData || needSeedAssets) {
+        const needSeedCustomData = bodyCustomDataInclude === undefined && sections !== undefined && sections.includes('customData')
+        if (needSeedData || needSeedAssets || needSeedCustomData) {
           const cachedSel = selectionCache[pushChannel]
-          if (cachedSel !== undefined && ((needSeedData && cachedSel.pluginDataInclude === undefined) || (needSeedAssets && cachedSel.pluginAssetsInclude === undefined))) {
+          if (cachedSel !== undefined && ((needSeedData && cachedSel.pluginDataInclude === undefined) || (needSeedAssets && cachedSel.pluginAssetsInclude === undefined) || (needSeedCustomData && cachedSel.customDataInclude === undefined))) {
             const backup = await readBackupSchedule(syncRootDir).catch(() => undefined)
             let seeded = cachedSel
             if (needSeedData) seeded = seedPluginDataIncludeFromBackup(seeded, backup?.includeItems?.pluginData)
             if (needSeedAssets) seeded = seedPluginAssetsIncludeFromBackup(seeded, backup?.includeItems?.pluginAssets)
+            if (needSeedCustomData) seeded = seedCustomDataIncludeFromBackup(seeded, backup?.includeItems?.customData)
             selectionCache[pushChannel] = seeded
             await writeSyncSelection(syncDir, pushChannel, seeded).catch(() => undefined)
           }
@@ -571,6 +576,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
         const pluginDataOpt = {
           ...(bodyPluginDataInclude !== undefined ? { pluginDataInclude: bodyPluginDataInclude } : {}),
           ...(bodyPluginAssetsInclude !== undefined ? { pluginAssetsInclude: bodyPluginAssetsInclude } : {}),
+          ...(bodyCustomDataInclude !== undefined ? { customDataInclude: bodyCustomDataInclude } : {}),
         }
         // issue #140：强制推送（GUI 等价入口，agent 侧早已有 force）。缺省 false = 内容与远端
         // 最新快照一致时不新建快照（引擎返回 skipped:'unchanged'）；true 时即使一致也新建。
@@ -1409,12 +1415,19 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           writeJsonError(res, 400, 'pluginAssetsInclude must be an array when provided', 'invalid-plugin-assets-include')
           return
         }
+        if (body['customDataInclude'] !== undefined && !Array.isArray(body['customDataInclude'])) {
+          writeJsonError(res, 400, 'customDataInclude must be an array when provided', 'invalid-custom-data-include')
+          return
+        }
         const rawPluginDataInclude = body['pluginDataInclude'] !== undefined
           ? normalizePluginDataInclude(body['pluginDataInclude'])
           : selectionCache[channel]?.pluginDataInclude
         const rawPluginAssetsInclude = body['pluginAssetsInclude'] !== undefined
           ? normalizePluginAssetsInclude(body['pluginAssetsInclude'])
           : selectionCache[channel]?.pluginAssetsInclude
+        const rawCustomDataInclude = body['customDataInclude'] !== undefined
+          ? normalizeCustomDataInclude(body['customDataInclude'])
+          : selectionCache[channel]?.customDataInclude
         let next: SyncSelection = {
           schemaVersion: SYNC_SELECTION_SCHEMA_VERSION,
           mode,
@@ -1426,6 +1439,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           // pluginData / pluginAssets 区域白名单：传数组则归一化写入；未传则保留既有值
           ...(rawPluginDataInclude === undefined ? {} : { pluginDataInclude: rawPluginDataInclude }),
           ...(rawPluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: rawPluginAssetsInclude }),
+          ...(rawCustomDataInclude === undefined ? {} : { customDataInclude: rawCustomDataInclude }),
           encrypt: body['encrypt'] === true,
           // 安全兜底：includeSecrets 必须同时 encrypt（密钥绝不明文进同步通道）
           includeSecrets: body['includeSecrets'] === true && body['encrypt'] === true,
@@ -1437,10 +1451,12 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
         // 首启播种（D1）：勾选 pluginData / pluginAssets 且从未播种过时，从定时备份复制一次
         const seedData = next.sections.includes('pluginData') && next.pluginDataInclude === undefined
         const seedAssets = next.sections.includes('pluginAssets') && next.pluginAssetsInclude === undefined
-        if (seedData || seedAssets) {
+        const seedCustomData = next.sections.includes('customData') && next.customDataInclude === undefined
+        if (seedData || seedAssets || seedCustomData) {
           const backup = await readBackupSchedule(syncRootDir).catch(() => undefined)
           if (seedData) next = seedPluginDataIncludeFromBackup(next, backup?.includeItems?.pluginData)
           if (seedAssets) next = seedPluginAssetsIncludeFromBackup(next, backup?.includeItems?.pluginAssets)
+          if (seedCustomData) next = seedCustomDataIncludeFromBackup(next, backup?.includeItems?.customData)
         }
         // 加密/解密密码持久化（用户要求：勾选即记住，取消勾选或主动删除才清）。
         // 值只写进 DSH credentials（绝不进 sync-selection.json / 日志 / 响应）；
@@ -1469,6 +1485,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           sessionsLimit: next.sessionsLimit,
           ...(next.pluginDataInclude === undefined ? {} : { pluginDataInclude: next.pluginDataInclude }),
           ...(next.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: next.pluginAssetsInclude }),
+          ...(next.customDataInclude === undefined ? {} : { customDataInclude: next.customDataInclude }),
           encrypt: next.encrypt,
           includeSecrets: next.includeSecrets,
           // 回显落盘结果（ADV-4）：两个插件开关的**实际**取值，调用方不必再发一次 GET 自证

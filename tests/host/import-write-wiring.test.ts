@@ -25,7 +25,6 @@ import { DshFileSystemFacade } from '../../src/index.ts';
 import { Exporter } from '../../src/core/exporter.ts';
 import { Importer } from '../../src/core/importer.ts';
 import { createAdapters } from '../../src/adapters/index.ts';
-import { ExtrasAdapter } from '../../src/adapters/extras.ts';
 import { McpAdapter } from '../../src/adapters/mcp.ts';
 import { PluginFilesAdapter } from '../../src/adapters/plugin-files.ts';
 import { PluginsAdapter } from '../../src/adapters/plugins.ts';
@@ -90,43 +89,6 @@ async function outcomeOf(fn: () => Promise<ApplyResult>): Promise<{ ok: boolean;
     return { ok: false, error };
   }
 }
-
-/* ------------------------------------------------------------------ extras */
-
-test('A1 extras 写点（extras.ts:934）经 writeImportFile：父目录是链接 ⇒ 拒绝、home 外零字节', async () => {
-  // 基线（46e98f51:src/adapters/extras.ts）此处是 `ctx.target.fs.writeFile(resolvedRel, imported)`：
-  // 字符串前缀在 home 内 ⇒ 顺链接写穿到 outside/x.md 并返回 ok:true ⇒ 本用例两条断言都失败。
-  await withRealHome(async ({ outside, target, link }) => {
-    const section = filesSection([['d/x.md', 'PWNED-EXTRAS']]);
-    link('d');
-    const ctx = importCtx(target, new Map([['extras', section]]));
-    const item: PlanItem = {
-      id: 'extras:d/x.md', adapter: 'extras', kind: 'Create',
-      target: { adapter: 'extras', ref: 'd/x.md' },
-    } as PlanItem;
-
-    const r = await new ExtrasAdapter().applyItem(item, ctx);
-
-    assert.equal(r.ok, false, '父目录是链接时写入必须被拒（说明该写点走了围栏）');
-    assert.equal(existsSync(path.join(outside, 'x.md')), false, 'home 外不得出现被写入的文件');
-  });
-});
-
-test('A1b extras 正常路径：同一条写点仍然 {ok:true} 且内容正确（排除「一律拒绝」的假绿）', async () => {
-  await withRealHome(async ({ home, target }) => {
-    const section = filesSection([['d/x.md', 'GOOD-EXTRAS']]);
-    const ctx = importCtx(target, new Map([['extras', section]]));
-    const item: PlanItem = {
-      id: 'extras:d/x.md', adapter: 'extras', kind: 'Create',
-      target: { adapter: 'extras', ref: 'd/x.md' },
-    } as PlanItem;
-
-    const r = await new ExtrasAdapter().applyItem(item, ctx);
-
-    assert.equal(r.ok, true, '正常目标必须写成功');
-    assert.equal(readFileSync(path.join(home, 'd/x.md'), 'utf8'), 'GOOD-EXTRAS');
-  });
-});
 
 /* ----------------------------------------------------------- pluginFiles */
 

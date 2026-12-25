@@ -459,3 +459,31 @@ test('BUG-06：无 sectionId 的老清单序列化字节不被本次改动改写
   });
   assert.ok(serializeManifestV2(tagged).includes('"sectionId": "pluginData"'));
 });
+
+test('readLegacyManifestV1：旧 extras section id 显式忽略，其它未知 section 仍判 corrupt', () => {
+  const withExtras = readLegacyManifestV1(JSON.stringify({
+    schemaVersion: 1,
+    sectionIds: ['settings', 'extras', 'ui'],
+    dshVersion: '0.13.0',
+    platform: 'win32',
+    containsSecrets: false,
+    deviceId: 'device-legacy',
+    deviceName: 'legacy-box',
+  }));
+  assert.equal(withExtras.kind, 'ok');
+  if (withExtras.kind === 'ok') {
+    assert.deepEqual(withExtras.facts.sectionIds, ['settings', 'ui']);
+  }
+
+  const otherUnknown = readLegacyManifestV1(JSON.stringify({
+    schemaVersion: 1,
+    sectionIds: ['settings', 'somethingElse'],
+    dshVersion: '0.13.0',
+    platform: 'win32',
+    containsSecrets: false,
+    deviceId: 'device-legacy',
+    deviceName: 'legacy-box',
+  }));
+  assert.equal(otherUnknown.kind, 'corrupt');
+  if (otherUnknown.kind === 'corrupt') assert.equal(otherUnknown.reason, 'unknown-section');
+});

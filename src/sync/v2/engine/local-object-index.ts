@@ -24,8 +24,9 @@ import type {
 } from '../repair-contracts.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { resolveHomeBase } from '../v1-compat/home-base.ts';
-import { canonicalJsonBytes, extractSectionObjects } from './section-scan.ts';
+import { canonicalJsonBytes, extractSectionObjects, mapSectionObjectPaths } from './section-scan.ts';
 import { resolveObjectPath, type ObjectPathRoot } from './object-path-resolver.ts';
+import { ABSOLUTE_OBJECT_PREFIX, createAbsoluteAreaAuthority } from './absolute-area-authority.ts';
 
 export interface LocalObjectIndexFsStat {
   isSymbolicLink(): boolean;
@@ -235,6 +236,37 @@ export function createLocalObjectIndex(options: LocalObjectIndexOptions): LocalO
   };
 
   const query = async (rawPath: string): Promise<LocalObjectObservation> => {
+    if (rawPath === '@abs' || rawPath.startsWith(ABSOLUTE_OBJECT_PREFIX)) {
+      const authority = createAbsoluteAreaAuthority(host);
+      const target = authority.resolve(rawPath);
+      if (target === null) return invalidPath(rawPath, 'reserved');
+      let stat: LocalObjectIndexFsStat;
+      try {
+        stat = await fs.lstat(target.targetAbs);
+      } catch (error) {
+        return inaccessibleFrom(rawPath, 'customData', error);
+      }
+      if (stat.isSymbolicLink()) {
+        return { kind: 'inaccessible', path: rawPath as never, sectionId: 'customData', reason: 'symlink' };
+      }
+      if (stat.isDirectory() || !stat.isFile()) {
+        return { kind: 'inaccessible', path: rawPath as never, sectionId: 'customData', reason: 'unknown', code: stat.isDirectory() ? 'EISDIR' : 'ENOTREG' };
+      }
+      let bytes: Uint8Array;
+      try {
+        bytes = new Uint8Array(await fs.readFile(target.targetAbs));
+      } catch (error) {
+        return inaccessibleFrom(rawPath, 'customData', error);
+      }
+      return {
+        kind: 'found',
+        path: rawPath as never,
+        sectionId: 'customData',
+        storage: 'file',
+        hash: hashBytes(bytes),
+        size: bytes.byteLength,
+      };
+    }
     const resolved = resolveObjectPath(rawPath);
     if (!resolved.ok) return invalidPath(rawPath, resolved.reason);
     if (resolved.storage === 'json-section') {
@@ -259,7 +291,7 @@ export function createLocalObjectIndex(options: LocalObjectIndexOptions): LocalO
     }
     let extracted: Map<string, Uint8Array>;
     try {
-      extracted = extractSectionObjects(sectionId, exported);
+      extracted = mapSectionObjectPaths(sectionId, extractSectionObjects(sectionId, exported), host);
     } catch (error) {
       return { kind: 'scan-failed', reason: reasonText(error) };
     }
@@ -271,6 +303,13 @@ export function createLocalObjectIndex(options: LocalObjectIndexOptions): LocalO
       && (resolveObjectPath([...extracted.keys()][0] ?? '') as { storage?: string }).storage === 'json-section';
     const entries: Record<string, InspectedSectionEntry> = {};
     for (const [key, bytes] of extracted) {
+      if (key === '@abs' || key.startsWith(ABSOLUTE_OBJECT_PREFIX)) {
+        const authority = createAbsoluteAreaAuthority(host);
+        if (authority.resolve(key) !== null) {
+          entries[key] = { hash: hashBytes(bytes), size: bytes.byteLength, storage: 'file' };
+        }
+        continue;
+      }
       const candidate = isJson
         ? key
         : (normalizedBase === '' ? key : `${normalizedBase}/${key}`);

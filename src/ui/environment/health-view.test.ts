@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  buildCoverageCardSummary,
   buildLayoutCardSummary,
   buildSessionHealthCardSummary,
   formatCountNumber,
@@ -9,7 +8,6 @@ import {
 } from './health-view.ts'
 import type { SessionHealthResponse } from '../session-inventory-view.ts'
 import type { SessionLayoutPlanView } from '../session-layout-view.ts'
-import type { AuditReportInput } from '../coverage-audit-view.ts'
 
 function makeSessionResponse(overrides?: Partial<SessionHealthResponse>): SessionHealthResponse {
   return {
@@ -90,28 +88,6 @@ test('buildLayoutCardSummary：有只读计划时以计划口径为准（含只�
   assert.equal(vm.needsKeepCount, 1)
   assert.equal(vm.onlyReportCount, 1)
   assert.equal(vm.hasMissingCwd, true)
-})
-
-test('buildCoverageCardSummary：未知 ≠ 0，partialReasonKey 仅在部分覆盖且有明确原因时返回', () => {
-  const empty = buildCoverageCardSummary(null)
-  assert.equal(empty.ready, false)
-  assert.equal(empty.covered.known, false)
-
-  const report: AuditReportInput = {
-    totals: { entries: 1422, bytes: 102400 },
-    buckets: { covered: 1284, skipped: 96, unknown: 0, dynamic: 42 },
-    partial: true,
-    partialReason: 'budget',
-    entries: [],
-  }
-  const vm = buildCoverageCardSummary(report)
-  assert.equal(vm.ready, true)
-  assert.equal(vm.covered.known, true)
-  assert.equal(vm.covered.count, 1284)
-  assert.equal(vm.skipped.count, 96)
-  assert.equal(vm.dynamic.count, 42)
-  assert.equal(vm.partial, true)
-  assert.equal(vm.partialReasonKey, 'coverageAudit.budget')
 })
 
 test('buildSessionHealthCardSummary：正确汇总总数、需处理、结构与深度校验', () => {

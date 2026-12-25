@@ -82,17 +82,18 @@ export function SyncDialogsHost({ api, t, cmT, ctrl }: SyncDialogsHostProps) {
         sessionsInclude={chState.sessionsInclude}
         pluginDataInclude={chState.pluginDataInclude}
         pluginAssetsInclude={chState.pluginAssetsInclude}
+        customDataInclude={chState.customDataInclude}
         deletePlugins={chState.deletePlugins}
         installPlugins={chState.installPlugins}
         sessionNode={sessionPickerNode}
         sessionPending={sessionInvPending}
         sessionFailed={sessionInvFailed}
-        loadPluginDataPreview={() => api.exportPreview(['plugins', 'pluginData', 'pluginAssets'])}
+        loadPluginDataPreview={() => api.exportPreview(['plugins', 'pluginData', 'pluginAssets', 'customData'])}
         onToggleSection={(id, checked) => { toggleSyncSection(state.channel, id, checked) }}
         onSessionsLimit={(value) => { setSessionsLimit(state.channel, value) }}
         onSessionsInclude={(ids) => { setSessionsInclude(state.channel, ids) }}
-        onPluginDataSelection={(nextSections, nextDataInclude, nextAssetsInclude) => {
-          setPluginDataSelection(state.channel, nextSections, nextDataInclude, nextAssetsInclude)
+        onPluginDataSelection={(nextSections, nextDataInclude, nextAssetsInclude, nextCustomDataInclude) => {
+          setPluginDataSelection(state.channel, nextSections, nextDataInclude, nextAssetsInclude, nextCustomDataInclude)
         }}
         onTogglePluginSwitch={(key, next) => { setPluginSwitch(state.channel, key, next) }}
         busy={state.busy !== null}

@@ -119,9 +119,10 @@ test('离线分区清单：注册表所有分区都必须显式归类（可收�
 
 test('resolveFileTarget：文件类分区都有明确根（$DSH_HOME 内，或系统 home 根的那两个分区）', () => {
   // 文件本来就在 $DSH_HOME 根的分区：AGENTS.md / 插件自有文件白名单
-  const HOME_ROOT_SECTIONS: readonly SectionId[] = ['agentInstructions', 'pluginFiles', 'extras'];
+  const HOME_ROOT_SECTIONS: readonly SectionId[] = ['agentInstructions', 'pluginFiles'];
   // **系统 home 为根**的分区（第三方插件数据与共享 Agents 目录）：$DSH_HOME 之外的第二个根，见 backup.ts 的 fsForSection
-  const OS_HOME_ROOT_SECTIONS: readonly SectionId[] = ['pluginData', 'pluginAssets'];
+  // customData 的包内 ref 自带根（dshHome 用 @$/，absolute 用 //；裸路径 = osHome），所以默认根也是系统 home。
+  const OS_HOME_ROOT_SECTIONS: readonly SectionId[] = ['pluginData', 'pluginAssets', 'customData'];
   const OS_HOME_SUBDIR_SECTIONS: Readonly<Partial<Record<SectionId, string>>> = { sharedAgents: '.agents' };
   const ctx = {
     homeDir: path.join('C:', 'home', '.dsh'),
@@ -151,6 +152,11 @@ test('resolveFileTarget：文件类分区都有明确根（$DSH_HOME 内，或�
       );
     }
   }
+  assert.equal(
+    resolveFileTarget(ctx, 'customData', '@$/probe.txt'),
+    atHomeRoot,
+    'customData 的 @$/ 前缀（dshHome 区域）必须解析到 $DSH_HOME',
+  );
 });
 
 test('FILE_BASES：完整性由注册表派生校验（源码静态面；修复前该用例失败）', async () => {

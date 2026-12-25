@@ -51,6 +51,10 @@ import { EXTERNAL_ENTRY_THRESHOLD } from '../core/bundle-memory.ts';
 import { engineMsg } from './messages.ts';
 import { getEngineLocale } from '../core/engine-locale.ts';
 import { listFilesDetailed } from './link-report.ts';
+import {
+  CUSTOM_DATA_RULES_FILE, CUSTOM_DATA_SOURCE_ID, parseCustomDataRules, readCustomDataRules, writeCustomDataRules,
+} from '../core/custom-data-rules.ts';
+import type { CustomDataRuleDeclaration, CustomDataRuleSnapshot } from '../core/custom-data-rules.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import {
@@ -78,6 +82,9 @@ import {
 import { parseJsonSafe } from '../utils/json.ts';
 import { osHomeDirOf } from '../core/backup.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
+
+/** 规则创建项的目标 ref：`@$/` 指 `$DSH_HOME`（customData 根按规则区域决定，见 backup.ts）。 */
+const CUSTOM_DATA_RULE_FILE_TARGET = `@$/dsh-config-manager/${CUSTOM_DATA_RULES_FILE}`;
 import type { FilesSection } from '../schema/types.ts';
 import type { ManifestArea } from '../schema/types.ts';
 import type {
@@ -292,6 +299,11 @@ interface CollectScope {
 export interface PluginDataAdapterOptions {
   /** 内置来源（缺省 = BUILTIN_PLUGIN_DATA_SOURCES；测试注入假来源） */
   readonly sources?: readonly PluginDataSource[];
+  /**
+   * 动态来源提供者（issue #179）：给出时替代内置来源与已安装插件声明扫描，
+   * 供 customData 适配器从用户规则文件生成来源（每次收集调用实时读取）。
+   */
+  readonly dynamicSources?: (ctx: HostContext) => Promise<readonly PluginDataSource[]> | readonly PluginDataSource[];
   /** 自述声明缓存 TTL；测试可传 0 关闭缓存 */
   readonly declaredTtlMs?: number;
   /**
@@ -315,6 +327,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   readonly baseDir = '';
 
   private readonly builtin: readonly PluginDataSource[];
+  private readonly dynamicSources: ((ctx: HostContext) => Promise<readonly PluginDataSource[]> | readonly PluginDataSource[]) | undefined;
   private readonly declaredTtlMs: number;
   private readonly env: Readonly<Record<string, string | undefined>>;
   /** @internal 宿主内部身份策略开关（缺省 false） */
@@ -349,6 +362,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     this.id = section;
     this.displayName = sectionMeta(section).displayName;
     this.builtin = options.sources ?? BUILTIN_PLUGIN_DATA_SOURCES;
+    this.dynamicSources = options.dynamicSources;
     this.declaredTtlMs = options.declaredTtlMs ?? DECLARED_TTL_MS;
     this.env = options.env ?? process.env;
     this.stableIdentity = options.stableIdentity === true;
@@ -499,6 +513,12 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   }
 
   private async allSources(ctx: HostContext): Promise<readonly PluginDataSource[]> {
+    if (this.dynamicSources !== undefined) {
+      const sources = await this.dynamicSources(ctx);
+      const scope = this.scope.getStore();
+      if (scope !== undefined) scope.declared = undefined;
+      return sources;
+    }
     const declaredSnap = await this.declaredSnapshot(ctx);
     const scope = this.scope.getStore();
     if (scope !== undefined) scope.declared = declaredSnap;
@@ -1909,18 +1929,18 @@ export class PluginDataAdapter extends FileCollectionAdapter {
 
   /** 给单元附着所属插件/内置来源名（供导出/备份/同步树形选择器归组，避免未装插件或内置来源被平铺）。 */
   private attachUnitGroups(units: ExportUnit[], activeEntries: readonly PluginDataEntry[]): ExportUnit[] {
-    const groupByUnitKey = new Map<string, string>();
+    const groupByUnitKey = new Map<string, { group: string; root: PluginDataRoot }>();
     for (const entry of activeEntries) {
-      const group = entry.source.packages[0] ?? entry.source.id;
+      const group = entry.source.groupLabel ?? entry.source.packages[0] ?? entry.source.id;
       if (group === '') continue;
       const ref = encodeRootRef(entry.area.root, entry.area.relPath);
       if (ref === null) continue;
       const unitKey = this.unitIdOf(ref);
-      if (!groupByUnitKey.has(unitKey)) groupByUnitKey.set(unitKey, group);
+      if (!groupByUnitKey.has(unitKey)) groupByUnitKey.set(unitKey, { group, root: entry.area.root });
     }
     return units.map((u) => {
-      const group = groupByUnitKey.get(u.label);
-      return group === undefined ? u : { ...u, group };
+      const info = groupByUnitKey.get(u.label);
+      return info === undefined ? u : { ...u, group: info.group, dataRoot: info.root };
     });
   }
 
@@ -2019,8 +2039,48 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    */
   override async analyzeImport(data: FilesSection, ctx: ImportContext): Promise<PlanItem[]> {
     const target = ctx.target;
-    const entries = await this.allowedEntries(target);
-    const sources = await this.allSources(target);
+    let sources = await this.allSources(target);
+    let entries = areasForSection(sources, this.id);
+    let missingRules: { rule: CustomDataRuleSnapshot; finalName: string }[] = [];
+    if (this.id === 'customData') {
+      const localSnapshot = await readCustomDataRules(target.homeDir);
+      const manifestRules = Array.isArray(ctx.manifest?.customDataRules) ? ctx.manifest.customDataRules : [];
+      const bundleParsed = parseCustomDataRules({ rules: manifestRules });
+      const localIds = new Set(localSnapshot.rules.map((rule) => rule.id));
+      const takenNames = new Set(localSnapshot.rules.map((rule) => rule.name));
+      for (const rule of bundleParsed.rules) {
+        if (localIds.has(rule.id)) continue;
+        let finalName = rule.name;
+        if (takenNames.has(finalName)) {
+          let n = 2;
+          while (takenNames.has(`${rule.name} (${n})`)) n += 1;
+          finalName = `${rule.name} (${n})`;
+        }
+        takenNames.add(finalName);
+        missingRules.push({ rule, finalName });
+      }
+      if (missingRules.length > 0) {
+        // 本机规则 + 包内缺失规则声明一起解析：沿用同一套跨规则重叠/身份判据，只是不落盘。
+        const staged = parseCustomDataRules({
+          rules: [
+            ...localSnapshot.rules.map((rule) => ({
+              id: rule.id,
+              name: rule.name,
+              dataDirsVersion: rule.dataDirsVersion,
+              dataDirs: rule.dataDirs,
+            })),
+            ...missingRules.map(({ rule, finalName }) => ({
+              id: rule.id,
+              name: finalName,
+              dataDirsVersion: rule.dataDirsVersion,
+              dataDirs: rule.dataDirs,
+            })),
+          ],
+        });
+        sources = staged.sources;
+        entries = areasForSection(sources, this.id);
+      }
+    }
     const holes = cacheHolesOf(sources);
     const memo = new Map<string, string | null>();
     // `P1-3` 包内区域清单的三条校验（老包降级 / 未装插件 / 声明已变）。
@@ -2105,6 +2165,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
             id, unitId, kind: 'Skip', adapter: this.id,
             description: engineMsg('adapter.pluginDataTargetUnreadable', { path: ref, code: unreadable }),
             severity: 'warning',
+            ...(area.source.groupLabel === undefined ? {} : { group: area.source.groupLabel }),
             // 带 target：Skip 永不写目标（planItemWritesTarget 对 Skip 恒 false），但缺口视图要靠
             // target.ref 才能把这条「目录读不出、没写」变成可点击的 importGaps 行。
             target: { adapter: this.id, ref },
@@ -2116,10 +2177,44 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           id, unitId, kind: verdict.kind, adapter: this.id,
           description: verdict.description,
           severity: verdict.kind === 'Error' ? 'error' : verdict.kind === 'Conflict' ? 'warning' : 'info',
+          ...(area.source.groupLabel === undefined ? {} : { group: area.source.groupLabel }),
           ...(verdict.kind === 'Skip' ? {} : { target: { adapter: this.id, ref } }),
         });
       }
-      return out;
+      if (missingRules.length === 0) return out;
+      // 只为「本次确有可导入文件」的缺失规则生成创建项；按单元选择时它们与文件项同组。
+      const usedRuleIds = new Set<string>();
+      for (const item of out) {
+        if (item.kind === 'Error' || item.target === undefined || item.target.adapter !== this.id) continue;
+        const decoded = splitRootRef(item.target.ref);
+        if (decoded === null) continue;
+        const hit = areaOfPath(entries, decoded.root, decoded.rel);
+        const sourceId = hit?.source.id;
+        const prefix = CUSTOM_DATA_SOURCE_ID + '-';
+        if (sourceId !== undefined && sourceId.startsWith(prefix)) usedRuleIds.add(sourceId.slice(prefix.length));
+      }
+      const createItems: PlanItem[] = [];
+      for (const { rule, finalName } of missingRules) {
+        if (!usedRuleIds.has(rule.id)) continue;
+        createItems.push({
+          id: `customData:rule:${rule.id}`,
+          adapter: 'customData',
+          kind: 'Create',
+          severity: 'info',
+          description: ctx.msg('adapter.customDataRuleCreate', { name: finalName }),
+          label: finalName,
+          group: finalName,
+          target: { adapter: 'customData', ref: CUSTOM_DATA_RULE_FILE_TARGET },
+          mergeTarget: true,
+          customDataRule: {
+            id: rule.id,
+            name: finalName,
+            dataDirsVersion: rule.dataDirsVersion,
+            dataDirs: [...rule.dataDirs],
+          },
+        });
+      }
+      return [...createItems, ...out];
     });
   }
 
@@ -2175,8 +2270,75 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     return { kind: 'Conflict', description: msg('adapter.fileDiff', { path: rel }) };
   }
 
+  /** 把一条缺失的 customData 规则合并进规则文件（保留其它规则；同 id 不覆盖；冲突则拒绝且不改文件）。 */
+  private async applyCustomDataRule(
+    rule: NonNullable<PlanItem['customDataRule']>,
+    ctx: ImportContext,
+  ): Promise<ApplyResult> {
+    const snapshot = await readCustomDataRules(ctx.target.homeDir);
+    if (snapshot.fileError !== undefined) {
+      return { ok: false, message: ctx.msg('adapter.customDataRuleFileUnreadable', { name: rule.name }) };
+    }
+    const raw = snapshot.raw;
+    const rawRules = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+      && Array.isArray((raw as { rules?: unknown }).rules)
+      ? (raw as { rules: unknown[] }).rules
+      : [];
+    if (rawRules.some((entry) => (
+      entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+      && (entry as { id?: unknown }).id === rule.id
+    ))) {
+      // 同 id 规则已存在（可能并发写入）：本地规则定义是权威，绝不覆盖。
+      return { ok: true };
+    }
+    const names = new Set<string>();
+    for (const entry of rawRules) {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const name = (entry as { name?: unknown }).name;
+      if (typeof name === 'string' && name.trim() !== '') names.add(name.trim());
+    }
+    let finalName = rule.name;
+    if (names.has(finalName)) {
+      let n = 2;
+      while (names.has(`${rule.name} (${n})`)) n += 1;
+      finalName = `${rule.name} (${n})`;
+    }
+    const declaration: CustomDataRuleDeclaration = {
+      id: rule.id,
+      name: finalName,
+      dataDirsVersion: rule.dataDirsVersion,
+      dataDirs: rule.dataDirs,
+    };
+    const nextRules = [...rawRules, declaration];
+    const parsed = parseCustomDataRules({ rules: nextRules });
+    const invalidNewRule = parsed.ruleErrors.some((error) => error.index === nextRules.length - 1);
+    const overlapsExisting = parsed.dropped.some((drop) => (
+      drop.ruleId === rule.id && drop.reason === 'duplicate-rule-path'
+    ));
+    if (parsed.fileError !== undefined || invalidNewRule || overlapsExisting) {
+      return { ok: false, message: ctx.msg('adapter.customDataRuleConflict', { name: finalName }) };
+    }
+    try {
+      await writeCustomDataRules(ctx.target.homeDir, {
+        rules: nextRules as CustomDataRuleDeclaration[],
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        message: ctx.msg('adapter.customDataRuleWriteFailed', {
+          name: finalName,
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      };
+    }
+    return { ok: true };
+  }
+
   /** 应用前再查一遍白名单（纵深防御：plan 可能来自消费者手工构造/缓存反序列化） */
   override async applyItem(item: PlanItem, ctx: ImportContext): Promise<ApplyResult> {
+    if (this.id === 'customData' && item.customDataRule !== undefined) {
+      return this.applyCustomDataRule(item.customDataRule, ctx);
+    }
     const target = item.target;
     const ref = target?.ref;
     if (target === undefined || ref === undefined) return super.applyItem(item, ctx);

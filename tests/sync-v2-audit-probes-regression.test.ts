@@ -366,7 +366,7 @@ test('PROBE-05 (BUG-06): 同根分区靠 ObjectEntry.sectionId 归属，同步 e
         hash: extrasHash,
         size: extrasBytes.byteLength,
         kind: 'file',
-        sectionId: 'extras',
+        sectionId: 'customData',
       },
     },
     tombstones: {},
@@ -401,7 +401,7 @@ test('PROBE-05 (BUG-06): 同根分区靠 ObjectEntry.sectionId 归属，同步 e
   });
 
   const result = await executor.execute(
-    { sectionId: 'extras', providerId: provider.id },
+    { sectionId: 'customData', providerId: provider.id },
     { groupId: 'default', mode: 'independent', direction: 'push', trigger: 'manual' },
   );
 

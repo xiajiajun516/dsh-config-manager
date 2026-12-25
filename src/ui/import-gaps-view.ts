@@ -70,12 +70,12 @@ function sortGroup(items: ImportGapViewItem[]): ImportGapViewItem[] {
 }
 
 /**
- * 客户端侧的敏感判定：只认适配器**已经判过**的那一类（extras 的 Error 项带 `target.ref`）。
+ * 客户端侧的敏感判定：只认适配器**已经判过**的那一类（customData 的 Error 项带 `target.ref`）。
  * 不复制 `isSensitiveFileName` 的文件名表 —— 那是 `core/backup-plan.ts` 的单一来源，
- * 客户端拿不到、也不该有第二份。非 extras 的 Error 项按「结构不可写」入桶（两桶同属 skipped）。
+ * 客户端拿不到、也不该有第二份。非 customData 的 Error 项按「结构不可写」入桶（两桶同属 skipped）。
  */
 function isSensitiveError(item: PlanItem): boolean {
-  if (item.adapter !== 'extras') return false
+  if (item.adapter !== 'customData') return false
   const ref = item.target?.ref
   return ref !== undefined && ref !== ''
 }
@@ -88,7 +88,7 @@ export function buildImportGapsView(input: { items: readonly PlanItem[] }): Impo
 
   for (const item of input.items) {
     const ref = item.target?.ref
-    const isExtras = item.adapter === 'extras'
+    const isCustomData = item.adapter === 'customData'
 
     // 1) 结构上不可写（§3p.1 第一类）：只展示，永不可写。
     // 口径与 core 一致：只有 `extras` 的 Error 项在这里能自证（结构问题 vs 敏感文件由适配器
@@ -96,7 +96,7 @@ export function buildImportGapsView(input: { items: readonly PlanItem[] }): Impo
     // 只有宿主的 `isSensitiveFileName()`（core/backup-plan.ts，含 node 依赖）能判，
     // 那份结论已经在 `analysis.warnings` 里，客户端不猜第二遍。
     if (item.kind === 'Error') {
-      if (!isExtras) continue
+      if (!isCustomData) continue
       const sensitive = isSensitiveError(item)
       skipped.push({
         kind: 'skipped',
@@ -111,7 +111,7 @@ export function buildImportGapsView(input: { items: readonly PlanItem[] }): Impo
 
     // 2) 可执行面 / 启动关键（§3p.1 第二类）：与 core 的 2a/2b 同口径 ——
     //    只有**真的会写**的项才报 raw-write / partial-coverage；没写的项报一条人工项。
-    if (isExtras && ref !== undefined) {
+    if (isCustomData && ref !== undefined) {
       const dangerousConflict = item.kind === 'Conflict' && item.severity === 'error'
       const bootCritical = isBootCriticalRel(ref)
       const bootWriting = bootCritical && (item.kind === 'Create' || item.kind === 'Update')
@@ -140,7 +140,7 @@ export function buildImportGapsView(input: { items: readonly PlanItem[] }): Impo
     }
 
     // 3) 普通冲突：目标机已有内容且未覆盖。
-    if (isExtras && item.kind === 'Conflict' && ref !== undefined) {
+    if (isCustomData && item.kind === 'Conflict' && ref !== undefined) {
       skipped.push({
         kind: 'skipped', code: 'existing-target', severity: 'info',
         path: ref, itemId: item.id, sectionId: item.adapter,
@@ -149,7 +149,7 @@ export function buildImportGapsView(input: { items: readonly PlanItem[] }): Impo
     }
 
     // 4) 内容复制了、但插件仍需重新安装。
-    if (isExtras && (item.kind === 'Create' || item.kind === 'Update') && ref !== undefined
+    if (isCustomData && (item.kind === 'Create' || item.kind === 'Update') && ref !== undefined
       && ref.startsWith(NEEDS_INSTALL_PREFIX)) {
       needsRestart.push({
         kind: 'needsRestart', code: 'needs-install', severity: 'warning',
@@ -284,7 +284,7 @@ const GAP_CODE_KEYS: Record<ImportGapCode, UiTextKey> = {
   'profile-manual': 'importGaps.code.profileManual',
   'executable-surface': 'importGaps.code.executableSurface',
   budget: 'importGaps.limitExceeded',
-  'extras-skipped': 'importGaps.code.extrasSkipped',
+  'custom-data-skipped': 'importGaps.code.customDataSkipped',
   sensitive: 'importGaps.code.sensitive',
   symlink: 'importGaps.code.symlink',
   'existing-target': 'importGaps.existingTarget',

@@ -15,10 +15,11 @@ import { buildChecksums } from '../utils/hashing.ts';
 import { stringifyJsonSafe } from '../utils/json.ts';
 import { buildManifest, CHECKSUMS_FILE, MANIFEST_FILE, EXPORTER_NAME } from '../schema/manifest.ts';
 import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../schema/config.ts';
-import { PACKAGE_META_PREFIX } from '../schema/coverage-map.ts';
 import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
 import { isSensitiveFileName } from './backup-plan.ts';
+import { CUSTOM_DATA_SOURCE_ID, readCustomDataRules } from './custom-data-rules.ts';
+import { encodeRootRef } from './plugin-data-registry.ts';
 import { planZipWrite, writeZip, BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from '../utils/zip.ts';
 import {
   BundleMemoryBudgetError, assertBundlePeakBytes, estimateExportPeakBytes, maxSectionEntryBytes, sectionBytesOf,
@@ -45,7 +46,7 @@ export {
   redactFileSectionSecrets,
   type FileSectionSecretOutcome,
 };
-import { clearCoverageAuditCache } from './coverage-audit.ts';
+const PACKAGE_META_PREFIX = 'meta/' as const;
 import { declareBundledSessionsInWorkspaces, normalizeSessionLimit, sessionIdKey } from './session-select.ts';
 // issue #45 连带匹配的第二判据：工作区 path 的 cwd 目录键（DSH 的 sessionIds 覆盖率很低，见 coupleSessionWorkspaces）
 import { projectKeyOf } from './session-meta.ts';
@@ -58,12 +59,55 @@ function projectKeyOfUnitId(unitId: string): string | undefined {
   return slash <= 0 ? undefined : rest.slice(0, slash)
 }
 import type {
-  FileSectionSecretManifestEntry, Manifest, ManifestArea, SectionId,
+  FileSectionSecretManifestEntry, Manifest, ManifestArea, ManifestCustomDataRule, SectionId,
 } from '../schema/types.ts';
 import type {
   ConfigAdapter, EncryptionProvider, ExportOptions, ExportReport,
   ExportSection, HostContext, ReportDiagnostic, SecretScanner, SensitiveHit,
 } from './types.ts';
+
+/**
+ * 给 manifest.customDataRules 挑出「本次确实有文件落包」的规则声明。
+ *
+ * 只从最终 entries 反查 `pkg`（`custom-data-<ruleId>`），所以预算剔除、白名单过滤、凭据排除
+ * 之后仍留在包里的文件才算数；没有 customData 文件时不产出该字段。
+ */
+async function customDataRulesForBundle(
+  entries: readonly { name: string }[],
+  areas: readonly ManifestArea[],
+  homeDir: string,
+): Promise<ManifestCustomDataRule[]> {
+  const prefix = SECTION_FILE_PREFIXES.customData ?? 'custom-data/';
+  const encoded = areas
+    .filter((area) => area.section === 'customData')
+    .map((area) => ({ pkg: area.pkg, ref: encodeRootRef(area.root, area.relPath) ?? area.relPath }));
+  if (encoded.length === 0) return [];
+  const usedRuleIds = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.name.startsWith(prefix)) continue;
+    const rel = entry.name.slice(prefix.length);
+    let best: { pkg: string; ref: string } | null = null;
+    for (const candidate of encoded) {
+      if (rel === candidate.ref || rel.startsWith(candidate.ref + '/')) {
+        if (best === null || candidate.ref.length > best.ref.length) best = candidate;
+      }
+    }
+    if (best === null) continue;
+    const sourcePrefix = CUSTOM_DATA_SOURCE_ID + '-';
+    if (!best.pkg.startsWith(sourcePrefix)) continue;
+    usedRuleIds.add(best.pkg.slice(sourcePrefix.length));
+  }
+  if (usedRuleIds.size === 0) return [];
+  const snapshot = await readCustomDataRules(homeDir);
+  return snapshot.rules
+    .filter((rule) => usedRuleIds.has(rule.id))
+    .map((rule) => ({
+      id: rule.id,
+      name: rule.name,
+      dataDirsVersion: rule.dataDirsVersion,
+      dataDirs: [...rule.dataDirs],
+    }));
+}
 
 /** m1：每导出一个分区前的进度回调信息（Host 侧 run 状态更新用；section = adapter id） */
 export interface SectionProgress {
@@ -530,19 +574,18 @@ export class Exporter {
       });
     }
 
-    // 4a. extras 写侧体积复核（计划 §3h / RT4-2）：压缩比只有压完才知道，而 manifest 与 checksums
+    // 4a. customData 写侧体积复核（沿用原 extras 计划 §3h / RT4-2）：压缩比只有压完才知道，而 manifest 与 checksums
     //     必须在写盘前定稿（读侧按 checksums 逐条校验，缺一条就是坏包）。所以在**生成 checksums 之前**
-    //     先度量一遍，把「本包读侧限额（BUNDLE_ZIP_LIMITS）必然拒绝」的 extras 单元整块剔掉，清单交给 manifest.extrasSkipped。
+    //     先度量一遍，把「本包读侧限额（BUNDLE_ZIP_LIMITS）必然拒绝」的 customData 单元整块剔掉，清单交给 manifest.customDataSkipped。
     //     既有分区（unitOf 返回 undefined）永不剔除，但仍然计入累计量（`planZipWrite` 的边界语义）。
-    //     代价：仅当本包含 extras 条目时，被复核条目压缩两遍（度量 + 写出）；其余分区零开销。
-    const extrasPrefix = SECTION_FILE_PREFIXES.extras ?? 'extras/';
-    // 包内元数据不是单元：它们落在 `meta/` 下（`PACKAGE_META_PREFIX`），永不命中 `extrasPrefix`，
-    // 所以不需要额外排除；预算复核只按 extras 单元判。
-    const extrasPlan = entries.some((e) => e.name.startsWith(extrasPrefix))
-      ? await planZipWrite(entries, this.bundleLimits, (name) => (name.startsWith(extrasPrefix) ? name : undefined))
+    const customDataPrefix = SECTION_FILE_PREFIXES.customData ?? 'custom-data/';
+    // 包内元数据不是单元：它们落在 `meta/` 下（`PACKAGE_META_PREFIX`），永不命中 `customDataPrefix`，
+    // 所以不需要额外排除；预算复核只按 customData 单元判。
+    const customDataPlan = entries.some((e) => e.name.startsWith(customDataPrefix))
+      ? await planZipWrite(entries, this.bundleLimits, (name) => (name.startsWith(customDataPrefix) ? name : undefined))
       : null;
-    if (extrasPlan !== null && extrasPlan.skipped.length > 0) {
-      entries.splice(0, entries.length, ...extrasPlan.kept);
+    if (customDataPlan !== null && customDataPlan.skipped.length > 0) {
+      entries.splice(0, entries.length, ...customDataPlan.kept);
     }
     // 4b. 写侧整包总量闸（t36 的第二半）：分区闸是 **per-adapter** 的，两分区各 1.9 GiB 合计 3.8 GiB 也放行；
     //     而读侧 maxTotalBytes 只认 2 GiB ⇒ 不在这里硬失败，就会产出一个「自家导入必拒」的包。
@@ -554,11 +597,11 @@ export class Exporter {
       throw new Error(this.msg('export.bundleTooLarge', { actual: mib(bundleTotalBytes), limit: mib(bundleMaxTotal) }));
     }
 
-    // 预算跳过清单：收集侧（单文件/累计/条目/长路径）+ 写侧（压缩比）= 同一份 `manifest.extrasSkipped`
-    const extrasSkipped: NonNullable<Manifest['extrasSkipped']> = [
-      ...sections.flatMap((section) => section.extrasSkipped ?? []),
-      ...(extrasPlan?.skipped ?? []).map((skip) => ({
-        path: skip.name.slice(extrasPrefix.length),
+    // 预算跳过清单：收集侧（单文件/累计/条目/长路径）+ 写侧（压缩比）= 同一份 `manifest.customDataSkipped`
+    const customDataSkipped: NonNullable<Manifest['customDataSkipped']> = [
+      ...sections.flatMap((section) => section.customDataSkipped ?? []),
+      ...(customDataPlan?.skipped ?? []).map((skip) => ({
+        path: skip.name.slice(customDataPrefix.length),
         bytes: skip.bytes,
         reason: skip.reason,
       })),
@@ -613,6 +656,9 @@ export class Exporter {
     entries.push({ name: CHECKSUMS_FILE, data: Buffer.from(stringifyJsonSafe(checksums, { space: 2 }), 'utf8') });
 
     // 6. manifest（最后写：需要完整分区与安全信息）
+    const customDataRules = sectionFlags.customData === true
+      ? await customDataRulesForBundle(entries, bundleAreas, this.ctx.homeDir)
+      : [];
     const manifest = buildManifest({
       // 跨机基础路径重定基的依据（issue #45）：本机 DSH home 随包走
       sourceHome: this.ctx.homeDir,
@@ -626,8 +672,8 @@ export class Exporter {
       encryption,
       exportedAt: this.now().toISOString(),
     });
-    // 预算超限清单是「可缺省」字段（计划 §5）：为空即不写，旧包/无 extras 的包字节不变。
-    if (extrasSkipped.length > 0) manifest.extrasSkipped = extrasSkipped;
+    // 预算超限清单是「可缺省」字段（计划 §5）：为空即不写，旧包/无 customData 的包字节不变。
+    if (customDataSkipped.length > 0) manifest.customDataSkipped = customDataSkipped;
     // #164 脱敏清单：可缺省字段，为空即不写（旧包字节不变）；结构扩展写入，
     // 因为 src/schema/types.ts 的 Manifest 类型不在本次改动作用域内。
     if (fileSectionRedactions.length > 0) {
@@ -635,14 +681,12 @@ export class Exporter {
     }
     // `P1-3` 包内区域清单：可缺省字段，为空即不写（旧包字节不变）。两阶段上线：本版只写不读。
     if (bundleAreas.length > 0) manifest.areas = bundleAreas;
+    if (customDataRules.length > 0) manifest.customDataRules = customDataRules;
     entries.push({ name: MANIFEST_FILE, data: Buffer.from(stringifyJsonSafe(manifest, { space: 2 }), 'utf8') });
 
     // 7. 落盘
     const outPath = options.outPath ?? defaultOutPath(this.now());
     await writeZip(outPath, entries);
-    // 体检缓存失效（计划 D11 三处之一）：导出会在 vault 刷新 / 快照落盘后改变盘面事实，
-    // 之前算出的覆盖率结论可能已过期 —— 成功写出包即失效一次，下一次查询重算。
-    clearCoverageAuditCache();
     const stat = await fs.stat(outPath);
 
     // 日志不泄值：只记分区与命中数量

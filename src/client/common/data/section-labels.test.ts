@@ -28,7 +28,7 @@ const ALL_SECTIONS: readonly SectionId[] = [
   'agentPresets', 'agentInstructions', 'workspaces', 'pluginFiles',
   'credentialsStatus', 'secrets', 'sessions', 'self',
   'pluginData', 'pluginAssets', 'attachments',
-  'extras',
+  'customData',
   'sharedAgents',
 ]
 

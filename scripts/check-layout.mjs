@@ -68,7 +68,8 @@ const LEGACY_FLAT = new Map([
   // providers 新增 git-byte-transparency.test.ts（43 → 44）。
   // 2026-12-18 回到某一版后端闭环：version-selection.ts + restore-batch.test.ts（77 → 79）。
   // 79 → 81（2026-12-21）：issue #220 新增 `local-errors.ts` 与 `issue-220-skills-virtual.test.ts`。
-  ['sync/v2/engine', 81],
+  // 81 → 83（2026-12-24）：issue #179 新增 `absolute-area-authority.ts` 与其单测。
+  ['sync/v2/engine', 83],
   // 44 → 46（2026-12-22）：阶段 1 新增 `git-shared-branch.test.ts` 与 `git-shared-branch-recovery.test.ts`。
   ['sync/v2/providers', 46],
 ])

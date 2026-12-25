@@ -878,11 +878,11 @@ export function toggleSyncPluginDataSection(
   }
 }
 
-/** 同步侧支持按目录细选的两个插件区域分区（各自独立展开与勾选，与定时备份保持一致）。 */
-export type SyncPluginAreaSection = 'pluginData' | 'pluginAssets'
+/** 同步侧支持按区域细选的分区（pluginData / pluginAssets / customData；各自独立展开与勾选）。 */
+export type SyncPluginAreaSection = 'pluginData' | 'pluginAssets' | 'customData'
 
 export function isSyncPluginAreaSection(id: SectionId): id is SyncPluginAreaSection {
-  return id === 'pluginData' || id === 'pluginAssets'
+  return id === 'pluginData' || id === 'pluginAssets' || id === 'customData'
 }
 
 export function syncPluginAreaSectionState(

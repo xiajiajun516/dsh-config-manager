@@ -87,10 +87,10 @@ export const OFFLINE_BACKUP_SECTIONS: readonly SectionId[] = [
  * 在这里手抄一份区域表会立刻与注册表漂移（正是本文件开头反复说的那类缺陷），所以选择**显式不适用**：
  * 用户显式 `--sections pluginData` 时给一条可执行的提示（改用 GUI 导出/导入），而不是静默不收。
  *
- * `extras` 同理：它的收集面是「哪些 home 顶层条目未被其它分区归属」，该判定要跑完所有文件类
- * 分区的收集面（含 DSH 门面读值），离线侧无从得知 ⇒ 同样显式不适用。
+ * `customData` 同理：它的收集面由用户规则的 dsh.dataDirs 解析决定（含 env/resolve/allowOutsideHome），
+ * 离线侧无从得知 ⇒ 显式不适用（用户显式选中时给可执行提示，改用 GUI 导出/导入）。
  */
-export const OFFLINE_EXCLUDED_SECTIONS: readonly SectionId[] = ['pluginAssets', 'extras', 'sharedAgents'] as const;
+export const OFFLINE_EXCLUDED_SECTIONS: readonly SectionId[] = ['pluginAssets', 'customData', 'sharedAgents'] as const;
 
 /**
  * 离线**无法**收集的分区（需要 DSH Service 门面读值/权威脱敏）。仅用于报告与参数校验，
@@ -191,6 +191,7 @@ interface SectionCollectSpec {
  * 不落地」（导入侧），这张管「根本不带走」（导出侧）；一边将来因别的理由变宽，不该连带解除另一边。
  */
 export const SELF_OFFLINE_FILES: readonly string[] = [
+  'dsh-config-manager/custom-data.json',
   'dsh-config-manager/sync/sync-selection.json',
   'dsh-config-manager/sync/ui-prefs.json',
   'dsh-config-manager/sync/backup-schedule.json',

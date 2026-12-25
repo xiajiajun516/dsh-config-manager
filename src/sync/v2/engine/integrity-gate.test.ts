@@ -447,24 +447,24 @@ test('T11 跨分区：只入队部分 sections 时，新清单沿用的其他分
     try {
       const remoteManifest = manifestWith([
         { path: 'settings/old.json', text: 'remote-old' },
-        { path: 'extras/keep.json', text: 'remote-keep', section: 'extras' },
+        { path: 'customData/keep.json', text: 'remote-keep', section: 'customData' },
       ])
       const seededManifestBytes = await seedEncryptedRemote(provider, remoteManifest, {
         'settings/old.json': 'remote-old',
-        'extras/keep.json': 'remote-keep',
+        'customData/keep.json': 'remote-keep',
       })
       if (verdict === 'mismatch') {
         const tampered = await cipherFor().seal(
           CHANNEL_PASSWORD_KEY_ID,
           enc('tampered-keep'),
-          'extras/keep.json',
+          'customData/keep.json',
         )
-        provider.store.set('extras/keep.json', encodeSealedBlobBytes(tampered))
+        provider.store.set('customData/keep.json', encodeSealedBlobBytes(tampered))
       } else {
-        provider.store.delete('extras/keep.json')
+        provider.store.delete('customData/keep.json')
       }
 
-      // 本轮只入队 settings 分区；本地不触碰 extras/keep.json，新清单会从观测清单照抄它。
+      // 本轮只入队 settings 分区；本地不触碰 customData/keep.json，新清单会从观测清单照抄它。
       const local = mutableLocal({ 'settings/old.json': 'remote-old', 'settings/new.json': 'local-new' })
       const runtime = await makeEncryptedRuntime(dir, provider, local.source)
       await runtime.enqueue({ sections: [SECTION], direction: 'push', trigger: 'manual' })
@@ -479,7 +479,7 @@ test('T11 跨分区：只入队部分 sections 时，新清单沿用的其他分
           assert.equal(error.code, expectedCode)
           assert.equal(error.message.includes(PASSWORD), false, '错误不得泄漏密码')
           assert.equal(error.message.includes('local-new'), false, '错误不得泄漏明文')
-          assert.equal(error.message.includes('extras'), false, '错误不得泄漏对象路径')
+          assert.equal(error.message.includes('customData'), false, '错误不得泄漏对象路径')
           assert.equal(error.message.includes('keep.json'), false, '错误不得泄漏对象路径')
           return true
         },
@@ -499,7 +499,7 @@ test('T11 跨分区：只入队部分 sections 时，新清单沿用的其他分
         '跨分区拒绝路径除本轮已写新对象外不得有额外写入',
       )
       assert.ok(
-        provider.reads.includes('extras/keep.json'),
+        provider.reads.includes('customData/keep.json'),
         '门必须实际读取非本轮分区的沿用远端对象',
       )
       const tasks = await runtime.queue.list()
@@ -715,9 +715,9 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
   execFileSync('git', ['init', '--bare', '-q', bare], { cwd: root, env: GIT_ENV })
   const localDir = join(root, 'local')
   await mkdir(join(localDir, 'settings'), { recursive: true })
-  await mkdir(join(localDir, 'extras'), { recursive: true })
+  await mkdir(join(localDir, 'customData'), { recursive: true })
   await writeFile(join(localDir, 'settings', 'a.json'), 'git-a-v1')
-  await writeFile(join(localDir, 'extras', 'keep.json'), 'git-keep-v1')
+  await writeFile(join(localDir, 'customData', 'keep.json'), 'git-keep-v1')
   const syncDir = join(root, 'sync')
   try {
     const runtime = await makeSyncV2Runtime({
@@ -734,13 +734,13 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
       // 不注入 providerFactory / observerFactory：完整生产装配（GitProvider + 观测器 + 加密栈）。
     })
 
-    await runtime.enqueue({ sections: [SECTION, 'extras'], direction: 'push', trigger: 'manual' })
+    await runtime.enqueue({ sections: [SECTION, 'customData'], direction: 'push', trigger: 'manual' })
     const first = await runtime.runOnce()
     assert.equal(first.failed, 0, JSON.stringify({ first, tasks: await runtime.queue.list() }))
     assert.equal(first.succeeded, 2)
     const branch = remoteBranchOf(bare, root)
 
-    // 第二轮前置：在真实裸远端追加一个提交，只把 extras/keep.json 的密文换成另一个合法密文
+    // 第二轮前置：在真实裸远端追加一个提交，只把 customData/keep.json 的密文换成另一个合法密文
     // （不同明文、同路径 AAD），manifest.json 字节/摘要保持不变 ⇒ 存量远端对象被篡改。
     const tamper = join(root, 'tamper')
     execFileSync('git', ['clone', '-q', '-b', branch, bare, tamper], {
@@ -750,13 +750,13 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
     const tamperedBlob = await cipherFor().seal(
       CHANNEL_PASSWORD_KEY_ID,
       enc('git-b-tampered'),
-      'extras/keep.json',
+      'customData/keep.json',
     )
     await writeFile(
-      join(tamper, 'objects', 'extras', 'keep.json'),
+      join(tamper, 'objects', 'customData', 'keep.json'),
       encodeSealedBlobBytes(tamperedBlob),
     )
-    execFileSync('git', ['add', '--', 'objects/extras/keep.json'], { cwd: tamper, env: GIT_ENV })
+    execFileSync('git', ['add', '--', 'objects/customData/keep.json'], { cwd: tamper, env: GIT_ENV })
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'tamper b'], {
       cwd: tamper,
       env: GIT_ENV,
@@ -773,7 +773,7 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
     const baselineBefore = await runtime.baseline()
     assert.ok(baselineBefore !== null)
 
-    // 第二轮只入队 settings 并只改 a.json：extras/keep.json 未被本轮处理/改写（与 pin 观测的
+    // 第二轮只入队 settings 并只改 a.json：customData/keep.json 未被本轮处理/改写（与 pin 观测的
     // 摘要一致），但新清单会沿用引用它，因此它进入门目标集；门在 Git batch 的 manifest CAS
     // 尝试内通过固定 pin 读取并校验它。若门目标仍按本轮分区截断为空，第二轮会直接提交成功。
     await writeFile(join(localDir, 'settings', 'a.json'), 'git-a-v2')
@@ -789,7 +789,7 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
         assert.equal(error.code, 'integrity-mismatch')
         assert.equal(error.retryable, false, '完整性失败不可重试')
         assert.equal(error.message.includes(PASSWORD), false, '错误不得泄漏密码')
-        assert.equal(error.message.includes('extras'), false, '错误不得泄漏对象路径')
+        assert.equal(error.message.includes('customData'), false, '错误不得泄漏对象路径')
         assert.equal(error.message.includes('keep.json'), false, '错误不得泄漏对象路径')
         assert.equal(error.message.includes('git-keep'), false, '错误不得泄漏明文')
         assert.equal(error.message.includes('git-b-tampered'), false, '错误不得泄漏明文')

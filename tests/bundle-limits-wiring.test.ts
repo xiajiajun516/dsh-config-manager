@@ -156,12 +156,3 @@ test('bundle-limits: 注入点 ⑤backup-verify —— 备份自检按 BUNDLE �
     '限额必须从 utils/zip.ts 单一来源取，不得在本地复刻一份数字',
   );
 });
-
-test('bundle-limits: extras 预算刻意保持 DEFAULT（第三方插件数据不随整包上限放大）', async () => {
-  const { EXTRAS_BUDGET } = await import('../src/adapters/extras.ts');
-  assert.equal(EXTRAS_BUDGET.maxSingleBytes, DEFAULT_ZIP_SAFETY_LIMITS.maxSingleBytes);
-  assert.equal(EXTRAS_BUDGET.maxTotalBytes, DEFAULT_ZIP_SAFETY_LIMITS.maxTotalBytes);
-  assert.equal(EXTRAS_BUDGET.maxEntries, DEFAULT_ZIP_SAFETY_LIMITS.maxEntries);
-  assert.equal(EXTRAS_BUDGET.maxRatio, DEFAULT_ZIP_SAFETY_LIMITS.maxRatio);
-  assert.notEqual(EXTRAS_BUDGET.maxTotalBytes, BUNDLE_ZIP_LIMITS.maxTotalBytes, 'extras 不得跟着放大到 2 GiB');
-});

@@ -477,7 +477,7 @@ test('validateBackupScheduleDraft + 树形三态：pluginData/pluginAssets 的 i
   assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('pluginData'), true)
   assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('pluginAssets'), true)
   assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('self'), false)
-  assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('extras'), false)
+  assert.equal(PLUGIN_TREE_CHILD_SECTIONS.has('customData'), false)
   assert.equal(combineTreeCheckStates([]), 'unchecked')
   assert.equal(combineTreeCheckStates(['checked', 'checked']), 'checked')
   assert.equal(combineTreeCheckStates(['unchecked', 'unchecked']), 'unchecked')

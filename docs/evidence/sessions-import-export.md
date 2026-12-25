@@ -135,7 +135,7 @@
 ## 导入比对：只有 ENOENT 才许判「本地没有」（ADV-1，2026-11-25）
 
 - **症状不是「读失败」，是「读失败被当成不存在，然后整份覆盖」**：`FileCollectionAdapter.analyzeImport` 原实现 `try { current = await ctx.target.fs.readFile(...) } catch { current = null; }` 把 EACCES / EPERM / EBUSY / EIO 一并吞成 `null`，于是该项判 `kind:'Create'`；而 `planItemWritesTarget` 对 `Create` 恒为 `true`（`src/core/backup.ts:58-64`），执行期文件一旦可读就整份写回 —— 用户看到的是「导入成功」，丢的是本机独有的内容（会话侧等价于 `lostLocalOnlyEvents:true` + `userSawConflict:false`）。
-- **影响面是 8 个文件类分区**（全部继承 `FileCollectionAdapter`）：`agent-instructions`、`agent-presets`、`attachments`、`extras`、`plugin-data`、`self`、`sessions`、`skills`。也就是说这不是会话专有问题，而是文件类分区的公共口径。
+- **影响面是 8 个文件类分区**（全部继承 `FileCollectionAdapter`）：`agent-instructions`、`agent-presets`、`attachments`、`customData`、`plugin-data`、`self`、`sessions`、`skills`。也就是说这不是会话专有问题，而是文件类分区的公共口径。
 - **修法只有一条判据**：`isENOENT(error)` 才允许 `current = null` 走「按需创建」；其余错误产 `kind:'Error'` + `severity:'error'` + **不带 `target`**，描述走 `adapter.fileUnreadable`（`{type}` = `displayName`、`{path}` = 相对路径、`{code}` = errno 码，取不到回落 `'EIO'`）。因为 `planItemWritesTarget` 对 `Error` 恒 `false`，零写入是闸门算出来的，不必改闸门本身；执行期该项报 `status:'failed'`，失败可见。
 - **errno 提取只有一处**：`src/utils/guards.ts` 的 `errnoCodeOf(error)`（只认同 `string` 型 `code`）。`guards.ts` 零 import 且与浏览器半共用，不得为它引入 node 依赖；`asar-read.ts` / `remove-tree.ts` / `path-browse.ts` 里三个既有私有 `errorCode` 保持不动。
 - **实测**：`src/adapters/file-collection.test.ts` 21 条（原 16）覆盖 EACCES 判 Error / 无 target / 文案含码与相对路径 / `planItemWritesTarget===false`、EPERM·EBUSY·EIO 各一条、ENOENT 仍 `Create` 且带 target、读到但内容不同仍 `Conflict`、无 errno 时文案回落 `EIO`；`src/adapters/sessions.test.ts` 的端到端用例走 sessions 分区：盘上日志 `readFile` 抛 EACCES ⇒ 计划项 `Error`、`target===undefined`；`executeImportPlan({confirm:true})` 后该项 `failed`，盘上字节逐字节未变。
@@ -164,7 +164,7 @@
   | 7 | `src/routes/route-support.ts` 的 `ROUTE_TIMEOUT_MS` + 客户端 `LONG_REQUEST_TIMEOUT_MS` | 5 min | 15 min（两侧同值） | 导出端点已有 `/progress` 轮询，只放宽兜底等待 |
 
 - **不全局放宽，只给备份包开一条 2 GiB 通道**：`DEFAULT_ZIP_SAFETY_LIMITS` 保持 500 / 200 / 100 MiB 不动（市场包、恢复包、外部来源、CLI 审计仍守原限）；新增 `BUNDLE_ZIP_LIMITS`（`maxSingleBytes` = 2 GiB；`maxTotalBytes` = `maxCompressedBytes` = 2 GiB + 64 MiB，理由见 §「余量」），只从五个注入点进入：`makeImporter(BUNDLE_ZIP_LIMITS)`（`analyzeImport` / `createImportPlan` / `executeImportPlan`）、`Exporter` 的 `planZipWrite(entries, BUNDLE_ZIP_LIMITS, …)`、`tryDecryptCredentials` 的 `parseZip(raw, BUNDLE_ZIP_LIMITS)`、CLI 解锁加密备份的 `parseZip(plain, BUNDLE_ZIP_LIMITS)`。`maxEntries`（10000）与 `maxRatio`（200）**不动**——防爆闸不放宽。
-- **为什么四条注入点缺一不可**：①Analyzer 不传 ⇒ 读回时按 DEFAULT 拒；②Exporter 的 extras 预算复核不传 ⇒ 2 GiB 包的 extras 单元被 `uncompressed-total-too-large` 整块剔掉（`writeZip` 本身没有总量闸，所以只有这一处会「悄悄少文件」）；③加密备份的凭据解密不传 ⇒ 加密包在导入第一步就 500；④CLI 不传 ⇒ 「GUI 导出、CLI 打不开」；⑤agent 工具面（`config_import_plan/apply`）不传 ⇒ GUI 能读的包 agent 读不回（实测 250 MiB 单条目包在 agent 面报 `Cannot create a Buffer larger than 104857600`）。接线由 `tests/bundle-limits-wiring.test.ts`（8 条源码级断言，含市场包 / consult / 恢复校验 / 同步引擎四条反证）钉住。
+- **为什么四条注入点缺一不可**：①Analyzer 不传 ⇒ 读回时按 DEFAULT 拒；②Exporter 的 customData 预算复核不传 ⇒ 2 GiB 包的 customData 单元被 `uncompressed-total-too-large` 整块剔掉（`writeZip` 本身没有总量闸，所以只有这一处会「悄悄少文件」）；③加密备份的凭据解密不传 ⇒ 加密包在导入第一步就 500；④CLI 不传 ⇒ 「GUI 导出、CLI 打不开」；⑤agent 工具面（`config_import_plan/apply`）不传 ⇒ GUI 能读的包 agent 读不回（实测 250 MiB 单条目包在 agent 面报 `Cannot create a Buffer larger than 104857600`）。接线由 `tests/bundle-limits-wiring.test.ts`（8 条源码级断言，含市场包 / consult / 恢复校验 / 同步引擎四条反证）钉住。
 - **内存预检的位置与判据**（`src/core/bundle-memory.ts`）：峰值 = **B + min(ΣU, maxTotalBytes) + 3.5 × maxSingle**（B = ZIP 文件字节；ΣU = 包内各条目声明的解压字节之和；maxSingle = 最大单条目的声明解压字节；两者都直接从中央目录读、不解压），阈值 = `os.freemem()` 的 60%。
   - **3.5 是按三组真机实测拟合的保守上界，不是理论值**：单条目 2 GiB 的峰值 RSS 是 `B + ΣU` 的 **2.57×**（10 548.3 MiB / 4 096.6 MiB），8×256 MiB 与 2047 MiB 两例是 **1.22×**。原因：单条目解码时压缩输入与解压输出同时驻留。回归表在 `src/core/bundle-memory.test.ts`，三例都必须 `estimate ≥ 实测`，系数不许调小；`maxSingle = 0` 时公式退化为 `B + min(ΣU, cap)`（不凭空变大）。
   - 旧口径 `2 × B` 在「小包大解压」上低估 86.9×（实测 13 MiB 包声明解压 2 254 857 830 B），已废弃；只算 `B + ΣU` 在单条目 2 GiB 上仍低估 2.57×，故补第三项。
@@ -207,7 +207,7 @@
   - `src/core/session-stream.ts` 加文件版：`iterateCanonicalLinesFromFile` / `scanLogFromFile` / `countCanonicalLinesFromFile`（4 MiB 块读 → 增量扫 zstd 帧 → 逐帧解压 → 增量 utf8 + 切行），与字节版逐字等价；`src/core/session-compare.ts` 的 `compareEventStreamsStreamingAsync` 与同步版逐字段等价；`src/utils/session-log.ts` 的 `readLogHeaderFromFile` 只读首帧（64 KiB 窗口起、按需 ×4 到 4 MiB）。
   - `SessionsAdapter` 打开 `supportsExternalEntries = true`：首帧、`usedBytes`、`packStreams`、比对、cwd、写盘六处都改为「有旁路走文件流，没有就逐字回落内存路径」；写盘先 `mkdir -p` 再 `copyFile`，首帧 cwd 改写沿用既有 `rewriteSessionLogFile` 语义。
   - **P2 遗留缺陷**：`executeImportPlan` 里 `analyzeBundle` 的 `finally` 会删临时目录，而 apply 阶段还要用 `externalEntries` ⇒ 旁路指向已删文件。P3 把临时目录生命周期提到 execute 体内（`try/finally` 包住 apply），并把 `analyzed.externalEntries` 传进 `ImportContext`。
-  - **旁路读不到内容 ⇒ 回落内存，绝不当空内容**：`extras` 声明 `false`（它的 `comparableContent` 需要内存字节，拿不到只能猜）；`attachments` 对 sessions 旁路日志改用 `refsOfLogFile` 逐帧扫描，解不开返回 null ⇒ 调用方按「归属不可知」降级。若某分区进了旁路而适配器没声明支持，`analyzeBundle` 直接报 `import.externalEntryUnsupported`。
+  - **旁路读不到内容 ⇒ 回落内存，绝不当空内容**：`customData` 声明 `false`（它的 `comparableContent` 需要内存字节，拿不到只能猜）；`attachments` 对 sessions 旁路日志改用 `refsOfLogFile` 逐帧扫描，解不开返回 null ⇒ 调用方按「归属不可知」降级。若某分区进了旁路而适配器没声明支持，`analyzeBundle` 直接报 `import.externalEntryUnsupported`。
   - **写盘兜底加硬闸**：宿主门面拿不到真实路径时，小文件才允许 `writeFile(await readFile(...))`；超过 64 MiB 直接报 `import.externalWriteUnsupported`（含路径与 MiB），不再整份读进内存。
 - **实测（本机 Windows，Node 24.13.0，真 2 GiB 单条目会话日志夹具）**：
   - 夹具：首帧一行 header（`{"id":…,"cwd":…,"version":4}\n`）+ 256 个 8 MiB 随机明文帧（每 1 KiB 插换行，deflate 压不动），路径 `sessions/<key>/session-<uuid>/session.v4.jsonl.zstd`，ZIP 条目 2 130 758 839 B。
@@ -315,3 +315,16 @@
 - 咨询一致性：`node --test tests/route/consult-consistency.test.ts`（2 条；第 ② 条约 5 s、峰值 ≈700 MiB）。
 - 基准：`node scripts/bench-zip.mjs`、`node scripts/bench-analyze.mjs`（stdout 恰好一行 JSON；失败打 `{"error":…}` 并 exit 1）—— **退出码即判据**，只认 small 档；`--tier large` 与 `--zip <path>` 只作方向性证据。
 - 合并扫描与提取：`node --test src/core/analyzer-integrity.test.ts src/core/analyzer-cache.test.ts`。
+
+## 自定义数据多规则：包内规则声明与导入创建（2026-12-25）
+
+- **规则文件**：只认 `{ rules: [{ id, name, dataDirsVersion?, dataDirs }] }`，旧单列表不兼容；每条规则来源 id 为 `custom-data-<ruleId>`、`groupLabel` = 规则名；规则级元数据错误只跳过自身（`ruleErrors`），跨规则同根路径重叠读取侧剔除后者并记 `duplicate-rule-path`、PUT 时 400 零写入。
+- **导出**：只把最终 `entries` 中确有文件的规则写进 `manifest.customDataRules`（用区域清单的 `pkg = custom-data-<ruleId>` 反查），没有 customData 文件不写字段；字段缺省合法，畸形只 warning。
+- **导入**：按 `manifest.customDataRules` 与本地规则合并建立临时白名单；缺失规则生成「创建规则」项（`customData:rule:<id>`、`group` = 规则名、`target` = `@$/dsh-config-manager/custom-data.json`、`mergeTarget: true`），排在文件项之前；执行时在锁读的规则文件里合并（保留其它规则与无效条目，同 id 不覆盖，名称冲突追加后缀，重叠/非法则拒绝）。多个合并写项共享同一目标由 `applyDuplicateTargetBlocks` 放行，混入普通写仍判冲突。包内同时有 self 的 `custom-data.json` 时 self 跳过整文件导入，避免覆盖本地规则或与创建项冲突。
+- **根修正**：`OS_HOME_FILE_SECTIONS` 补入 `customData`——customData 的目标 ref 自带根（裸路径 = osHome、`@$/` = dshHome、`//` = absolute），否则导入快照/fence 会把 osHome 数据目标解析到 `$DSH_HOME`。`backup-plan.test.ts` 的根表随之更新。
+- **证据**：
+  - `node --test tests/core/custom-data-rules-export.test.ts` —— 3/3 PASS（只写有文件的规则、无字段不写、畸形只告警）。
+  - `node --test tests/adapters/custom-data-rule-import.test.ts` —— 7/7 PASS（创建项与归组、同 id 不建、合并写入+数据落盘、重叠拒绝、self 跳过、合并写冲突守卫、规则文件进快照并可回滚）。
+  - `node --test src/core/custom-data-rules.test.ts tests/route/custom-data-routes.test.ts tests/core/custom-data-rules-export.test.ts tests/adapters/custom-data-rule-import.test.ts src/adapters/plugin-data.test.ts src/sync/v2/engine/absolute-area-authority.test.ts src/core/selection-model.test.ts src/ui/selection-model.test.ts src/client/common/data/content-picker-indeterminate.test.ts src/core/backup-plan.test.ts` —— 178/178 PASS（Phase 2 最终组合）。
+  - 同步选择/限制/执行/收敛：`node --test src/sync/sync-selection.test.ts src/sync/plugin-data-limit.test.ts src/sync/v2/engine/executor.test.ts src/sync/v2/engine/conflict-convergence.test.ts` —— 65/65 PASS。
+- **未验证**：完整 Importer 端到端（真实 ZIP 经 analyze→plan→execute）的多规则选择场景未单独跑；目前由导出夹具 + 适配器 analyze/apply + 快照回滚三层测试覆盖。

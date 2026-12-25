@@ -22,7 +22,6 @@ import { backupRoutes } from './backup.ts'
 import { recoveryRoutes } from './recovery.ts'
 import { routeSpecOf } from './kit.ts'
 import type { WebRoute } from './kit.ts'
-import { runCoverageAuditRoute, clearCoverageReportCache } from './audit.ts'
 import { encodeZstdFrame, zstdAvailable } from '../utils/zstd-frame.ts'
 
 function routeByPath(routes: WebRoute[], p: string): WebRoute {
@@ -140,57 +139,6 @@ test('GET /disk-usage：清理回执把缓存喂成清理后的真相（回执�
       '清理完成后缓存必须已被喂成新真相，不能被旧值盖回')
   } finally {
     await rm(root, { recursive: true, force: true })
-  }
-})
-
-/** 从路由结果里取出报告（`status` 先收窄，再判业务 `ok`；两种失败都必须当场红灯） */
-function reportOf(result: Awaited<ReturnType<typeof runCoverageAuditRoute>>) {
-  assert.equal(result.status, 200, 'HTTP 层必须 200')
-  if (result.status !== 200) throw new Error('unreachable: non-200')
-  assert.ok(result.body.ok, '体检必须成功（失败体: ' + JSON.stringify(result.body) + '）')
-  if (!result.body.ok) throw new Error('unreachable: ok=false')
-  return result.body.report
-}
-
-test('/coverage-audit：连续两次只扫一次；fresh:true 必须重扫（条目数跟着磁盘变）', async () => {
-  const home = await makeRoot()
-  clearCoverageReportCache()
-  try {
-    const deps = { homeDir: home, otherProfiles: [] as string[] }
-
-    const firstEntries = reportOf(await runCoverageAuditRoute(deps, { includeSessions: false })).totals.entries
-
-    // 多一个文件：普通请求仍是缓存里的条目数（证明没有重扫）
-    // 注意写到 `exports/` 而不是 `tmp/`：体检把 `tmp` 当结构性噪声整棵跳过（`skipped/tmp`），
-    // 往那里放文件不会改变条目数，测不出缓存行为。
-    await writeFile(path.join(home, 'exports', 'extra.bin'), Buffer.alloc(8, 1))
-    const cached = reportOf(await runCoverageAuditRoute(deps, { includeSessions: false }))
-    assert.equal(cached.totals.entries, firstEntries, '新鲜期内不得重扫：条目数必须还是缓存里的那份')
-
-    // 强制重算：条目数必须 +1
-    const forced = reportOf(await runCoverageAuditRoute(deps, { includeSessions: false, fresh: true }))
-    assert.equal(forced.totals.entries, firstEntries + 1, 'fresh:true 必须真的重扫（卡头「重新体检」的语义）')
-  } finally {
-    clearCoverageReportCache()
-    await rm(home, { recursive: true, force: true })
-  }
-})
-
-test('/coverage-audit：翻页不重扫（同一份报告只看不同页）', async () => {
-  const home = await makeRoot()
-  clearCoverageReportCache()
-  try {
-    for (let i = 0; i < 6; i += 1) {
-      await writeFile(path.join(home, i % 2 === 0 ? 'tmp' : 'exports', `f${i}.bin`), Buffer.alloc(4, 1))
-    }
-    const deps = { homeDir: home, otherProfiles: [] as string[] }
-    const page1 = reportOf(await runCoverageAuditRoute(deps, { limit: 2, offset: 0 }))
-    const page2 = reportOf(await runCoverageAuditRoute(deps, { limit: 2, offset: 2 }))
-    assert.equal(page1.totals.entries, page2.totals.entries, '翻页不得改变整份口径')
-    assert.notEqual(page1.entries[0]?.relPath, page2.entries[0]?.relPath, '两页必须是不同条目')
-  } finally {
-    clearCoverageReportCache()
-    await rm(home, { recursive: true, force: true })
   }
 })
 

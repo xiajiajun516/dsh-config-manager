@@ -1,0 +1,35 @@
+# 任务清单 — issue #179 自定义数据分区（替换 extras，删除覆盖体检）
+
+- [x] T1 分区换血：`src/schema/types.ts` 移除 `extras`、加入 `customData`（及 `ManifestCustomDataSkipped`/`customDataSkipped`）；`src/schema/section-registry.ts` 新增 registry 条目；`src/market/types.ts` 禁入清单换 `customData`；同步 `src/schema/registry.test.ts`、manifest 校验与契约 JSON schema
+  - 接口：Produces `SectionId` 含 `customData`、不含 `extras`
+  - 阻塞：无
+  - 步骤：先改 TypeScript 枚举/registry 让相关测试失败 → 最小实现 → `npm run typecheck` 暴露所有穷尽 switch/映射 → 逐处接线
+- [x] T2 规则存储（完整 `dsh.dataDirs` 协议）与 self 导出：新增 `src/core/custom-data-rules.ts`（读 `custom-data.json`，内容为 `{ dataDirsVersion, dataDirs }`，按 v1/v2 完整协议校验/诊断/序列化）；把 `src/core/plugin-data-registry.ts` 的声明解析抽成插件包与用户规则共用纯函数；`src/adapters/self.ts` 的 `SELF_CONFIG_FILES` 加 `custom-data.json`；补规则校验（`root`/`env`/`resolve`/`children`/`include`/`exclude`/`allowOutsideHome`、**单文件与目录区域**、非法条目局部跳过）与 self 导出/导入测试；同步修正 `docs/contracts/plugin-data-declaration.md` 的「每元素=目录」表述为文件/目录同形
+  - 接口：Produces `readCustomDataRules` / `validateCustomDataRules` / `CustomDataRule`（与协议区域同形，复用 `parseDeclaredAreas` 诊断）
+  - 阻塞：T1
+  - 步骤：先写失败测试（合法/非法规则、v1/v2 字段、单文件、主目录外规则、self 带出规则）→ 实现 → 测试通过
+- [x] T3 customData 采集与导入：新增 `src/adapters/custom-data.ts`（按协议区域解析：文件/目录同形、`root`/`env`/`resolve`/`children`/`include`/`exclude`/`required`/`backup`/`allowOutsideHome`，复用 pluginData 的区域解析与受限绝对路径通道；`role:'cache'`/`backup:'skip'` 不采集，config/assets 都进 `customData`；lstat-only、不跟链接、敏感排除、预算、缺失/跳过报告）与 `src/core/custom-data-scan.ts`（**顶层目录**候选清单扫描，迁移忽略表与预算；顶层单文件不自动列入）；接线 `src/adapters/index.ts`、`src/core/exporter.ts`、`backup.ts`、`backup-plan.ts`、`import-gaps.ts`、`executable-entries.ts`、`core/types.ts` 与 UI 报告（`customDataSkipped` 在导出完成结果可见）；补导出/导入/单文件/`allowOutsideHome` 全链路/跨机路径不一致拒绝/跳过报告测试
+  - 接口：Produces adapter id `customData`、unit id `customData:<协议区域身份>`、`customDataSkipped`
+  - 阻塞：T1, T2
+  - 步骤：先写失败测试 → 实现 → 单测/导出导入回归
+- [x] T4 选择与同步接入（home 区域）：`src/sync/sync-selection.ts` / `src/routes/sync.ts` 增加 `customDataInclude`（三态归一、回显、局部保存保留）；`src/sync/v2/*` 路径解析/对象读写接入 `customData` 的 `osHome`/`@$/…` 区域；**Gist/v1 同步不支持 `customData`（按通道不支持处理/报告）**；`src/ui/selection-model.ts`、`export-flow.ts`、`backup-schedule.ts` 支持 customData 单元（含 file 区域）；更新相关测试
+  - 接口：Consumes `customData` section/units；Produces `customDataInclude` 与 v2 osHome/dshHome 对象路径支持
+  - 阻塞：T1, T3
+  - 步骤：先写 API/选择失败测试 → 实现 → 相关测试通过
+- [x] T5 删除 extras 并保留旧包忽略：删 `/` 清理 `src/adapters/extras.ts`、`src/core/extras-import-hooks.ts`、`src/ui/extras-confirm-view.ts`、`src/ui/import-extras-view.ts`、`tests/conformance/extras-roundtrip.test.ts` 及所有 extras 分支/标签/测试；读取侧兼容旧 `extras/`、`sections.extras`、`extrasSkipped`（v1 ZIP 未知分区 warning/未知前缀忽略）与 sync v1 快照中的旧 `extras` section id 特判忽略（不波及其它未知 section 校验）并加两套回归；按 `git grep -l '\bextras\b' -- src tests`（99 个文件）逐一销账
+  - 阻塞：T3, T4
+  - 步骤：先加“旧包/旧快照 extras 被忽略”失败回归 → 删除实现与依赖 → 全仓 grep 收口 → 相关测试通过
+- [x] T6 删除覆盖体检整套：删 `src/core/coverage-audit.ts`、`src/schema/coverage-map.ts`、`src/schema/audit-report.ts`、`src/routes/audit.ts`/`audit-fs.ts`、`src/cli/audit*.ts`、`src/ui/coverage-audit-view.ts`、`src/client/recovery/CoverageAuditCard.tsx`、`coverage.css` 与对应测试；清理 RecoveryPanel 下钻、`use-environment-health.ts` 的 coverage 状态/请求、环境页预热、client api/routes、locale、`src/cli/index.ts` 的 `audit` 命令与专属 flags、`src/routes/kit.ts` 注释/分支、`src/routes/recovery.ts` 说明/缓存、`src/core/analyzer.ts`/`src/core/exporter.ts` 的 `clearCoverageAuditCache`、`exporter.ts` 的 `PACKAGE_META_PREFIX` 迁移或随 extras 删除、`src/core/boot-paths.ts`、`src/utils/cache/scan-cache.ts` 等；按 `git grep -l 'coverage-audit|CoverageAudit|coverageAudit|coverage-map|audit-report|runCoverageAudit' -- src tests`（46 个文件）逐一销账；更新 route parity 快照与活文档引用
+  - 阻塞：T1（共享 `coverage-map` 常量先迁走）
+  - 步骤：先迁移仍被引用的常量/类型 → 删除文件与调用 → `git grep` 清死引用 → 全量 typecheck/tests 收口
+- [x] T7 规则页与入口：新增 host 路由 `src/routes/custom-data.ts`（GET/PUT 规则（协议校验诊断）、POST 只读扫描（顶层目录），校验/预算/失败语义）并注册；`src/client/custom-data/CustomDataPage.tsx` + `src/ui/custom-data-view.ts`（手选目录含主目录外→自动 `allowOutsideHome`+`id`、按完整协议手写规则含单文件与 `env`/`resolve`/`children`/`include`/`exclude`/`role`/`backup`、发现清单→加入）；`run-store` task kind `custom-data`、`ConfigManagerSection` 渲染、命令面板 `customData.open`；三个内容选择器（导出/定时备份/同步内容）`customData` 组头「管理自定义数据…」与返回刷新；同步弹窗对 absolute unit 显示「需显式勾选」、Gist 不支持 customData 提示并列出跳过原因；导出结果页展示 `customDataSkipped`；补 UI 纯逻辑与源码守卫测试
+  - 接口：Consumes `readCustomDataRules`/协议解析/scan；Produces `custom-data` task view、`customData.open` 命令、三个 picker 的管理入口
+  - 阻塞：T2, T3, T4
+  - 步骤：先写 view 纯函数/路由失败测试 → 实现 host 路由 → 实现页面与入口 → 测试通过；页面文案克制、无冗长说明
+- [x] T8 文档与契约：更新 `docs/contracts/bundle-format-v1.md`、`bundle-manifest.schema.json`、`sync-channel-v1.md`（同步 `@abs/<rootKey>/<rel>` 与授权语义；Gist/v1 不支持 customData；导出导入 `//` 编码/跳过字段）、`market-index-v1.md`、`docs/contracts/plugin-data-declaration.md`（用户规则复用同协议、仅归属不同、文件/目录同形）、新增 `docs/contracts/custom-data.md`；更新 `docs/architecture/sessions-import-export-rules.md`、`profiles-and-packaging-rules.md`、`docs/known-issues/known-limits.md`、`docs/evidence/*`（删改覆盖体检与 extras 条目）、`README.md`/`README.zh-CN.md`、`docs/index.md`、`docs/evidence/README.md`、`docs/audits/agent-context-inventory.generated.md`（重生成）；CHANGELOG Unreleased 中英条目（新增自定义数据/发现清单/绝对路径同步、移除 extras 与覆盖体检）
+  - 阻塞：T1-T7, T10
+- [x] T10 绝对路径同步（1B，仅 sync v2）：按计划 §6 新增授权模块（`src/sync/v2/engine/absolute-area-authority.ts` 之类）与 `@abs/<rootKey>/<rel>` 对象路径命名空间；`object-path-resolver` 保持默认拒绝、提供受控解析入口；接入 scan/diff/executor/runtime/local-object-index/version-catalog/host-restore/undo/ledger；宿主 runtime 注入由 customData 规则生成的 authority（`allowOutsideHome:true` + 固定 `id` + rootKey 匹配，经 `absoluteFsOf(root)` 受限门面）；absolute unit 必须显式列入 `customDataInclude`；无匹配规则/路径不同/符号链接或系统禁区 → 跳过并报告、零写入；同步对象路径不含原始绝对路径；Gist/v1 不支持 customData 并报告；补 sync v2 的 Git/WebDAV/S3 往返、跨机、未授权注入、undo/版本恢复测试
+  - 阻塞：T3, T4
+  - 步骤：先写失败测试（无规则/路径不一致/符号链接/未授权对象/未显式勾选）→ 实现授权与路径解析 → 接入各读写点 → 测试通过
+- [x] T9 收尾验证与 issue 流程：跑 `npm run typecheck`、`npm test`（全量）、`npm run build`、`npm run check:all`、`node scripts/check-plans.mjs`；修复回归；记录 walkthrough 的 PASS/FAIL/NOT VERIFIED；提交（修复 + 台账）；issue #179 回评论、标签 `awaiting-release`、台账登记；PR 仅在用户确认后开
+  - 阻塞：T1-T8, T10

@@ -5,6 +5,8 @@
 > 方法 = 四人分工只读排查（外壳 / 档案 / 事故 / 诊断），逐条以 `file:line` + 符号名取证；行号以符号重定位优先。
 > 状态词只用四个：**已实现**（代码在跑）· **未接线**（能力在，界面无入口）· **PROPOSED**（只在模型或文案里，缺一环）· **UNVERIFIED**（本次没验到）。
 > 本页结论只描述**当前工作副本**；`docs/evidence/` 按仓规不做路径校验，环境页代码在 `src/client/environment/` 与 `src/client/recovery/`。
+>
+> issue #179（2026-12-24）：覆盖体检整套与 `extras` 分区已删除；本文中涉及 `CoverageAuditCard` / `coverage-audit` / `extras` 的记录仅作历史证据保留，实现已不存在。
 
 ---
 

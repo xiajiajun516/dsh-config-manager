@@ -552,6 +552,8 @@ export function readLegacyManifestV1(source: Uint8Array | string | null | undefi
   }
   const sectionIds: SectionId[] = [];
   for (const item of sectionIdsRaw) {
+    // issue #179：extras 分区已删除；旧 v1 快照里的 extras section id 显式忽略（不波及其它未知 section 的校验）
+    if (item === 'extras') continue;
     if (typeof item !== 'string' || !SECTION_ID_SET.has(item)) {
       return {
         kind: 'corrupt',

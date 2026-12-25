@@ -40,6 +40,8 @@ export interface FenceableItem {
   detail?: string;
   description?: string;
   target?: { ref?: string } | undefined;
+  /** 合并式写入：读已有目标后追加/合并，不覆盖整文件；同目标的多个合并写项可放行。 */
+  mergeTarget?: boolean;
 }
 
 /** `detail` 的可分类前缀（诊断用；用户可见文案走字典键，不拼机器码）。 */
@@ -147,6 +149,9 @@ export function applyDuplicateTargetBlocks(
   const blocked: string[] = [];
   for (const { rel, items: group } of byTarget.values()) {
     if (group.length < 2) continue;
+    // 同一文件上的多个「合并写」项（例如按规则逐条创建 customData 规则）共享同一条计划目标；
+    // 它们都声明保留已有内容，故不是互相覆盖，允许共存（执行时各自在锁内读-合并-写）。
+    if (group.every((item) => item.mergeTarget === true)) continue;
     for (const item of group) {
       item.kind = 'Error';
       item.severity = 'error';

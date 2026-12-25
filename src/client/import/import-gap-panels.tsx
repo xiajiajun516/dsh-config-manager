@@ -3,8 +3,7 @@
  *
  * 为什么单独成文件而不是塞进 `ImportWizardView.tsx`：那个文件有 t45 拆分棘轮
  * （`src/client/import/import-wizard-split.test.ts` 钉 ≤800 行，拆分后 ≈750），
- * 加两个纯展示组件会把它顶回拆分前量级。判定仍在 `src/ui/import-gaps-view.ts` /
- * `src/ui/import-extras-view.ts`（纯函数 + node 测试），这里只装配。
+ * 判定仍在 `src/ui/import-gaps-view.ts`（纯函数 + node 测试），这里只装配。
  */
 import type { ImportPlan } from '../../core/types.ts'
 import type { ImportGapKind } from '../../core/import-gaps.ts'
@@ -15,48 +14,10 @@ import {
   outstandingGapsView,
 } from '../../ui/import-gaps-view.ts'
 import type { ImportGapViewItem } from '../../ui/import-gaps-view.ts'
-import { readOnlyItemText, readOnlyPlanItems } from '../../ui/import-extras-view.ts'
 import type { UiT } from '../../ui/i18n.ts'
-import type { TranslateNS } from '../client-types.ts'
 import { redact } from '../../security/redaction.ts'
-import { Badge, Card, Chip } from '../common/primitives/ui.tsx'
+import { Badge, Card } from '../common/primitives/ui.tsx'
 import css from '../config-manager.module.css'
-
-/**
- * 只读面（计划 §3p.1 第一类）：`kind:'Error'` 的计划项 —— **只展示、永不可写**。
- *
- * 为什么必须有这一块：这些项在预算「将变更 N 项」里不出现、在选择器里也不出现
- * （`sectionsFromPlan` 只给可写项），如果界面也不列，用户会以为备份里根本没有这些文件。
- * 它们是真实存在的、只是结构上不可写（撞键名 / 越界 / 非法名 / 超长）或整文件即秘密 ——
- * 说清楚比消失诚实。本卡不提供任何可写控件（`Checkbox` / 开关一律不出现）。
- */
-export function ReadOnlyPlanCard({ plan, t }: {
-  plan: ImportPlan | null
-  t: TranslateNS<'config-manager'>
-}) {
-  const items = readOnlyPlanItems(plan)
-  if (items.length === 0) return null
-  return (
-    <Card className={css.card}>
-      <div className={css.groupLabel}>{t('import.extras.readOnly.title')}</div>
-      <div className={css.hint}>{t('import.extras.readOnly.hint')}</div>
-      <ul className={`${css.reportList} ${css.reportScroll}`}>
-        {items.map((item) => (
-          <li key={item.itemId} className={css.reportProblemRow}>
-            <div className={css.reportProblemHead}>
-              <Chip>
-                {item.reason === 'sensitive'
-                  ? t('import.extras.readOnly.sensitive')
-                  : t('import.extras.readOnly.unwritable')}
-              </Chip>
-              <span className={css.mono}>{redact(readOnlyItemText(item))}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </Card>
-  )
-}
 
 /** 严重度 → Badge 视觉（只为渲染，不参与判定）。 */
 function gapBadgeKind(severity: ImportGapViewItem['severity']): 'error' | 'warn' | 'info' {

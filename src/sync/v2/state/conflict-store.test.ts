@@ -451,7 +451,7 @@ test('ADR-014：旧记录无 sectionId 时，唯一路径可证明归属；共�
     const amb = conflictPathOwnershipOf(ambiguous);
     assert.equal(amb.kind, 'ambiguous');
     if (amb.kind === 'ambiguous') {
-      assert.deepEqual([...amb.candidates].sort(), ['extras', 'pluginAssets', 'pluginData', 'pluginFiles']);
+      assert.deepEqual([...amb.candidates].sort(), ['customData', 'pluginAssets', 'pluginData', 'pluginFiles']);
     }
 
     // 旧记录（无 sectionId）在歧义路径上：无可信证据 → 任何 sectionId 都不能清

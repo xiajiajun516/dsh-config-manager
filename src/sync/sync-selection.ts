@@ -78,6 +78,12 @@ export interface SyncSelection {
    * `includeItems.pluginAssets` 同形、独立副本；三态语义与 `pluginDataInclude` 完全一致）。
    */
   pluginAssetsInclude?: string[];
+  /**
+   * 自定义数据分区（customData）同步的区域白名单，键形 `customData:<区域身份>`（三态语义与
+   * `pluginDataInclude` 相同：undefined = 尚未播种、[] = 用户显式清空、非空 = 仅带这些区域）。
+   * absolute（主目录外）区域必须显式出现在这里才参与同步；仅勾选分区不会自动带入。
+   */
+  customDataInclude?: string[];
   /** 手动推送默认加密快照（开关持久化；密码本体存 DSH credentials，见 sync/selection 路由） */
   encrypt: boolean;
   /** 手动推送默认导出真实凭据值（安全：必须同时 encrypt；自动同步恒 false） */
@@ -140,6 +146,7 @@ export const DEFAULT_SYNC_SESSIONS_LIMIT = 5;
  */
 export const PLUGIN_DATA_UNIT_PREFIX = 'pluginData:';
 export const PLUGIN_ASSETS_UNIT_PREFIX = 'pluginAssets:';
+export const CUSTOM_DATA_UNIT_PREFIX = 'customData:';
 
 /** sessionsLimit 归一化：非整数 / 缺失 / 负数 → 默认值；超大 → 上限钳制。 */
 export function normalizeSessionsLimit(value: unknown): number {
@@ -240,6 +247,32 @@ export function normalizePluginAssetsInclude(value: unknown): string[] {
   return out;
 }
 
+/** customData 区域白名单归一化：只留 `customData:<区域身份>`，去重保序，上限 5000。 */
+export function normalizeCustomDataInclude(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    if (!item.startsWith(CUSTOM_DATA_UNIT_PREFIX)) continue;
+    if (item.length === CUSTOM_DATA_UNIT_PREFIX.length) continue;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= 5000) break;
+  }
+  return out;
+}
+
+/** 首次启用 customData 时从定时备份的 `includeItems.customData` 复制一次。 */
+export function seedCustomDataIncludeFromBackup(
+  sel: SyncSelection,
+  backupItems: readonly string[] | undefined,
+): SyncSelection {
+  if (sel.customDataInclude !== undefined) return sel;
+  return { ...sel, customDataInclude: normalizeCustomDataInclude(backupItems ?? []) };
+}
+
 /** 首次启用 pluginAssets 时从定时备份的 `includeItems.pluginAssets` 复制一次。 */
 export function seedPluginAssetsIncludeFromBackup(
   sel: SyncSelection,
@@ -277,6 +310,9 @@ function parseChannelSelection(obj: Record<string, unknown>): SyncSelection {
   }
   if (Array.isArray(obj['pluginAssetsInclude'])) {
     sel.pluginAssetsInclude = normalizePluginAssetsInclude(obj['pluginAssetsInclude']);
+  }
+  if (Array.isArray(obj['customDataInclude'])) {
+    sel.customDataInclude = normalizeCustomDataInclude(obj['customDataInclude']);
   }
   if (typeof obj['encrypt'] === 'boolean') sel.encrypt = obj['encrypt'];
   if (typeof obj['includeSecrets'] === 'boolean') sel.includeSecrets = obj['includeSecrets'];
@@ -384,6 +420,9 @@ export async function writeSyncSelection(dir: string, channel: SyncTransportType
       ...(channels[ch].pluginAssetsInclude === undefined
         ? {}
         : { pluginAssetsInclude: channels[ch].pluginAssetsInclude }),
+      ...(channels[ch].customDataInclude === undefined
+        ? {}
+        : { customDataInclude: channels[ch].customDataInclude }),
       encrypt: channels[ch].encrypt,
       includeSecrets: channels[ch].includeSecrets,
       // issue #132：落盘白名单漏写 = 用户勾了开关、重启后静默变回关（P0-3 的同一类错）

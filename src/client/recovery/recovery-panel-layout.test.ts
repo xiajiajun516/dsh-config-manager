@@ -195,24 +195,21 @@ test('会话体检卡不再渲染预扫描说明文案（用户 2026-10-12 要�
   assert.equal(locales.includes("'sessions.dialog.hint'"), false, '字典里不得留下已删文案（zh 与 en 都要删）');
 });
 
-test('健康下钻四页统一布局：顶栏四页均有操作、下钻均走 inline 模式、回滚与明细自适应填高', () => {
+test('健康下钻三页统一布局：顶栏三页均有操作、下钻均走 inline 模式、回滚与明细自适应填高', () => {
   const panel = functionBody('RecoveryPanel');
   const cssSheet = loadBundledCss('src/client/config-manager.module.css');
 
-  // 顶栏 4 个下钻页全部提供刷新/动作入口（不再让 coverage 缺失顶栏动作）
+  // 顶栏 3 个下钻页全部提供刷新/动作入口（覆盖体检已删除）
   assert.ok(panel.includes("detailView === 'layout' ?"), '布局归位下钻顶栏必须有动作');
-  assert.ok(panel.includes("detailView === 'coverage' ?"), '覆盖面体检下钻顶栏必须有动作');
   assert.ok(panel.includes("detailView === 'sessions' ?"), '会话体检下钻顶栏必须有动作');
 
-  // 4 个下钻子视图均以 inline 下钻模式装配
+  // 3 个下钻子视图均以 inline 下钻模式装配
   assert.match(panel, /<SessionLayoutSection[\s\S]{0,200}\binline\b/, '布局归位下钻必须以 inline 模式挂载');
-  assert.match(panel, /<CoverageAuditCard[\s\S]{0,200}\binline\b/, '覆盖面体检下钻必须以 inline 模式挂载');
   assert.match(panel, /<SessionHealthDialog[\s\S]{0,200}\binline\b/, '会话体检下钻必须以 inline 模式挂载');
 
   // 死样式已清理 + 顶栏分隔线 + 下钻归零旧弹窗外边距 + 回滚与覆盖面自适应填高
   assert.equal(cssSheet.includes('.envDrillHeader {'), false, '废弃样式 .envDrillHeader 不得残留');
   assert.equal(cssSheet.includes('.envDrillTitle {'), false, '废弃样式 .envDrillTitle 不得残留');
   assert.ok(cssSheet.includes('.envDrillShell > .headRow {'), '下钻顶栏必须有统一底部分隔线');
-  assert.ok(cssSheet.includes('.coverageSummary {'), '覆盖面体检下钻必须使用统一指标摘要块');
   assert.ok(cssSheet.includes('.rollbackLedgerInline {'), '回滚台账下钻必须自适应填满剩余高度');
 });

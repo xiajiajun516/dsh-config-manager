@@ -41,7 +41,7 @@ const SECTION_IDS: readonly SectionId[] = [
   'pluginData',
   'pluginAssets',
   'attachments',
-  'extras',
+  'customData',
 ];
 
 /** 稳定可读的假摘要（形状与 `ContentHash` 一致：`sha256:` + 64 hex）。 */

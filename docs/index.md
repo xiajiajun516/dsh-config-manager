@@ -29,7 +29,6 @@
 | 知道「为什么当初这么定」 | `docs/architecture/*.md` 对应小节（裁决口径 → `core.md` §7） |
 | 判断「这能力能不能做 / 还欠什么」 | `docs/known-issues/` |
 | 找某条规则的真机证据、量化数据、复现脚本 | `docs/evidence/`（规则本身在 `AGENTS.md`） |
-| 看懂「体检四桶 / 未扫清单 / `extras` 打包边界」 | `docs/evidence/coverage-audit.md` |
 | 决定这次改动要不要写文档、写哪份 | `docs/contributing/doc-maintenance.md` |
 | 文档质量四道门怎么跑、豁免为什么这么定 | `docs/contributing/doc-quality.md` |
 | 决定下一个版本号 | `docs/contributing/versioning.md` |

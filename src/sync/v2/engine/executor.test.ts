@@ -958,7 +958,7 @@ test('m) BUG-06：四个同根分区按 sectionId 归属，不串台', async () 
   const plain: ObjectEntry = { path, hash: hashBytes(body), size: body.byteLength, kind: 'file' }
   // 同一份同名对象，在四个同根分区里各带自己的 `sectionId`。路径完全一样，只有这个字段能区分。
   const tagged = (sectionId: SectionId): SectionTaggedObjectEntry => ({ ...plain, sectionId })
-  for (const sectionId of ['pluginData', 'pluginFiles', 'pluginAssets', 'extras'] as const) {
+  for (const sectionId of ['pluginData', 'pluginFiles', 'pluginAssets', 'customData'] as const) {
     assert.equal(sectionIdOfEntry(tagged(sectionId)), sectionId, `显式归属必须原样读出：${sectionId}`)
   }
   assert.equal(sectionIdOfEntry(plain), null, '旧清单没有该字段 ⇒ null，由调用方回退路径前缀')
@@ -992,7 +992,7 @@ test('m) BUG-06：四个同根分区按 sectionId 归属，不串台', async () 
   }
 
   // ① extras 的执行单元：对象属于 pluginData，一个字都不许吞 —— 否则「本机没有 = 本机删了」会删掉别人分区。
-  const extras = await runPull('extras')
+  const extras = await runPull('customData')
   assert.equal(extras.result.verdict, 'PASS')
   assert.deepEqual(
     (extras.result.landedObjects ?? []).filter((record) => record.path === path),

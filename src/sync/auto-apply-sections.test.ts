@@ -24,7 +24,7 @@ test('isAutoSyncEligible：manual-only 分区不进候选（即使等级只是 m
 });
 
 test('isAutoSyncEligible：high 风险分区不进候选（安全边界，不是配置项）', () => {
-  for (const id of ['secrets', 'credentialsStatus', 'pluginFiles', 'pluginData', 'attachments', 'extras', 'pluginAssets'] as const) {
+  for (const id of ['secrets', 'credentialsStatus', 'pluginFiles', 'pluginData', 'attachments', 'customData', 'pluginAssets'] as const) {
     assert.equal(isAutoSyncEligible(id), false, `${id} 是 high，必须拒绝`);
   }
 });
