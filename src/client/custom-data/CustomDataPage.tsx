@@ -82,9 +82,11 @@ const monoEllipsis = {
 } as const
 
 const rowInline = { display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 } as const
-const headerRow = { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } as const
+const headerRow = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 } as const
 const addRow = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 } as const
 const ruleStack = { display: 'flex', flexDirection: 'column', gap: 4 } as const
+/** `.segGroup` 自带 10px 下外边距（给独立一行用）；放进工具行时抵消掉，避免整段往上偏 5px。 */
+const segAligned = { display: 'flex', alignItems: 'center', marginBottom: 'calc(var(--cm-sp-5) * -1)' } as const
 
 export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps) {
   const [rules, setRules] = useState<CustomDataRule[]>([])
@@ -235,6 +237,19 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
   }
 
   const toggleAdd = (ruleId: string): void => {
+    const rule = rules.find((item) => item.id === ruleId)
+    if (rule === undefined) return
+    if (views[ruleId] === 'json') {
+      // JSON 视图里点「添加目录」：先按 JSON 草稿校验，再切回列表并展开添加行。
+      const draft = readJsonDraft(rule)
+      if (draft === null) return
+      setRules(rules.map((item) => (item.id === ruleId ? { ...item, dataDirs: draft } : item)))
+      setJsonTexts({ ...jsonTexts, [ruleId]: JSON.stringify(draft, null, 2) })
+      setViews({ ...views, [ruleId]: 'list' })
+      setAddOpen({ ...addOpen, [ruleId]: true })
+      setError(null)
+      return
+    }
     setAddOpen({ ...addOpen, [ruleId]: addOpen[ruleId] !== true })
     setError(null)
   }
@@ -266,7 +281,8 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
   }
 
   const browse = (ruleId: string): void => {
-    api.pickNativePath().then((res) => {
+    const root = addRoots[ruleId] ?? 'dshHome'
+    api.pickNativePath(undefined, t('customData.browseTitle'), root).then((res) => {
       if (res.ok) {
         setAddPaths((prev) => ({ ...prev, [ruleId]: res.path }))
         setError(null)
@@ -420,18 +436,18 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
           <Chip title={t('customData.areas', { count: String(areas.length) })}>
             {t('customData.areas', { count: String(areas.length) })}
           </Chip>
-          <Segmented
-            items={[
-              { id: 'list', label: t('customData.view.list') },
-              { id: 'json', label: t('customData.view.json') },
-            ]}
-            active={view}
-            onChange={(id) => { changeView(rule.id, id === 'json' ? 'json' : 'list') }}
-            ariaLabel={t('customData.ruleView')}
-          />
-          {view === 'list' && (
-            <Button size="sm" onClick={() => { toggleAdd(rule.id) }}>{t('customData.addDir')}</Button>
-          )}
+          <span style={segAligned}>
+            <Segmented
+              items={[
+                { id: 'list', label: t('customData.view.list') },
+                { id: 'json', label: t('customData.view.json') },
+              ]}
+              active={view}
+              onChange={(id) => { changeView(rule.id, id === 'json' ? 'json' : 'list') }}
+              ariaLabel={t('customData.ruleView')}
+            />
+          </span>
+          <Button onClick={() => { toggleAdd(rule.id) }}>{t('customData.addDir')}</Button>
           <IconButton
             icon={<DeleteIcon size={14} />}
             label={t('customData.deleteRule')}
@@ -475,8 +491,8 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
               aria-label={t('customData.path')}
               onChange={(event) => { setAddPath(rule.id, event.target.value) }}
             />
-            <Button size="sm" onClick={() => { browse(rule.id) }}>{t('customData.browse')}</Button>
-            <Button size="sm" variant="primary" disabled={path.trim() === ''} onClick={() => { addArea(rule.id) }}>
+            <Button onClick={() => { browse(rule.id) }}>{t('customData.browse')}</Button>
+            <Button variant="primary" disabled={path.trim() === ''} onClick={() => { addArea(rule.id) }}>
               {t('customData.add')}
             </Button>
           </div>

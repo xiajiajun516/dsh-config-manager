@@ -13,6 +13,7 @@ import {
   PICK_ENV_TITLE,
   defaultSpawner,
   pickNativeDirectory,
+  pickStartForRoot,
 } from './native-path-picker.ts';
 import type { NativePickExec, NativePickRun } from './native-path-picker.ts';
 
@@ -116,4 +117,14 @@ test('defaultSpawner：超时也保留子进程已经吐出的 stderr（排障�
   assert.equal(exec.code, null);
   assert.match(exec.stderr, /timed out/);
   assert.match(exec.stderr, /boom/);
+});
+
+test('pickStartForRoot：按所选根给出起始目录（DSH 根 / 主目录），其它值交给缺省逻辑', () => {
+  const dirs = { dshHome: 'C:/Users/me/.dsh', osHome: 'C:/Users/me' };
+  assert.equal(pickStartForRoot('dshHome', dirs), 'C:/Users/me/.dsh');
+  assert.equal(pickStartForRoot('osHome', dirs), 'C:/Users/me');
+  assert.equal(pickStartForRoot(undefined, dirs), undefined);
+  assert.equal(pickStartForRoot('absolute', dirs), undefined);
+  assert.equal(pickStartForRoot('osHome', { dshHome: 'C:/Users/me/.dsh' }), undefined);
+  assert.equal(pickStartForRoot('osHome', { dshHome: 'C:/Users/me/.dsh', osHome: '' }), undefined);
 });

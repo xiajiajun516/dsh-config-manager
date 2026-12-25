@@ -26,6 +26,19 @@ import { spawn } from 'node:child_process'
 
 export type NativePickReason = 'canceled' | 'unsupported' | 'failed'
 
+/**
+ * 自定义数据页的「浏览…」按所选根定起始目录：`dshHome` → DSH 根目录，`osHome` → 用户主目录。
+ * 根不是这两个值时返回 undefined（调用方沿用显式 startPath 或系统缺省位置）。
+ */
+export function pickStartForRoot(
+  root: unknown,
+  dirs: { readonly dshHome: string; readonly osHome?: string | undefined },
+): string | undefined {
+  if (root === 'dshHome') return dirs.dshHome
+  if (root === 'osHome') return dirs.osHome !== undefined && dirs.osHome !== '' ? dirs.osHome : undefined
+  return undefined
+}
+
 export type NativePickResult =
   | { ok: true; path: string }
   | { ok: false; reason: NativePickReason; detail?: string }

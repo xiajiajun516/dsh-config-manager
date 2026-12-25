@@ -25,3 +25,10 @@
 - 设计台验收要求正文 ≥ 12px，画布 `preview-tokens.css` 把 meta 档 token 提到 12px（只影响设计稿）；产品侧 `--cm-fs-meta` 仍是宿主提供的 11px（DESIGN.md 允许），本次没有改产品字号，真实页面 meta 行会比设计稿小 1px。
 - 真机逐屏走查（实际 DSH 宿主加载本工作树构建产物）未做；页面按 mockup 同组件、同 CSS 装配，已通过类型、守卫、构建与 mockup 冒烟。
 - 旧 `custom-data.json` 单列表格式不兼容（后端阶段已定），本轮无迁移逻辑。
+
+## 4 按真机反馈的修正（2026-12-25）
+
+- 浏览起始目录：`POST /path-browse` 接受 `root`（`dshHome` → 宿主 DSH 根目录，`osHome` → 用户主目录，由宿主解析，客户端不拿绝对路径）；`api.pickNativePath(startPath?, title?, root?)` 透传；自定义数据页按所选根 + 标题「选择目录」弹窗。
+- 规则卡头部对齐：`.segGroup` 自带 10px 下外边距，放进工具行会让分段控件上偏 5px；用 `segAligned` 包裹抵消。`添加目录` 与添加行的 `浏览…` / `加入` 改用默认 28px 按钮高度，与 28px 输入框 / 下拉触发器齐平；头部行允许换行避免窄屏溢出。
+- 列表与 JSON 切换不再跳动：`添加目录` 在两个视图都保留，位置不变；JSON 视图点击时先按 JSON 草稿校验，通过后切回列表并展开添加行；JSON 语法错时保持 JSON 视图并提示「规则必须是 JSON 数组」。
+- 校验：`node --test src/core/native-path-picker.test.ts` 11/11（新增 `pickStartForRoot` 用例）；`npm run typecheck`、`npm run build`、`bundle-selfcontained` 1/1；mockup `_check.mjs` / `_smoke.mjs` 全过；真实组件 harness（列表与 JSON 下按钮位置一致、JSON 下点添加目录回到列表、非法 JSON 提示）通过。

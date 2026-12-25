@@ -19,7 +19,7 @@ import { endpoint, errorMessage, queryParam, readJsonBody, writeJson } from './k
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { browseDirectory } from '../core/path-browse.ts'
-import { pickNativeDirectory } from '../core/native-path-picker.ts'
+import { pickNativeDirectory, pickStartForRoot } from '../core/native-path-picker.ts'
 import { withTimeout } from './route-support.ts'
 
 /** 单次列举的整体时限：正常目录远快于此；网络盘悬挂时宁可报错也不让请求挂着。 */
@@ -36,7 +36,7 @@ function pickText(body: Record<string, unknown> | undefined, key: string): strin
   return trimmed === '' || trimmed.length > PICK_TEXT_MAX ? undefined : trimmed
 }
 
-export function pathBrowseRoutes(_env: RoutesEnv): WebRoute[] {
+export function pathBrowseRoutes(env: RoutesEnv): WebRoute[] {
   return [
     // ---------------------------------------------------- path-browse
     // GET  ?path=<绝对路径>：列一层目录（目录在前）。path 缺省 = 根列表。
@@ -48,8 +48,11 @@ export function pathBrowseRoutes(_env: RoutesEnv): WebRoute[] {
       if (req.method === 'POST') {
         // 用户可能在系统对话框里逛几分钟 —— 时限由 core 的口子兜（10 分钟），此处不再叠加。
         const body = await readJsonBody(req)
+        // 自定义数据页的「浏览…」按所选根打开：主目录（osHome）或 DSH 根目录（dshHome）。
+        // 根由宿主解析，客户端不必知道绝对路径；没给根时仍走原来的 startPath 语义。
+        const rootStart = pickStartForRoot(body?.['root'], { dshHome: env.host.homeDir, osHome: env.host.osHomeDir })
         writeJson(res, 200, await pickNativeDirectory({
-          startPath: pickText(body, 'startPath'),
+          startPath: rootStart ?? pickText(body, 'startPath'),
           title: pickText(body, 'title'),
         }))
         return

@@ -655,10 +655,15 @@ export class ConfigManagerApi {
    * 用户可能在系统对话框里逛几分钟，所以超时必须远大于常规请求：内核侧 10 分钟兜底，这里再加一道。
    * 回 `reason: 'unsupported' | 'failed'` 时调用方回落到内置目录浏览器，不当错误处理。
    */
-  async pickNativePath(startPath?: string, title?: string): Promise<NativePickResult> {
+  /**
+   * 弹出系统原生目录选择器。`root` 让宿主按「主目录 / DSH 根目录」定起始位置
+   * （自定义数据页的添加目录用；导入路径映射仍传 startPath）。
+   */
+  async pickNativePath(startPath?: string, title?: string, root?: 'osHome' | 'dshHome'): Promise<NativePickResult> {
     const body: Record<string, string> = {};
     if (startPath !== undefined && startPath !== '') body.startPath = startPath;
     if (title !== undefined && title !== '') body.title = title;
+    if (root !== undefined) body.root = root;
     return postJson<NativePickResult>(CONFIG_MANAGER_API.pathBrowse, body, this.t, NATIVE_PICK_OPTS);
   }
 
