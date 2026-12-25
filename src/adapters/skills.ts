@@ -211,6 +211,16 @@ export class SkillsAdapter extends FileCollectionAdapter {
   }
 
   /**
+   * 列出当前仅存在于技能服务、不在 `$DSH_HOME/skills` 的旧虚拟技能对象路径。
+   * 只做列举（不读文件内容），供 sync v2 清理/识别旧版本留下的虚拟技能冲突记录。
+   */
+  async listIgnoredVirtualPaths(ctx: HostContext): Promise<ReadonlySet<string>> {
+    if (!this.physicalOnly) return new Set();
+    await this.listRelPaths(ctx);
+    return this.ignoredVirtualPaths();
+  }
+
+  /**
    * 枚举 = 目录扫描 ∪ 技能服务清单（physicalOnly 时只保留目录扫描；服务清单仅用于登记 ignored 路径）。
    *
    * 服务不可用（旧宿主 / 无 skills 服务）时**完全退回**目录扫描：一个告警都不多加，

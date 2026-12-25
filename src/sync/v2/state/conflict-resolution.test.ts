@@ -42,6 +42,8 @@ const notFoundLocal = (): LocalObjectObservation => ({
   sectionId: 'skills' as SectionId,
 });
 
+const VIRTUAL_SKILL_PATH = 'skills/backend-architect/SKILL.md';
+
 async function seedConflict(dir: string): Promise<ReturnType<typeof createSyncV2ConflictStore>> {
   const store = createSyncV2ConflictStore({ syncDir: dir });
   await store.record({
@@ -54,6 +56,54 @@ async function seedConflict(dir: string): Promise<ReturnType<typeof createSyncV2
   });
   return store;
 }
+
+test('旧虚拟技能 open 冲突：list 自动清理，旧页面的 resolve 返回 not-found 并清除记录，物理技能冲突保留', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-virtual-skill-'));
+  try {
+    const store = createSyncV2ConflictStore({ syncDir: dir });
+    const record = (path: string) => ({
+      path,
+      reason: 'both-modified-same-region' as const,
+      detectedAt: '2026-12-20T00:00:00.000Z',
+      sectionId: 'skills' as SectionId,
+      ancestor: { hash: H_BASE, modifiedAt: null },
+      local: { hash: H_LOCAL, modifiedAt: null },
+      remote: { hash: H_REMOTE, modifiedAt: null },
+    });
+    await store.record(record(PATH));
+    await store.record(record(VIRTUAL_SKILL_PATH));
+    const resolver = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(notFoundLocal()),
+      listIgnoredVirtualSkillPaths: async () => new Set([VIRTUAL_SKILL_PATH]),
+    });
+
+    const items = await resolver.list();
+    assert.deepEqual(items.map((item) => item.path), [PATH], '虚拟技能旧冲突不再出现在工作台');
+    assert.equal(await store.get(VIRTUAL_SKILL_PATH), null, '旧虚拟技能 open 记录已从冲突库清除');
+    assert.ok(await store.get(PATH) !== null, '真实冲突记录不得被误清');
+
+    // 旧页面仍拿着清理前的列表点裁决：不应再卡在 plan-changed，清理后返回 not-found。
+    await store.record(record(VIRTUAL_SKILL_PATH));
+    await assert.rejects(
+      () => resolver.resolve({ path: VIRTUAL_SKILL_PATH, choice: 'use-remote', planId: 'conflict-stale' }),
+      (err: unknown) => err instanceof SyncV2NotFoundError,
+    );
+    assert.equal(await store.get(VIRTUAL_SKILL_PATH), null, 'resolve 也要清掉旧虚拟技能记录');
+
+    // 服务读不出（无 ignored 集合/回调失败）时不得误清任何记录。
+    await store.record(record(VIRTUAL_SKILL_PATH));
+    const fallback = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(notFoundLocal()),
+      listIgnoredVirtualSkillPaths: async () => { throw new Error('skills service unavailable') },
+    });
+    assert.equal((await fallback.list()).length, 2);
+    assert.ok(await store.get(VIRTUAL_SKILL_PATH) !== null);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test('list 产出稳定 planId/conflictId；记录变化时 resolve 拒写并抛 conflict-plan-changed', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-res-'));

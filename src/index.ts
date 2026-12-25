@@ -108,6 +108,7 @@ import { mergeIdentityMigrationPreviews, type IdentityMigrationPreview } from '.
 import { PLUGIN_NPM_PACKAGE } from './core/update-check.ts'
 import { planSelfUpdate, runSelfUpdate, type SelfUpdateOutcome } from './core/self-update.ts'
 import { createAdapters } from './adapters/index.ts'
+import { SkillsAdapter } from './adapters/skills.ts'
 import { DshFileSystemFacade } from './adapters/host/fs-facade.ts'
 import { DshSessionStoreFacade } from './adapters/host/session-store-facade.ts'
 import { DshPatchFileFacade } from './adapters/host/patch-file-facade.ts'
@@ -1640,7 +1641,7 @@ function makeRoutes(deps: RoutesDeps): {
       syncDir,
       syncRootDir,
       syncScope,
-      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, lockScope: syncV2LockScope, localObjectIndex, remoteCommitTree: v2RemoteCommitTree, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), localObjectIndex, remoteCommitTree: v2RemoteCommitTree, lockScope: syncV2LockScope }) }),
+      syncV2Engine: makeSyncV2Engine(syncDir, { credentials, lockScope: syncV2LockScope, localObjectIndex, listIgnoredVirtualSkillPaths: async () => await new SkillsAdapter({ physicalOnly: true }).listIgnoredVirtualPaths(host), remoteCommitTree: v2RemoteCommitTree, scanLocal: makeSectionScanLocal({ adapters, host, scope: makeScanScope({ syncDir, syncRootDir, selection: (ch) => selectionCache[ch] }) }), ...makeHostRestoreVersion({ fs: host.fs, homeDir: host.homeDir, profile: host.profile ?? 'web', syncDir, adapters, host, credentials, gitWorkdir: join(syncDir, 'v2', 'work'), localObjectIndex, remoteCommitTree: v2RemoteCommitTree, lockScope: syncV2LockScope }) }),
       syncV2Run,
       // issue #79 / Sync v2 Phase 4：工作副本自检与显式重建默认面向 `<syncDir>/v2/work`（消除 v1 `work` 锁占用）。
       syncWorkDir: {
