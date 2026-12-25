@@ -613,7 +613,7 @@ root ∈ { osHome, dshHome }
 两个根下的同名 `relPath` 是**两个不同区域**。只写 `plugin-data/<relPath>/…` 会让它们在包内撞名。
 实现见 `src/core/backup-plan.ts:516-545`（归档名 = `filePrefix` + `area.root` + `/` + 相对该 root 的路径，拼在 `:538`）。
 
-协议 v2 声明的 `root: "dshHome"` 区域与内置 `dshHome` 区域同口径进入 `dshHome` 段，包内 ref 为 `@$/<relPath>`；跨机恢复按目标机当前 `$DSH_HOME` 解析，不记录源机绝对路径。导出前自述声明已过 `$DSH_HOME` 禁认领过滤（`reserved-dsh-path`），内置 `storages`/`bot` 等来源照旧可认领自己的路径（权威规范见 [`xiajiajun516/dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0-rc.1/SPECIFICATION.md) §5.13，本仓说明见 [`plugin-data-declaration.md`](./plugin-data-declaration.md)）。
+协议 v2 声明的 `root: "dshHome"` 区域与内置 `dshHome` 区域同口径进入 `dshHome` 段，包内 ref 为 `@$/<relPath>`；跨机恢复按目标机当前 `$DSH_HOME` 解析，不记录源机绝对路径。导出前自述声明已过 `$DSH_HOME` 禁认领过滤（`reserved-dsh-path`），内置 `storages`/`bot` 等来源照旧可认领自己的路径（权威规范见 [`xiajiajun516/dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0/SPECIFICATION.md) §5.13，本仓说明见 [`plugin-data-declaration.md`](./plugin-data-declaration.md)）。
 
 `absolute` 根（`allowOutsideHome` 解析到主目录外）**不进离线归档**：这个 root 在包内没有可重建语义
 （目标机的绝对路径不是「按主目录推出来」的），离线侧跳过并告警（§8.2）。

@@ -1,8 +1,8 @@
 {
   "repo": "xiajiajun516/dsh-data-dirs",
   "url": "https://github.com/xiajiajun516/dsh-data-dirs",
-  "tag": "v1.0.0-rc.1",
-  "commit": "6d5a722e71d73e0e02deffe99fe5cb4b29a0a288",
+  "tag": "v1.0.0",
+  "commit": "d2173151fcb72a3eac734297db986dc1440f1ecd",
   "supportedProtocolVersions": [
     1,
     2

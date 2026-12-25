@@ -6,12 +6,12 @@
 >
 > **This page is a permanent redirect and reference consumer note.** The canonical source of truth for the public `dsh.dataDirs` protocol now lives in:
 >
-> - **Canonical Specification (English, normative)**: https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0-rc.1/SPECIFICATION.md
-> - **Official Translation (Chinese)**: https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0-rc.1/SPECIFICATION.zh-CN.md
+> - **Canonical Specification (English, normative)**: https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0/SPECIFICATION.md
+> - **Official Translation (Chinese)**: https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0/SPECIFICATION.zh-CN.md
 > - **JSON Schemas**: [`dsh-object.schema.json`](./dsh-object.schema.json) / [`plugin-data-declaration.schema.json`](./plugin-data-declaration.schema.json) (read-only vendored copies; do not edit locally)
-> - **Compatibility & Security**: [Compatibility Policy](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0-rc.1/docs/compatibility.md) / [Security Model](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0-rc.1/docs/security.md)
-> - **Language-Independent Conformance Suite**: https://github.com/xiajiajun516/dsh-data-dirs/tree/v1.0.0-rc.1/conformance
-> - **Compatible Plugins Registry**: https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0-rc.1/ecosystem/compatible-plugins.md
+> - **Compatibility & Security**: [Compatibility Policy](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0/docs/compatibility.md) / [Security Model](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0/docs/security.md)
+> - **Language-Independent Conformance Suite**: https://github.com/xiajiajun516/dsh-data-dirs/tree/v1.0.0/conformance
+> - **Compatible Plugins Registry**: https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.0.0/ecosystem/compatible-plugins.md
 
 ## Role: Reference Consumer Implementation #1
 
@@ -19,7 +19,7 @@
 
 | Aspect | `dsh-config-manager` Behavior |
 |---|---|
-| Pinned upstream lock | [`dsh-data-dirs.upstream.json`](./dsh-data-dirs.upstream.json) (`v1.0.0-rc.1`, `supportedProtocolVersions: [1, 2]`) |
+| Pinned upstream lock | [`dsh-data-dirs.upstream.json`](./dsh-data-dirs.upstream.json) (`v1.0.0`, `supportedProtocolVersions: [1, 2]`) |
 | Section routing | `config` → `pluginData`; `assets` and `cache + backup: "take"` → `pluginAssets`; user rules → `customData` |
 | Bundle encoding | `osHome` relative; `dshHome` encoded as `@$/<rel>` (unit key `@$<rel>`); `absolute` encoded as `//<abs>`; metadata in `manifest.areas[]` (see [`bundle-format-v1.md`](./bundle-format-v1.md)) |
 | Default inclusion | Excluded from automatic/scheduled backups by default; users opt in via the backup/export picker |

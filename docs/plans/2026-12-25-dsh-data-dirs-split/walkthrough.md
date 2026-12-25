@@ -1,11 +1,11 @@
-# Walkthrough：对接独立协议仓 `dsh-data-dirs`（`v1.0.0-rc.1`）
+# Walkthrough：对接独立协议仓 `dsh-data-dirs`（`v1.0.0`）
 
 > 状态：done
 
 ## 改动摘要
 
 - **U1 = A 边界收敛**：`src/core/plugin-data-registry.ts` 的 `parseDeclaredAreas` 增加可选内部参数 `allowDirectAbsolutePath?: boolean`（默认 `false`），仅 `src/core/custom-data-rules.ts` 显式传 `true`；`scripts/check-plugin-data-declaration.mjs` 修正过时头注释，并在 `path` 本身非法时不再误报 `unused-without-env-or-resolve`。
-- **机器产物 vendoring（U6）**：从 `xiajiajun516/dsh-data-dirs@v1.0.0-rc.1`（`6d5a722e71d73e0e02deffe99fe5cb4b29a0a288`）同步 13 个只读 JSON 文件（双 Schema + `conformance/` 向量），由 `docs/contracts/dsh-data-dirs.upstream.json` 记录 LF `sha256` 与 `supportedProtocolVersions: [1, 2]`。
+- **机器产物 vendoring（U6）**：从 `xiajiajun516/dsh-data-dirs@v1.0.0`（`d2173151fcb72a3eac734297db986dc1440f1ecd`）同步锁定 13 个只读 JSON 文件（双 Schema + `conformance/` 向量），由 `docs/contracts/dsh-data-dirs.upstream.json` 记录 LF `sha256` 与 `supportedProtocolVersions: [1, 2]`。
 - **统一防漂移与一致性守卫**：新增 `tests/conformance/dsh-data-dirs-upstream.test.ts`，一次性校验哈希锁、双 Schema 字段集对齐、`01-schema` / `02-static-semantics` / `03-resolution-and-safety` 纯逻辑向量、3 个已发布外部插件回归以及 U1 = A 边界。
 - **极简跳转页与引用更新**：`docs/contracts/plugin-data-declaration(.en).md` 改写为永久跳转页 + DCM 参考实现说明；同步更新 `docs/contracts/{README,custom-data,plugin-data-reserved-root,bundle-format-v1,sync-channel-v1}.md`、`README(.zh-CN).md`、`DEVELOPERS.md`、`CHANGELOG.md` `[Unreleased]` 及 `docs/audits/agent-context-inventory.generated.md`。
 
@@ -30,5 +30,5 @@
 
 ## 未验证 / 遗留
 
-- 当前锁定的上游版本为候选标签 `v1.0.0-rc.1`；待 Gate 3 发布正式 `v1.0.0` Tag 后同步更新 `dsh-data-dirs.upstream.json` 与跳转链接。
+- **Gate 3 正式锁定**：`dsh-data-dirs` 已发布正式 Release `v1.0.0`（`d2173151`），本分支已将 `dsh-data-dirs.upstream.json` 与全部跳转链接从 `v1.0.0-rc.1` 升级锁定至 `v1.0.0` 并重验通过。
 - 未改动 DCM 运行时未知字段及非法 `backup`/`exclude`/`include` 兼容行为（U4=A）。

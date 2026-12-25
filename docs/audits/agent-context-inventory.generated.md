@@ -10,9 +10,9 @@
 | 路由表「必读」列点名（一开工就要求读） | 12 | 91400 | 26687 |
 | 技能（按需加载） | 7 | 34526 | 10128 |
 | 根目录长文（按需打开） | 2 | 121225 | 34942 |
-| 根指令里提到过（按需打开） | 19 | 760703 | 219976 |
-| 无人点名（只有主动搜索才会打开） | 79 | 2648183 | 754492 |
-| **合计** | 120 | — | 1048586 |
+| 根指令里提到过（按需打开） | 19 | 760698 | 219975 |
+| 无人点名（只有主动搜索才会打开） | 79 | 2648113 | 754475 |
+| **合计** | 120 | — | 1048568 |
 
 根指令 `AGENTS.md`：8303 B ≈ 2361 token（占无条件上下文 100%）。
 
@@ -45,7 +45,7 @@
 | `docs/evidence/sync-channel.md` | 根指令里提到过（按需打开） | 164071 | 47328 | 1178 | 46 | 207 |
 | `docs/evidence/recovery-console.md` | 根指令里提到过（按需打开） | 163429 | 47548 | 1053 | 42 | 190 |
 | `docs/evidence/sessions-import-export.md` | 根指令里提到过（按需打开） | 73190 | 21146 | 331 | 30 | 104 |
-| `docs/contracts/sync-channel-v1.md` | 根指令里提到过（按需打开） | 71334 | 20992 | 688 | 9 | 58 |
+| `docs/contracts/sync-channel-v1.md` | 根指令里提到过（按需打开） | 71329 | 20991 | 688 | 9 | 58 |
 | `docs/known-issues/known-limits.md` | 根指令里提到过（按需打开） | 56812 | 16770 | 355 | 41 | 121 |
 | `docs/architecture/sync.md` | 根指令里提到过（按需打开） | 45694 | 13019 | 262 | 20 | 105 |
 | `docs/evidence/profiles-and-instances.md` | 根指令里提到过（按需打开） | 38765 | 11059 | 132 | 16 | 72 |
@@ -130,8 +130,8 @@
 | `docs/overview.md` | 无人点名（只有主动搜索才会打开） | 6410 | 1786 | 56 | 5 | 10 |
 | `docs/archive/README.md` | 无人点名（只有主动搜索才会打开） | 5012 | 1443 | 79 | 4 | 0 |
 | `docs/archive/2026-10-28-native-directory-picker.md` | 无人点名（只有主动搜索才会打开） | 4810 | 1390 | 47 | 5 | 15 |
-| `docs/contracts/plugin-data-declaration.en.md` | 无人点名（只有主动搜索才会打开） | 4313 | 1075 | 37 | 2 | 0 |
-| `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 4259 | 1217 | 37 | 2 | 0 |
+| `docs/contracts/plugin-data-declaration.en.md` | 无人点名（只有主动搜索才会打开） | 4278 | 1067 | 37 | 2 | 0 |
+| `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 4224 | 1208 | 37 | 2 | 0 |
 | `docs/audits/ablation-preregistration.md` | 无人点名（只有主动搜索才会打开） | 4128 | 1234 | 56 | 7 | 6 |
 | `docs/architecture/README.md` | 无人点名（只有主动搜索才会打开） | 3464 | 1011 | 35 | 2 | 6 |
 | `docs/contracts/README.md` | 无人点名（只有主动搜索才会打开） | 3084 | 881 | 34 | 2 | 5 |
