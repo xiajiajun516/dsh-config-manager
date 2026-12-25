@@ -32,64 +32,66 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 >
 > **Theme**: {{one-line English theme}}
 
+## [0.18.0] - 2026-12-25
+
+> **同步命名空间统一、多规则自定义数据与 DSH 0.4 支持**：同步 2.0 默认与旧版共用分支/命名空间并修复多通道、鉴权与启动抢锁问题，新增多规则自定义数据分区并统一空间清理页，同时支持 DSH 0.4。
+>
+> **Theme**: Unified Sync 2.0 namespace, multi-rule custom data, and DSH 0.4 support — Sync 2.0 now shares the default branch/namespace with v1 and fixes multi-channel, auth, and startup locking issues; adds multi-rule custom data and a unified Space cleanup page; and supports DSH 0.4.
+
 ### 🆕 新增 · Added
 
-- **现已支持 DSH 0.4（0.4.0-alpha.1）**：插件可通过 DSH 0.4 的兼容性预检并正常加载，同时保留对旧版 DSH（含 0.3 与更早系列）的兼容范围。（issue #228）
-  **DSH 0.4 (0.4.0-alpha.1) support**: the plugin passes the host compatibility preflight and loads on DSH 0.4 while keeping its compatible range for earlier releases, including the 0.3 line. (issue #228)
-- **环境 › 空间统一为「占用与删除」**：除运行中保护的环境锁（标明不可删除）外，所有占用行（含回滚点库、备份文件、同步配置与工作副本、同步账本与祖先缓存等）都可逐项勾选删除；可重建缓存可一键勾选，含不可恢复或运行态项时逐项说明后果并要求勾选「我已知晓，删除后不可恢复」；部分失败保留失败项勾选并可重试。
-  **Environment › Space is now one "Usage & deletion" page**: except the runtime environment lock (marked as not deletable), every usage row (including rollback points, backup files, sync config and working copies, and the sync ledger and ancestor cache) can be selected and deleted item by item; rebuildable caches can be selected in one click, irreversible or runtime items explain their consequences per item and require acknowledging "I understand this cannot be undone", and partially failed deletions keep the failed rows selected for retry.
-- **同步页新增「数据位置」与迁移入口**：同步页会按已配置通道列出各自的数据位置与状态（Git、WebDAV、S3、Gist 分行显示）；数据仍在旧位置时可逐通道预览并迁移到统一位置，旧位置数据保留不删；Git 通道配置新增可选的「仓库分支」，留空自动使用远端默认分支，填写非法时直接提示。
-  **Sync page now shows data locations and a migration entry**: the sync page lists each configured channel's data location and status (Git, WebDAV, S3 and Gist shown per row); data still at a legacy location can be previewed and migrated to the unified location one channel at a time while old data is kept; Git channel settings gain an optional repository branch that uses the remote default branch when left blank, with inline validation for invalid names.
-- **新增「自定义数据」分区与多规则**：可以用完整 `dsh.dataDirs` 协议（含 `env` / `resolve` / `children` / `allowOutsideHome`，文件或目录）声明自己的数据，并创建多条独立命名的规则；规则保存在 `$DSH_HOME/dsh-config-manager/custom-data.json` 并随自身配置导出，导出、定时备份与同步内容按规则成组勾选，入口在内容选择器的「管理自定义数据…」和命令面板。被选规则的声明随包走，导入到缺少该规则的机器时会生成可确认的「创建规则」项且不覆盖同 id 本地规则；另有只读的顶层目录发现清单可加入规则。Git/WebDAV/S3 的同步 2.0 支持主目录外的绝对路径区域，但必须存在匹配的本地规则并在同步内容里逐项显式勾选。（issue #179）
-  **New "Custom data" section with multiple rules**: declare your own data with the full `dsh.dataDirs` protocol (including `env` / `resolve` / `children` / `allowOutsideHome`, files or directories) and create multiple independently named rules; they live in `$DSH_HOME/dsh-config-manager/custom-data.json`, travel with the self config, and appear grouped by rule for selection in export, scheduled-backup and sync content, opened from "Manage custom data…" in those pickers or the command palette. Declarations of the selected rules travel in the package, and importing on a machine missing a rule adds a confirmable "create rule" item without overwriting a local rule with the same id; a read-only discovery list of top-level folders can add rules in one click. Sync 2.0 on Git/WebDAV/S3 supports absolute areas outside home only with a matching local rule and explicit per-unit selection in sync content. (issue #179)
+- **支持 DSH 0.4（0.4.0-alpha.1）**：插件可通过 DSH 0.4 的兼容性预检并正常加载，同时保留对旧版 DSH（含 0.3 及更早系列）的兼容。（[#228](https://github.com/xiajiajun516/dsh-config-manager/issues/228)）
+  **DSH 0.4 (0.4.0-alpha.1) support**: the plugin passes host compatibility preflight and loads on DSH 0.4 while preserving compatibility with earlier releases including the 0.3 line. ([#228](https://github.com/xiajiajun516/dsh-config-manager/issues/228))
+- **新增多规则「自定义数据」分区与规则页**：支持按完整 `dsh.dataDirs` 协议创建多条独立命名的自定义数据规则，并在导出、定时备份与同步内容选择器中按规则分组勾选；规则随自身配置导出，导入到缺少对应规则的机器时会生成可确认的「创建规则」项且不覆盖本地同名规则；同步 2.0 也支持在显式勾选后同步主目录外的规则路径。（[#179](https://github.com/xiajiajun516/dsh-config-manager/issues/179)）
+  **Multi-rule "Custom data" section and rules page**: define multiple named custom data rules using the full `dsh.dataDirs` protocol, pick them grouped by rule in export, scheduled backup, and sync content pickers, and carry rule declarations across machines (imports prompt to create missing rules without overwriting local ones); Sync 2.0 supports paths outside home when backed by a matching local rule and explicitly selected. ([#179](https://github.com/xiajiajun516/dsh-config-manager/issues/179))
+- **环境 › 空间统一为「占用与删除」**：除运行中的环境锁外，所有占用项（含回滚点库、备份文件、同步配置与工作副本、账本与祖先缓存等）均可逐项勾选删除，可重建缓存支持一键勾选，不可恢复项会逐项说明后果并要求确认，部分失败保留失败项以便重试。
+  **Environment › Space is now one "Usage & deletion" page**: except the active environment lock, every usage row (rollback points, backup files, sync config and working copies, ledger and ancestor cache, etc.) can be selected and deleted item by item, rebuildable caches support one-click selection, irreversible items explain their consequences and require confirmation, and failed items stay selected for retry.
+- **同步页新增「数据位置」与按通道迁移入口**：按已配置通道分别展示数据位置与状态（Git、WebDAV、S3、Gist）；数据仍在旧位置时可逐通道预览并迁移到统一位置（旧数据保留不删）；Git 通道新增可选的「仓库分支」，留空自动使用远端默认分支。
+  **Sync page now shows data locations and per-channel migration**: each configured channel displays its own data location and status (Git, WebDAV, S3, Gist); data at a legacy location can be previewed and migrated per channel while keeping old data intact; Git channel settings gain an optional repository branch that defaults to the remote default branch when blank.
 
 ### 🔧 变更 · Changed
 
-- **Git 通道的同步 2.0 默认与旧版备份共用同一分支**：新仓库和只有旧版备份的仓库不再另建 `dsh-sync-v2` 分支，同步 2.0 的数据落在默认分支的 `objects/` 下，旧版的快照与 blob 原地保留；已有旧分支同步数据的设备会自动继续使用旧分支，并可在同步设置里一次性迁移到默认分支（旧分支保留不删）；也可在通道配置里固定仓库分支。旧版插件需升级到 v0.15.0 及以上才能识别同分支的 `objects/`，更低版本仅在换仓库采纳历史时可能受限。
-  **Git sync 2.0 now shares the default branch with v1 backups by default**: new repositories and repositories with only v1 data no longer create a separate `dsh-sync-v2` branch — sync 2.0 data lives under `objects/` on the default branch while existing snapshots and blobs stay in place; devices with legacy v2 data automatically keep using the old branch and can migrate it to the default branch once from sync settings (the old branch is kept), and a repository branch can also be pinned in channel settings. Older v1 clients need v0.15.0 or later to recognize `objects/` on the shared branch; older releases may only be limited when adopting another repository's history.
-- **WebDAV / S3 的同步 2.0 数据落到旧版命名空间内的 `objects/` 下**：新用户和只有旧版数据的用户使用统一位置（WebDAV 为 `dsh-config-manager/objects/`，S3 为 `dsh-config-manager/objects` 前缀），不再与旧版数据物理分叉；已有数据在旧 `/v2` 位置的设备会自动继续使用旧位置，并可在同步设置里一次性迁移到统一位置（原始字节复制，旧位置保留不删，失败可续跑）；Gist 等通道保持现状。
-  **WebDAV / S3 sync 2.0 data now lives under `objects/` inside the v1 namespace**: new users and users with only v1 data use the unified location (WebDAV `dsh-config-manager/objects/`, S3 `dsh-config-manager/objects` prefix) instead of a separate v2 namespace; devices whose data is still under the old `/v2` location keep using it automatically and can migrate to the unified location once from sync settings (raw-byte copy, old data kept, resumable after failure); Gist and other channels are unchanged.
-- **同步设置可按通道迁移旧位置的同步数据**：配置了多条同步通道时，每条已配置通道都有自己的数据位置与迁移入口（未配置的通道不显示）；Git 可迁移到默认分支，WebDAV / S3 可迁移到统一位置，Gist 标为不支持。每条迁移只作用于对应通道，旧位置数据仍保留不删；配置异常或读取失败的通道会显示读取失败，不会从列表中消失。
-  **Sync settings can migrate legacy sync data per channel**: with several sync channels configured, each configured channel shows its own data location and migration action (unconfigured channels are hidden) — Git can migrate to the default branch, WebDAV / S3 to the unified location, and Gist is marked unsupported. Each migration only affects its own channel and the old location is kept; a channel whose configuration is invalid or unreadable shows a read failure instead of disappearing from the list.
+- **Git 通道同步 2.0 默认与旧版共用同一分支**：新仓库和纯旧版仓库不再另建 `dsh-sync-v2` 分支，同步 2.0 数据落在默认分支 `objects/` 下，从旧版升级不再因缺少该分支卡住；已有旧分支数据的设备继续沿用并可一次性迁移到默认分支（旧分支保留不删）。（[#225](https://github.com/xiajiajun516/dsh-config-manager/issues/225)）
+  **Git Sync 2.0 now shares the default branch with v1 backups**: new and v1-only repositories no longer require a separate `dsh-sync-v2` branch — Sync 2.0 writes under `objects/` on the default branch so upgrades from v1 no longer stall on a missing branch; devices with legacy branch data keep using it and can migrate once to the default branch while keeping the old branch. ([#225](https://github.com/xiajiajun516/dsh-config-manager/issues/225))
+- **WebDAV / S3 同步 2.0 数据统一落到旧版命名空间的 `objects/` 下**：新用户和纯旧版远端不再与旧版数据分叉；旧 `/v2` 位置的设备继续沿用并可在同步设置里逐通道一次性迁移到统一位置（旧数据保留不删、失败可续跑），Gist 保持现状。
+  **WebDAV / S3 Sync 2.0 data now lives under `objects/` in the v1 namespace**: new and v1-only remotes no longer diverge from v1 storage; devices on legacy `/v2` paths continue using them and can migrate once per channel in sync settings (old data kept, resumable on failure), while Gist is unchanged.
+- **同步 2.0 通道卡操作与预览按真实能力与目标通道生效**：非活动通道卡上的差异预览、推送、拉取与历史版本恢复均作用于该卡自身通道，弹窗明确标注目标通道，自动同步按各自通道执行；Git / WebDAV / S3 不再显示不生效的「导出密钥」开关或误报「含凭据」（Gist 保留该能力）。（[#223](https://github.com/xiajiajun516/dsh-config-manager/issues/223)、[#226](https://github.com/xiajiajun516/dsh-config-manager/issues/226)）
+  **Sync 2.0 channel cards and previews reflect the target channel and real capabilities**: diff, push, pull, and version restore actions from any channel card now target that card's own channel with the target labeled in dialogs and auto-sync running per channel; Git, WebDAV, and S3 no longer show the ineffective "Export secrets" toggle or falsely claim credentials are included (Gist keeps it). ([#223](https://github.com/xiajiajun516/dsh-config-manager/issues/223), [#226](https://github.com/xiajiajun516/dsh-config-manager/issues/226))
 
 ### 🐛 修复 · Fixed
 
-- **Git / WebDAV / S3 同步不再显示不生效的「导出密钥」开关**：同步 2.0 通道不搬运凭据，通道设置不再提供该开关；推送预览也不再错误显示「含凭据」。Gist 通道仍支持「导出密钥」。（issue #226）
-  **Git / WebDAV / S3 sync no longer show an ineffective "Export secrets" switch**: Sync v2 channels do not carry credentials, so channel settings no longer offer that switch, and the push preview no longer wrongly claims credentials are included. The Gist channel still supports "Export secrets". (issue #226)
-- **环境页启动档案不再因 Electron 运行时指纹失败**：在桌面端（Electron）里启动 web 档案时，优先使用 PATH 上的普通 Node 运行 DSH CLI，避免触发 Electron 原生插件版本白名单报错；找不到 Node 时才回退 Electron 运行时。
-  **Starting a profile from the Environment page no longer fails on Electron runtime fingerprints**: on the desktop (Electron) host, profile launch now prefers the plain Node executable on PATH for the DSH CLI instead of Electron's Node mode, avoiding the native addon's Electron version allowlist error; it falls back to Electron only when no Node is available.
-- **旧版本留下的虚拟技能冲突不再卡在裁决页**：升级后，只存在于技能服务、不在磁盘的旧技能冲突会在工作台自动清理；再在旧页面点裁决会重新加载而不是永远提示「状态已变化」。真实物理技能冲突不受影响。
-  **Legacy virtual-skill conflicts no longer block the conflict workbench**: after upgrading, old conflict records for skills that exist only in the skill service (not on disk) are cleared when the workbench loads or a stale decision is retried, instead of failing forever with "state changed"; real physical-skill conflicts are untouched.
-- **同步 2.0 的基线现在只对它同步过的远端位置生效**：换仓库、换分支或换通道不再沿用旧位置的基线；旧版本留下的无归属基线会明确提示并可在同步设置里「重新开始」——只归档本机旧基线，不会改动远端数据；纯旧版远端随后可正常首次写入同步 2.0 数据。
-  **Sync 2.0 baselines now only apply to the remote location that created them**: switching repository, branch or channel no longer inherits a baseline from another location; an unowned baseline left by older versions is clearly reported and can be reset from sync settings — only the local old baseline is archived, remote data is untouched — so a v1-only remote can safely receive sync 2.0 data for the first time.
-- **中文或含空格的同步子目录下数据位置不再误显示「尚无 v2 数据」**：远端已有 v2 清单时，数据位置卡与旧位置迁移判断都能按真实路径识别，不再被 Git 的路径转义影响。
-  **Data locations under Chinese or space-containing sync subdirectories no longer show "no v2 data yet"**: when the remote already has a v2 manifest, the data-location card and legacy migration checks recognize the real path instead of being misled by Git path quoting.
-
-- **环境空间页卡片不再重叠**：「释放空间」与「同步账本与祖先缓存」合并为同一张底部清理卡的两个分区，窗口变矮时卡片内部滚动，两套清理按钮都可达，不再被上方磁盘占用卡遮挡。
-  **Space page cards no longer overlap**: "Reclaim space" and "Sync ledger and ancestor cache" now share one bottom card split by a divider; on shorter windows the card scrolls internally so both cleanup actions stay reachable instead of being covered.
-- **含本地插件的大备份现在可以正常导入**：包含本地插件的大备份不再因为内容体积超过旧上限而导入失败；导出预览也会把本地插件的体积计入，显示的预计大小与真实导出更接近。（issue #219）
-  **Large backups with local plugins now import normally**: backups that bundle local plugins no longer fail to import for exceeding the old size limit, and the export preview now includes local plugin size so its estimate is closer to what is actually exported. (issue #219)
-- **同步 2.0 的 skills 分区不再因服务侧虚拟技能反复失败**：v2 只同步 `$DSH_HOME/skills/` 下的真实文件；远端已有的旧虚拟技能条目会按普通远端技能落成实体副本，不再自动删除或误标为双侧冲突，本机写入前文件被外部改动/缺失也如实报为本地状态错误。（issue #220）
-  **Sync 2.0 skills no longer fail repeatedly on service-side virtual skills**: v2 now syncs only real files under `$DSH_HOME/skills/`; existing remote virtual-skill entries are treated as ordinary remote skills and materialized locally instead of being auto-deleted or mislabeled as two-sided conflicts, and local precondition failures during writes are reported as local state errors. (issue #220)
-- **在 DSH 0.3.0 上通过局域网打开内嵌面板不再被 403 拒绝**：已适配新版宿主信任校验，同时兼容旧版 DSH；宿主信任校验服务暂不可用时会给出可重试的明确错误。（issue #221）
-  **The embedded panel is no longer rejected with 403 over LAN on DSH 0.3.0**: the plugin now uses the new host trust check while remaining compatible with older DSH versions, and reports a clear retryable error when the host trust service is temporarily unavailable. (issue #221)
-- **包名含 UUID 的本地插件不再从备份里漏掉**：新版 npm 会把这类插件的打包文件名脱敏显示，备份现在仍能正确取到真实打包产物并随备份带走。（issue #222）
-  **Local plugins whose package names contain a UUID are no longer dropped from backups**: newer npm masks those packed filenames, and backups now resolve the real tarball and include it as before. (issue #222)
-- **Gitee 同步不再因认证头大小写被 401 拒绝**：发往远端的 Basic 认证头改为标准大小写，Gitee 私有仓库的 Git 同步可正常连接。（issue #224）
-  **Gitee sync is no longer rejected with 401 by the auth header casing**: the Basic authorization header sent to remotes now uses the canonical casing, so Git sync to private Gitee repositories connects normally. (issue #224)
-- **启动后的定时备份与自动同步改为延迟 2 分钟再执行**：插件加载时不再立刻开始备份或同步，避免大型配置在 DSH 启动阶段卡住；定时与手动路径不受影响。（issue #227）
-  **Startup-triggered backups and auto-sync now wait 2 minutes before running**: the plugin no longer starts a backup or sync immediately while DSH is loading plugins, so large configurations are not held up during startup; scheduled and manual paths are unchanged. (issue #227)
-- **同步 2.0 的通道卡操作现在真正作用于该卡对应的通道**：在非活动通道卡上发起差异预览、推送、拉取/一键同步或历史版本恢复时，不再落到别的通道；推送与恢复弹窗会显示目标通道，自动同步也按各自通道执行。（issue #223）
-  **Sync 2.0 actions on a channel card now target that card's channel**: diff preview, push, pull/one-click sync and version restore from any channel card no longer hit a different active channel; push and restore dialogs show the target channel, and auto-sync runs per channel. (issue #223)
+- **含本地插件的大备份现在可以正常导入**：不再因内容体积超过旧上限而导入失败，导出预览也会计入本地插件体积以贴近真实大小。（[#219](https://github.com/xiajiajun516/dsh-config-manager/issues/219)）
+  **Large backups with local plugins now import normally**: imports no longer fail for exceeding the old size cap, and export previews now include local plugin sizes for more accurate estimates. ([#219](https://github.com/xiajiajun516/dsh-config-manager/issues/219))
+- **同步 2.0 技能分区不再因虚拟技能反复失败**：仅同步磁盘上的真实技能文件，远端已有旧虚拟技能条目按普通技能落盘且不再误标为双侧冲突，写入前本机变动如实报为本地状态错误。（[#220](https://github.com/xiajiajun516/dsh-config-manager/issues/220)）
+  **Sync 2.0 skills no longer fail repeatedly on virtual skills**: only real files on disk are synced, existing remote virtual-skill entries materialize locally instead of triggering false two-sided conflicts, and local precondition changes report as local state errors. ([#220](https://github.com/xiajiajun516/dsh-config-manager/issues/220))
+- **DSH 0.3.0 上通过局域网打开内嵌面板不再 403**：已适配新版宿主信任校验并兼容旧版 DSH；宿主信任服务暂不可用时返回可重试的明确错误。（[#221](https://github.com/xiajiajun516/dsh-config-manager/issues/221)）
+  **Embedded panel is no longer rejected with 403 over LAN on DSH 0.3.0**: adapted to the new host trust check while staying compatible with older DSH versions, returning a clear retryable error when the trust service is unavailable. ([#221](https://github.com/xiajiajun516/dsh-config-manager/issues/221))
+- **包名含 UUID 的本地插件不再从备份漏掉**：适配新版 npm 的脱敏打包文件名，备份仍能准确收录真实打包产物。（[#222](https://github.com/xiajiajun516/dsh-config-manager/issues/222)）
+  **Local plugins with UUID package names are no longer dropped from backups**: backups resolve the real tarball even when newer npm masks the packed filename. ([#222](https://github.com/xiajiajun516/dsh-config-manager/issues/222))
+- **Gitee 同步不再因认证头大小写被 401 拒绝**：发往远端的 Basic 认证头改为规范大小写，Gitee 私有仓库可正常连接同步。（[#224](https://github.com/xiajiajun516/dsh-config-manager/issues/224)）
+  **Gitee sync is no longer rejected with 401 by auth header casing**: Basic authorization headers now use canonical casing so private Gitee repositories sync normally. ([#224](https://github.com/xiajiajun516/dsh-config-manager/issues/224))
+- **启动后的定时备份与自动同步改为延迟 2 分钟执行**：避免插件加载阶段抢锁卡住 DSH 启动，定时与手动执行不受影响。（[#227](https://github.com/xiajiajun516/dsh-config-manager/issues/227)）
+  **Startup-triggered backups and auto-sync now defer by 2 minutes**: avoids holding the environment lock during plugin activation on large configurations; scheduled and manual runs are unchanged. ([#227](https://github.com/xiajiajun516/dsh-config-manager/issues/227))
+- **环境页启动档案不再因 Electron 运行时指纹失败**：桌面端优先使用 PATH 上的普通 Node 运行 DSH CLI，避免触发原生插件白名单报错；找不到 Node 时再回退 Electron。
+  **Profile launch from Environment page no longer fails on Electron runtime fingerprints**: desktop hosts now prefer plain Node on PATH for the DSH CLI to avoid native addon allowlist errors, falling back to Electron only when Node is absent.
+- **旧版本留下的虚拟技能冲突不再卡在裁决页**：只存在于技能服务而不在磁盘的旧冲突记录会在打开工作台或重试旧裁决时自动清理，真实技能冲突不受影响。
+  **Legacy virtual-skill conflicts no longer block the conflict workbench**: stale conflict records for service-only skills are cleared when loading the workbench or retrying a stale decision, leaving real disk-backed skill conflicts intact.
+- **同步 2.0 基线按远端位置隔离**：换仓库、换分支或换通道不再沿用旧位置基线；旧版遗留的无归属基线会明确提示并支持一键归档「重新开始」（不动远端数据）。
+  **Sync 2.0 baselines are now scoped to their remote location**: switching repository, branch, or channel no longer inherits an old baseline, and unowned legacy baselines can be archived locally with one click ("Start fresh") without touching remote data.
+- **中文或含空格的同步子目录下不再误显示「尚无 v2 数据」**：数据位置卡与旧位置迁移检测现可正确识别被转义的 Git 路径。
+  **Sync subdirectories with non-ASCII characters or spaces no longer show "no v2 data yet"**: data location and legacy migration checks now recognize escaped Git paths accurately.
+- **环境空间页底部卡片不再重叠**：合并「释放空间」与「同步账本与祖先缓存」为同一张底部清理卡，矮窗口下可内部滚动且按钮全部可达。
+  **Space page bottom cards no longer overlap**: "Reclaim space" and "Sync ledger and ancestor cache" now share one scrollable bottom card so all cleanup actions stay reachable on shorter windows.
 
 ### 🗑️ 移除 · Removed
 
-- **移除附加文件（extras）分区与覆盖体检**：导入旧备份时 `extras/` 会被忽略，不再恢复；`dcm audit` 命令、覆盖体检卡片与相关诊断接口、文档一并删除（旧备份中的附加文件可用新的自定义数据规则接管）。（issue #179）
-  **The extras section and coverage audit are removed**: `extras/` in old backups is ignored on import and no longer restored; the `dcm audit` command, coverage audit card, related diagnostic APIs and docs are removed (use custom data rules for files previously carried by extras). (issue #179)
-- **同步页不再自动执行旧版数据迁移**：打开同步页不会在后台自动迁移旧版同步状态或自动推送；旧版的状态文件与本地快照仍保留不删，只有旧版数据的远端由同步 2.0 正常的首次同步处理（手动推送或由自动同步触发）。
-  **The sync page no longer migrates old v1 data automatically**: opening the sync page no longer migrates legacy sync state or pushes in the background; legacy state files and local snapshots are kept, and a remote with only v1 data is handled by normal first-time sync 2.0 syncing (manually or by auto sync).
-- **产物库不再显示「远端快照」**：远端历史与版本恢复统一在同步页（v1 历史快照下拉与 v2「从某一版恢复对象」）；产物库只保留本机快照、备份文件与市场配置。
-  **The artifact library no longer lists remote snapshots**: remote history and version restore now live in the Sync page (the v1 history snapshot picker and Sync 2.0 "restore from a version"); the library keeps local snapshots, backup files and marketplace configs.
+- **移除附加文件（extras）分区与覆盖体检**：旧备份中的 `extras/` 导入时自动忽略，覆盖体检命令与界面一并下线；原附加文件可改用新的「自定义数据」规则接管。（[#179](https://github.com/xiajiajun516/dsh-config-manager/issues/179)）
+  **Removed the extras section and coverage audit**: `extras/` in legacy backups is ignored on import and coverage audit commands/UI are removed; use the new custom data rules instead. ([#179](https://github.com/xiajiajun516/dsh-config-manager/issues/179))
+- **产物库不再显示「远端快照」**：远端历史与版本恢复统一收口到同步页（v1 历史快照下拉与同步 2.0「从某一版恢复对象」），产物库只保留本机快照、备份文件与市场配置。（[#223](https://github.com/xiajiajun516/dsh-config-manager/issues/223)）
+  **Removed "Remote snapshots" from the artifact library**: remote history and version restore now live exclusively on the Sync page while the library keeps local snapshots, backup files, and marketplace configs. ([#223](https://github.com/xiajiajun516/dsh-config-manager/issues/223))
+- **同步页不再自动执行旧版数据迁移**：打开同步页不再在后台自动迁移旧状态或自动推送；旧状态与本地快照保留不删，纯旧版远端改由正常的首次同步 2.0 写入处理。
+  **Removed automatic v1 data migration on opening Sync**: opening the Sync page no longer migrates legacy state or pushes in the background; legacy state and local snapshots are kept, and v1-only remotes are handled by normal first-time Sync 2.0 pushes.
+
 
 ## [0.17.0] - 2026-12-18
 
