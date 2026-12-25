@@ -811,7 +811,6 @@ export function useSyncPanelController(
         if (diffRes.stage === 'answer' && diffRes.answer.available) {
           const preview = v2PushPreviewFromDiff(diffRes.answer.data, chCurrent.syncSections, {
             encrypted: chCurrent.encrypt,
-            includeSecrets: chCurrent.includeSecrets,
           })
           patch({ busy: null, pushPreview: { preview, open: true } })
           return

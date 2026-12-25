@@ -26,9 +26,14 @@ import { encryptAutosyncNoticeKey, type ChannelSyncState } from './sync-view.ts'
 import type { SyncChannelSettingsPatch } from '../../ui/sync-settings-view.ts'
 import css from '../config-manager.module.css'
 
-export function SyncSecuritySection({ t, settings, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword }: {
+export function SyncSecuritySection({ t, settings, supportsIncludeSecrets, onToggleEncrypt, onToggleIncludeSecrets, onPatchSettings, onPersistEncryptPassword, onPersistDecryptPassword, onClearSavedPassword }: {
   t: TranslateNS<'config-manager-sync'>
   settings: Pick<ChannelSyncState, 'encrypt' | 'includeSecrets' | 'encryptPassword' | 'encryptPasswordConfirm' | 'encryptPasswordSaved' | 'decryptPassword' | 'decryptPasswordSaved'>
+  /**
+   * 该通道的同步是否搬运凭据（「导出密钥」开关是否有意义）。
+   * Sync v2 通道（git / webdav / s3）不搬运凭据；只有仍走 v1 快照的 Gist 为 true（issue #226）。
+   */
+  supportsIncludeSecrets: boolean
   onToggleEncrypt: (next: boolean) => void
   onToggleIncludeSecrets: (next: boolean) => void
   onPatchSettings: (patch: SyncChannelSettingsPatch) => void
@@ -60,16 +65,19 @@ export function SyncSecuritySection({ t, settings, onToggleEncrypt, onToggleIncl
             <Switch id={encryptId} checked={settings.encrypt} onChange={onToggleEncrypt} label={t('mode.encrypt')} />
           </span>
         </div>
-        {/* 2026-11-28 用户要求「同类控件放到一起」：本段两个开关相邻（加密备份 / 导出密钥），
-            密码输入排在它们之后 —— 段的语义（给远端加密）不变，变的只是控件分组。 */}
-        <div className={css.settingsRow}>
-          <span className={css.settingsRowMain}>
-            <label className={css.settingsRowLabel} htmlFor={includeSecretsId} title={t('mode.includeSecretsHint')}>{t('mode.includeSecrets')}</label>
-          </span>
-          <span className={css.settingsRowControl}>
-            <Switch id={includeSecretsId} checked={settings.includeSecrets} onChange={onToggleIncludeSecrets} label={t('mode.includeSecrets')} />
-          </span>
-        </div>
+        {/* 2026-11-28 用户要求「同类控件放到一起」：支持导出密钥的通道（Gist）两个开关相邻
+            （加密备份 / 导出密钥），密码输入排在它们之后 —— 段的语义（给远端加密）不变。
+            Sync v2 通道不搬运凭据（issue #226）：不渲染无效开关，也不加说明文案，保持设置页简洁。 */}
+        {supportsIncludeSecrets && (
+          <div className={css.settingsRow}>
+            <span className={css.settingsRowMain}>
+              <label className={css.settingsRowLabel} htmlFor={includeSecretsId} title={t('mode.includeSecretsHint')}>{t('mode.includeSecrets')}</label>
+            </span>
+            <span className={css.settingsRowControl}>
+              <Switch id={includeSecretsId} checked={settings.includeSecrets} onChange={onToggleIncludeSecrets} label={t('mode.includeSecrets')} />
+            </span>
+          </div>
+        )}
         {settings.encrypt && (
           <>
             <div className={css.settingsRow}>

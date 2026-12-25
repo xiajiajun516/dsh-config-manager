@@ -531,3 +531,20 @@ test('工作副本占锁自愈与 Phase 1 默认 v2 守卫：首屏不拉 v1 快
     '除显式选择历史 v1 快照或 Gist 通道外，合并必须默认走 Sync v2（含加密通道）',
   );
 });
+
+test('issue #226：v2 通道不显示「导出密钥」开关、预览不谎报含凭据；仅 Gist 保留导出密钥', () => {
+  const dialog = readSource(fileURLToPath(new URL('./SyncSettingsDialog.tsx', import.meta.url)));
+  const security = readSource(fileURLToPath(new URL('./SyncSecuritySection.tsx', import.meta.url)));
+  const controller = readSource(fileURLToPath(new URL('./use-sync-panel-controller.ts', import.meta.url)));
+  assert.match(dialog, /supportsIncludeSecrets=\{syncChannelCarriesSecrets\(channel\)\}/,
+    '弹窗必须按通道能力传入是否支持导出密钥');
+  assert.match(security, /supportsIncludeSecrets\s*&&\s*\(/,
+    '安全段必须按能力条件渲染「导出密钥」行');
+  const locales = readSource(fileURLToPath(new URL('./sync-locales.ts', import.meta.url)));
+  assert.doesNotMatch(security, /syncNoCredentialsHint/,
+    '不支持的通道只隐藏开关，不再插入说明文案（用户要求页面保持简洁）');
+  assert.doesNotMatch(locales, /syncNoCredentialsHint/,
+    '迁移提示文案已移除，不保留死键');
+  assert.match(controller, /v2PushPreviewFromDiff\(diffRes\.answer\.data, chCurrent\.syncSections, \{\s*encrypted: chCurrent\.encrypt,?\s*\}\)/,
+    'v2 推送预览不得再把 includeSecrets 配置当徽标来源');
+});

@@ -13,6 +13,7 @@
 | 223 | 产物库远端快照只读 v1；非活动通道卡动作落到活动 transport | awaiting-release | c75e6499 | 2026-12-24 |
 | 224 | v2 同步 Gitee 恒失败：extraheader 小写 basic 被 401 拒绝 | awaiting-release | 592bd8b1 | 2026-12-24 |
 | 225 | v1 Git 仓库升级因缺 dsh-sync-v2 分支死锁（PR #229） | awaiting-release | d2605c29 | 2026-12-24 |
+| 226 | Sync v2 手动推送不含凭据但「导出密钥」开关/推送预览仍显示含凭据 | awaiting-release | e4112505 | 2026-12-24 |
 | 227 | 启动触发的备份/自动同步在插件激活期抢锁，宿主卡在加载插件 | awaiting-release | ebe90d88 | 2026-12-24 |
 
 ## 环境页 backlog（非 GitHub issue，待立项）
@@ -33,4 +34,3 @@
 > 2026-12-13 结清：下面两条的「外部依赖」（他人未提交的 `M` 文件）已随各自作者提交而解除，且两条都已消失——
 > `typecheck:tests` 6 条随 `plugin-data-areas-manifest.test.ts` 的提交转绿（`check:all` 的 typecheck 为 0）；
 > 死键 `adapter.pluginDataOwnerConvergeable` 已由作者删除（`grep` 0 命中）。本区暂空，表格一并清掉。
-

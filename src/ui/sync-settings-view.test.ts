@@ -15,7 +15,7 @@ import {
   workdirBacklog, pickSyncPrimary,
   autosyncIntervalKey, buildSelectionRequest, buildSyncChannelBody, buildSyncConfigBody, buildSyncPushBody,
   channelBackfillFromStatus, computeEncryptInvalid, encryptToggle, formatSyncStatusTimestamp,
-  formatSyncUrlPreview, githubPollDecision, hasSelectedSections, includeSecretsToggle,
+  formatSyncUrlPreview, githubPollDecision, hasSelectedSections, includeSecretsToggle, syncChannelCarriesSecrets,
   initialSessionPicks, pickedSessionIds, sessionPickerSelection,
   isSyncPluginDataUnitChecked, syncPluginDataGroupState, syncPluginDataSectionState,
   toggleSyncPluginDataSection, toggleSyncPluginDataUnits,
@@ -237,6 +237,14 @@ test('sync-settings-view: 勾选导出密钥 → 自动打开加密', () => {
 
   const off = includeSecretsToggle(false, settings({ encrypt: true }))
   assert.deepEqual(off.channelPatch, { includeSecrets: false, encrypt: true }, '取消导出密钥不关闭加密')
+})
+
+test('sync-settings-view: 只有 Gist（v1 快照）支持导出密钥，v2 通道不搬运凭据', () => {
+  assert.equal(syncChannelCarriesSecrets('gist'), true)
+  assert.equal(syncChannelCarriesSecrets('git'), false)
+  assert.equal(syncChannelCarriesSecrets('webdav'), false)
+  assert.equal(syncChannelCarriesSecrets('s3'), false)
+  assert.equal(syncChannelCarriesSecrets(undefined), false, '未知通道按不支持处理，不渲染无效开关')
 })
 
 test('sync-settings-view: GitHub 流程进行中判定（禁用 push/pull）', () => {

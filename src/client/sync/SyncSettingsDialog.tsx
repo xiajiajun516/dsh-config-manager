@@ -56,6 +56,7 @@ import {
   sessionPickerSelection,
   syncPluginAreaGroupState,
   syncPluginAreaSectionState,
+  syncChannelCarriesSecrets,
   toggleSyncPluginAreaSection,
   toggleSyncPluginAreaUnits,
   type SyncPluginAreaSection,
@@ -749,6 +750,7 @@ export function SyncSettingsDialog({ open, channel, initialTab, t, cmT, uiT, sec
             <SyncSecuritySection
               t={t}
               settings={settings}
+              supportsIncludeSecrets={syncChannelCarriesSecrets(channel)}
               onToggleEncrypt={onToggleEncrypt}
               onToggleIncludeSecrets={onToggleIncludeSecrets}
               onPatchSettings={onPatchSettings}

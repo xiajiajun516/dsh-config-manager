@@ -269,7 +269,7 @@ export interface V2PushPreview {
 export function v2PushPreviewFromDiff(
   diff: SyncV2DiffView,
   selectedSections: readonly SectionId[],
-  options: { readonly encrypted: boolean; readonly includeSecrets: boolean },
+  options: { readonly encrypted: boolean },
 ): V2PushPreview {
   const localOnlyBySection = new Map<SectionId, number>()
   const bothBySection = new Map<SectionId, number>()
@@ -295,6 +295,7 @@ export function v2PushPreviewFromDiff(
     ok: true,
     sections,
     encrypted: options.encrypted,
-    credentialsIncluded: options.includeSecrets,
+    // Sync v2 不搬运凭据（issue #226）：预览按引擎实际能力恒定 false，不再跟随通道开关。
+    credentialsIncluded: false,
   }
 }
