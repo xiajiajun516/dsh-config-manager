@@ -7,12 +7,12 @@
 | 类别 | 文件数 | 字节 | 估算 token |
 |---|---:|---:|---:|
 | 无条件注入（每会话必付） | 1 | 8303 | 2361 |
-| 路由表「必读」列点名（一开工就要求读） | 12 | 91241 | 26634 |
-| 技能（按需加载） | 7 | 33413 | 9820 |
+| 路由表「必读」列点名（一开工就要求读） | 12 | 91400 | 26687 |
+| 技能（按需加载） | 7 | 34526 | 10128 |
 | 根目录长文（按需打开） | 2 | 121054 | 34895 |
 | 根指令里提到过（按需打开） | 19 | 760535 | 219932 |
 | 无人点名（只有主动搜索才会打开） | 79 | 2767408 | 787231 |
-| **合计** | 120 | — | 1080873 |
+| **合计** | 120 | — | 1081234 |
 
 根指令 `AGENTS.md`：8303 B ≈ 2361 token（占无条件上下文 100%）。
 
@@ -26,14 +26,14 @@
 | `docs/architecture/agent-tools.md` | 路由表「必读」列点名（一开工就要求读） | 10228 | 2983 | 71 | 6 | 7 |
 | `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 8079 | 2394 | 85 | 8 | 22 |
 | `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 7121 | 2126 | 30 | 1 | 22 |
-| `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 6110 | 1724 | 95 | 16 | 25 |
+| `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 6269 | 1777 | 95 | 16 | 25 |
 | `docs/architecture/sync-rules.md` | 路由表「必读」列点名（一开工就要求读） | 5632 | 1670 | 24 | 1 | 16 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 路由表「必读」列点名（一开工就要求读） | 4751 | 1357 | 34 | 3 | 20 |
 | `docs/agents/triage-labels.md` | 路由表「必读」列点名（一开工就要求读） | 4429 | 1281 | 78 | 8 | 11 |
 | `docs/architecture/client-ui-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3720 | 1073 | 32 | 3 | 18 |
 | `docs/architecture/recovery-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3714 | 1101 | 22 | 1 | 13 |
 | `docs/architecture/testing-rules.md` | 路由表「必读」列点名（一开工就要求读） | 2137 | 625 | 23 | 3 | 9 |
-| `.dsh/skills/issue-intake-response/SKILL.md` | 技能（按需加载） | 10413 | 3085 | 170 | 8 | 4 |
+| `.dsh/skills/issue-intake-response/SKILL.md` | 技能（按需加载） | 11526 | 3393 | 199 | 8 | 4 |
 | `.dsh/skills/changelog-writing/SKILL.md` | 技能（按需加载） | 7352 | 2157 | 122 | 6 | 19 |
 | `.dsh/skills/plan-writing/SKILL.md` | 技能（按需加载） | 3923 | 1169 | 33 | 3 | 5 |
 | `.dsh/skills/pr-submit/SKILL.md` | 技能（按需加载） | 3717 | 1061 | 34 | 3 | 7 |
