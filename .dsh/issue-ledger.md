@@ -6,17 +6,6 @@
 
 | issue | 症状 | 状态 | 修复提交 | 更新 |
 |---|---|---|---|---|
-| 179 | 插件数据目录：以多规则自定义数据分区与规则页收口 | awaiting-release | 23dfad05 | 2026-12-25 |
-| 219 | 导出大备份因 JSON 分区超 64MiB 无法导入 | awaiting-release | a32212fa | 2026-12-21 |
-| 220 | sync-v2 skills 服务侧虚拟技能必现 conditional write conflict | awaiting-release | d23dee31 | 2026-12-21 |
-| 221 | DSH 0.3.0 局域网访问内嵌面板被 requestRejection 已移除而 403 | awaiting-release | add77006 | 2026-12-21 |
-| 222 | UUID 本地插件 tarball 被 npm 脱敏文件名漏进备份 | awaiting-release | e079ca91 | 2026-12-21 |
-| 223 | 产物库远端快照只读 v1；非活动通道卡动作落到活动 transport | awaiting-release | c75e6499 | 2026-12-24 |
-| 224 | v2 同步 Gitee 恒失败：extraheader 小写 basic 被 401 拒绝 | awaiting-release | 592bd8b1 | 2026-12-24 |
-| 225 | v1 Git 仓库升级因缺 dsh-sync-v2 分支死锁（PR #229） | awaiting-release | d2605c29 | 2026-12-24 |
-| 226 | Sync v2 手动推送不含凭据但「导出密钥」开关/推送预览仍显示含凭据 | awaiting-release | e4112505 | 2026-12-24 |
-| 227 | 启动触发的备份/自动同步在插件激活期抢锁，宿主卡在加载插件 | awaiting-release | ebe90d88 | 2026-12-24 |
-| 228 | DSH 0.4.x 安装后被兼容性检查拒绝，无法激活 | awaiting-release | 4fbc64ba | 2026-12-24 |
 
 ## 环境页 backlog（非 GitHub issue，待立项）
 
