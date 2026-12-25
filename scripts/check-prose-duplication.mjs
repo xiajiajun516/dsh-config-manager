@@ -18,7 +18,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** 被扫描的「指令层」文档：agent 必读、体量直接吃上下文的那种 */
 const RULE_TARGETS = [
   'AGENTS.md',
-  ...['client-ui', 'profiles-and-packaging', 'recovery', 'sessions-import-export', 'sync'].map(
+  ...['client-ui', 'profiles-and-packaging', 'recovery', 'sessions-import-export', 'sync', 'testing'].map(
     (n) => `docs/architecture/${n}-rules.md`,
   ),
 ];

@@ -35,6 +35,9 @@ test('parseArgs separates --profile from passthrough args and detects direct run
   assert.equal(d.compileCache, false);
   assert.equal(d.passthrough, false);
 
+  assert.equal(parseArgs(['--workers=4']).shards, 16);
+  assert.equal(parseArgs([]).childTimeoutMs, 180_000);
+
   const e = parseArgs(['--compile-cache']);
   assert.equal(e.compileCache, true);
   assert.equal(parseArgs([]).compileCache, process.platform !== 'win32');

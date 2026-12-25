@@ -40,6 +40,7 @@
 - **只读端点有界**：碰不可控依赖（凭据 / 子进程 / 工作副本 / HTTP）必带 `withTimeout` 与明确错误码；GET 禁直接 spawn 外部进程（改按需 detail + 短 TTL 缓存）。
 - **改完 client 要跑产物自检**：client bundle 改后须在 `npm run build` 之后再跑 `src/client/bundle-selfcontained.test.ts`（它读 `lib/`，不是源码）。
 - **对外契约与技术限制**：改对外格式先同步 `docs/contracts/` 并跑 `tests/conformance/`；装卸插件需重启、MCP 无管理 API、localStorage 不随迁移（`docs/known-issues/known-limits.md`）。
+- **测试默认池化与内存 Git**：新增测试须兼容 `--test-isolation=none` 并用 `createInMemoryGitHub()` 注入 Git；静态守卫见 `tests/test-speed-guard.test.ts`，细则见 `docs/architecture/testing-rules.md`。
 
 ## 域规则与文档路由
 
@@ -52,6 +53,7 @@
 | 会话 / 导入导出 / 外部来源 / `extras` | `docs/architecture/sessions-import-export-rules.md` | `docs/architecture/backup-restore.md`、`docs/architecture/foreign-import.md`、`docs/evidence/sessions-import-export.md` |
 | Profile / 插件数据 / 打包 / 发版 | `docs/architecture/profiles-and-packaging-rules.md` | `docs/contributing/versioning.md`、`DEVELOPERS.md`、`docs/evidence/profiles-and-instances.md` |
 | 客户端 / React / UI / 样式 / i18n | `docs/architecture/client-ui-rules.md` | `DESIGN.md`、`docs/architecture/client-ui.md` |
+| 编写 / 修改测试、测试运行器与性能 | `docs/architecture/testing-rules.md` | `scripts/run-tests.mjs`、`tests/test-speed-guard.test.ts` |
 | Agent 工具面（model tools） | `docs/architecture/agent-tools.md` | `src/core/model-tools.ts` |
 | 分层 / 路由全景 / 架构护栏 | `docs/architecture/core.md` | `docs/architecture/architecture-guardrails.md` |
 | 文档维护 / 索引 / 证据 / 限制 | `docs/contributing/doc-maintenance.md` | `docs/index.md`、`docs/evidence/README.md`、`docs/known-issues/known-limits.md`、`docs/archive/` |

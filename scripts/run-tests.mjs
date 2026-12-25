@@ -113,7 +113,7 @@ export function parseArgs(argv) {
   let compileCache = process.platform !== 'win32';
   let workers = Math.min(os.availableParallelism(), 16);
   let shards = null;
-  let childTimeoutMs = 120_000;
+  let childTimeoutMs = 180_000;
   let realFsync = false;
   const forwarded = [];
   for (let i = 0; i < argv.length; i++) {
@@ -149,7 +149,8 @@ export function parseArgs(argv) {
       forwarded.push(arg);
     }
   }
-  const shardCount = shards ?? workers;
+  // 4 核 CI runner（如 windows-latest）若按 workers 分片，单分片会塞入约 223 个文件并易触发子进程超时与尾延迟失衡。
+  const shardCount = shards ?? Math.max(workers, 16);
   return { profile, compileCache, workers, shards: shardCount, childTimeoutMs, realFsync, forwarded, passthrough: forwarded.length > 0 };
 }
 
@@ -320,7 +321,7 @@ function makeChildEnv(compileCache) {
   return env;
 }
 
-function runNodeTestChild(args, env, label, timeoutMs = 120_000, useNoFsync = false) {
+function runNodeTestChild(args, env, label, timeoutMs = 180_000, useNoFsync = false) {
   return new Promise((resolve) => {
     const t0 = performance.now();
     const nodeArgs = useNoFsync

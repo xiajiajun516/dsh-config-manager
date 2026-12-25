@@ -14,6 +14,7 @@
 | `sessions-import-export-rules.md` | 会话 / 导入导出 / 外部来源 / `extras` 的 22 条硬判据（2026-12-11 从 `AGENTS.md` 迁出）；实现形状看 `backup-restore.md`、`foreign-import.md` |
 | `profiles-and-packaging-rules.md` | Profile / 插件数据 / 打包与发版的硬判据（2026-12-11 从 `AGENTS.md` 迁出）；发版流程看 `DEVELOPERS.md` 与 `docs/contributing/versioning.md` |
 | `client-ui-rules.md` | 客户端 / React / UI / 样式 / i18n 的硬判据（2026-12-11 从 `AGENTS.md` 迁出）；样式唯一权威仍看 `DESIGN.md` |
+| `testing-rules.md` | 测试编写、池化隔离、内存 Git 替身与性能调度硬判据；静态守卫见 `tests/test-speed-guard.test.ts` |
 | `foreign-import.md` | 30 个外部来源的读盘/解析/合成流水线、三入口同源、IR 硬形状、体积守卫、加来源清单 |
 | `client-ui.md` | client 装配、四页与加页五处、原语清单、样式/token 守卫、状态归属、i18n、测试口径 |
 | `cli-rescue-console.md` | 离线救急台（`dcm web`）的页面结构、样式契约与状态口径 |
