@@ -231,8 +231,8 @@ const withTempFile = async <T,>(bytes: Uint8Array, run: (filePath: string) => Pr
 };
 
 /** 字节版读不出 → 文件版也必须读不出（同一 SessionLogDecodeError 语义）。 */
-async function assertSameLinesFromFile(bytes: Uint8Array, label: string): Promise<void> {
-  await withTempFile(bytes, async (filePath) => {
+async function assertSameLinesFromFile(bytes: Uint8Array, label: string, dir?: string, name?: string): Promise<void> {
+  const runCheck = async (filePath: string): Promise<void> => {
     let expected: string[] | null = null;
     try {
       expected = [...iterateCanonicalLines(bytes)];
@@ -252,13 +252,31 @@ async function assertSameLinesFromFile(bytes: Uint8Array, label: string): Promis
     // scanLog / countCanonicalLines 也必须字段相等
     assert.deepEqual(await scanLogFromFile(filePath), scanLog(bytes), `${label}: scanLogFromFile 字段相等`);
     assert.equal(await countCanonicalLinesFromFile(filePath), countCanonicalLines(bytes), `${label}: 行数相等`);
-  });
+  };
+  if (dir !== undefined && name !== undefined) {
+    const filePath = join(dir, name);
+    await writeFile(filePath, bytes);
+    await runCheck(filePath);
+    return;
+  }
+  await withTempFile(bytes, runCheck);
 }
 
 test('文件版与字节版逐字段等价：固定夹具（' + String(FIXTURES.length) + ' 组 × 两侧）', async () => {
-  for (const fixture of FIXTURES) {
-    await assertSameLinesFromFile(fixture.pack, fixture.label + ' / pack');
-    await assertSameLinesFromFile(fixture.local, fixture.label + ' / local');
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-stream-fixtures-'));
+  try {
+    for (let start = 0; start < FIXTURES.length; start += 16) {
+      const slice = FIXTURES.slice(start, start + 16);
+      await Promise.all(slice.flatMap((fixture, offset) => {
+        const idx = start + offset;
+        return [
+          assertSameLinesFromFile(fixture.pack, fixture.label + ' / pack', dir, `pack-${idx}.bin`),
+          assertSameLinesFromFile(fixture.local, fixture.label + ' / local', dir, `local-${idx}.bin`),
+        ];
+      }));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
@@ -269,6 +287,7 @@ test('文件版与字节版逐字段等价：200 组随机序列', async () => {
     return seed / 0x80000000;
   };
   const bodies = [line(1), line(2), bookkeeping(7), 'not json', JSON.stringify({ t: '中文' })];
+  const samples: Array<{ bytes: Uint8Array; round: number }> = [];
   for (let round = 0; round < 200; round += 1) {
     const count = Math.floor(rand() * 7);
     const texts: string[] = [];
@@ -276,7 +295,19 @@ test('文件版与字节版逐字段等价：200 组随机序列', async () => {
     // 帧切法也随机：一帧 / 多帧
     const frames = rand() < 0.5 ? [texts.join('')] : [texts.slice(0, 1).join(''), texts.slice(1).join('')];
     const bytes = zstdLog(frames.filter((text) => text !== '').length > 0 ? frames.filter((text) => text !== '') : ['']);
-    await assertSameLinesFromFile(bytes, `round ${round}`);
+    samples.push({ bytes, round });
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'dcm-stream-rand-'));
+  try {
+    for (let start = 0; start < samples.length; start += 16) {
+      await Promise.all(
+        samples.slice(start, start + 16).map((s) =>
+          assertSameLinesFromFile(s.bytes, `round ${s.round}`, dir, `rand-${s.round}.bin`),
+        ),
+      );
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

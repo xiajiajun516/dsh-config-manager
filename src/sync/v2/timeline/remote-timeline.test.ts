@@ -5,7 +5,10 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { defaultGitExec } from '../../git/git-transport.ts'
+import { createInMemoryGitHub, memReadBlob } from '../../../../tests/helpers/in-memory-git.ts'
+const memGit = createInMemoryGitHub()
+const defaultGitExec = memGit.exec
+const readBlob = memReadBlob(memGit)
 import type { ContentHash, ManifestV2 } from '../contracts.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
 import { writeManifestV2 } from '../model/manifest.ts'
@@ -142,7 +145,7 @@ test('Git v2 明文多版本时间线：列出多代版本、读取旧版对象�
     'settings.json': v2Body,
   }, 'sync gen 2')
 
-  const versions = await listGitV2Timeline({ workDir, fetchRemote: false })
+  const versions = await listGitV2Timeline({ workDir, fetchRemote: false, exec: memGit.exec, readBlob })
   assert.equal(versions.length, 2)
   assert.equal(versions[0]?.id, `${SYNC_V2_GIT_VERSION_PREFIX}${sha2}`)
   assert.equal(versions[0]?.generation, 2)
@@ -157,6 +160,8 @@ test('Git v2 明文多版本时间线：列出多代版本、读取旧版对象�
     workDir,
     snapshotId: `${SYNC_V2_GIT_VERSION_PREFIX}${sha1}`,
     fetchRemote: false,
+    exec: memGit.exec,
+    readBlob,
   })
   assert.equal(objRes.kind, 'ok')
   if (objRes.kind === 'ok') {
@@ -171,6 +176,8 @@ test('Git v2 明文多版本时间线：列出多代版本、读取旧版对象�
     objectPath: 'settings.json',
     expectedHash: sha256(v1Body),
     fetchRemote: false,
+    exec: memGit.exec,
+    readBlob,
   })
   assert.notEqual(restored, null)
   assert.equal(Buffer.from(restored!).toString('utf8'), v1Body)
@@ -195,19 +202,21 @@ test('Git v2 加密多版本时间线：无密码诚实报 locked，有密码正
   }, 'encrypted gen 3')
 
   // 无密码：列表仍保留条目并标记 encrypted:true；读对象返回 snapshot-encrypted-locked
-  const lockedList = await listGitV2Timeline({ workDir, fetchRemote: false, cipher: null })
+  const lockedList = await listGitV2Timeline({ workDir, fetchRemote: false, cipher: null, exec: memGit.exec, readBlob })
   assert.equal(lockedList.length, 1)
   assert.equal(lockedList[0]?.encrypted, true)
   const lockedObjects = await readGitV2VersionObjects({
     workDir,
     snapshotId: `${SYNC_V2_GIT_VERSION_PREFIX}${sha}`,
     cipher: null,
+    exec: memGit.exec,
+    readBlob,
   })
   assert.equal(lockedObjects.kind, 'error')
   if (lockedObjects.kind === 'error') assert.equal(lockedObjects.code, 'snapshot-encrypted-locked')
 
   // 有密码：完整解出清单与历史对象明文
-  const unlockedList = await listGitV2Timeline({ workDir, fetchRemote: false, cipher })
+  const unlockedList = await listGitV2Timeline({ workDir, fetchRemote: false, cipher, exec: memGit.exec, readBlob })
   assert.equal(unlockedList.length, 1)
   assert.equal(unlockedList[0]?.generation, 3)
   assert.equal(unlockedList[0]?.encrypted, true)
@@ -217,6 +226,8 @@ test('Git v2 加密多版本时间线：无密码诚实报 locked，有密码正
     objectPath: 'skills/demo/SKILL.md',
     expectedHash: sha256(plainBody),
     cipher,
+    exec: memGit.exec,
+    readBlob,
   })
   assert.notEqual(unlockedBytes, null)
   assert.equal(Buffer.from(unlockedBytes!).toString('utf8'), plainBody)

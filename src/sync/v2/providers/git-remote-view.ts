@@ -49,6 +49,19 @@ export interface GitBytesResult {
   readonly stderr: string;
 }
 
+/** `runGitBytes` 选项（与 `GitBytesExecFn` 共享）。 */
+export interface GitBytesOptions {
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+}
+
+/** 可注入的原始字节 git 执行器（测试注入用，缺省真实 `runGitBytes`）。 */
+export type GitBytesExecFn = (
+  workdir: string,
+  args: readonly string[],
+  opts?: GitBytesOptions,
+) => Promise<GitBytesResult>;
+
 /**
  * 固定 pin 的远端提交树逻辑视图（B-12(a)；可选 duck-typed 钩子，不改冻结 SyncProvider 签名）。
  *

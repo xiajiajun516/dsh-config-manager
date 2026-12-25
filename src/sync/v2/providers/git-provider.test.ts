@@ -11,18 +11,20 @@
  *      与 `write` 返回的版本一致（写不移动 defaultPin，需重新 openRemotePin）。
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { isSyncTransportError } from '../../transport.ts';
-import { defaultGitExec } from '../../git/git-transport.ts';
 import { GIT_V2_DEFAULT_BRANCH, GitProvider } from './git-provider.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { classifyError } from '../coordinator/errors.ts';
 import { resetWorkdirLockChainsForTest, workdirLockPath } from '../../../utils/workdir-lock.ts';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
+
+const memGit = createInMemoryGitHub();
+const defaultGitExec = memGit.exec;
 
 /** 建一个空的 git 工作副本。 */
 async function makeRepo(): Promise<string> {
@@ -35,14 +37,14 @@ async function makeRepo(): Promise<string> {
 }
 
 function provider(workdir: string): GitProvider {
-  return new GitProvider({ workdir, remote: '', id: 'git:test' });
+  return new GitProvider({ workdir, remote: '', id: 'git:test', exec: memGit.exec, execBytes: memGit.execBytes });
 }
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 function headOid(cwd: string): string {
   try {
-    return execFileSync('git', ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+    return memGit.gitSync(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']);
   } catch {
     return '';
   }
@@ -241,17 +243,16 @@ test('SYNC-BUSY-02-02 非锁错误原样抛：不许把所有失败都说成可�
 });
 
 test('Phase 1.1：isolatedBranch 创建孤立分支 dsh-sync-v2，不污染原 v1 分支根目录', async () => {
-  const { execFileSync } = await import('node:child_process');
   const { writeFile } = await import('node:fs/promises');
   const { GIT_V2_DEFAULT_BRANCH } = await import('./git-provider.ts');
   const workdir = await mkdtemp(join(tmpdir(), 'dsh-v2-isolated-'));
   try {
-    execFileSync('git', ['init', '-b', 'main'], { cwd: workdir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: workdir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: workdir, stdio: 'ignore' });
+    memGit.gitSync(workdir, ['init', '-b', 'main']);
+    memGit.gitSync(workdir, ['config', 'user.name', 'Test']);
+    memGit.gitSync(workdir, ['config', 'user.email', 'test@example.com']);
     await writeFile(join(workdir, 'v1-snapshot.txt'), 'v1-data', 'utf8');
-    execFileSync('git', ['add', 'v1-snapshot.txt'], { cwd: workdir, stdio: 'ignore' });
-    execFileSync('git', ['commit', '-m', 'v1 commit'], { cwd: workdir, stdio: 'ignore' });
+    memGit.gitSync(workdir, ['add', 'v1-snapshot.txt']);
+    memGit.gitSync(workdir, ['commit', '-m', 'v1 commit']);
 
     const p = new GitProvider({
       workdir,
@@ -259,19 +260,21 @@ test('Phase 1.1：isolatedBranch 创建孤立分支 dsh-sync-v2，不污染原 v
       branch: GIT_V2_DEFAULT_BRANCH,
       isolatedBranch: true,
       id: 'git:isolated',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     });
     await p.connect();
     await p.write('manifest.json', new TextEncoder().encode('{"ok":true}'));
 
-    const currentBranch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    const currentBranch = memGit.gitSync(workdir, ['rev-parse', '--abbrev-ref', 'HEAD']);
     assert.equal(currentBranch, GIT_V2_DEFAULT_BRANCH);
 
-    const v2Files = execFileSync('git', ['ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH], { cwd: workdir, encoding: 'utf8' })
-      .trim().split('\n').filter(Boolean);
+    const v2Files = memGit.gitSync(workdir, ['ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH])
+      .split('\n').filter(Boolean);
     assert.deepEqual(v2Files, ['objects/manifest.json'], 'v2 孤立分支只含 objects/，不携带 v1 分支文件');
 
-    const mainFiles = execFileSync('git', ['ls-tree', '-r', '--name-only', 'main'], { cwd: workdir, encoding: 'utf8' })
-      .trim().split('\n').filter(Boolean);
+    const mainFiles = memGit.gitSync(workdir, ['ls-tree', '-r', '--name-only', 'main'])
+      .split('\n').filter(Boolean);
     assert.deepEqual(mainFiles, ['v1-snapshot.txt'], 'v1 main 分支完全未被 objects/ 污染');
   } finally {
     resetWorkdirLockChainsForTest();
@@ -280,32 +283,31 @@ test('Phase 1.1：isolatedBranch 创建孤立分支 dsh-sync-v2，不污染原 v
 });
 
 test('BUG-26：git push 失败时回滚未推送的本地提交，防止工作副本残留脏对象', async () => {
-  const { execFileSync } = await import('node:child_process');
   const root = await mkdtemp(join(tmpdir(), 'dcm-git-push-fail-'));
   const bare = join(root, 'remote.git');
   const workdir = join(root, 'work');
   try {
-    execFileSync('git', ['init', '--bare', '-q', bare], { stdio: 'ignore' });
+    memGit.initBare(bare);
     await (await import('node:fs/promises')).mkdir(workdir, { recursive: true });
-    execFileSync('git', ['init', '-b', 'main'], { cwd: workdir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: workdir, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: workdir, stdio: 'ignore' });
-    execFileSync('git', ['commit', '--allow-empty', '-m', 'init'], { cwd: workdir, stdio: 'ignore' });
-    execFileSync('git', ['remote', 'add', 'origin', bare], { cwd: workdir, stdio: 'ignore' });
-    execFileSync('git', ['push', '-q', '-u', 'origin', 'main'], { cwd: workdir, stdio: 'ignore' });
+    memGit.gitSync(workdir, ['init', '-b', 'main']);
+    memGit.gitSync(workdir, ['config', 'user.email', 'test@example.com']);
+    memGit.gitSync(workdir, ['config', 'user.name', 'Test']);
+    memGit.gitSync(workdir, ['commit', '--allow-empty', '-m', 'init']);
+    memGit.gitSync(workdir, ['remote', 'add', 'origin', bare]);
+    memGit.gitSync(workdir, ['push', '-q', '-u', 'origin', 'main']);
 
-    const p = new GitProvider({ workdir, remote: 'origin', branch: 'main', id: 'git:push-fail' });
+    const p = new GitProvider({ workdir, remote: 'origin', branch: 'main', id: 'git:push-fail', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
-    const headBefore = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    const headBefore = memGit.gitSync(workdir, ['rev-parse', 'HEAD']);
     // connect 成功后再破坏远端：push 必然失败（错误不得被当成成功）
     await rm(bare, { recursive: true, force: true });
 
     await assert.rejects(() => p.write('settings/a.json', new TextEncoder().encode('{"a":1}')));
 
-    const headAfter = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workdir, encoding: 'utf8' }).trim();
+    const headAfter = memGit.gitSync(workdir, ['rev-parse', 'HEAD']);
     assert.equal(headAfter, headBefore, 'push 失败后 HEAD 必须回滚到 push 前');
     assert.equal(
-      execFileSync('git', ['status', '--porcelain'], { cwd: workdir, encoding: 'utf8' }).trim(),
+      memGit.gitSync(workdir, ['status', '--porcelain']),
       '',
       'push 失败后工作副本必须干净',
     );
@@ -321,14 +323,13 @@ test('BUG-26：git push 失败时回滚未推送的本地提交，防止工作�
 });
 
 test('v2 独立工作副本不存在时：传 repoUrl 自动 init、同步 origin(--push) 并切换孤立分支', async () => {
-  const { execFileSync } = await import('node:child_process');
   const root = await mkdtemp(join(tmpdir(), 'dcm-git-v2-bootstrap-'));
   const bare1 = join(root, 'remote1.git');
   const bare2 = join(root, 'remote2.git');
   const workdir = join(root, 'v2', 'work');
   try {
-    execFileSync('git', ['init', '--bare', bare1], { stdio: 'ignore' });
-    execFileSync('git', ['init', '--bare', bare2], { stdio: 'ignore' });
+    memGit.initBare(bare1);
+    memGit.initBare(bare2);
 
     const p1 = new GitProvider({
       workdir,
@@ -336,19 +337,15 @@ test('v2 独立工作副本不存在时：传 repoUrl 自动 init、同步 origi
       branch: GIT_V2_DEFAULT_BRANCH,
       isolatedBranch: true,
       id: 'git:bootstrap-1',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     });
     await p1.connect();
 
     const listed = await p1.listDetailed('');
     assert.equal(listed.kind, 'missing', '空远端首次观测应为 missing，而非 diff-source-failed');
-    assert.equal(
-      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
-      bare1,
-    );
-    assert.equal(
-      execFileSync('git', ['remote', 'get-url', '--push', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
-      bare1,
-    );
+    assert.equal(memGit.gitSync(workdir, ['remote', 'get-url', 'origin']), bare1);
+    assert.equal(memGit.gitSync(workdir, ['remote', 'get-url', '--push', 'origin']), bare1);
 
     // 更换 repoUrl 后再次 connect：origin 与 --push 必须同步跟随
     const p2 = new GitProvider({
@@ -357,16 +354,12 @@ test('v2 独立工作副本不存在时：传 repoUrl 自动 init、同步 origi
       branch: GIT_V2_DEFAULT_BRANCH,
       isolatedBranch: true,
       id: 'git:bootstrap-2',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     });
     await p2.connect();
-    assert.equal(
-      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
-      bare2,
-    );
-    assert.equal(
-      execFileSync('git', ['remote', 'get-url', '--push', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
-      bare2,
-    );
+    assert.equal(memGit.gitSync(workdir, ['remote', 'get-url', 'origin']), bare2);
+    assert.equal(memGit.gitSync(workdir, ['remote', 'get-url', '--push', 'origin']), bare2);
   } finally {
     resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
@@ -451,14 +444,14 @@ async function makeNestedFixture(prefix: string): Promise<{
   const parent = join(root, 'parent-repo');
   const parentOrigin = 'https://example.invalid/parent-origin.git';
   try {
-    execFileSync('git', ['init', '--bare', '-q', bare], { stdio: 'ignore' });
+    memGit.initBare(bare);
     await mkdir(parent, { recursive: true });
-    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: parent, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.email', 'parent@example.com'], { cwd: parent, stdio: 'ignore' });
-    execFileSync('git', ['config', 'user.name', 'Parent'], { cwd: parent, stdio: 'ignore' });
-    execFileSync('git', ['remote', 'add', 'origin', parentOrigin], { cwd: parent, stdio: 'ignore' });
-    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'parent init'], { cwd: parent, stdio: 'ignore' });
-    const parentHead = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: parent, encoding: 'utf8' }).trim();
+    memGit.gitSync(parent, ['init', '-q', '-b', 'main']);
+    memGit.gitSync(parent, ['config', 'user.email', 'parent@example.com']);
+    memGit.gitSync(parent, ['config', 'user.name', 'Parent']);
+    memGit.gitSync(parent, ['remote', 'add', 'origin', parentOrigin]);
+    memGit.gitSync(parent, ['commit', '-q', '--allow-empty', '-m', 'parent init']);
+    const parentHead = memGit.gitSync(parent, ['rev-parse', 'HEAD']);
     const parentConfig = await readFile(join(parent, '.git', 'config'));
     return { root, parent, bare, parentOrigin, parentHead, parentConfig };
   } catch (err) {
@@ -478,6 +471,8 @@ test('回归：workdir 位于已有父仓工作树内（非托管）→ 独立 i
       repoUrl: bare,
       branch: 'main',
       id: 'git:nested-nonmanaged',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     });
     const error = await p.connect().then(() => null, (e: unknown) => e);
 
@@ -486,34 +481,20 @@ test('回归：workdir 位于已有父仓工作树内（非托管）→ 独立 i
       parentConfig,
       'connect 不得改写父仓 .git/config（包括 origin fetch/push URL）',
     );
-    assert.equal(
-      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: parent, encoding: 'utf8' }).trim(),
-      parentOrigin,
-    );
-    assert.equal(
-      execFileSync('git', ['remote', 'get-url', '--push', 'origin'], { cwd: parent, encoding: 'utf8' }).trim(),
-      parentOrigin,
-    );
+    assert.equal(memGit.gitSync(parent, ['remote', 'get-url', 'origin']), parentOrigin);
+    assert.equal(memGit.gitSync(parent, ['remote', 'get-url', '--push', 'origin']), parentOrigin);
     assert.equal(
       error,
       null,
       `connect 必须成功：${error instanceof Error ? error.message : String(error)}`,
     );
     assert.equal(existsSync(join(workdir, '.git')), true, 'workdir 必须被初始化为独立仓库');
-    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: workdir, encoding: 'utf8' }).trim();
+    const top = memGit.gitSync(workdir, ['rev-parse', '--show-toplevel']);
     assert.equal(await canonicalDir(top), await canonicalDir(workdir), 'workdir 的仓库根必须就是 workdir 自己');
-    assert.equal(
-      execFileSync('git', ['rev-parse', 'HEAD'], { cwd: parent, encoding: 'utf8' }).trim(),
-      parentHead,
-      '父仓 HEAD 不得被 provider 提交推进',
-    );
+    assert.equal(memGit.gitSync(parent, ['rev-parse', 'HEAD']), parentHead, '父仓 HEAD 不得被 provider 提交推进');
 
     await p.write('skills/a.md', enc('alpha'));
-    const remoteFiles = execFileSync(
-      'git',
-      ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'main'],
-      { cwd: root, encoding: 'utf8' },
-    ).trim().split('\n').filter(Boolean);
+    const remoteFiles = memGit.remoteTree(bare, 'main');
     assert.deepEqual(remoteFiles, ['objects/skills/a.md'], '写入只推送到 provider 自己的远端');
     assert.equal(existsSync(join(parent, 'objects')), false, '父仓工作树不得出现 objects/');
     assert.deepEqual(
@@ -538,6 +519,8 @@ test('回归：托管 v2 workdir（<parent>/sync/v2/work）位于已有父仓工
       branch: GIT_V2_DEFAULT_BRANCH,
       isolatedBranch: true,
       id: 'git:nested-managed',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     });
     const error = await p.connect().then(() => null, (e: unknown) => e);
 
@@ -546,40 +529,22 @@ test('回归：托管 v2 workdir（<parent>/sync/v2/work）位于已有父仓工
       parentConfig,
       'connect 不得改写父仓 .git/config（包括 origin fetch/push URL）',
     );
-    assert.equal(
-      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: parent, encoding: 'utf8' }).trim(),
-      parentOrigin,
-    );
-    assert.equal(
-      execFileSync('git', ['remote', 'get-url', '--push', 'origin'], { cwd: parent, encoding: 'utf8' }).trim(),
-      parentOrigin,
-    );
+    assert.equal(memGit.gitSync(parent, ['remote', 'get-url', 'origin']), parentOrigin);
+    assert.equal(memGit.gitSync(parent, ['remote', 'get-url', '--push', 'origin']), parentOrigin);
     assert.equal(
       error,
       null,
       `connect 必须成功：${error instanceof Error ? error.message : String(error)}`,
     );
     assert.equal(existsSync(join(workdir, '.git')), true, 'workdir 必须被初始化为独立仓库');
-    const top = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: workdir, encoding: 'utf8' }).trim();
+    const top = memGit.gitSync(workdir, ['rev-parse', '--show-toplevel']);
     assert.equal(await canonicalDir(top), await canonicalDir(workdir), 'workdir 的仓库根必须就是 workdir 自己');
-    assert.equal(
-      execFileSync('git', ['rev-parse', 'HEAD'], { cwd: parent, encoding: 'utf8' }).trim(),
-      parentHead,
-      '父仓 HEAD 不得被 provider 提交推进',
-    );
-    assert.equal(
-      execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: workdir, encoding: 'utf8' }).trim(),
-      bare,
-      'provider 自己的 origin 必须跟随测试目标远端',
-    );
+    assert.equal(memGit.gitSync(parent, ['rev-parse', 'HEAD']), parentHead, '父仓 HEAD 不得被 provider 提交推进');
+    assert.equal(memGit.gitSync(workdir, ['remote', 'get-url', 'origin']), bare, 'provider 自己的 origin 必须跟随测试目标远端');
     assert.equal(p.defaultReadPin?.kind, 'git-commit', '空远端 pin 必须正常建立');
 
     await p.write('skills/a.md', enc('alpha'));
-    const remoteFiles = execFileSync(
-      'git',
-      ['--git-dir', bare, 'ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH],
-      { cwd: root, encoding: 'utf8' },
-    ).trim().split('\n').filter(Boolean);
+    const remoteFiles = memGit.remoteTree(bare, GIT_V2_DEFAULT_BRANCH);
     assert.deepEqual(remoteFiles, ['objects/skills/a.md'], '写入只推送到 provider 自己的远端');
     assert.equal(existsSync(join(parent, 'objects')), false, '父仓工作树不得出现 objects/');
     assert.deepEqual(
@@ -594,20 +559,21 @@ test('回归：托管 v2 workdir（<parent>/sync/v2/work）位于已有父仓工
 });
 
 test('批处理写入：多对象 write/remove 合并为单次 commit + 单次 push 到远端，失败时整批回滚', async () => {
-  const { execFileSync } = await import('node:child_process');
   const root = await mkdtemp(join(tmpdir(), 'dcm-git-v2-batch-'));
   const bare = join(root, 'remote.git');
   const bareBroken = join(root, 'broken.git');
   const workdir = join(root, 'v2', 'work');
   try {
-    execFileSync('git', ['init', '--bare', bare], { stdio: 'ignore' });
-    execFileSync('git', ['init', '--bare', bareBroken], { stdio: 'ignore' });
+    memGit.initBare(bare);
+    memGit.initBare(bareBroken);
     const p = new GitProvider({
       workdir,
       repoUrl: bare,
       branch: GIT_V2_DEFAULT_BRANCH,
       isolatedBranch: true,
       id: 'git:batch',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     });
     await p.connect();
 
@@ -617,18 +583,11 @@ test('批处理写入：多对象 write/remove 合并为单次 commit + 单次 p
     await p.write('manifest.json', enc('{"v":1}'));
     await p.flushBatch('initial batch');
 
-    const objectCommits = execFileSync(
-      'git',
-      ['log', '--format=%H', GIT_V2_DEFAULT_BRANCH, '--', 'objects'],
-      { cwd: bare, encoding: 'utf8' },
-    ).trim().split('\n').filter(Boolean);
+    const objectCommits = memGit.gitSync(bare, ['log', '--format=%H', GIT_V2_DEFAULT_BRANCH, '--', 'objects'])
+      .split('\n').filter(Boolean);
     assert.equal(objectCommits.length, 1, '3 个对象必须合并为 1 次 commit 推送到远端');
 
-    const remoteFiles = execFileSync(
-      'git',
-      ['ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH],
-      { cwd: bare, encoding: 'utf8' },
-    ).trim().split('\n').filter(Boolean).sort();
+    const remoteFiles = memGit.remoteTree(bare, GIT_V2_DEFAULT_BRANCH);
     assert.deepEqual(remoteFiles, ['objects/manifest.json', 'objects/skills/a.md', 'objects/skills/b.md']);
 
     // 批处理推送失败（connect 后远端不可达）→ 必须回滚到批前 HEAD 且清理未追踪对象
@@ -638,6 +597,8 @@ test('批处理写入：多对象 write/remove 合并为单次 commit + 单次 p
       branch: GIT_V2_DEFAULT_BRANCH,
       isolatedBranch: true,
       id: 'git:batch-fail',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     });
     await broken.connect();
     const headBefore = headOid(workdir);

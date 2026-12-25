@@ -158,6 +158,7 @@ export interface SyncV2RouteEnv {
   readonly credentials?: HostCredentialPort
   /** 测试注入：命名空间云端迁移的 provider 工厂（生产缺省 createProvider）。 */
   readonly providerFactory?: SyncV2NamespaceApiOptions['providerFactory']
+  readonly gitExec?: SyncV2NamespaceApiOptions['exec']
 }
 
 /** 读当前 open 冲突数；读不出返回 undefined（调用方如实省略，不伪造 0）。 */
@@ -812,6 +813,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
           syncDir: env.syncDir,
           ...(env.credentials === undefined ? {} : { credentials: env.credentials }),
           ...(env.providerFactory === undefined ? {} : { providerFactory: env.providerFactory }),
+          ...(env.gitExec === undefined ? {} : { exec: env.gitExec }),
         })
         const blocked = ns.views.some((v) => (channel === undefined || v.channel === channel)
           && v.baseline === 'unowned' && !v.initialized && v.mode !== 'unsupported' && v.mode !== 'error')
@@ -1784,6 +1786,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
             syncDir: env.syncDir,
             ...(env.credentials === undefined ? {} : { credentials: env.credentials }),
             ...(env.providerFactory === undefined ? {} : { providerFactory: env.providerFactory }),
+            ...(env.gitExec === undefined ? {} : { exec: env.gitExec }),
           })
           writeJson(res, 200, available(result))
         } catch (error) {
@@ -1841,6 +1844,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
             ...(channel === undefined ? {} : { channel }),
             ...(env.credentials === undefined ? {} : { credentials: env.credentials }),
             ...(env.providerFactory === undefined ? {} : { providerFactory: env.providerFactory }),
+            ...(env.gitExec === undefined ? {} : { exec: env.gitExec }),
           }
           const preview = action === 'migrate-preview'
             ? await previewSyncV2NamespaceMigration(baseOptions)
@@ -1866,6 +1870,7 @@ export function syncV2Routes(env: SyncV2RouteEnv): WebRoute[] {
             ...(channel === undefined ? {} : { channel }),
             ...(env.credentials === undefined ? {} : { credentials: env.credentials }),
             ...(env.providerFactory === undefined ? {} : { providerFactory: env.providerFactory }),
+            ...(env.gitExec === undefined ? {} : { exec: env.gitExec }),
           }
           if (action === 'baseline-reset-apply') {
             const result = await applySyncV2BaselineReset(baseOptions)

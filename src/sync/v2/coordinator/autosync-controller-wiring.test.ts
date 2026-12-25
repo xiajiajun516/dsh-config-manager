@@ -44,10 +44,15 @@ test('T11 删除处置：autosync.ts 及其专属测试已删除，createAutosyn
   const files = await listSourceFiles(join(REPO_ROOT, 'src'))
   const needle = 'createAutosyncController'
   const hits: string[] = []
-  for (const file of files) {
-    if (file.endsWith('autosync-controller-wiring.test.ts')) continue
-    const text = await readFile(file, 'utf8')
-    if (text.includes(needle)) hits.push(file.slice(REPO_ROOT.length + 1))
+  const BATCH = 64
+  for (let i = 0; i < files.length; i += BATCH) {
+    const chunk = files.slice(i, i + BATCH)
+    const texts = await Promise.all(chunk.map((file) => readFile(file, 'utf8')))
+    for (let j = 0; j < chunk.length; j += 1) {
+      const file = chunk[j]!
+      if (file.endsWith('autosync-controller-wiring.test.ts')) continue
+      if (texts[j]!.includes(needle)) hits.push(file.slice(REPO_ROOT.length + 1))
+    }
   }
   assert.deepEqual(hits, [], `删除后不得再有任何引用/导出：${hits.join(', ')}`)
 })

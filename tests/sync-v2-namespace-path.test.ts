@@ -1,19 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { createInMemoryGitHub, memProviderFactory } from './helpers/in-memory-git.ts'
 import type { SyncConfig } from '../src/sync/sync-config.ts'
 import {
-  applySyncV2NamespaceMigration,
-  previewSyncV2NamespaceMigration,
-  readSyncV2Namespace,
+  applySyncV2NamespaceMigration as rawApplySyncV2NamespaceMigration,
+  previewSyncV2NamespaceMigration as rawPreviewSyncV2NamespaceMigration,
+  readSyncV2Namespace as rawReadSyncV2Namespace,
 } from '../src/sync/v2/namespace/api.ts'
 
+const memGit = createInMemoryGitHub()
+const memFactory = memProviderFactory(memGit)
+const readSyncV2Namespace = (opts: Parameters<typeof rawReadSyncV2Namespace>[0]) =>
+  rawReadSyncV2Namespace({ exec: memGit.exec, providerFactory: memFactory, ...opts })
+const previewSyncV2NamespaceMigration = (opts: Parameters<typeof rawPreviewSyncV2NamespaceMigration>[0]) =>
+  rawPreviewSyncV2NamespaceMigration({ exec: memGit.exec, providerFactory: memFactory, ...opts })
+const applySyncV2NamespaceMigration = (opts: Parameters<typeof rawApplySyncV2NamespaceMigration>[0]) =>
+  rawApplySyncV2NamespaceMigration({ exec: memGit.exec, providerFactory: memFactory, ...opts })
+
 function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  return memGit.gitSync(cwd, args)
 }
 
 interface FixtureOptions {

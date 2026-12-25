@@ -6,11 +6,12 @@
  * - pull：复用 Importer 预览流程（analyzeImport/createImportPlan），绝不直接写配置、绝不执行导入
  * - pull：无远端快照 / containsSecrets 拒绝 / 冲突 → needsReview
  */
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { ImportPlan } from '../core/types.ts';
 
 import { SyncEngine, MAX_REMOTE_SNAPSHOTS } from './sync-engine.ts';
 import { classifyMergePlan, type SyncApplyPlan } from './risk.ts';
@@ -95,6 +96,7 @@ function makeEngine(opts: {
   } as ConstructorParameters<typeof SyncEngine>[0]);
 }
 
+describe('sync-engine', { concurrency: 6 }, () => {
 test('push: 收集 portable 分区 → 上传快照 → 更新 sync-state → 本地散文件副本', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-sync-engine-push-'));
   try {
@@ -1757,7 +1759,6 @@ test('merge: 不写本地配置、不执行导入，返回 MergePlan', async () 
 
 // ─── P3：applyItems（一键同步逐项执行）测试 ──────────────────────────────
 
-import type { ImportPlan } from '../core/types.ts';
 
 function makeImportPlan(seed: string): ImportPlan {
   return {
@@ -5813,4 +5814,5 @@ test('需求 2 fail-closed：ok:false 且无可归属失败 ⇒ applied 为空�
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
+});
 });

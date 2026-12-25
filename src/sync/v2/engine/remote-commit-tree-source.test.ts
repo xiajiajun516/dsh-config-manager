@@ -10,11 +10,11 @@
  * missing/corrupt/unavailable、宿主工厂与引擎缓存不固化 unavailable。
  */
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
+import { createInMemoryGitHub, memProviderFactory } from '../../../../tests/helpers/in-memory-git.ts'
 
 import type { ContentHash, ObjectPath, SyncProvider } from '../contracts.ts'
 import type { ProviderReadPin } from '../repair-contracts.ts'
@@ -283,53 +283,27 @@ const GIT_TEST_ENV = {
   GIT_COMMITTER_EMAIL: 't@t',
 }
 
-function gitAsync(args: string[], cwd: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      {
-        cwd,
-        encoding: 'utf8',
-        maxBuffer: 32 * 1024 * 1024,
-        env: GIT_TEST_ENV,
-      },
-      (err, stdout, stderr) => {
-        if (err !== null) {
-          reject(new Error(`git ${args.join(' ')} failed: ${String(stderr)}`))
-          return
-        }
-        resolve(String(stdout))
-      },
-    )
-  })
+const memGit = createInMemoryGitHub()
+const memFactory = memProviderFactory(memGit)
+
+async function gitAsync(args: string[], cwd: string): Promise<string> {
+  const res = await memGit.exec('git', args, { cwd, env: GIT_TEST_ENV })
+  if (res.code !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`)
+  }
+  return res.stdout
 }
 
 function gitStdout(args: string[], cwd: string): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: GIT_TEST_ENV,
-  }).trim()
+  return memGit.gitSync(cwd, args)
 }
 
 function gitBuffer(args: string[], cwd: string): Buffer {
-  return execFileSync('git', args, {
-    cwd,
-    maxBuffer: 32 * 1024 * 1024,
-    env: GIT_TEST_ENV,
-  }) as Buffer
+  return memGit.gitSyncBytes(cwd, args)
 }
 
 function gitInput(args: string[], cwd: string, input: Buffer): string {
-  return execFileSync('git', args, {
-    cwd,
-    input,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: GIT_TEST_ENV,
-  }).trim()
+  return memGit.gitSync(cwd, args, input)
 }
 
 async function makeRealEnv(prefix: string): Promise<{ root: string; bare: string; workdir: string }> {
@@ -374,6 +348,8 @@ function realProvider(
     repoUrl: bare,
     branch: GIT_V2_DEFAULT_BRANCH,
     isolatedBranch: true,
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
     ...extra,
   })
 }
@@ -707,6 +683,7 @@ test('B-12(b) 宿主工厂真实栈：未配置→unavailable 不固化；明文
         syncDir: join(hostRoot, 'sync'),
         credentials: { resolve: async () => undefined },
         gitWorkdir: hostWorkdir,
+        providerFactory: memFactory,
         readConfig: async () => config,
       })
       assert.deepEqual(await source.readTree(), { kind: 'unavailable', reason: 'channel-unconfigured' })
@@ -764,6 +741,7 @@ test('B-12(b) 宿主工厂真实栈：未配置→unavailable 不固化；明文
           resolve: async (ref: string) => (ref === encRef ? { value: password } : undefined),
         },
         gitWorkdir: hostWorkdir,
+        providerFactory: memFactory,
         readConfig: async () => config,
       })
       const tree = await source.readTree()
@@ -831,6 +809,7 @@ test('M2：宿主工厂对加密远端联合远端密文事实与本地凭据：
         syncDir: join(hostRoot, 'sync'),
         credentials,
         gitWorkdir: hostWorkdir,
+        providerFactory: memFactory,
         readConfig: async () => config,
       })
 

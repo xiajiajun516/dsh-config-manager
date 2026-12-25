@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,15 +7,26 @@ import { writeSyncConfig, type SyncConfig } from '../../sync-config.ts';
 import { SyncTransportError } from '../../transport.ts';
 import type { RemoteObjectRef, SyncProvider } from '../contracts.ts';
 import type { ProviderSpec } from '../providers/provider-factory.ts';
+import { createInMemoryGitHub, memProviderFactory } from '../../../../tests/helpers/in-memory-git.ts';
 import {
   SyncV2NamespaceError,
-  applySyncV2NamespaceMigration,
-  previewSyncV2NamespaceMigration,
-  readSyncV2Namespace,
+  applySyncV2NamespaceMigration as rawApplySyncV2NamespaceMigration,
+  previewSyncV2NamespaceMigration as rawPreviewSyncV2NamespaceMigration,
+  readSyncV2Namespace as rawReadSyncV2Namespace,
 } from './api.ts';
 
+const memGit = createInMemoryGitHub();
+const memFactory = memProviderFactory(memGit);
+
+const readSyncV2Namespace = (opts: Parameters<typeof rawReadSyncV2Namespace>[0]) =>
+  rawReadSyncV2Namespace({ exec: memGit.exec, providerFactory: memFactory, ...opts });
+const previewSyncV2NamespaceMigration = (opts: Parameters<typeof rawPreviewSyncV2NamespaceMigration>[0]) =>
+  rawPreviewSyncV2NamespaceMigration({ exec: memGit.exec, providerFactory: memFactory, ...opts });
+const applySyncV2NamespaceMigration = (opts: Parameters<typeof rawApplySyncV2NamespaceMigration>[0]) =>
+  rawApplySyncV2NamespaceMigration({ exec: memGit.exec, providerFactory: memFactory, ...opts });
+
 function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 async function makeGitRepo(root: string, opts: { legacy?: boolean } = {}): Promise<string> {
@@ -68,6 +78,7 @@ function fakeFactory(
   onRead?: (loc: string) => void,
 ): (spec: ProviderSpec) => SyncProvider {
   return (spec: ProviderSpec): SyncProvider => {
+    if (spec.kind === 'git') return memFactory(spec);
     const loc = spec.kind === 'webdav' ? (spec.baseUrl ?? '') : spec.kind === 's3' ? (spec.prefix ?? '') : 'other';
     const bucket = () => {
       let b = store.get(loc);
@@ -367,11 +378,11 @@ test('多通道 POST：活动为 S3 时按 channel 迁移非活动 Git', async (
     await writeSyncConfig(syncDir, gitCfg(bare));
     await writeSyncConfig(syncDir, s3Cfg); // 活动通道 = s3，git 仍配置
 
-    const preview = await previewSyncV2NamespaceMigration({ syncDir, providerFactory: fakeFactory(store), channel: 'git' });
+    const preview = await previewSyncV2NamespaceMigration({ syncDir, providerFactory: memFactory, exec: memGit.exec, channel: 'git' });
     assert.equal(preview.channel, 'git');
     assert.equal(preview.status, 'ready');
     const result = await applySyncV2NamespaceMigration({
-      syncDir, providerFactory: fakeFactory(store), channel: 'git', planId: preview.planId,
+      syncDir, providerFactory: memFactory, exec: memGit.exec, channel: 'git', planId: preview.planId,
     });
     assert.equal(result.channel, 'git');
     assert.equal(result.migrated, true);

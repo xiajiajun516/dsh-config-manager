@@ -11,7 +11,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { createInMemoryGitHub, memProviderFactory } from '../../tests/helpers/in-memory-git.ts'
+const memGit = createInMemoryGitHub()
+const memFactory = memProviderFactory(memGit)
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1740,7 +1742,7 @@ test('GET/POST /sync/v2/namespace：legacy 视图、preview/apply 写门、plan-
     try {
       const bare = join(root, 'remote.git')
       const seed = join(root, 'seed')
-      const git = (cwd: string, args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      const git = (cwd: string, args: string[]): string => memGit.gitSync(cwd, args)
       git(root, ['init', '--bare', bare])
       git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
       git(root, ['init', '-b', 'main', seed])
@@ -1771,7 +1773,7 @@ test('GET/POST /sync/v2/namespace：legacy 视图、preview/apply 写门、plan-
         runOnce: async () => ({ kind: 'busy' }),
         invalidateRuntime: (reason: string) => { invalidations.push(reason) },
       }
-      const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost } as never
+      const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost, gitExec: memGit.exec, providerFactory: memFactory } as never
       const route = routeByPath(syncV2Routes(env), '/api/dsh-config-manager/sync/v2/namespace')
 
       const view = await call(route, fakeRequest({ method: 'GET' }))
@@ -1979,7 +1981,7 @@ test('多通道：GET 列已配置通道；POST 按 channel 预览/迁移非活�
     try {
       const bare = join(root, 'remote.git')
       const seed = join(root, 'seed')
-      const git = (cwd: string, args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      const git = (cwd: string, args: string[]): string => memGit.gitSync(cwd, args)
       git(root, ['init', '--bare', bare])
       git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
       git(root, ['init', '-b', 'main', seed])
@@ -2041,7 +2043,7 @@ test('多通道：GET 列已配置通道；POST 按 channel 预览/迁移非活�
         runOnce: async () => ({ kind: 'busy' }),
         invalidateRuntime: (reason: string) => { invalidations.push(reason) },
       }
-      const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost, providerFactory: factory } as never
+      const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost, gitExec: memGit.exec, providerFactory: (spec: ProviderSpec) => spec.kind === 'git' ? memFactory(spec) : factory(spec) } as never
       const route = routeByPath(syncV2Routes(env), '/api/dsh-config-manager/sync/v2/namespace')
 
       const getRes = await call(route, fakeRequest({ method: 'GET' }))
@@ -2117,7 +2119,7 @@ test('baseline 归属：diff unowned+未初始化返回 baseline-unowned；reset
     try {
       const bare = join(root, 'remote.git')
       const seed = join(root, 'seed')
-      const git = (cwd: string, args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      const git = (cwd: string, args: string[]): string => memGit.gitSync(cwd, args)
       git(root, ['init', '--bare', bare])
       git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
       git(root, ['init', '-b', 'main', seed])
@@ -2153,7 +2155,7 @@ test('baseline 归属：diff unowned+未初始化返回 baseline-unowned；reset
         runOnce: async () => ({ kind: 'busy' }),
         invalidateRuntime: (reason: string) => { invalidations.push(reason) },
       }
-      const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost } as never
+      const env = { ...(harness.env as Record<string, unknown>), syncV2Run: runHost, gitExec: memGit.exec, providerFactory: memFactory } as never
       const routes = syncV2Routes(env)
       const nsRoute = routeByPath(routes, '/api/dsh-config-manager/sync/v2/namespace')
       const diffRoute = routeByPath(routes, '/api/dsh-config-manager/sync/v2/diff')

@@ -25,7 +25,7 @@
  * ① 为什么还要掺随机字节：520 MiB 全零 deflate 后约 520 KiB（比值 ≈ 1024），会撞 `maxRatio = 200`
  * —— 那样即使把总量闸放宽到 BUNDLE 也仍然红。掺入不可压缩随机块把比值压到约 150，因果才成立。
  */
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -102,6 +102,7 @@ async function writeBackupZip(zipPath: string, dataEntries: ZipWriteEntry[]): Pr
 
 /* ---------------- ① 唯一红证 ---------------- */
 
+describe('backup-verify', { concurrency: true }, () => {
 test('P0-1 ① 大于 500 MiB 的合法备份包 ⇒ OK（改前 DEFAULT 解压总量闸判 CORRUPT）', async () => {
   await withTmp(async (dir) => {
     const zipPath = path.join(dir, 'big-bundle.zip');
@@ -199,4 +200,5 @@ test('P0-1 ④ 截断包 ⇒ CORRUPT；文件不存在 ⇒ MISSING（两种语�
     const absent = await verifyBackupZip(path.join(dir, 'not-there.zip'));
     assert.equal(absent.verdict, 'MISSING', '不存在的文件必须是 MISSING（与「损坏」区分）');
   });
+});
 });

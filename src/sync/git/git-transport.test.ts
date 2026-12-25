@@ -3,13 +3,13 @@
  * - mock exec 单元测试：命令序列 / token 不泄漏（argv、commit message、错误消息、credential 文件生命周期）
  * - 真实 git 集成测试：本地 bare repo 模拟远端（无真实网络），端到端 list/upload/download/delete
  */
-import test from 'node:test';
-import { mock } from 'node:test';
+import test, { describe, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { createInMemoryGitHub } from '../../../tests/helpers/in-memory-git.ts';
+const memGit = createInMemoryGitHub();
 
 import { busyMessageParams, clearInspectFactsCache, defaultGitExec, GitTransport, GitTransportError } from './git-transport.ts';
 import type { GitExecFn, GitExecResult, GitTransportOptions } from './git-transport.ts';
@@ -88,16 +88,7 @@ async function makeGitWorkDir(t: test.TestContext): Promise<string> {
 }
 
 function runRealGit(args: string[], cwd: string): Promise<{ stdout: string; stderr: string; code: number }> {
-  return new Promise((resolve) => {
-    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) {
-        const e = err as { code?: number };
-        resolve({ stdout: String(stdout), stderr: String(stderr), code: e.code ?? 1 });
-      } else {
-        resolve({ stdout: String(stdout), stderr: String(stderr), code: 0 });
-      }
-    });
-  });
+  return memGit.exec('git', args, { cwd });
 }
 
 /** 本地 bare 仓库（模拟远端，无认证需求） */
@@ -107,6 +98,10 @@ async function makeBareRepo(t: test.TestContext): Promise<string> {
   const r = await runRealGit(['init', '--bare', bare], dir);
   assert.equal(r.code, 0, `git init --bare 失败: ${r.stderr}`);
   return bare;
+}
+
+function makeMemTransport(options: GitTransportOptions): GitTransport {
+  return new GitTransport({ exec: memGit.exec, ...options });
 }
 
 function makeOptions(overrides: Partial<GitTransportOptions> = {}): GitTransportOptions {
@@ -170,6 +165,21 @@ async function encryptedSnapshot(overrides: Partial<SyncSnapshot> = {}): Promise
 
 /* ---------------- 单元测试（mock exec） ---------------- */
 
+/** 只读探针型 exec：remote get-url 返回指定值（其余命令默认成功） */
+function probeExec(calls: CallRecord[], origin: string | null, pushUrl?: string): GitExecFn {
+  return async (_cmd, args): Promise<GitExecResult> => {
+    calls.push({ cmd: 'git', args });
+    const isPushProbe = args.includes('--push') && args.includes('get-url');
+    if (args.includes('get-url')) {
+      if (origin === null) return { stdout: '', stderr: 'error: No such remote', code: 2 };
+      return { stdout: isPushProbe ? (pushUrl ?? origin) : origin, stderr: '', code: 0 };
+    }
+    if (args.includes('diff') && args.includes('--quiet')) return { stdout: '', stderr: '', code: 1 };
+    return { stdout: '', stderr: '', code: 0 };
+  };
+}
+
+describe('git-transport core', { concurrency: 6 }, () => {
 test('非 git 仓库：workDir 非空且无 .git → 报错清晰（含 workDir 路径）', async (t) => {
   const dir = await makeTempDir(t);
   await fs.writeFile(path.join(dir, 'stray.txt'), 'not a repo');
@@ -645,7 +655,7 @@ test('集成：upload → list → download → delete 端到端（真实 git + 
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
   let tokenReads = 0;
-  const transport = new GitTransport({
+  const transport = makeMemTransport({
     repoUrl: bare,
     workDir,
     credentials: { getToken: async () => { tokenReads += 1; return TEST_TOKEN; } },
@@ -705,7 +715,7 @@ test('集成：upload → list → download → delete 端到端（真实 git + 
 test('集成：同内容重复 upload → 第二次不产生新 commit（git 天然增量，内容无变化不提交）', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
 
   await transport.upload(sampleSnapshot());
   let log = await runRealGit(['log', '--oneline', '--all'], bare);
@@ -739,7 +749,7 @@ async function readTree(root: string): Promise<Map<string, string>> {
 test('issue #141：明文 upload 在同一次 commit 内派生 latest/，与 snapshots/<id>/ 逐文件一致且 list 不计入', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
   await transport.upload(sampleSnapshot());
 
   const snapTree = await readTree(path.join(workDir, 'snapshots', 'snap-001'));
@@ -766,7 +776,7 @@ test('issue #141：明文 upload 在同一次 commit 内派生 latest/，与 sna
 test('issue #141：latest/ 建成后紧接着再 push 同一内容 → 视图不重建、不产生新 commit', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
   await transport.upload(sampleSnapshot());
   const before = await readTree(path.join(workDir, 'latest'));
 
@@ -779,7 +789,7 @@ test('issue #141：latest/ 建成后紧接着再 push 同一内容 → 视图不
 test('issue #141：加密快照不写 latest/（没有明文镜像，也不造密文副本）', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
   await transport.upload(await encryptedSnapshot());
 
   const hasLatest = await fs.stat(path.join(workDir, 'latest')).then(() => true).catch(() => false);
@@ -791,7 +801,7 @@ test('issue #141：加密快照不写 latest/（没有明文镜像，也不造�
 test('issue #141：latest/ 永远指向最新那份 —— 后推一份更旧的快照不回退视图', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
   await transport.upload(sampleSnapshot({ id: 'snap-new', createdAt: '2026-08-16T14:00:00.000Z' }));
   await transport.upload(sampleSnapshot({ id: 'snap-old', createdAt: '2026-08-16T12:00:00.000Z' }));
 
@@ -804,7 +814,7 @@ test('issue #141：latest/ 永远指向最新那份 —— 后推一份更旧的
 test('issue #141：用户手工删掉远端 latest/ 后 list/download 不报错，下一次 push 重建视图', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
   await transport.upload(sampleSnapshot());
 
   // 另开一个工作副本模拟「有人在远端删了 latest/ 并推送」
@@ -844,7 +854,7 @@ test('issue #141：存量工作副本的 sparse cone 不含 latest/ 时，首次
     '/snapshots/\n/snapshots-encrypted/\n/blobs/\n',
   );
 
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
   await transport.upload(sampleSnapshot());
 
   const cone = await fs.readFile(path.join(workDir, '.git', 'info', 'sparse-checkout'), 'utf8');
@@ -856,7 +866,7 @@ test('issue #141：存量工作副本的 sparse cone 不含 latest/ 时，首次
 test('issue #141：删除被 latest/ 镜像的那份快照 → 视图随同一提交移除，不留悬空视图', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
   await transport.upload(sampleSnapshot());
   await transport.delete('snap-001');
 
@@ -870,7 +880,7 @@ test('issue #141：删除被 latest/ 镜像的那份快照 → 视图随同一�
 test('集成：token 不泄漏到快照文件内容与 commit message（真实 git 全链路）', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({
+  const transport = makeMemTransport({
     repoUrl: bare,
     workDir,
     credentials: { getToken: async () => TEST_TOKEN },
@@ -902,7 +912,7 @@ test('集成：token 不泄漏到快照文件内容与 commit message（真实 g
 test('集成：非 git 仓库报错清晰（真实 git 验证消息）', async (t) => {
   const workDir = await makeTempDir(t);
   await fs.writeFile(path.join(workDir, 'placeholder.txt'), 'x');
-  const transport = new GitTransport({
+  const transport = makeMemTransport({
     repoUrl: 'https://github.com/example/private-config.git',
     workDir,
     credentials: { getToken: async () => TEST_TOKEN },
@@ -920,7 +930,7 @@ test('集成：非 git 仓库报错清晰（真实 git 验证消息）', async (
 test('集成：list 按 createdAt 升序（真实 git 多快照）', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
   await transport.upload(sampleSnapshot({ id: 'snap-b', createdAt: '2026-08-16T11:00:00.000Z' }));
   await transport.upload(sampleSnapshot({ id: 'snap-a', createdAt: '2026-08-16T09:00:00.000Z' }));
   await transport.upload(sampleSnapshot({ id: 'snap-c', createdAt: '2026-08-16T12:00:00.000Z' }));
@@ -931,7 +941,7 @@ test('集成：list 按 createdAt 升序（真实 git 多快照）', async (t) =
 test('集成：加密快照端到端（真实 git + 本地 bare repo）—— upload → list → download → delete', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
   const snap = await encryptedSnapshot();
 
   // upload：密文单文件提交并推送
@@ -972,7 +982,7 @@ test('集成：空文件类分区（skills files:[]）upload 后，全新 clone 
   const bare = await makeBareRepo(t);
   // 机器 A：上传含空 skills 分区（~/.dsh/skills 不存在 → files: []）的快照
   const workDirA = await makeTempDir(t);
-  const transportA = new GitTransport({ repoUrl: bare, workDir: workDirA, credentials: { getToken: async () => TEST_TOKEN } });
+  const transportA = makeMemTransport({ repoUrl: bare, workDir: workDirA, credentials: { getToken: async () => TEST_TOKEN } });
   const snap = sampleSnapshot();
   snap.sections.skills = { version: 1, files: [] } as unknown as FilesSection;
   snap.manifest = { ...snap.manifest, sectionIds: ['settings', 'providers', 'skills'] };
@@ -980,7 +990,7 @@ test('集成：空文件类分区（skills files:[]）upload 后，全新 clone 
 
   // 机器 B：全新 workDir（重新 clone 远端），模拟另一台机器的首次拉取
   const workDirB = await makeTempDir(t);
-  const transportB = new GitTransport({ repoUrl: bare, workDir: workDirB, credentials: { getToken: async () => TEST_TOKEN } });
+  const transportB = makeMemTransport({ repoUrl: bare, workDir: workDirB, credentials: { getToken: async () => TEST_TOKEN } });
 
   // 复现前提：git 不跟踪空目录 → B 端工作副本里不存在 custom/skills/ 目录
   const skillsAbsB = path.join(workDirB, 'snapshots', 'snap-001', 'custom', 'skills');
@@ -999,7 +1009,7 @@ test('集成：空文件类分区（skills files:[]）upload 后，全新 clone 
 test('集成：裁剪删除旧快照 → 每次 delete 独立 commit+push，add 提交先于 delete 提交', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
 
   // 模拟裁剪场景：先上传多个快照（adds），随后逐个 delete 旧的
   for (let i = 1; i <= 4; i++) {
@@ -1419,7 +1429,7 @@ test('t24：退避为指数递增并受 maxDelayMs 上限（baseDelayMs=100、ma
 test('P1-4 集成：sessions 外置到 blobs/（引用文件替代目录）+ 同内容零重写 + 读回无损 + GC 保护窗', async (t) => {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } });
 
   const bytes = Buffer.from('SESSION-BYTES-' + 'y'.repeat(32), 'utf8');
   const hash = sha256Hex(bytes);
@@ -1462,20 +1472,6 @@ test('P1-4 集成：sessions 外置到 blobs/（引用文件替代目录）+ 同
 
 
 /* ---------------- issue #79：工作副本 origin 跟随 / 主机密钥 / 重建工作副本 ---------------- */
-
-/** 只读探针型 exec：remote get-url 返回指定值（其余命令默认成功） */
-function probeExec(calls: CallRecord[], origin: string | null, pushUrl?: string): GitExecFn {
-  return async (_cmd, args): Promise<GitExecResult> => {
-    calls.push({ cmd: 'git', args });
-    const isPushProbe = args.includes('--push') && args.includes('get-url');
-    if (args.includes('get-url')) {
-      if (origin === null) return { stdout: '', stderr: 'error: No such remote', code: 2 };
-      return { stdout: isPushProbe ? (pushUrl ?? origin) : origin, stderr: '', code: 0 };
-    }
-    if (args.includes('diff') && args.includes('--quiet')) return { stdout: '', stderr: '', code: 1 };
-    return { stdout: '', stderr: '', code: 0 };
-  };
-}
 
 test('issue #79：已有工作副本且 origin 与 repoUrl 不一致 → set-url（fetch + push 一并跟随）', async (t) => {
   const dir = await makeGitWorkDir(t);
@@ -1552,7 +1548,7 @@ test('issue #79 集成：改 repoUrl 后同一工作副本走新远端（历史�
   const bareA = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
   const creds = { getToken: async () => TEST_TOKEN };
-  const t1 = new GitTransport({ repoUrl: bareA, workDir, credentials: creds });
+  const t1 = makeMemTransport({ repoUrl: bareA, workDir, credentials: creds });
   await t1.upload(sampleSnapshot()); // A 收到 snap-001
 
   // 同一仓库的另一个可达地址（bare clone：历史相同、物理解耦，便于断言「真的写到了新地址」）
@@ -1560,7 +1556,7 @@ test('issue #79 集成：改 repoUrl 后同一工作副本走新远端（历史�
   const cloned = await runRealGit(['clone', '--bare', bareA, bareB], workDir);
   assert.equal(cloned.code, 0, `clone --bare 失败: ${cloned.stderr}`);
 
-  const t2 = new GitTransport({ repoUrl: bareB, workDir, credentials: creds });
+  const t2 = makeMemTransport({ repoUrl: bareB, workDir, credentials: creds });
   await t2.upload(sampleSnapshot({ id: 'snap-002' }));
 
   const logB = await runRealGit(['log', '--oneline', '--all'], bareB);
@@ -1573,13 +1569,13 @@ test('issue #79 集成：换成另一条历史的仓库 → 明确文案 + 指�
   const bareA = await makeBareRepo(t);
   const workA = await makeTempDir(t);
   const creds = { getToken: async () => TEST_TOKEN };
-  await new GitTransport({ repoUrl: bareA, workDir: workA, credentials: creds }).upload(sampleSnapshot());
+  await makeMemTransport({ repoUrl: bareA, workDir: workA, credentials: creds }).upload(sampleSnapshot());
 
   const bareC = await makeBareRepo(t);
   const workC = await makeTempDir(t);
-  await new GitTransport({ repoUrl: bareC, workDir: workC, credentials: creds }).upload(sampleSnapshot({ id: 'other-001' }));
+  await makeMemTransport({ repoUrl: bareC, workDir: workC, credentials: creds }).upload(sampleSnapshot({ id: 'other-001' }));
 
-  const t2 = new GitTransport({ repoUrl: bareC, workDir: workA, credentials: creds });
+  const t2 = makeMemTransport({ repoUrl: bareC, workDir: workA, credentials: creds });
   await assert.rejects(t2.list(), (err: unknown) => {
     assert.ok(err instanceof SyncTransportError);
     assert.match(err.message, /不是同一条历史/, '必须说清「换了仓库/历史被重写」');
@@ -1592,13 +1588,13 @@ test('issue #79 集成：inspectWorkDir + rebuildWorkDir（relink 非破坏 / re
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
   const creds = { getToken: async () => TEST_TOKEN };
-  await new GitTransport({ repoUrl: bare, workDir, credentials: creds }).upload(sampleSnapshot());
+  await makeMemTransport({ repoUrl: bare, workDir, credentials: creds }).upload(sampleSnapshot());
 
   // 人为把 origin 改成旧地址（等价于「改 repoUrl 之前」的工作副本状态）
   const stray = await runRealGit(['remote', 'set-url', 'origin', 'ssh://git@old.example:2222/owner/repo.git'], workDir);
   assert.equal(stray.code, 0, `set-url 失败: ${stray.stderr}`);
 
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: creds });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: creds });
   const before = await transport.inspectWorkDir();
   assert.equal(before.exists, true, '.git 存在');
   assert.equal(before.match, false, '地址不一致必须被自检发现');
@@ -1620,7 +1616,7 @@ test('issue #79 集成：inspectWorkDir + rebuildWorkDir（relink 非破坏 / re
   // 非空且无 .git → 拒绝删除（绝不删来路不明的目录）
   const strayDir = await makeTempDir(t);
   await fs.writeFile(path.join(strayDir, 'stray.txt'), 'x');
-  const t3 = new GitTransport({ repoUrl: bare, workDir: strayDir, credentials: creds });
+  const t3 = makeMemTransport({ repoUrl: bare, workDir: strayDir, credentials: creds });
   await assert.rejects(t3.rebuildWorkDir('reclone'), /不是 git 仓库/);
   assert.ok(await fs.stat(path.join(strayDir, 'stray.txt')), '拒绝时文件必须原样保留');
 });
@@ -1633,7 +1629,7 @@ test('issue #79 集成：inspectWorkDir + rebuildWorkDir（relink 非破坏 / re
 async function makeSyncRemote(t: test.TestContext, snapshot: SyncSnapshot & { sections: Record<string, unknown> }): Promise<string> {
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  await new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } }).upload(snapshot);
+  await makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN } }).upload(snapshot);
   return bare;
 }
 
@@ -1641,11 +1637,11 @@ test('issue #104 集成：改成另一条历史的同步仓库 → adopt 合并�
   const creds = { getToken: async () => TEST_TOKEN };
   const bareA = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  await new GitTransport({ repoUrl: bareA, workDir, credentials: creds }).upload(sampleSnapshot({ id: 'snap-001' }));
+  await makeMemTransport({ repoUrl: bareA, workDir, credentials: creds }).upload(sampleSnapshot({ id: 'snap-001' }));
 
   const bareC = await makeSyncRemote(t, sampleSnapshot({ id: 'snap-other' }));
   const localHead = (await runRealGit(['rev-parse', 'HEAD'], workDir)).stdout.trim();
-  const transport = new GitTransport({ repoUrl: bareC, workDir, credentials: creds });
+  const transport = makeMemTransport({ repoUrl: bareC, workDir, credentials: creds });
 
   // 先确认这就是 issue #104 的现场：改地址后 pull --ff-only 因两条历史不相交而失败
   await assert.rejects(transport.list(), (err: unknown) => {
@@ -1688,7 +1684,7 @@ test('issue #104 集成：远端顶层不是同步布局 → 拒绝合并，且�
   const creds = { getToken: async () => TEST_TOKEN };
   const bareA = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  await new GitTransport({ repoUrl: bareA, workDir, credentials: creds }).upload(sampleSnapshot({ id: 'snap-001' }));
+  await makeMemTransport({ repoUrl: bareA, workDir, credentials: creds }).upload(sampleSnapshot({ id: 'snap-001' }));
   const localHead = (await runRealGit(['rev-parse', 'HEAD'], workDir)).stdout.trim();
   const branch = (await runRealGit(['rev-parse', '--abbrev-ref', 'HEAD'], workDir)).stdout.trim();
 
@@ -1706,7 +1702,7 @@ test('issue #104 集成：远端顶层不是同步布局 → 拒绝合并，且�
   const pushed = await runRealGit(['push', '-u', 'origin', branch], seed);
   assert.equal(pushed.code, 0, `push 失败: ${pushed.stderr}`);
 
-  const transport = new GitTransport({ repoUrl: bareOther, workDir, credentials: creds });
+  const transport = makeMemTransport({ repoUrl: bareOther, workDir, credentials: creds });
   await assert.rejects(transport.rebuildWorkDir('adopt'), (err: unknown) => {
     assert.ok(err instanceof SyncTransportError);
     assert.match(err.message, /README\.md/, '必须点出到底撞见了什么（可操作）');
@@ -1726,7 +1722,7 @@ test('阶段1 T8：adopt 接受含 objects/ 的同分支远端（v1 sparse 面�
   const creds = { getToken: async () => TEST_TOKEN };
   const bareA = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  await new GitTransport({ repoUrl: bareA, workDir, credentials: creds }).upload(sampleSnapshot({ id: 'snap-001' }));
+  await makeMemTransport({ repoUrl: bareA, workDir, credentials: creds }).upload(sampleSnapshot({ id: 'snap-001' }));
   const bareC = await makeSyncRemote(t, sampleSnapshot({ id: 'snap-other' }));
   const branch = (await runRealGit(['for-each-ref', '--format=%(refname:short)', 'refs/heads'], bareC)).stdout.trim().split('\n')[0]!;
   const seed = await makeTempDir(t);
@@ -1740,7 +1736,7 @@ test('阶段1 T8：adopt 接受含 objects/ 的同分支远端（v1 sparse 面�
   const pushed = await runRealGit(['push', 'origin', branch], seed);
   assert.equal(pushed.code, 0, `push 失败: ${pushed.stderr}`);
 
-  const transport = new GitTransport({ repoUrl: bareC, workDir, credentials: creds });
+  const transport = makeMemTransport({ repoUrl: bareC, workDir, credentials: creds });
   await transport.rebuildWorkDir('adopt');
   const facts = await transport.inspectWorkDir();
   assert.equal(facts.match, true);
@@ -1750,13 +1746,13 @@ test('issue #104 集成：工作副本有未提交改动 → 拒绝 adopt（不�
   const creds = { getToken: async () => TEST_TOKEN };
   const bareA = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
-  await new GitTransport({ repoUrl: bareA, workDir, credentials: creds }).upload(sampleSnapshot({ id: 'snap-001' }));
+  await makeMemTransport({ repoUrl: bareA, workDir, credentials: creds }).upload(sampleSnapshot({ id: 'snap-001' }));
   const localHead = (await runRealGit(['rev-parse', 'HEAD'], workDir)).stdout.trim();
 
   const bareC = await makeSyncRemote(t, sampleSnapshot({ id: 'snap-other' }));
   await fs.writeFile(path.join(workDir, 'notes.txt'), 'wip\n');
 
-  const transport = new GitTransport({ repoUrl: bareC, workDir, credentials: creds });
+  const transport = makeMemTransport({ repoUrl: bareC, workDir, credentials: creds });
   await assert.rejects(transport.rebuildWorkDir('adopt'), (err: unknown) => {
     assert.ok(err instanceof SyncTransportError);
     assert.match(err.message, /未提交的改动/, '说清为什么拒绝');
@@ -1773,7 +1769,7 @@ test('issue #104 集成：两侧同名快照内容不同 → 合并冲突自动�
   const bareA = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
   const manifestA = { schemaVersion: 1, dshVersion: '1.0.0', platform: 'win32' as const, sectionIds: ['settings' as SectionId], containsSecrets: false };
-  await new GitTransport({ repoUrl: bareA, workDir, credentials: creds })
+  await makeMemTransport({ repoUrl: bareA, workDir, credentials: creds })
     .upload(sampleSnapshot({ id: 'snap-c', manifest: manifestA }));
 
   // 同一个快照 id、不同 manifest.json 内容 ⇒ 合并时 add/add 冲突
@@ -1783,7 +1779,7 @@ test('issue #104 集成：两侧同名快照内容不同 → 合并冲突自动�
   }));
   const localHead = (await runRealGit(['rev-parse', 'HEAD'], workDir)).stdout.trim();
 
-  const transport = new GitTransport({ repoUrl: bareC, workDir, credentials: creds });
+  const transport = makeMemTransport({ repoUrl: bareC, workDir, credentials: creds });
   await assert.rejects(transport.rebuildWorkDir('adopt'), (err: unknown) => {
     assert.ok(err instanceof SyncTransportError);
     assert.match(err.message, /合并远端 .* 时发生冲突/);
@@ -1796,6 +1792,7 @@ test('issue #104 集成：两侧同名快照内容不同 → 合并冲突自动�
   assert.equal(status.stdout.trim(), '', '撤销后工作树必须干净（冲突标记不得留在文件里）');
   const head = (await runRealGit(['rev-parse', 'HEAD'], workDir)).stdout.trim();
   assert.equal(head, localHead, '撤销后 HEAD 必须回到操作前的提交');
+});
 });
 
 /* ---------------- 工作副本自检的短 TTL 缓存 ---------------- */
@@ -2148,7 +2145,7 @@ test('issue #131 集成：子目录前缀 —— 上传/列表/下载/删除都�
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
   const subdir = 'DSH备份';
-  const transport = new GitTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN }, subdir });
+  const transport = makeMemTransport({ repoUrl: bare, workDir, credentials: { getToken: async () => TEST_TOKEN }, subdir });
 
   const snap = sampleSnapshot();
   await transport.upload(snap);
@@ -2185,10 +2182,10 @@ test('issue #131：同一工作副本换前缀 → 明确「同步布局已变�
   const bare = await makeBareRepo(t);
   const workDir = await makeTempDir(t);
   const creds = { getToken: async () => TEST_TOKEN };
-  await new GitTransport({ repoUrl: bare, workDir, credentials: creds }).upload(sampleSnapshot());
+  await makeMemTransport({ repoUrl: bare, workDir, credentials: creds }).upload(sampleSnapshot());
 
   // 旧工作副本（根布局）换成子目录前缀：sparse-checkout 只在首次 clone 生效，旧副本里没有新前缀的树
-  const moved = new GitTransport({ repoUrl: bare, workDir, credentials: creds, subdir: 'tools/dsh' });
+  const moved = makeMemTransport({ repoUrl: bare, workDir, credentials: creds, subdir: 'tools/dsh' });
   await assert.rejects(moved.list(), (err: unknown) => {
     assert.ok(err instanceof SyncTransportError);
     assert.match(err.message, /同步布局/, '必须说清是布局不一致');
@@ -2220,7 +2217,7 @@ test('issue #131：adopt 只看 <subdir>/ 子树 —— 仓库根有其他工具
   const seedRemote = async (extraInSubdir: string | null): Promise<string> => {
     const bare = await makeBareRepo(t);
     const work = await makeTempDir(t);
-    await new GitTransport({ repoUrl: bare, workDir: work, credentials: creds, subdir }).upload(sampleSnapshot({ id: 'snap-009' }));
+    await makeMemTransport({ repoUrl: bare, workDir: work, credentials: creds, subdir }).upload(sampleSnapshot({ id: 'snap-009' }));
     const seed = await makeTempDir(t);
     const cloned = await runRealGit(['clone', bare, '.'], seed);
     assert.equal(cloned.code, 0, 'clone 失败: ' + cloned.stderr);
@@ -2239,7 +2236,7 @@ test('issue #131：adopt 只看 <subdir>/ 子树 —— 仓库根有其他工具
   // 仓库根有别的工具目录 → 仍可采纳（子目录模式只认子树）
   const okBare = await seedRemote(null);
   const workA = await makeTempDir(t);
-  const tA = new GitTransport({ repoUrl: okBare, workDir: workA, credentials: creds, subdir });
+  const tA = makeMemTransport({ repoUrl: okBare, workDir: workA, credentials: creds, subdir });
   await tA.rebuildWorkDir('reclone'); // 先建出工作副本（adopt 要求 .git 已存在）
   await tA.rebuildWorkDir('adopt');
   assert.equal((await tA.inspectWorkDir()).exists, true);
@@ -2249,7 +2246,7 @@ test('issue #131：adopt 只看 <subdir>/ 子树 —— 仓库根有其他工具
   // 子树内出现陌生条目 → 仍拒绝（不放宽成「顶层随便」）
   const badBare = await seedRemote('random.txt');
   const workB = await makeTempDir(t);
-  const tB = new GitTransport({ repoUrl: badBare, workDir: workB, credentials: creds, subdir });
+  const tB = makeMemTransport({ repoUrl: badBare, workDir: workB, credentials: creds, subdir });
   await tB.rebuildWorkDir('reclone');
   await assert.rejects(tB.rebuildWorkDir('adopt'), (err: unknown) => {
     assert.ok(err instanceof SyncTransportError);

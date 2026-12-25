@@ -9,9 +9,9 @@
  * 5. 仅 DECRYPT 槽 + 加密远端可做只读 diff 观测。
  */
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
 import type { Dirent } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createInMemoryGitHub, memProviderFactory } from '../../../../tests/helpers/in-memory-git.ts'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -568,38 +568,23 @@ function createFsLocalSource(
   return { source }
 }
 
-function gitExec(args: string[], cwd: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
-      (error, stdout, stderr) => {
-        if (error !== null) {
-          reject(new Error(`git ${args.join(' ')} failed: ${String(stderr)}`))
-          return
-        }
-        resolve(String(stdout))
-      },
-    )
-  })
+const memGit = createInMemoryGitHub()
+const memFactory = memProviderFactory(memGit)
+
+async function gitExec(args: string[], cwd: string): Promise<string> {
+  const res = await memGit.exec('git', args, { cwd })
+  if (res.code !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`)
+  }
+  return res.stdout
 }
 
 function gitOut(args: string[], cwd: string): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  }).trim()
+  return memGit.gitSync(cwd, args)
 }
 
 function gitBuf(args: string[], cwd: string): Buffer {
-  return execFileSync('git', args, {
-    cwd,
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  }) as Buffer
+  return memGit.gitSyncBytes(cwd, args)
 }
 
 async function makeRealGitRuntime(options: {
@@ -617,6 +602,7 @@ async function makeRealGitRuntime(options: {
       ({ schemaVersion: 2, transport: 'git', git: { repoUrl: options.bare } }) as never,
     gitWorkdir: join(options.syncDir, 'v2', 'work'),
     local: options.local,
+    providerFactory: memFactory,
   })
 }
 

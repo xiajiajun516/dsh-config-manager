@@ -36,7 +36,8 @@ import type { ObjectListOutcome } from '../providers/listing.ts'
 import { createSyncGroup } from '../coordinator/sync-group.ts'
 import type { SectionPlanItem } from '../coordinator/types.ts'
 import { GitProvider } from '../providers/git-provider.ts'
-import { defaultGitExec } from '../../git/git-transport.ts'
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts'
+const memGit = createInMemoryGitHub()
 import { hashBytes } from '../core/handlers/conflict.ts'
 import { mergeObject } from '../core/merge.ts'
 import { SyncTransportError } from '../../transport.ts'
@@ -179,7 +180,7 @@ test('a) 真 git：A 推送后 B 从裸仓读回同 hash 的同字节', async ()
   const workA = join(root, 'work-a')
   const mirror = join(root, 'work-b')
   const git = async (cwd: string, args: readonly string[]): Promise<void> => {
-    await defaultGitExec('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd })
+    await memGit.exec('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd })
   }
   try {
     await mkdir(workA, { recursive: true })
@@ -190,7 +191,7 @@ test('a) 真 git：A 推送后 B 从裸仓读回同 hash 的同字节', async ()
     await git(workA, ['push', '-q', '-u', 'origin', 'HEAD'])
 
     const files = { 'settings/f1.json': '{"a":1}', 'settings/f2.json': '{"b":2}' }
-    const providerA = new GitProvider({ workdir: workA, remote: 'origin', id: 'provider-a' })
+    const providerA = new GitProvider({ workdir: workA, remote: 'origin', id: 'provider-a', exec: memGit.exec, execBytes: memGit.execBytes })
     const result = await groupOf(providerA, localOf(files)).run({
       trigger: 'manual',
       direction: 'push',
@@ -203,7 +204,7 @@ test('a) 真 git：A 推送后 B 从裸仓读回同 hash 的同字节', async ()
 
     // B：从裸仓 clone 一份工作副本，按对象键读回字节并与 A 的本机字节逐字比对。
     await git(root, ['clone', '-q', bare, mirror])
-    const providerB = new GitProvider({ workdir: mirror, remote: 'origin', id: 'provider-b' })
+    const providerB = new GitProvider({ workdir: mirror, remote: 'origin', id: 'provider-b', exec: memGit.exec, execBytes: memGit.execBytes })
     await providerB.connect()
     for (const [path, text] of Object.entries(files)) {
       const bytes = await providerB.read({ key: path })

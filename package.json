@@ -82,7 +82,7 @@
     "README.zh-CN.md"
   ],
   "scripts": {
-    "test": "node --test \"src/**/*.test.ts\" \"tests/**/*.test.ts\"",
+    "test": "node scripts/run-tests.mjs",
     "smoke": "node --test src/core/smoke.test.ts",
     "oss:check": "node scripts/oss-live-check.mjs",
     "readme:stars": "node scripts/star-history.mjs",

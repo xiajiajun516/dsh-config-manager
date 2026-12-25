@@ -23,6 +23,8 @@ import { baselineOriginFor, createBaselineStore, originBaselinePath } from './ba
 import { advanceLocalBaseline, buildRemoteManifest, projectSectionDigest } from './landed-baseline.ts';
 import type { LandedObjectRecord } from '../coordinator/types.ts';
 import { GitProvider } from '../providers/git-provider.ts';
+import type { GitExecFn } from '../../git/git-transport.ts';
+import type { GitBytesExecFn } from '../providers/git-remote-view.ts';
 import { isENOENT } from '../../../utils/guards.ts';
 import { isSyncTransportError } from '../../transport.ts';
 import { pathBelongsToSection } from './executor.ts';
@@ -54,6 +56,8 @@ export interface EolRepairOptions {
   /** 旧内容来源目录（例如 `~/.dsh/skills-archive`），用于证明「仅换行差异」。 */
   readonly archiveDir: string;
   readonly now?: () => number;
+  readonly exec?: GitExecFn;
+  readonly execBytes?: GitBytesExecFn;
 }
 
 export interface EolRepairCandidate {
@@ -266,6 +270,8 @@ async function inspect(options: EolRepairOptions): Promise<Inspection> {
     objectsRoot,
     ...(options.repoUrl === undefined ? {} : { repoUrl: options.repoUrl }),
     ...(options.branch === undefined ? {} : { branch: options.branch }),
+    ...(options.exec === undefined ? {} : { exec: options.exec }),
+    ...(options.execBytes === undefined ? {} : { execBytes: options.execBytes }),
     id: `git:${workdir}`,
   });
   await provider.connect();

@@ -19,9 +19,16 @@ import {
   atomicWriteFileSync,
   atomicCopyFile,
   sanitizeTmpBase,
+  syncFileHandle,
+  SYMLINK_REJECTED_CODE,
   type AtomicIo,
   type AtomicHandle,
 } from './atomic-write.ts';
+import {
+  createNoFsyncAtomicIo,
+  installNoFsyncAtomicIo,
+  restoreDefaultAtomicIo,
+} from '../../tests/helpers/no-fsync-io.ts';
 
 function tmp(t: test.TestContext): string {
   const dir = fssync.mkdtempSync(path.join(os.tmpdir(), 'atomic-write-'));
@@ -332,4 +339,44 @@ test('崩溃模拟：tmp 写+fsync 后 rename 前 exit → target 保持旧完�
   assert.equal(await readText(target), 'old-complete');
   const orphans = (await fs.readdir(dir)).filter((n) => n.startsWith('.dshcm.'));
   assert.equal(orphans.length, 1, '崩溃后应留下可识别的孤儿 tmp（供 orphan sweep）');
+});
+
+test('非 fsync 测试适配器：真实落盘/原子替换/symlink 拒写，restoreDefaultAtomicIo 恢复真实 syncFileHandle', async (t) => {
+  const dir = tmp(t);
+  const adapter = createNoFsyncAtomicIo();
+  const target = path.join(dir, 'adapter.json');
+  const syncTarget = path.join(dir, 'adapter-sync.json');
+  const realFile = path.join(dir, 'real.txt');
+  const linkPath = path.join(dir, 'link.txt');
+  await fs.writeFile(realFile, 'real', 'utf8');
+  await fs.symlink(realFile, linkPath, process.platform === 'win32' ? 'file' : undefined);
+
+  let spySyncCalls = 0;
+  const spyHandle = { sync: async () => { spySyncCalls += 1; } };
+
+  try {
+    installNoFsyncAtomicIo();
+    // 1. 注入后 syncFileHandle 不调用底层 handle.sync()
+    await syncFileHandle(spyHandle);
+    assert.equal(spySyncCalls, 0);
+    // 2. 真实磁盘写入与原子替换仍然生效
+    await atomicWriteFile(target, 'v1-content');
+    assert.equal(await readText(target), 'v1-content');
+    await atomicWriteFile(target, 'v2-content');
+    assert.equal(await readText(target), 'v2-content');
+    // 3. 同步版写入与 symlink:'reject' 语义保持一致
+    atomicWriteFileSync(syncTarget, 'sync-v1');
+    assert.equal(await readText(syncTarget), 'sync-v1');
+    await assert.rejects(
+      () => atomicWriteFile(linkPath, 'bad', { io: adapter.io, symlink: 'reject' }),
+      (e: unknown) => (e as { code?: string }).code === SYMLINK_REJECTED_CODE,
+    );
+    assert.equal(await readText(realFile), 'real');
+  } finally {
+    restoreDefaultAtomicIo();
+  }
+
+  // 4. 恢复后 syncFileHandle 重新调用真实 handle.sync()
+  await syncFileHandle(spyHandle);
+  assert.equal(spySyncCalls, 1);
 });

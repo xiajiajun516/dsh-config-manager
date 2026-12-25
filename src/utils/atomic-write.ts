@@ -140,6 +140,29 @@ const defaultSyncIo: AtomicIoSync = {
   fsyncDir(p) { fsyncDirSyncSafe(p); },
 };
 
+/** 活动默认 IO（生产恒指向 defaultIo/defaultSyncIo + real handle.sync；测试可显式注入）。 */
+let activeDefaultIo: AtomicIo = defaultIo;
+let activeDefaultSyncIo: AtomicIoSync = defaultSyncIo;
+let activeHandleSync: (handle: { sync(): Promise<void> }) => Promise<void> = (h) => h.sync();
+
+export interface DefaultAtomicIoOverrides {
+  io?: AtomicIo | null;
+  syncIo?: AtomicIoSync | null;
+  syncHandle?: ((handle: { sync(): Promise<void> }) => Promise<void>) | null;
+}
+
+/** 测试专用：显式注入默认 AtomicIo / AtomicIoSync / handleSync（传 null 恢复生产 real-fsync）。 */
+export function setDefaultAtomicIoForTest(overrides: DefaultAtomicIoOverrides | null): void {
+  activeDefaultIo = overrides?.io ?? defaultIo;
+  activeDefaultSyncIo = overrides?.syncIo ?? defaultSyncIo;
+  activeHandleSync = overrides?.syncHandle ?? ((h) => h.sync());
+}
+
+/** 统一句柄 fsync 出口（生产恒调 handle.sync()；测试可经 setDefaultAtomicIoForTest 注入非 fsync 适配器）。 */
+export function syncFileHandle(handle: { sync(): Promise<void> }): Promise<void> {
+  return activeHandleSync(handle);
+}
+
 /** POSIX：fs.open(dir,'r') + sync（Windows 不可用 → 静默跳过） */
 async function fsyncDirAsync(p: string): Promise<void> {
   if (WINDOWS) return;
@@ -286,7 +309,7 @@ export async function atomicWriteFile(target: string, data: string | Uint8Array,
     ...rawOpts,
   };
   const bytes: Uint8Array = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-  const i = opts.io ?? defaultIo;
+  const i = opts.io ?? activeDefaultIo;
   const dst = await resolveTarget(i, target, opts.symlink);
   const dir = path.dirname(dst);
   const safeBase = sanitizeTmpBase(path.basename(dst));
@@ -324,7 +347,7 @@ export async function atomicWriteFile(target: string, data: string | Uint8Array,
  */
 export async function atomicCopyFile(src: string, dst: string, rawOpts: AtomicWriteOptions = {}): Promise<void> {
   const opts = { retries: 3, retryDelayMs: 25, fsyncDir: true, preserveMode: true, symlink: 'follow' as SymlinkPolicy, ...rawOpts };
-  const i = opts.io ?? defaultIo;
+  const i = opts.io ?? activeDefaultIo;
   const resolved = await resolveTarget(i, dst, opts.symlink);
   const dir = path.dirname(resolved);
   const safeBase = sanitizeTmpBase(path.basename(resolved));
@@ -370,7 +393,7 @@ export function atomicWriteFileSync(target: string, data: string | Uint8Array, r
     symlink: rawOpts.symlink ?? 'follow',
     ...rawOpts,
   };
-  const i = opts.syncIo ?? defaultSyncIo;
+  const i = opts.syncIo ?? activeDefaultSyncIo;
 
   const resolveTargetSync = (): string => {
     const l = i.lstat(target);

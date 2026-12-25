@@ -7,7 +7,6 @@
  * 不写 lastPostWritePin/batchPin、不启动写或推送；失败不折成 ok([])。
  */
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -22,10 +21,12 @@ import {
   createPasswordSnapshotCipher,
 } from '../security/encrypted-provider.ts';
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
 
 const textEnc = (text: string): Uint8Array => new TextEncoder().encode(text);
+const memGit = createInMemoryGitHub();
 
-// CI 运行器无全局 git 身份：所有 plumbing 子进程显式带测试身份（含 commit-tree）。
+// CI 运行器无全局 git 身份：保留环境变量供局部辅助使用。
 const GIT_TEST_ENV = {
   ...process.env,
   GIT_TERMINAL_PROMPT: '0',
@@ -36,48 +37,24 @@ const GIT_TEST_ENV = {
   GIT_COMMITTER_EMAIL: 't@t',
 }
 
-function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env: GIT_TEST_ENV },
-      (err, stdout, stderr) => {
-        if (err !== null) {
-          reject(new Error(`git ${args.join(' ')} failed: ${String(stderr)}`));
-          return;
-        }
-        resolve({ stdout: String(stdout), stderr: String(stderr) });
-      },
-    );
-  });
+async function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
+  const res = await memGit.exec('git', args, { cwd, env: GIT_TEST_ENV });
+  if (res.code !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`);
+  }
+  return { stdout: res.stdout, stderr: res.stderr };
 }
 
 function gitStdout(args: string[], cwd: string): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: GIT_TEST_ENV,
-  }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 function gitBuffer(args: string[], cwd: string): Buffer {
-  return execFileSync('git', args, {
-    cwd,
-    maxBuffer: 32 * 1024 * 1024,
-    env: GIT_TEST_ENV,
-  }) as Buffer;
+  return memGit.gitSyncBytes(cwd, args);
 }
 
 function gitInput(args: string[], cwd: string, input: Buffer): string {
-  return execFileSync('git', args, {
-    cwd,
-    input,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: GIT_TEST_ENV,
-  }).trim();
+  return memGit.gitSync(cwd, args, input);
 }
 
 async function makeEnv(prefix: string): Promise<{ root: string; bare: string; workdir: string }> {
@@ -135,6 +112,8 @@ function gitProvider(workdir: string, bare: string, extra: Partial<GitProviderOp
     branch: GIT_V2_DEFAULT_BRANCH,
     isolatedBranch: true,
     id: 'git:b12-pinned-tree',
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
     ...extra,
   });
 }

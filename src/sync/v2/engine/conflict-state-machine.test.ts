@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import test from 'node:test'
+import test, { describe } from 'node:test'
 
 import type {
   ContentHash,
@@ -408,6 +408,7 @@ function remoteManifestOf(remote: SharedRemote): ManifestV2 {
   return parsed.manifest
 }
 
+describe('conflict-state-machine', { concurrency: 6 }, () => {
 test('S-01 keep-local：resolve 只写 pending；下一轮本机/远端/manifest/baseline 一致并清冲突', async () => {
   const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
   try {
@@ -1222,4 +1223,5 @@ test('单侧缺席 pending：缺少远端 delete / 本地删除能力时失败�
   } finally {
     await rm(noLocalDelete.dir, { recursive: true, force: true })
   }
+})
 })

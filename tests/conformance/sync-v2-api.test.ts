@@ -8,7 +8,9 @@
  * 4. `POST /sync/v2/conflict` 返回真实对象级三侧摘要，收敛后返回 404 `not-found`。
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { createInMemoryGitHub, memProviderFactory } from '../helpers/in-memory-git.ts';
+const memGit = createInMemoryGitHub();
+const memFactory = memProviderFactory(memGit);
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -179,8 +181,7 @@ test('conformance: GET/POST /sync/v2/namespace 契约（legacy 视图、planId�
   const dir = await mkdtemp(join(tmpdir(), 'dcm-conf-v2-namespace-'));
   const root = await mkdtemp(join(tmpdir(), 'dcm-conf-v2-ns-git-'));
   try {
-    const git = (cwd: string, args: string[]): string =>
-      execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const git = (cwd: string, args: string[]): string => memGit.gitSync(cwd, args);
     const bare = join(root, 'remote.git');
     const seed = join(root, 'seed');
     const legacy = join(root, 'legacy');
@@ -210,6 +211,8 @@ test('conformance: GET/POST /sync/v2/namespace 契约（legacy 视图、planId�
     const gates: string[] = [];
     const routes = syncV2Routes({
       syncDir: dir,
+      gitExec: memGit.exec,
+      providerFactory: memFactory,
       withMutationGate: (op: string, handler: Parameters<SyncV2MutationGate>[1]) => {
         gates.push(op);
         return handler;
@@ -459,6 +462,7 @@ test('conformance: WebDAV /sync/v2/namespace 视图、迁移写门与 plan-chang
     const gates: string[] = [];
     const routes = syncV2Routes({
       syncDir: dir,
+      gitExec: memGit.exec,
       withMutationGate: (op: string, handler: Parameters<SyncV2MutationGate>[1]) => {
         gates.push(op);
         return handler;

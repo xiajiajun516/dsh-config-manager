@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { defaultGitExec } from '../../git/git-transport.ts';
-import type { GitExecFn } from '../../git/git-transport.ts';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
 import { resolveGitV2Namespace } from './git.ts';
 
-const git: GitExecFn = defaultGitExec;
+const memGit = createInMemoryGitHub();
+const git = memGit.exec;
 
 async function run(cwd: string, args: string[]): Promise<void> {
   const res = await git('git', args, { cwd });

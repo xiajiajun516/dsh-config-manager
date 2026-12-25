@@ -5,12 +5,14 @@
  * 只有「仅换行差异」能进修复计划；真正内容不同的冲突绝不触碰。
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
+
+const memGit = createInMemoryGitHub();
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { GIT_V2_DEFAULT_BRANCH, GitProvider } from '../providers/git-provider.ts';
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
@@ -66,7 +68,7 @@ interface Fixture {
 async function buildFixture(): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), 'dcm-eol-repair-'));
   const bare = join(root, 'remote.git');
-  execFileSync('git', ['init', '--bare', '-q', bare], { stdio: 'ignore' });
+  memGit.initBare(bare);
   const syncDir = join(root, 'sync');
   const workdir = join(syncDir, 'v2', 'work');
   const localDir = join(root, 'skills');
@@ -86,6 +88,8 @@ async function buildFixture(): Promise<Fixture> {
     repoUrl: bare,
     branch: GIT_V2_DEFAULT_BRANCH,
     id: 'git:repair-fixture',
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
   });
   await provider.connect();
   const remoteManifest = makeManifest(1, 'dev-remote', provider.id, {
@@ -138,16 +142,17 @@ function repairOptions(f: Fixture) {
     branch: GIT_V2_DEFAULT_BRANCH,
     localDir: f.localDir,
     archiveDir: f.archiveDir,
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
   };
 }
 
 function remoteTree(bare: string): string[] {
-  return execFileSync('git', ['--git-dir', bare, 'ls-tree', '-r', '--name-only', GIT_V2_DEFAULT_BRANCH], { encoding: 'utf8' })
-    .split('\n').filter(Boolean).sort();
+  return memGit.remoteTree(bare, GIT_V2_DEFAULT_BRANCH);
 }
 
 function remoteManifest(bare: string): ManifestV2 {
-  const bytes = execFileSync('git', ['--git-dir', bare, 'show', `${GIT_V2_DEFAULT_BRANCH}:objects/manifest.json`]);
+  const bytes = memGit.remoteBlobBytes(bare, GIT_V2_DEFAULT_BRANCH, 'objects/manifest.json');
   const parsed = readManifestV2(new Uint8Array(bytes));
   assert.equal(parsed.kind, 'ok');
   if (parsed.kind !== 'ok') throw new Error('remote manifest unreadable');
@@ -166,7 +171,7 @@ test('dry-run：只把仅换行差异列为候选，真实内容差异跳过，�
     const baselineBefore = await readFile(baselinePath);
     const conflictsBefore = await readFile(conflictsPath);
     const remoteBefore = remoteTree(f.bare);
-    const headBefore = execFileSync('git', ['--git-dir', f.bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], { encoding: 'utf8' }).trim();
+    const headBefore = memGit.gitSync(f.bare, ['rev-parse', GIT_V2_DEFAULT_BRANCH]);
 
     const plan = await planEolRepair(repairOptions(f));
 
@@ -183,7 +188,7 @@ test('dry-run：只把仅换行差异列为候选，真实内容差异跳过，�
     assert.deepEqual(await readFile(conflictsPath), conflictsBefore, 'dry-run 不得修改冲突库');
     assert.deepEqual(remoteTree(f.bare), remoteBefore, 'dry-run 不得修改远端树');
     assert.equal(
-      execFileSync('git', ['--git-dir', f.bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], { encoding: 'utf8' }).trim(),
+      memGit.gitSync(f.bare, ['rev-parse', GIT_V2_DEFAULT_BRANCH]),
       headBefore,
       'dry-run 不得产生远端提交',
     );
@@ -201,7 +206,7 @@ test('配置预检：工作副本身份的 objectsRoot 与推导值不一致时�
     const identity = JSON.parse(await readFile(identityPath, 'utf8')) as Record<string, unknown>;
     identity['objectsRoot'] = 'other-root/objects';
     await writeFile(identityPath, `${JSON.stringify(identity, null, 2)}\n`, 'utf8');
-    const before = execFileSync('git', ['--git-dir', f.bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], { encoding: 'utf8' }).trim();
+    const before = memGit.gitSync(f.bare, ['rev-parse', GIT_V2_DEFAULT_BRANCH]);
 
     await assert.rejects(
       () => planEolRepair(repairOptions(f)),
@@ -209,7 +214,7 @@ test('配置预检：工作副本身份的 objectsRoot 与推导值不一致时�
     );
     assert.ok(existsSync(f.workdir), 'workdir 必须保持原位，不得被隔离改名');
     assert.equal(
-      execFileSync('git', ['--git-dir', f.bare, 'rev-parse', GIT_V2_DEFAULT_BRANCH], { encoding: 'utf8' }).trim(),
+      memGit.gitSync(f.bare, ['rev-parse', GIT_V2_DEFAULT_BRANCH]),
       before,
     );
   } finally {

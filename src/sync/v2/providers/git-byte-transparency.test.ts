@@ -5,33 +5,35 @@
  * 同步写入的字节必须原样进 blob，不能经过工作树过滤器。
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import test from 'node:test';
-import { defaultGitExec, type GitExecFn } from '../../git/git-transport.ts';
+import type { GitExecFn } from '../../git/git-transport.ts';
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
 import { isSyncTransportError } from '../../transport.ts';
 import { GIT_V2_DEFAULT_BRANCH, GitProvider } from './git-provider.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
+const memGit = createInMemoryGitHub();
+const defaultGitExec: GitExecFn = memGit.exec;
 
 async function makeRemote(): Promise<{ root: string; bare: string; workdir: string }> {
   const root = await mkdtemp(join(tmpdir(), 'dcm-git-bytes-'));
   const bare = join(root, 'remote.git');
-  execFileSync('git', ['init', '--bare', '-q', bare], { stdio: 'ignore' });
+  memGit.initBare(bare);
   return { root, bare, workdir: join(root, 'sync', 'v2', 'work') };
 }
 
 function gitOut(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 function gitBuffer(cwd: string, args: string[]): Uint8Array {
-  return new Uint8Array(execFileSync('git', args, { cwd }));
+  return new Uint8Array(memGit.gitSyncBytes(cwd, args));
 }
 
 function remoteBlob(bare: string, path: string): Uint8Array {
@@ -45,6 +47,8 @@ function makeProvider(workdir: string, bare: string): GitProvider {
     branch: GIT_V2_DEFAULT_BRANCH,
     isolatedBranch: true,
     id: 'git:bytes',
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
   });
 }
 
@@ -58,7 +62,7 @@ test('字节透明：autocrlf=true 且 .gitattributes 声明 text 时，单写 C
   try {
     const p = makeProvider(workdir, bare);
     await p.connect();
-    execFileSync('git', ['config', 'core.autocrlf', 'true'], { cwd: workdir });
+    gitOut(workdir, ['config', 'core.autocrlf', 'true']);
     await writeFile(join(workdir, '.gitattributes'), 'objects/** text\n', 'utf8');
 
     const body = enc('line1\r\nline2\r\n');
@@ -79,7 +83,7 @@ test('字节透明：批写 CRLF / 孤立 CR / BOM / 无结尾换行 / 二进制
   try {
     const p = makeProvider(workdir, bare);
     await p.connect();
-    execFileSync('git', ['config', 'core.autocrlf', 'true'], { cwd: workdir });
+    gitOut(workdir, ['config', 'core.autocrlf', 'true']);
     await writeFile(join(workdir, '.gitattributes'), 'objects/** text\n', 'utf8');
 
     const cases: Record<string, Uint8Array> = {
@@ -140,7 +144,7 @@ test('非受管工作副本：写入对象不夹带用户已暂存改动、不�
     await writeFile(join(workdir, 'keep.txt'), 'USER-STAGED\n', 'utf8');
     await defaultGitExec('git', ['add', 'keep.txt'], { cwd: workdir });
 
-    const p = new GitProvider({ workdir, remote: '', id: 'git:nonmanaged' });
+    const p = new GitProvider({ workdir, remote: '', id: 'git:nonmanaged', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     await p.write('skills/a.txt', enc('a\r\nb\r\n'));
 
@@ -164,7 +168,7 @@ test('非受管工作副本：写入对象不夹带用户已暂存改动、不�
 async function makeTamperedBlob(workdir: string): Promise<string> {
   const tmp = join(workdir, '.git', 'tampered.bin');
   await writeFile(tmp, 'TAMPERED-BYTES\r\n', 'utf8');
-  const oid = execFileSync('git', ['hash-object', '-w', '--no-filters', '--', tmp], { cwd: workdir, encoding: 'utf8' }).trim();
+  const oid = gitOut(workdir, ['hash-object', '-w', '--no-filters', '--', tmp]);
   await rm(tmp, { force: true });
   return oid;
 }
@@ -193,6 +197,7 @@ test('写前校验：单写时提交树字节与预期不一致则失败、不�
       isolatedBranch: true,
       id: 'git:guarded',
       exec: tamperHashObjectExec(tamperedOid, state),
+      execBytes: memGit.execBytes,
     });
     await guarded.connect();
     const headBefore = gitOut(workdir, ['rev-parse', 'HEAD']);
@@ -233,6 +238,7 @@ test('写前校验：批写时提交树字节与预期不一致则失败、整�
       isolatedBranch: true,
       id: 'git:guarded-batch',
       exec: tamperHashObjectExec(tamperedOid, state),
+      execBytes: memGit.execBytes,
     });
     await guarded.connect();
     const headBefore = gitOut(workdir, ['rev-parse', 'HEAD']);
@@ -283,6 +289,7 @@ test('写前校验：删除分支若对象仍在提交树中必须报错，不�
       isolatedBranch: true,
       id: 'git:broken-delete',
       exec,
+      execBytes: memGit.execBytes,
     });
     await broken.connect();
     await assert.rejects(() => broken.remove('skills/del.txt'), (err: unknown) => {

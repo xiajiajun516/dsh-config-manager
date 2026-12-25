@@ -22,7 +22,7 @@
  *  - E1：nothing-to-restore 是「成功、0 变更」（R-26 / R-27）
  *    与预览逐文件行级统计（R-28 / R-29）
  */
-import test from 'node:test'
+import test, { describe } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -176,6 +176,17 @@ async function writeFullRecord(engine: RollbackPointEngine, record: RollbackPoin
 
 /* =================================================== R-01 两态捕获 / 无 config */
 
+/** 在 ws 下单独开一个子目录放固定大小的文件（只把这个目录当分块，断言才不被夹具自带文件干扰）。 */
+async function makeSizeDir(fx: Fixture, name: string, files: Record<string, number>): Promise<string> {
+  const dir = path.join(fx.workspaceDir, name)
+  await fs.mkdir(dir, { recursive: true })
+  for (const [file, size] of Object.entries(files)) {
+    await fs.writeFile(path.join(dir, file), 'x'.repeat(size))
+  }
+  return dir
+}
+
+describe('rollback-point', { concurrency: 4 }, () => {
 test('R-01 两态捕获：workspace + session 都有载荷与指纹，且**没有 config 段**', async (t) => {
   const fx = await makeFixture()
   t.after(fx.cleanup)
@@ -1440,16 +1451,6 @@ test('R-20 忽略规则：运行时依赖目录整棵不进快照、留痕、不
 
 /* ================================ R-21 捕获边界（t13：单文件上限 / 预算耗尽 / 截断留痕） */
 
-/** 在 ws 下单独开一个子目录放固定大小的文件（只把这个目录当分块，断言才不被夹具自带文件干扰）。 */
-async function makeSizeDir(fx: Fixture, name: string, files: Record<string, number>): Promise<string> {
-  const dir = path.join(fx.workspaceDir, name)
-  await fs.mkdir(dir, { recursive: true })
-  for (const [file, size] of Object.entries(files)) {
-    await fs.writeFile(path.join(dir, file), 'x'.repeat(size))
-  }
-  return dir
-}
-
 test('R-21① 单文件上限：**首个**文件超限也先 stat 后跳过（不进对象仓、不整份读进内存）', async (t) => {
   const fx = await makeFixture()
   t.after(fx.cleanup)
@@ -2556,7 +2557,9 @@ test('T2-F 容量缺省：maxFiles 20000 / maxBytes 512 MiB，且超单文件上
   // 行为面：2100 个文件（超过**旧**缺省 2000）在缺省引擎下必须全部收进快照、且不截断
   const dir = await makeSizeDir(fx, 'cap-default', {})
   const names = Array.from({ length: 2100 }, (_, i) => 'f-' + String(i).padStart(5, '0') + '.txt')
-  for (const name of names) await fs.writeFile(path.join(dir, name), 'y')
+  for (let i = 0; i < names.length; i += 64) {
+    await Promise.all(names.slice(i, i + 64).map((name) => fs.writeFile(path.join(dir, name), 'y')))
+  }
   const engine = makeEngine(fx)
   const captured = await engine.capturePoint({ chunks: [dir], sessionId: 's-cap' })
   const payload = captured.point?.workspace.payload
@@ -2983,32 +2986,6 @@ test('R-46 缺口优先：预算被限死时覆盖率随回合**单调收敛**�
   assert.equal(covered[covered.length - 1], 60, '足够多回合后必须覆盖 100%：' + covered.join(','))
 })
 
-test('R-47 自适应预算：被截断 ⇒ 下次翻倍；提前收工 ⇒ 下次减半（区间内）', async (t) => {
-  const fx = await makeFixture()
-  t.after(fx.cleanup)
-  const dir = await makeSizeDir(fx, 'cap-adapt', { 'a.txt': 3, 'b.txt': 3 })
-  let stepped = true
-  let tick = 0
-  const engine = makeEngine(fx, {
-    captureBudgetMs: 1_000,
-    captureBudgetMinMs: 500,
-    captureBudgetMaxMs: 4_000,
-    now: () => (stepped ? (tick += 1_000) : tick),
-  })
-  const budgetOf = (): number => (engine as unknown as { captureBudgetMs: number }).captureBudgetMs
-  assert.equal(budgetOf(), 1_000, '初值 = 选项值')
-  // ① 步进时钟 ⇒ 一次次判定就撞满预算 ⇒ 截断 ⇒ 下次翻倍
-  const truncated = await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
-  assert.equal(truncated.point?.workspace.payload?.truncated, true)
-  assert.equal(budgetOf(), 2_000, '被截断 ⇒ 翻倍')
-  // ② 冻结时钟（不推进）⇒ 两个小文件提前收工（用不到 1/4）⇒ 下次减半；继续跑到下界为止
-  stepped = false
-  await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
-  assert.equal(budgetOf(), 1_000, '提前收工 ⇒ 减半')
-  await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
-  await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
-  assert.equal(budgetOf(), 500, '减到下界即停（回到 captureBudgetMinMs 下界）')
-})
 
 test('R-48 捕获竞态：读到一半被改写的文件不当前像，但进证明名单（绝不被当成新建删掉）', async (t) => {
   const fx = await makeFixture()
@@ -3837,4 +3814,32 @@ test('E-1 合并结论若等于现状 ⇒ 报「无法安全撤销」，绝不�
   assert.equal(await readText(file), theirs, '无法安全撤销 ⇒ 一个字节都不写')
   const segment = result.segments.find((s) => s.state === 'workspace')
   assert.equal(segment?.unavailableCount, 1)
+})
+})
+
+test('R-47 自适应预算：被截断 ⇒ 下次翻倍；提前收工 ⇒ 下次减半（区间内）', async (t) => {
+  const fx = await makeFixture()
+  t.after(fx.cleanup)
+  const dir = await makeSizeDir(fx, 'cap-adapt', { 'a.txt': 3, 'b.txt': 3 })
+  let stepped = true
+  let tick = 0
+  const engine = makeEngine(fx, {
+    captureBudgetMs: 1_000,
+    captureBudgetMinMs: 500,
+    captureBudgetMaxMs: 4_000,
+    now: () => (stepped ? (tick += 1_000) : tick),
+  })
+  const budgetOf = (): number => (engine as unknown as { captureBudgetMs: number }).captureBudgetMs
+  assert.equal(budgetOf(), 1_000, '初值 = 选项值')
+  // ① 步进时钟 ⇒ 一次次判定就撞满预算 ⇒ 截断 ⇒ 下次翻倍
+  const truncated = await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
+  assert.equal(truncated.point?.workspace.payload?.truncated, true)
+  assert.equal(budgetOf(), 2_000, '被截断 ⇒ 翻倍')
+  // ② 冻结时钟（不推进）⇒ 两个小文件提前收工（用不到 1/4）⇒ 下次减半；继续跑到下界为止
+  stepped = false
+  await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
+  assert.equal(budgetOf(), 1_000, '提前收工 ⇒ 减半')
+  await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
+  await engine.capturePoint({ chunks: [dir], sessionId: 's-adapt' })
+  assert.equal(budgetOf(), 500, '减到下界即停（回到 captureBudgetMinMs 下界）')
 })

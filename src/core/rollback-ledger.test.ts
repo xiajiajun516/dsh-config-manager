@@ -13,7 +13,7 @@
  *
  * 纪律：真实临时目录 + 真实读写（与 rollback-point.test.ts 同款）；不 mock 文件系统。
  */
-import test from 'node:test'
+import test, { describe } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -225,6 +225,7 @@ async function listNames(dir: string): Promise<string[]> {
 
 /* ============================================================ L-01 */
 
+describe('rollback-ledger core', { concurrency: 6 }, () => {
 test('L-01 清单不含大数组：index.json 字节数与文件条目数无关（3 条 × 2000 文件 < 64 KiB）', async (t) => {
   const fx = await makeFixture()
   t.after(fx.cleanup)
@@ -587,6 +588,7 @@ test('L-07 purgeLedger：删自动点并回收载荷与对象，guard / protecte
   )
   assert.deepEqual(await listNames(path.join(fx2.storeDir, 'records')), recordsBefore, '拒绝路径必须零写入')
   assert.equal(await fs.readFile(broken, 'utf8'), '{ broken-json')
+})
 })
 
 /* ============================================================ L-08 */

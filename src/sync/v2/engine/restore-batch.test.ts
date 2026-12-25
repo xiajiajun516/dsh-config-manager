@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import test from 'node:test'
+import test, { describe } from 'node:test'
 
 import type { ContentHash, ManifestV2, ObjectPath } from '../contracts.ts'
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts'
@@ -112,6 +112,7 @@ async function cleanup(fixture: Fixture): Promise<void> {
   await rm(dirname(fixture.syncDir), { recursive: true, force: true })
 }
 
+describe('restore-batch', { concurrency: true }, () => {
 test('restoreVersions：按所选 v2git 版本清单批量恢复；precondition 失败只影响该项；副本可列出并退回', async () => {
   const fixture = await makeFixture()
   try {
@@ -225,4 +226,5 @@ test('listRestoreCopies：保留上限与过期删除（prune 常量可注入）
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
 })

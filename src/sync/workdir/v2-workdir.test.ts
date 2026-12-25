@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -6,14 +6,18 @@ import path from 'node:path';
 
 import { zhMsg } from '../../core/messages.ts';
 import { withWorkdirLock } from '../../utils/workdir-lock.ts';
-import { defaultGitExec, GitTransportError } from '../git/git-transport.ts';
+import { GitTransportError } from '../git/git-transport.ts';
 import { GIT_V2_DEFAULT_BRANCH } from '../v2/providers/git-provider.ts';
 import { rebuildWorkdirChecked } from './rebuild-guard.ts';
+import { createInMemoryGitHub } from '../../../tests/helpers/in-memory-git.ts';
 import {
   clearV2WorkdirInspectCache,
   invalidateV2WorkdirInspectCache,
   V2GitWorkDir,
 } from './v2-workdir.ts';
+
+const memGit = createInMemoryGitHub();
+const defaultGitExec = memGit.exec;
 
 async function runGit(cwd: string, args: string[]): Promise<string> {
   const res = await defaultGitExec('git', args, {
@@ -69,7 +73,7 @@ test('v2 工作副本不存在时 inspectWorkDir 返回 exists:false 且不创�
   clearV2WorkdirInspectCache();
   const root = await makeTempDir(t);
   const v2Work = path.join(root, 'sync', 'v2', 'work');
-  const controller = new V2GitWorkDir({ workDir: v2Work, repoUrl: 'https://example.invalid/repo.git' });
+  const controller = new V2GitWorkDir({ workDir: v2Work, repoUrl: 'https://example.invalid/repo.git', exec: memGit.exec });
 
   const facts = await controller.inspectWorkDir({ detail: true });
   assert.equal(facts.path, v2Work);
@@ -86,7 +90,7 @@ test('v2 工作副本自检：孤立空分支 → 推送后 remoteSnapshots > 0 
   const root = await makeTempDir(t);
   const bare = await makeBareRepo(path.join(root, 'remote.git'));
   const v2Work = path.join(root, 'sync', 'v2', 'work');
-  const controller = new V2GitWorkDir({ workDir: v2Work, repoUrl: bare, branch: GIT_V2_DEFAULT_BRANCH });
+  const controller = new V2GitWorkDir({ workDir: v2Work, repoUrl: bare, branch: GIT_V2_DEFAULT_BRANCH, exec: memGit.exec });
 
   // 通过 relink 初始化空 v2 工作副本（unborn dsh-sync-v2 分支）
   await controller.rebuildWorkDir('relink');
@@ -134,7 +138,7 @@ test('更换仓库地址后 inspect 报 mismatch，relink 非破坏更新 origin
   const bareB = await makeBareRepo(path.join(root, 'remote-b.git'));
   const v2Work = path.join(root, 'sync', 'v2', 'work');
 
-  const ctrlA = new V2GitWorkDir({ workDir: v2Work, repoUrl: bareA });
+  const ctrlA = new V2GitWorkDir({ workDir: v2Work, repoUrl: bareA, exec: memGit.exec });
   await ctrlA.rebuildWorkDir('relink');
   await fs.mkdir(path.join(v2Work, 'objects'), { recursive: true });
   await fs.writeFile(path.join(v2Work, 'objects', 'keep.txt'), 'local-data', 'utf8');
@@ -142,7 +146,7 @@ test('更换仓库地址后 inspect 报 mismatch，relink 非破坏更新 origin
   await runGit(v2Work, ['-c', 'user.name=Test', '-c', 'user.email=test@dsh.local', 'commit', '-m', 'keep me']);
 
   // 配置地址换成 bareB
-  const ctrlB = new V2GitWorkDir({ workDir: v2Work, repoUrl: bareB });
+  const ctrlB = new V2GitWorkDir({ workDir: v2Work, repoUrl: bareB, exec: memGit.exec });
   const before = await ctrlB.inspectWorkDir({ detail: true });
   assert.equal(before.exists, true);
   assert.equal(before.match, false);
@@ -165,7 +169,7 @@ test('阶段1：自动模式 rebuild 解析默认分支并签出，不产生 sha
     'objects/manifest.json': '{"v2":true}\n',
   });
   const v2Work = path.join(root, 'sync', 'v2', 'work');
-  const controller = new V2GitWorkDir({ workDir: v2Work, repoUrl: bare });
+  const controller = new V2GitWorkDir({ workDir: v2Work, repoUrl: bare, exec: memGit.exec });
   await controller.rebuildWorkDir('relink');
   const facts = await controller.inspectWorkDir({ detail: true });
   assert.equal(facts.exists, true);
@@ -187,7 +191,7 @@ test('reclone 重建 <syncDir>/v2/work 并恢复远端 dsh-sync-v2 分支；非�
   const foreignDir = path.join(root, 'foreign-dir');
   await fs.mkdir(foreignDir, { recursive: true });
   await fs.writeFile(path.join(foreignDir, 'important.txt'), 'do-not-delete', 'utf8');
-  const foreignCtrl = new V2GitWorkDir({ workDir: foreignDir, repoUrl: bare });
+  const foreignCtrl = new V2GitWorkDir({ workDir: foreignDir, repoUrl: bare, exec: memGit.exec });
   await assert.rejects(
     () => foreignCtrl.rebuildWorkDir('reclone'),
     (err: unknown) => err instanceof GitTransportError,
@@ -196,7 +200,7 @@ test('reclone 重建 <syncDir>/v2/work 并恢复远端 dsh-sync-v2 分支；非�
 
   // 正常工作副本 reclone：丢弃本地提交并签出远端 dsh-sync-v2
   const v2Work = path.join(root, 'sync', 'v2', 'work');
-  const ctrl = new V2GitWorkDir({ workDir: v2Work, repoUrl: bare });
+  const ctrl = new V2GitWorkDir({ workDir: v2Work, repoUrl: bare, exec: memGit.exec });
   await ctrl.rebuildWorkDir('relink');
   await fs.writeFile(path.join(v2Work, 'local-only.txt'), 'discard', 'utf8');
 
@@ -227,7 +231,7 @@ test('adopt：脏工作树拒绝；非法远端目录拒绝；合法不相交历
   });
 
   const v2Work = path.join(root, 'sync', 'v2', 'work');
-  const ctrlInit = new V2GitWorkDir({ workDir: v2Work, repoUrl: bareGood });
+  const ctrlInit = new V2GitWorkDir({ workDir: v2Work, repoUrl: bareGood, exec: memGit.exec });
   await ctrlInit.rebuildWorkDir('relink');
   await fs.mkdir(path.join(v2Work, 'objects'), { recursive: true });
   await fs.writeFile(path.join(v2Work, 'objects', 'local.json'), '{"side":"local"}', 'utf8');
@@ -243,7 +247,7 @@ test('adopt：脏工作树拒绝；非法远端目录拒绝；合法不相交历
   await fs.rm(path.join(v2Work, 'objects', 'untracked.txt'));
 
   // ② 远端顶层含非 objects 目录 → 拒绝
-  const ctrlBad = new V2GitWorkDir({ workDir: v2Work, repoUrl: bareBad });
+  const ctrlBad = new V2GitWorkDir({ workDir: v2Work, repoUrl: bareBad, exec: memGit.exec });
   await assert.rejects(
     () => ctrlBad.rebuildWorkDir('adopt'),
     (err: unknown) => err instanceof GitTransportError,
@@ -256,11 +260,12 @@ test('adopt：脏工作树拒绝；非法远端目录拒绝；合法不相交历
   assert.equal(await fs.readFile(path.join(v2Work, 'objects', 'remote.json'), 'utf8'), '{"side":"remote"}');
 });
 
+describe('v2-workdir lock-busy', { concurrency: true }, () => {
 test('工作副本锁感知：外部持 <syncDir>/v2/work 锁时 inspect 返回 busy 且 profile 正确推导', async (t) => {
   clearV2WorkdirInspectCache();
   const root = await makeTempDir(t);
   const v2Work = path.join(root, 'sync', 'v2', 'work');
-  const ctrl = new V2GitWorkDir({ workDir: v2Work, repoUrl: 'https://example.invalid/repo.git' });
+  const ctrl = new V2GitWorkDir({ workDir: v2Work, repoUrl: 'https://example.invalid/repo.git', exec: memGit.exec });
 
   let holding = false;
   const holdPromise = withWorkdirLock(v2Work, async () => {
@@ -284,7 +289,7 @@ test('工作副本锁感知：只读时间线持锁时 busy 带 readOnly=true（
   clearV2WorkdirInspectCache();
   const root = await makeTempDir(t);
   const v2Work = path.join(root, 'sync', 'v2', 'work');
-  const ctrl = new V2GitWorkDir({ workDir: v2Work, repoUrl: 'https://example.invalid/repo.git' });
+  const ctrl = new V2GitWorkDir({ workDir: v2Work, repoUrl: 'https://example.invalid/repo.git', exec: memGit.exec });
 
   let holding = false;
   const holdPromise = withWorkdirLock(v2Work, async () => {
@@ -299,4 +304,5 @@ test('工作副本锁感知：只读时间线持锁时 busy 带 readOnly=true（
 
   assert.equal(facts.busy?.op, 'v2-timeline');
   assert.equal(facts.busy?.readOnly, true, '只读锁必须带 readOnly=true，状态接口据此不报同步中');
+});
 });

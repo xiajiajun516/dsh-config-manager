@@ -21,6 +21,7 @@ import zlib from 'node:zlib';
 import { parseJsonSafe } from './json.ts';
 import { isPathSafe, isSameOrChild } from './paths.ts';
 import { utilsMsg } from './messages-utils.ts';
+import { syncFileHandle } from './atomic-write.ts';
 
 export interface ZipEntryMeta {
   name: string;
@@ -338,7 +339,7 @@ export async function writeZip(zipPath: string, entries: ZipWriteEntry[], limits
     const cd = Buffer.concat(central);
     await handle.writeFile(cd);
     await handle.writeFile(buildEocd(prepared.length, cd.length, offset));
-    await handle.sync();
+    await syncFileHandle(handle);
     await handle.close();
     handle = null;
     await publishTmp(tmp, target);

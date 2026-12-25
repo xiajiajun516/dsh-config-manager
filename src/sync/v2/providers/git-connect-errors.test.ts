@@ -5,7 +5,6 @@
  * 只有 `ls-remote` 确证远端完全为空才允许初始化空仓；失败不得移动既有 pin 或改动远端。
  */
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,30 +12,23 @@ import test from 'node:test';
 import { GitProvider, GIT_V2_DEFAULT_BRANCH } from './git-provider.ts';
 import type { GitProviderOptions } from './git-provider.ts';
 import { isSyncTransportError } from '../../transport.ts';
-import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitExecFn } from '../../git/git-transport.ts';
 import { classifyError } from '../coordinator/errors.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
 const encBuf = (text: string): Buffer => Buffer.from(text, 'utf8');
+const memGit = createInMemoryGitHub();
+const defaultGitExec: GitExecFn = memGit.exec;
 
-function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' } },
-      (err, stdout, stderr) => {
-        if (err !== null) {
-          reject(new Error(`git ${args.join(' ')} failed: ${String(stderr)}`));
-          return;
-        }
-        resolve({ stdout: String(stdout), stderr: String(stderr) });
-      },
-    );
-  });
+async function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
+  const res = await memGit.exec('git', args, { cwd });
+  if (res.code !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`);
+  }
+  return { stdout: res.stdout, stderr: res.stderr };
 }
 
 async function makeEnv(prefix: string): Promise<{ root: string; bare: string; workdir: string }> {
@@ -94,6 +86,8 @@ function gitProvider(workdir: string, bare: string, extra: Partial<GitProviderOp
     branch: GIT_V2_DEFAULT_BRANCH,
     isolatedBranch: true,
     id: 'git:conn',
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
     ...extra,
   });
 }
@@ -270,6 +264,8 @@ test('S-10 非专属目录 merge --ff-only 失败（脏工作树）明确抛出�
       remote: 'origin',
       branch: GIT_V2_DEFAULT_BRANCH,
       id: 'git:mergefail',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     });
     await provider.connect();
     const oldPin = provider.defaultReadPin;
@@ -411,6 +407,8 @@ test('S-10 非专属目录无 HEAD：不 reset/clean 用户工作区，显式失
       repoUrl: bare,
       branch: GIT_V2_DEFAULT_BRANCH,
       id: 'git:nonmanaged-unborn',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     });
     const err = await provider.connect().then(() => null, (e: unknown) => e);
     assert.ok(err !== null, '非专属目录 head 未建立时不得偷偷 reset 填充工作树');

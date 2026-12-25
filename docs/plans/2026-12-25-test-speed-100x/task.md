@@ -1,0 +1,26 @@
+# 任务清单 — 全量测试 100 倍提速
+
+- [x] T1 新增零依赖分片 Worker 测试运行器 `scripts/run-tests.mjs`、`scripts/run-tests.d.mts`、`tests/run-tests-runner.test.ts` 并切换 `package.json` 的 `test` 脚本；验证单测、`check:shape`、`arch:unused` 与共享隔离试跑通过
+  - 接口：Consumes `src/**/*.test.ts`、`tests/**/*.test.ts`；Produces `scripts/run-tests.mjs`（支持 `--profile`、统一并发池 `--workers`/`--shards`、`--child-timeout-ms` 与参数透传）、统一汇总输出与退出码
+  - 阻塞：无
+  - 步骤：写失败单测 `tests/run-tests-runner.test.ts` → 跑失败 → 实现 `scripts/run-tests.mjs` → 切 `package.json` → 跑通过并排查隔离冲突（已将 `engine-locale.test.ts`、5 个根级 `test.after` 覆写 `fetch`/`XHR` 文件、`autosync-scheduler.test.ts` 纳入隔离白名单）
+- [x] T2 构建高保真纯内存 Git 引擎 `tests/helpers/in-memory-git.ts`、补充最小 `exec`/`execBytes` 可选注入缝，并新增真实 `git.exe` 一致性与 E2E 契约测试 `tests/conformance/git-real-contract.test.ts`；验证 `typecheck`、`file-size-ratchet` 与契约测试通过
+  - 接口：Consumes `GitExecFn`、`runGitBytes` 签名；Produces `GitBytesExecFn`、可选 DI 缝、`createInMemoryGitHub()`、`seedRealGitRemoteFast()`、`tests/conformance/git-real-contract.test.ts`
+  - 阻塞：无
+  - 步骤：补最小 DI 缝（5 个生产文件共 +43 行）→ 实现 `tests/helpers/in-memory-git.ts` → 写 `tests/conformance/git-real-contract.test.ts` 对照真实 `git.exe` → 跑通过（3/3 pass）
+- [x] T3 将 26 个重度真实 Git 测试文件迁移至 `createInMemoryGitHub()`（保留全部用例/断言与必要的真实 OS 子进程用例），顺带修复 `git-committed-tree.test.ts:716` 的 Windows `EBUSY` 竞态；记录全量 `--profile` 检查点（659.14s → 174.40s）
+  - 接口：Consumes `tests/helpers/in-memory-git.ts`；Produces 全量迁移后的 Git 相关测试与 T3 profile 基线
+  - 阻塞：T1, T2
+  - 步骤：按耗时降序分批迁移 → 每批跑对应文件验证 0 fail → 跑全量 `--profile` 记录检查点
+- [x] T4 基于 T3 profile 数据消除剩余 Top 非 Git 热点与调度争用（统一并发上限池、Windows 默认禁用 `NODE_COMPILE_CACHE`、修复 `tests/helpers/i18n-scan.ts` O(N²) 回溯 14.18s → 0.90s、11 个慢测文件安全文件内并发与批量化、分离 `R-47` 时序测试），保留全部断言与真实安全向量测试
+  - 接口：Consumes T3 profile Top 热点列表；Produces 优化后的运行器与非 Git 慢测文件及新 profile（174.40s → 83.21s）
+  - 阻塞：T3
+  - 步骤：定位 Top 热点与跨文件挂起根因 → 逐项最小改动 → 跑对应测试确认 0 fail → 跑 `w=8/12/16` 全量扫描
+- [x] T5 LPT 分片调优、测量三桶物理下限并执行连续 3 次全量 `npm test` 实测取证
+  - 接口：Consumes T4 后的全量测试集；Produces 最优 `workers=12 / shards=12` 默认值、3 次原始墙钟耗时/中位数、三桶下限微基准与 Top 10 剩余最慢用例
+  - 阻塞：T4
+  - 步骤：跑 `w=8/12/16` 对比确定 U 型曲线拐点 → 跑三桶微基准 → 连续 3 次全量 `npm test` 采样与透传自检 → 记录证据
+- [x] T6 运行全套门禁（`typecheck`、`typecheck:tests`、`check:all`、仓库内 TEMP `build` + 系统 TEMP `bundle-selfcontained.test.ts`），完善 `walkthrough.md` 并停在合入前等待用户审批
+  - 接口：Consumes T1–T5 产出；Produces 完整 `walkthrough.md`（`> 状态：done`）、`git diff --stat` 与 AC 逐条判定
+  - 阻塞：T5
+  - 步骤：跑全部门禁 → 回写 `walkthrough.md` 与 `task.md` → 跑 `check-plans.mjs` 与 `check:all` 终检 → 汇报并停在合入前

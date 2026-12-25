@@ -5,8 +5,10 @@
  * T2：无变化轮不得注册活动 run / 调用 v2 执行轮；变化、本地改动、失败重试走完整轮。
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createInMemoryGitHub, memProviderFactory } from '../../../../tests/helpers/in-memory-git.ts';
+const memGit = createInMemoryGitHub();
+const memFactory = memProviderFactory(memGit);
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -20,23 +22,11 @@ import { createHostRemoteChangeProbe } from '../engine/host-diff.ts';
 import type { RemoteChangeProbeResult } from './types.ts';
 
 async function git(cwd: string, args: string[]): Promise<string> {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 async function seedRemoteCommit(bare: string, text: string): Promise<string> {
-  const seed = await mkdtemp(join(tmpdir(), 'dcm-probe-seed-'));
-  try {
-    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: seed });
-    execFileSync('git', ['config', 'user.name', 't'], { cwd: seed });
-    execFileSync('git', ['config', 'user.email', 't@t'], { cwd: seed });
-    await writeFile(join(seed, 'f.txt'), text, 'utf8');
-    execFileSync('git', ['add', 'f.txt'], { cwd: seed });
-    execFileSync('git', ['commit', '-q', '-m', 'seed'], { cwd: seed });
-    execFileSync('git', ['push', '--force', '-q', bare, 'HEAD:refs/heads/dsh-sync-v2'], { cwd: seed });
-  } finally {
-    await rm(seed, { recursive: true, force: true });
-  }
-  return await git(bare, ['rev-parse', 'refs/heads/dsh-sync-v2']);
+  return memGit.commitIntoBare(bare, 'dsh-sync-v2', { 'f.txt': text }, 'seed');
 }
 
 test('T1 Git 探测：远端 tip oid 变化才改变令牌；配置/分区范围变化也改变令牌', async () => {
@@ -45,12 +35,13 @@ test('T1 Git 探测：远端 tip oid 变化才改变令牌；配置/分区范围
     const bare = join(root, 'remote.git');
     const workdir = join(root, 'v2', 'work');
     await mkdir(workdir, { recursive: true });
-    execFileSync('git', ['init', '--bare', '-q', bare]);
+    memGit.initBare(bare);
     const config: SyncConfig = { schemaVersion: 2, transport: 'git', git: { repoUrl: bare } };
     const makeProbe = (sections: readonly string[]) => createHostRemoteChangeProbe({
       syncDir: root,
       credentials: { resolve: async () => undefined },
       gitWorkdir: workdir,
+      providerFactory: memFactory,
       readConfig: async () => config,
       selectedSections: () => sections,
     });
