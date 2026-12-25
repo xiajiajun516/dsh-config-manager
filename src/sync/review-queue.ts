@@ -79,7 +79,7 @@ export async function readReviewQueue(
       updatedAt: typeof obj['updatedAt'] === 'string' ? obj['updatedAt'] : '',
     };
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { ...EMPTY_REVIEW_QUEUE };
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { items: [], updatedAt: '' };
     throw err;
   }
 }
