@@ -4,10 +4,9 @@
  * 只用现有组件与真实样式类（SectionCard / Card / RowList / Button / Badge / Chip / Banner /
  * Empty / Segmented / Select / IconButton）；动作只映射现有 API：
  * GET/PUT `/custom-data`（`{ rules, diagnostics }`）、POST 扫描、`pickNativePath`。
- * 头部「未保存 / 保存」通过 `onActionsChange` 交给外层 TaskShell 的 trailing 槽。
+ * 改动自动保存（600ms 防抖 + 关页前 flush）；错误（JSON 语法 / 服务端 400）在页面顶部 Banner 显示。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import type {
   CustomDataCandidate,
   CustomDataDiagnostics,
@@ -36,8 +35,6 @@ import css from '../config-manager.module.css'
 export interface CustomDataPageProps {
   api: ConfigManagerApi
   t: TranslateNS<'config-manager'>
-  /** 把头部动作（未保存 / 保存）挂到外层 TaskShell 的 trailing 槽。 */
-  onActionsChange?: (actions: ReactNode) => void
 }
 
 type RootChoice = 'osHome' | 'dshHome'
@@ -88,7 +85,7 @@ const ruleStack = { display: 'flex', flexDirection: 'column', gap: 4 } as const
 /** `.segGroup` 自带 10px 下外边距（给独立一行用）；放进工具行时抵消掉，避免整段往上偏 5px。 */
 const segAligned = { display: 'flex', alignItems: 'center', marginBottom: 'calc(var(--cm-sp-5) * -1)' } as const
 
-export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps) {
+export function CustomDataPage({ api, t }: CustomDataPageProps) {
   const [rules, setRules] = useState<CustomDataRule[]>([])
   const [views, setViews] = useState<Record<string, ViewMode>>({})
   const [jsonTexts, setJsonTexts] = useState<Record<string, string>>({})
@@ -104,12 +101,24 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
   const [addPaths, setAddPaths] = useState<Record<string, string>>({})
   const [addOpen, setAddOpen] = useState<Record<string, boolean>>({})
   const seqRef = useRef(0)
+  /** 自动保存：dirty 触发防抖保存；rev 判断请求期间是否又有新改动；saving 防并发。 */
+  const dirtyRef = useRef(false)
+  const revRef = useRef(0)
+  const savingRef = useRef(false)
+
+  const markDirty = (): void => {
+    revRef.current += 1
+    dirtyRef.current = true
+    setDirty(true)
+    setError(null)
+  }
 
   const applyResponse = useCallback((res: CustomDataRulesResponse): void => {
     const next = res.rules
     setRules(next)
     setJsonTexts(jsonTextsOf(next))
     setDiagnostics(res.diagnostics)
+    dirtyRef.current = false
     setDirty(false)
     setError(null)
     setTargetRuleId((prev) => (next.some((rule) => rule.id === prev) ? prev : (next[0]?.id ?? '')))
@@ -161,8 +170,7 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
     const next = mutate(draft)
     setRules(rules.map((item) => (item.id === ruleId ? { ...item, dataDirs: next } : item)))
     setJsonTexts({ ...jsonTexts, [ruleId]: JSON.stringify(next, null, 2) })
-    setDirty(true)
-    setError(null)
+    markDirty()
   }
 
   const changeView = (ruleId: string, next: ViewMode): void => {
@@ -196,14 +204,12 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
     const name = uniqueRuleName(t('customData.newRuleName'))
     setRules([...rules, { id, name, dataDirsVersion: 2, dataDirs: [] }])
     setJsonTexts({ ...jsonTexts, [id]: '[]' })
-    setDirty(true)
-    setError(null)
+    markDirty()
   }
 
   const renameRule = (ruleId: string, name: string): void => {
     setRules(rules.map((rule) => (rule.id === ruleId ? { ...rule, name } : rule)))
-    setDirty(true)
-    setError(null)
+    markDirty()
   }
 
   const removeRule = (ruleId: string): void => {
@@ -223,8 +229,7 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
     const nextOpen = { ...addOpen }
     delete nextOpen[ruleId]
     setAddOpen(nextOpen)
-    setDirty(true)
-    setError(null)
+    markDirty()
   }
 
   const removeArea = (ruleId: string, index: number): void => {
@@ -306,6 +311,8 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
   }
 
   const save = (): void => {
+    if (savingRef.current) return
+    const rev = revRef.current
     const draft: CustomDataRule[] = []
     for (const rule of rules) {
       if (views[rule.id] === 'json') {
@@ -313,10 +320,14 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
         try {
           parsed = JSON.parse(jsonTexts[rule.id] ?? '[]')
         } catch {
+          dirtyRef.current = false
+          setDirty(false)
           setError(t('customData.invalidJson'))
           return
         }
         if (!Array.isArray(parsed)) {
+          dirtyRef.current = false
+          setDirty(false)
           setError(t('customData.invalidJson'))
           return
         }
@@ -325,13 +336,24 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
         draft.push(rule)
       }
     }
+    savingRef.current = true
     setSaving(true)
     setError(null)
     api.saveCustomDataRules({ rules: draft }).then((res) => {
+      savingRef.current = false
       setSaving(false)
-      applyResponse(res)
+      setDiagnostics(res.diagnostics)
+      // 保存期间又有新改动 → 保持 dirty，防抖效果会再发一次；否则视为已保存。
+      if (revRef.current === rev) {
+        dirtyRef.current = false
+        setDirty(false)
+      }
     }, (err: unknown) => {
+      savingRef.current = false
       setSaving(false)
+      // 保存被拒后不自动重试：等用户下一次改动再触发。
+      dirtyRef.current = false
+      setDirty(false)
       const payload = err instanceof ConfigManagerApiError && isRecord(err.payload) ? err.payload : undefined
       const returned = payload !== undefined && isRecord(payload['diagnostics'])
         ? payload['diagnostics'] as unknown as CustomDataDiagnostics
@@ -345,22 +367,17 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
     })
   }
 
-  // 头部动作挂到外层 TaskShell：用 ref 拿最新 save，避免每次编辑都重建父级节点。
+  // 自动保存：改动后 600ms 防抖 PUT；关页时把尚未发出的改动立即 flush。
   const saveRef = useRef(save)
   saveRef.current = save
-  const tRef = useRef(t)
-  tRef.current = t
   useEffect(() => {
-    onActionsChange?.(
-      <>
-        {dirty && <span className={css.hint}>{tRef.current('customData.unsaved')}</span>}
-        <Button variant="primary" size="sm" loading={saving} disabled={!dirty} onClick={() => { saveRef.current() }}>
-          {tRef.current('customData.save')}
-        </Button>
-      </>,
-    )
-  }, [onActionsChange, dirty, saving])
-  useEffect(() => () => { onActionsChange?.(null) }, [onActionsChange])
+    if (!dirty || saving) return
+    const timer = window.setTimeout(() => { saveRef.current() }, 600)
+    return () => { window.clearTimeout(timer) }
+  }, [rules, jsonTexts, views, dirty, saving])
+  useEffect(() => () => {
+    if (dirtyRef.current && !savingRef.current) saveRef.current()
+  }, [])
 
   const ruleNameOf = (ruleId: string): string => {
     const rule = rules.find((item) => item.id === ruleId)
@@ -465,8 +482,7 @@ export function CustomDataPage({ api, t, onActionsChange }: CustomDataPageProps)
             aria-label={t('customData.ruleJson')}
             onChange={(event) => {
               setJsonTexts({ ...jsonTexts, [rule.id]: event.target.value })
-              setDirty(true)
-              setError(null)
+              markDirty()
             }}
           />
         ) : areas.length === 0 ? (

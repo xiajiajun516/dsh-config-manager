@@ -32,3 +32,10 @@
 - 规则卡头部对齐：`.segGroup` 自带 10px 下外边距，放进工具行会让分段控件上偏 5px；用 `segAligned` 包裹抵消。`添加目录` 与添加行的 `浏览…` / `加入` 改用默认 28px 按钮高度，与 28px 输入框 / 下拉触发器齐平；头部行允许换行避免窄屏溢出。
 - 列表与 JSON 切换不再跳动：`添加目录` 在两个视图都保留，位置不变；JSON 视图点击时先按 JSON 草稿校验，通过后切回列表并展开添加行；JSON 语法错时保持 JSON 视图并提示「规则必须是 JSON 数组」。
 - 校验：`node --test src/core/native-path-picker.test.ts` 11/11（新增 `pickStartForRoot` 用例）；`npm run typecheck`、`npm run build`、`bundle-selfcontained` 1/1；mockup `_check.mjs` / `_smoke.mjs` 全过；真实组件 harness（列表与 JSON 下按钮位置一致、JSON 下点添加目录回到列表、非法 JSON 提示）通过。
+
+## 5 改为自动保存（2026-12-25）
+
+- 去掉 `TaskShell` 头部的「未保存 / 保存」：`CustomDataPage` 不再接收 `onActionsChange`，`ConfigManagerSection` 去掉 `customDataActions` 状态和 custom-data 的 `trailing`。
+- 自动保存：改动（改名、增删规则 / 区域、候选加入、JSON 文本）后 600ms 防抖 PUT；请求期间有新改动则在本次完成后继续防抖保存（`revRef` 判断）；成功后只更新 `diagnostics` 与保存态，不回写草稿（避免打断输入）；失败（JSON 语法错 / 400）在页顶 `Banner` 提示且不自动重试，等下一次改动再触发；页面卸载时把尚未发出的改动立即 flush。
+- mockup 画布同步：去掉头部保存动作，加 600ms 防抖自动保存；「未保存」屏改为「添加目录」屏（`custom-data-add.html`）。
+- 校验：`npm run check:all` 通过；`npm run build` + `bundle-selfcontained` 1/1；真实组件 harness 冒烟：无保存按钮；添加目录 / 新建规则 / 改名 / JSON 修正 / 删除规则后 1.1s 内自动保存；JSON 语法错时不发保存、出 Banner，修正后自动保存并清 Banner；列表与 JSON 下按钮位置一致；mockup `_check.mjs` 5 屏无溢出、`_smoke.mjs` 全过（含重叠 / 重名 400 后不重试、移除后自动保存恢复）。
