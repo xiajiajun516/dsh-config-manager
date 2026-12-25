@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createInMemoryGitHub, memProviderFactory } from './helpers/in-memory-git.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -17,10 +17,18 @@ import {
   legacyBaselinePath,
 } from '../src/sync/v2/engine/baseline-store.ts'
 import {
-  applySyncV2BaselineReset,
-  previewSyncV2BaselineReset,
-  readSyncV2Namespace,
+  applySyncV2BaselineReset as rawApplySyncV2BaselineReset,
+  previewSyncV2BaselineReset as rawPreviewSyncV2BaselineReset,
+  readSyncV2Namespace as rawReadSyncV2Namespace,
 } from '../src/sync/v2/namespace/api.ts'
+const memGit = createInMemoryGitHub()
+const memFactory = memProviderFactory(memGit)
+const readSyncV2Namespace = (opts: Parameters<typeof rawReadSyncV2Namespace>[0]) =>
+  rawReadSyncV2Namespace({ exec: memGit.exec, providerFactory: memFactory, ...opts })
+const previewSyncV2BaselineReset = (opts: Parameters<typeof rawPreviewSyncV2BaselineReset>[0]) =>
+  rawPreviewSyncV2BaselineReset({ exec: memGit.exec, providerFactory: memFactory, ...opts })
+const applySyncV2BaselineReset = (opts: Parameters<typeof rawApplySyncV2BaselineReset>[0]) =>
+  rawApplySyncV2BaselineReset({ exec: memGit.exec, providerFactory: memFactory, ...opts })
 import { writeWorkIdentity } from '../src/sync/v2/providers/git-remote-view.ts'
 
 function entry(path: string, seed: number): ObjectEntry {
@@ -47,7 +55,7 @@ function manifestOf(objects: readonly ObjectEntry[]): ManifestV2 {
 }
 
 function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  return memGit.gitSync(cwd, args)
 }
 
 async function makeV1OnlyBare(root: string): Promise<string> {

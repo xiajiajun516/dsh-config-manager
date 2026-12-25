@@ -8,28 +8,24 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
 import { openWithKey, sealWithKey } from '../security/sealed-blob.ts';
 import { createGitObserver, gitObserverCapabilities } from './observe-git.ts';
 
-const GIT_ENV = {
-  GIT_TERMINAL_PROMPT: '0',
-  GIT_ASKPASS: '',
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: '/dev/null',
-};
+const memGit = createInMemoryGitHub();
 
 function git(args: readonly string[], cwd?: string): { code: number; stdout: string; stderr: string } {
-  const result = spawnSync('git', [...args], {
-    cwd,
-    encoding: 'utf8',
-    env: { ...process.env, ...GIT_ENV },
-    timeout: 30_000,
-  });
-  return { code: result.status ?? -1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+  const res = { code: 0, stdout: '', stderr: '' };
+  try {
+    res.stdout = memGit.gitSync(cwd ?? process.cwd(), [...args]);
+  } catch (err) {
+    res.code = 1;
+    res.stderr = err instanceof Error ? err.message : String(err);
+  }
+  return res;
 }
 
 function manifestJson(overrides: Record<string, unknown> = {}): string {
@@ -95,7 +91,7 @@ test('ok：清单可解，objects 是对象根下的真实对象（且不含清�
   });
   t.after(() => cleanup(fixture));
 
-  const observation = await createGitObserver({ workdir: fixture.work }).observe();
+  const observation = await createGitObserver({ workdir: fixture.work, exec: memGit.exec, execBytes: memGit.execBytes }).observe();
 
   assert.equal(observation.status, 'ok');
   assert.equal(observation.manifest?.generation, 1);
@@ -112,7 +108,7 @@ test('missing：远端没有清单 → not-found（对象清单照给，它是�
   const fixture = makeFixture({ 'keep.txt': 'no manifest here' });
   t.after(() => cleanup(fixture));
 
-  const observation = await createGitObserver({ workdir: fixture.work }).observe();
+  const observation = await createGitObserver({ workdir: fixture.work, exec: memGit.exec, execBytes: memGit.execBytes }).observe();
 
   assert.equal(observation.status, 'missing');
   assert.equal(observation.reason, 'not-found');
@@ -124,7 +120,7 @@ test('unparsable：清单在但解不开 → corrupt，objects 仍可用', async
   const fixture = makeFixture({ 'manifest.json': '{"schema":"dsh-sync-manifest","schemaVersion":9}', 'a.json': '{"a":1}' });
   t.after(() => cleanup(fixture));
 
-  const observation = await createGitObserver({ workdir: fixture.work }).observe();
+  const observation = await createGitObserver({ workdir: fixture.work, exec: memGit.exec, execBytes: memGit.execBytes }).observe();
 
   assert.equal(observation.status, 'corrupt');
   assert.equal(observation.reason, 'unparsable');
@@ -142,7 +138,7 @@ test('sealed-unreadable：密文清单 + 没有解密能力 → corrupt，object
   const fixture = makeFixture({ 'manifest.json': JSON.stringify(sealed), 'a.json': '{"a":1}', 'b.json': '{"b":2}' });
   t.after(() => cleanup(fixture));
 
-  const observation = await createGitObserver({ workdir: fixture.work }).observe();
+  const observation = await createGitObserver({ workdir: fixture.work, exec: memGit.exec, execBytes: memGit.execBytes }).observe();
 
   assert.equal(observation.status, 'corrupt');
   assert.equal(observation.reason, 'sealed-unreadable');
@@ -163,6 +159,8 @@ test('sealed + 正确密钥 → ok（同一份密文不是「永远读不出」�
 
   const observation = await createGitObserver({
     workdir: fixture.work,
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
     openSealed: async (blob) => openWithKey(key, blob),
   }).observe();
 
@@ -172,6 +170,8 @@ test('sealed + 正确密钥 → ok（同一份密文不是「永远读不出」�
   // 错密钥必须是 sealed-unreadable，而不是 ok 或 missing。
   const wrong = await createGitObserver({
     workdir: fixture.work,
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
     openSealed: async (blob) => openWithKey(new Uint8Array(32).fill(9), blob),
   }).observe();
   assert.equal(wrong.status, 'corrupt');
@@ -181,7 +181,7 @@ test('sealed + 正确密钥 → ok（同一份密文不是「永远读不出」�
 test('能力位如实：git 没有对象级条件写', () => {
   const fixture = makeFixture({ 'manifest.json': manifestJson() });
   try {
-    const observer = createGitObserver({ workdir: fixture.work });
+    const observer = createGitObserver({ workdir: fixture.work, exec: memGit.exec, execBytes: memGit.execBytes });
     assert.deepEqual(observer.capabilities(), gitObserverCapabilities());
     assert.ok(!observer.capabilities().includes('conditional-write'), 'git CAS is at branch-ref level, not object level');
     assert.ok(!observer.capabilities().includes('write'), 'observation capabilities exclude write/delete');

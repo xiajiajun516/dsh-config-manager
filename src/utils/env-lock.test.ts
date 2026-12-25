@@ -14,7 +14,7 @@
  *
  * 只测试，不修改实现。若某用例暴露实现 bug，以诊断注释记录 interleaving，供 Lead 修复。
  */
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import fssync from 'node:fs';
@@ -296,6 +296,7 @@ const { EnvironmentLockManager } = await import(pathToFileURL(process.env.LOCK_A
 
 /* ================================================================ Design §11 */
 
+describe('env-lock', { concurrency: 6 }, () => {
 test('§11.1-c1 `open(wx)` 独占创建：并发 acquire 只有一个成功（多 manager 同目录）', async (t) => {
   const locksDir = tmp(t);
   const n = 6;
@@ -1645,6 +1646,7 @@ test('§11.9-d lockSkipToken：锁分类 → 稳定机器 token（只有真被�
   assert.equal(lockSkipToken('unavailable'), 'mutation-lock-unavailable');
   // acquire 直接抛错（未拿到分类）→ 不可用，而不是谎称被占用
   assert.equal(lockSkipToken(undefined), 'mutation-lock-unavailable');
+});
 });
 
 

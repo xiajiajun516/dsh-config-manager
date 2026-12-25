@@ -13,7 +13,6 @@
  * 4. 明文通道不触发门（`provider.checkIntegrity` 零调用）。
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -43,7 +42,10 @@ import {
   encodeSealedBlobBytes,
 } from '../security/encrypted-provider.ts'
 import type { LocalSectionSource } from './executor.ts'
+import { createInMemoryGitHub, memProviderFactory } from '../../../../tests/helpers/in-memory-git.ts'
 import { makeSyncV2Runtime, SyncV2IntegrityGateError } from './runtime.ts'
+const memGit = createInMemoryGitHub()
+const memFactory = memProviderFactory(memGit)
 import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts'
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts'
 
@@ -694,14 +696,12 @@ function createFsLocalSource(rootDir: string): { readonly source: LocalSectionSo
   return { source }
 }
 
-const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0' }
-
 function gitOut(args: string[], cwd: string): string {
-  return (execFileSync('git', args, { cwd, env: GIT_ENV, encoding: 'utf8' }) as string).trim()
+  return memGit.gitSync(cwd, args)
 }
 
 function gitBuf(args: string[], cwd: string): Buffer {
-  return execFileSync('git', args, { cwd, env: GIT_ENV }) as Buffer
+  return memGit.gitSyncBytes(cwd, args)
 }
 
 function remoteBranchOf(bare: string, cwd: string): string {
@@ -712,7 +712,7 @@ function remoteBranchOf(bare: string, cwd: string): string {
 test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被篡改的存量对象经固定 pin 非空校验并被拒绝', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-v2-integrity-gate-real-git-'))
   const bare = join(root, 'remote.git')
-  execFileSync('git', ['init', '--bare', '-q', bare], { cwd: root, env: GIT_ENV })
+  memGit.initBare(bare)
   const localDir = join(root, 'local')
   await mkdir(join(localDir, 'settings'), { recursive: true })
   await mkdir(join(localDir, 'extras'), { recursive: true })
@@ -730,6 +730,7 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
       readConfig: async () =>
         ({ schemaVersion: 2, transport: 'git', git: { repoUrl: bare } }) as never,
       gitWorkdir: join(syncDir, 'v2', 'work'),
+      providerFactory: memFactory,
       local: createFsLocalSource(localDir).source,
       // 不注入 providerFactory / observerFactory：完整生产装配（GitProvider + 观测器 + 加密栈）。
     })
@@ -743,10 +744,7 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
     // 第二轮前置：在真实裸远端追加一个提交，只把 extras/keep.json 的密文换成另一个合法密文
     // （不同明文、同路径 AAD），manifest.json 字节/摘要保持不变 ⇒ 存量远端对象被篡改。
     const tamper = join(root, 'tamper')
-    execFileSync('git', ['clone', '-q', '-b', branch, bare, tamper], {
-      cwd: root,
-      env: GIT_ENV,
-    })
+    gitOut(['clone', '-q', '-b', branch, bare, tamper], root)
     const tamperedBlob = await cipherFor().seal(
       CHANNEL_PASSWORD_KEY_ID,
       enc('git-b-tampered'),
@@ -756,15 +754,9 @@ test('T11 生产链路：真实裸 Git + 真实 GitProvider/加密栈下，被�
       join(tamper, 'objects', 'extras', 'keep.json'),
       encodeSealedBlobBytes(tamperedBlob),
     )
-    execFileSync('git', ['add', '--', 'objects/extras/keep.json'], { cwd: tamper, env: GIT_ENV })
-    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'tamper b'], {
-      cwd: tamper,
-      env: GIT_ENV,
-    })
-    execFileSync('git', ['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], {
-      cwd: tamper,
-      env: GIT_ENV,
-    })
+    gitOut(['add', '--', 'objects/extras/keep.json'], tamper)
+    gitOut(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'tamper b'], tamper)
+    gitOut(['push', '-q', 'origin', `HEAD:refs/heads/${branch}`], tamper)
     const headBefore = gitOut(['--git-dir', bare, 'rev-parse', branch], root)
     const manifestBefore = gitBuf(
       ['--git-dir', bare, 'show', `${branch}:objects/manifest.json`],

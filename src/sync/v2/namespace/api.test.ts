@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +7,7 @@ import type { SyncConfig } from '../../sync-config.ts';
 import { SyncTransportError } from '../../transport.ts';
 import type { RemoteObjectRef, SyncProvider } from '../contracts.ts';
 import type { ProviderSpec } from '../providers/provider-factory.ts';
+import { createInMemoryGitHub, memProviderFactory } from '../../../../tests/helpers/in-memory-git.ts';
 import {
   SyncV2NamespaceError,
   applySyncV2NamespaceMigration,
@@ -15,14 +15,17 @@ import {
   readSyncV2Namespace,
 } from './api.ts';
 
+const memGit = createInMemoryGitHub();
+const memFactory = memProviderFactory(memGit);
+
 async function readSingleView(options: Parameters<typeof readSyncV2Namespace>[0]) {
-  const res = await readSyncV2Namespace(options);
+  const res = await readSyncV2Namespace({ exec: memGit.exec, providerFactory: memFactory, ...options });
   assert.equal(res.views.length, 1);
   return res.views[0]!;
 }
 
 function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 async function setup(root: string, opts: { legacy?: boolean; defaultV2?: string; legacyManifest?: string } = {}): Promise<{ bare: string; syncDir: string }> {
@@ -78,13 +81,13 @@ test('T7：legacy 视图 + preview planId + apply 合并默认分支并保留旧
     assert.equal(view.legacy?.present, true);
     assert.equal(view.legacy?.canMigrate, true);
 
-    const preview = await previewSyncV2NamespaceMigration({ syncDir, config: cfg });
+    const preview = await previewSyncV2NamespaceMigration({ syncDir, config: cfg, exec: memGit.exec, providerFactory: memFactory });
     assert.equal(preview.status, 'ready');
     assert.match(preview.planId, /^sha256:[0-9a-f]{64}$/);
     assert.equal(preview.objects, 2);
     assert.ok((preview.bytes ?? 0) > 0);
 
-    const result = await applySyncV2NamespaceMigration({ syncDir, config: cfg, planId: preview.planId });
+    const result = await applySyncV2NamespaceMigration({ syncDir, config: cfg, planId: preview.planId, exec: memGit.exec, providerFactory: memFactory });
     assert.equal(result.migrated, true);
     assert.equal(result.status, 'migrated');
     assert.equal(result.legacyKept, true);
@@ -96,9 +99,9 @@ test('T7：legacy 视图 + preview planId + apply 合并默认分支并保留旧
     const legacyFiles = git(bare, ['ls-tree', '-r', '--name-only', 'dsh-sync-v2']).split('\n').filter(Boolean);
     assert.ok(legacyFiles.includes('objects/manifest.json'), '旧分支必须保留');
 
-    const again = await previewSyncV2NamespaceMigration({ syncDir, config: cfg });
+    const again = await previewSyncV2NamespaceMigration({ syncDir, config: cfg, exec: memGit.exec, providerFactory: memFactory });
     assert.equal(again.status, 'already-unified');
-    const noop = await applySyncV2NamespaceMigration({ syncDir, config: cfg, planId: again.planId });
+    const noop = await applySyncV2NamespaceMigration({ syncDir, config: cfg, planId: again.planId, exec: memGit.exec, providerFactory: memFactory });
     assert.equal(noop.migrated, false);
     assert.equal(noop.status, 'already-unified');
     const afterView = await readSingleView({ syncDir, config: cfg });
@@ -112,7 +115,7 @@ test('T7：planId 变化 → plan-changed 零写入；目标已有不同 v2 清�
   try {
     const { bare, syncDir } = await setup(root);
     const cfg = cfgOf(bare);
-    const preview = await previewSyncV2NamespaceMigration({ syncDir, config: cfg });
+    const preview = await previewSyncV2NamespaceMigration({ syncDir, config: cfg, exec: memGit.exec, providerFactory: memFactory });
     // 并发推进默认分支（仅 v1 路径）
     const seed = path.join(root, 'seed');
     await fs.writeFile(path.join(seed, 'snapshots', 's2.json'), '{"v1":2}\n');
@@ -120,24 +123,24 @@ test('T7：planId 变化 → plan-changed 零写入；目标已有不同 v2 清�
     git(seed, ['commit', '-m', 'concurrent']);
     git(seed, ['push', 'origin', 'main']);
     await assert.rejects(
-      () => applySyncV2NamespaceMigration({ syncDir, config: cfg, planId: preview.planId }),
+      () => applySyncV2NamespaceMigration({ syncDir, config: cfg, planId: preview.planId, exec: memGit.exec, providerFactory: memFactory }),
       (err: unknown) => err instanceof SyncV2NamespaceError && err.code === 'plan-changed',
     );
     assert.ok(!git(bare, ['ls-tree', '-r', '--name-only', 'main']).split('\n').includes('objects/manifest.json'));
 
     const blockedCfg = cfgOf(bare, 'dsh-sync-v2');
-    const blocked = await previewSyncV2NamespaceMigration({ syncDir, config: blockedCfg });
+    const blocked = await previewSyncV2NamespaceMigration({ syncDir, config: blockedCfg, exec: memGit.exec, providerFactory: memFactory });
     assert.equal(blocked.status, 'blocked');
     assert.equal(blocked.blockedReason, 'branch-explicit');
     await assert.rejects(
-      () => applySyncV2NamespaceMigration({ syncDir, config: blockedCfg, planId: blocked.planId }),
+      () => applySyncV2NamespaceMigration({ syncDir, config: blockedCfg, planId: blocked.planId, exec: memGit.exec, providerFactory: memFactory }),
       (err: unknown) => err instanceof SyncV2NamespaceError && err.code === 'migration-blocked',
     );
 
     const root2 = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-ns-api-diff-'));
     try {
       const s2 = await setup(root2, { defaultV2: '{"other":1}\n' });
-      const diff = await previewSyncV2NamespaceMigration({ syncDir: s2.syncDir, config: cfgOf(s2.bare) });
+      const diff = await previewSyncV2NamespaceMigration({ syncDir: s2.syncDir, config: cfgOf(s2.bare), exec: memGit.exec, providerFactory: memFactory });
       assert.equal(diff.status, 'blocked');
       assert.equal(diff.blockedReason, 'target-has-different-v2');
     } finally { await fs.rm(root2, { recursive: true, force: true }); }
@@ -257,14 +260,14 @@ test('B2：显式 git.branch 在多 head 无 symref 仓库上返回视图/previe
     const view = await readSingleView({ syncDir, config: explicit });
     assert.equal(view.active?.branch, 'main');
     assert.equal(view.configuredBranch, 'main');
-    const preview = await previewSyncV2NamespaceMigration({ syncDir, config: explicit });
+    const preview = await previewSyncV2NamespaceMigration({ syncDir, config: explicit, exec: memGit.exec, providerFactory: memFactory });
     assert.equal(preview.status, 'blocked');
     assert.equal(preview.blockedReason, 'branch-explicit');
 
     const auto = await readSingleView({ syncDir, config: cfgOf(bare) });
     assert.equal(auto.mode, 'unsupported');
     assert.equal(auto.reason, 'default-branch-unknown');
-    const autoPreview = await previewSyncV2NamespaceMigration({ syncDir, config: cfgOf(bare) });
+    const autoPreview = await previewSyncV2NamespaceMigration({ syncDir, config: cfgOf(bare), exec: memGit.exec, providerFactory: memFactory });
     assert.equal(autoPreview.status, 'blocked');
     assert.equal(autoPreview.blockedReason, 'default-branch-unknown');
   } finally { await fs.rm(root, { recursive: true, force: true }); }
@@ -275,10 +278,10 @@ test('B2/缺口3：陈旧 planId 在全新 syncDir 上不创建 workdir；旧分
   try {
     const { bare, syncDir } = await setup(root);
     const cfg = cfgOf(bare);
-    const preview = await previewSyncV2NamespaceMigration({ syncDir, config: cfg });
+    const preview = await previewSyncV2NamespaceMigration({ syncDir, config: cfg, exec: memGit.exec, providerFactory: memFactory });
     await assert.rejects(fs.stat(path.join(syncDir, 'v2', 'work')), 'preview 不应创建共享 workdir');
     await assert.rejects(
-      () => applySyncV2NamespaceMigration({ syncDir, config: cfg, planId: 'sha256:deadbeef' }),
+      () => applySyncV2NamespaceMigration({ syncDir, config: cfg, planId: 'sha256:deadbeef', exec: memGit.exec, providerFactory: memFactory }),
       (err: unknown) => err instanceof SyncV2NamespaceError && err.code === 'plan-changed',
     );
     await assert.rejects(fs.stat(path.join(syncDir, 'v2', 'work')), '陈旧 planId 不应创建共享 workdir');

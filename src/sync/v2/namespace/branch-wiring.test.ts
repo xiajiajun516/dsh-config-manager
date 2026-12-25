@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,10 +10,17 @@ import { listGitV2Timeline, listHostRemoteV2Timeline, readGitV2ObjectBytes } fro
 import { V2GitWorkDir } from '../../workdir/v2-workdir.ts';
 import type { SyncConfig } from '../../sync-config.ts';
 import type { HostCredentialPort } from '../engine/host-diff.ts';
-import { readSyncV2Namespace } from './api.ts';
+import { readSyncV2Namespace as rawReadSyncV2Namespace } from './api.ts';
+import { createInMemoryGitHub, memProviderFactory, memReadBlob } from '../../../../tests/helpers/in-memory-git.ts';
+
+const memGit = createInMemoryGitHub();
+const memFactory = memProviderFactory(memGit);
+const readBlob = memReadBlob(memGit);
+const readSyncV2Namespace = (opts: Parameters<typeof rawReadSyncV2Namespace>[0]) =>
+  rawReadSyncV2Namespace({ exec: memGit.exec, providerFactory: memFactory, ...opts });
 
 function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -81,13 +87,15 @@ test('T6：时间线按显式 branch 读统一分支，不受 v1 提交污染', 
       schemaVersion: 2, transport: 'git',
       git: { repoUrl: bare, branch: 'main' },
     };
-    const versions = await listGitV2Timeline({ workDir: work, branch: 'main', repoUrl: bare, fetchRemote: true });
+    const versions = await listGitV2Timeline({ workDir: work, branch: 'main', repoUrl: bare, fetchRemote: true, exec: memGit.exec, readBlob });
     assert.equal(versions.length, 1, '空提交（v1 路径）不应产生 v2 时间线版本');
     const host = await listHostRemoteV2Timeline({
       syncDir: root,
       credentials,
       gitWorkdir: work,
       readConfig: async () => cfg,
+      exec: memGit.exec,
+      readBlob,
     });
     assert.equal(host.kind, 'ok');
     if (host.kind === 'ok') assert.equal(host.versions.length, 1);
@@ -99,7 +107,7 @@ test('T6：自动分支（无显式 branch）时间线解析默认分支并读�
   try {
     const { bare, work } = await makeRepo(root);
     git(root, ['clone', bare, work]);
-    const versions = await listGitV2Timeline({ workDir: work, repoUrl: bare, fetchRemote: true });
+    const versions = await listGitV2Timeline({ workDir: work, repoUrl: bare, fetchRemote: true, exec: memGit.exec, readBlob });
     assert.equal(versions.length, 1);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
@@ -109,7 +117,7 @@ test('T6：V2GitWorkDir 自动解析有效分支做 inspect（统一分支远端
   try {
     const { bare, work } = await makeRepo(root);
     git(root, ['clone', bare, work]);
-    const ctrl = new V2GitWorkDir({ workDir: work, repoUrl: bare });
+    const ctrl = new V2GitWorkDir({ workDir: work, repoUrl: bare, exec: memGit.exec });
     const facts = await ctrl.inspectWorkDir({ detail: true });
     assert.equal(facts.remoteSnapshots, 2, '应沿解析出的 main 分支统计 objects/ 下对象');
   } finally { await fs.rm(root, { recursive: true, force: true }); }
@@ -129,11 +137,12 @@ test('B1：自动模式 3 个 v2 版本全部可列、旧版字节可恢复；ti
     }
     git(root, ['clone', bare, work]);
     const countBefore = git(work, ['rev-list', '--count', 'HEAD']);
-    const versions = await listGitV2Timeline({ workDir: work, repoUrl: bare, fetchRemote: true });
+    const versions = await listGitV2Timeline({ workDir: work, repoUrl: bare, fetchRemote: true, exec: memGit.exec, readBlob });
     assert.equal(versions.length, 3, '自动模式必须列出全部 3 个版本（不得被 shallow 截断成 1 个）');
     const oldBytes = await readGitV2ObjectBytes({
       workDir: work, repoUrl: bare, objectPath: 'skills/a.md',
       expectedHash: await hash(enc('{"ok":true}\n')),
+      exec: memGit.exec, readBlob,
     });
     assert.ok(oldBytes !== null, '旧版本对象字节必须可恢复');
     assert.equal(Buffer.from(oldBytes).toString(), '{"ok":true}\n');

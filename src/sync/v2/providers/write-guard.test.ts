@@ -8,11 +8,11 @@
  *   3. 任何一条路径上「远端被改过」都要变成 conflict，不能变成成功。
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
 import type {
   ContentHash,
   IntegrityVerdict,
@@ -25,8 +25,9 @@ import type {
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { isSyncTransportError, SyncTransportError } from '../../transport.ts';
 import { isProviderConflict } from './errors.ts';
-import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitExecFn } from '../../git/git-transport.ts';
+const memGit = createInMemoryGitHub();
+const defaultGitExec: GitExecFn = memGit.exec;
 import { GIT_V2_DEFAULT_BRANCH, GitProvider } from './git-provider.ts';
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
 import { composeProviderStack } from '../security/provider-stack.ts';
@@ -395,12 +396,7 @@ test('SYNC-FAST-04 版本已过期时不覆盖：ifMatch 不符必须 conflict�
 const textEnc = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 function gitText(args: readonly string[], cwd: string): string {
-  return execFileSync('git', [...args], {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
-  }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 async function makeGitEnv(prefix: string): Promise<{ root: string; bare: string; workdir: string }> {
@@ -478,6 +474,8 @@ function gitProviderFor(workdir: string, bare: string, extra: Record<string, unk
     branch: GIT_V2_DEFAULT_BRANCH,
     isolatedBranch: true,
     id: 'git:write-guard-real',
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
     ...extra,
   });
 }
@@ -535,10 +533,7 @@ test('B-09 真实 Git：writeGuarded 单写失败（期望不符 / 写后复核�
     assert.ok(oldPin !== undefined);
     assert.equal(oldPin.kind, 'git-commit');
     if (oldPin.kind === 'git-commit') {
-      tamperBlobOid = execFileSync('git', ['rev-parse', `${oldPin.oid}:objects/manifest.json`], {
-        cwd: workdir,
-        encoding: 'utf8',
-      }).trim();
+      tamperBlobOid = gitText(['rev-parse', `${oldPin.oid}:objects/manifest.json`], workdir);
     }
 
     // 写前期望不符：根本不写
@@ -654,10 +649,7 @@ test('B-09 真实 Git：批写 flush 的复核失败报 conflict（不静默跳�
     assert.ok(oldPin !== undefined);
     assert.equal(oldPin.kind, 'git-commit');
     if (oldPin.kind === 'git-commit') {
-      tamperBlobOid = execFileSync('git', ['rev-parse', `${oldPin.oid}:objects/manifest.json`], {
-        cwd: workdir,
-        encoding: 'utf8',
-      }).trim();
+      tamperBlobOid = gitText(['rev-parse', `${oldPin.oid}:objects/manifest.json`], workdir);
     }
 
     await provider.beginBatch();
@@ -754,10 +746,7 @@ test('B-09 真实 provider stack（chunking:true）：单写成功/失败、批�
     const oldPin = raw.defaultReadPin;
     assert.ok(oldPin !== undefined && oldPin.kind === 'git-commit');
     if (oldPin.kind === 'git-commit') {
-      tamperBlobOid = execFileSync('git', ['rev-parse', `${oldPin.oid}:objects/manifest.json`], {
-        cwd: workdir,
-        encoding: 'utf8',
-      }).trim();
+      tamperBlobOid = gitText(['rev-parse', `${oldPin.oid}:objects/manifest.json`], workdir);
     }
 
     const stack = composeProviderStack(raw, { chunking: true });

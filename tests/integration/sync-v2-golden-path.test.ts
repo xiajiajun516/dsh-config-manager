@@ -35,7 +35,6 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -88,33 +87,18 @@ interface RunResult {
   stderr: string;
 }
 
-/** 恒不抛的运行器：退出码与输出都是断言素材，不能被 Promise 拒绝吞掉。 */
-function run(
+import { createInMemoryGitHub } from '../helpers/in-memory-git.ts';
+const memGit = createInMemoryGitHub();
+
+/** 恒不抛的运行器：委托给纯内存 Git 引擎。 */
+async function run(
   cmd: string,
   args: readonly string[],
   cwd: string | null,
   env: Record<string, string>,
   timeoutMs = 60_000,
 ): Promise<RunResult> {
-  return new Promise((resolve) => {
-    execFile(
-      cmd,
-      [...args],
-      {
-        ...(cwd === null ? {} : { cwd }),
-        env: { ...process.env, ...env },
-        timeout: timeoutMs,
-        maxBuffer: 16 * 1024 * 1024,
-        windowsHide: true,
-        encoding: 'utf8',
-      },
-      (error, stdout, stderr) => {
-        const raw = error === null ? 0 : (error as { code?: unknown }).code;
-        const code = typeof raw === 'number' ? raw : error === null ? 0 : 1;
-        resolve({ code, stdout: String(stdout), stderr: String(stderr) });
-      },
-    );
-  });
+  return await memGit.exec(cmd, [...args], { ...(cwd === null ? {} : { cwd }), env, timeoutMs });
 }
 
 /** 关掉系统/全局配置与交互提示：autocrlf 与 gpg 签名会让跨机字节与退出码漂移。 */
@@ -488,6 +472,7 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
       branch: 'main',
       author: GIT_AUTHOR,
       exec,
+      execBytes: memGit.execBytes,
       timeoutMs: 60_000,
       id: 'git-golden',
     });
@@ -797,6 +782,7 @@ test('v2 golden path: push -> third-party change -> pull conflict -> recovery (l
         branch: 'main',
         author: GIT_AUTHOR,
         exec,
+        execBytes: memGit.execBytes,
         timeoutMs: 60_000,
         id: 'git-golden-local',
       });

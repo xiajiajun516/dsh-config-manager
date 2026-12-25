@@ -9,11 +9,11 @@
  * **不许**变成 `{status:'missing'}` —— 那等于告诉编排层「远端是空的」，正是 R-01 的入口。
  */
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { after, describe } from 'node:test'
 
 import type {
   ManifestV2,
@@ -250,6 +250,11 @@ async function makeHarness(
   })
   return { runtime, harness: { dir, provider } }
 }
+
+describe('runtime', { concurrency: 6 }, () => {
+after(() => {
+  resetWorkdirLockChainsForTest()
+})
 
 test('a) enqueue 后 queue.list() 有任务（queued），且 providerId 与运行时一致', async () => {
   const { runtime, harness } = await makeHarness(fakeObserver(async () => ({ status: 'ok', manifest: emptyRemoteManifest() })))
@@ -1428,38 +1433,21 @@ test('T5：每轮每 group 只 mint 一次 ObservationHandle，同轮多任务�
 /* M3：Git batch CAS 重试不得 openRemotePin 清掉未 flush 的暂存对象      */
 /* ------------------------------------------------------------------ */
 
+const memGit = createInMemoryGitHub()
+
 function m3Git(args: string[], cwd: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
-      (err, stdout, stderr) => {
-        if (err !== null) {
-          reject(new Error(`git ${args.join(' ')} failed: ${String(stderr)}`))
-          return
-        }
-        resolve(String(stdout))
-      },
-    )
+  return memGit.exec('git', args, { cwd }).then((r) => {
+    if (r.code !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`)
+    return r.stdout
   })
 }
 
 function m3GitOut(args: string[], cwd: string): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  }).trim()
+  return memGit.gitSync(cwd, args)
 }
 
 function m3GitBuf(args: string[], cwd: string): Buffer {
-  return execFileSync('git', args, {
-    cwd,
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  }) as Buffer
+  return memGit.gitSyncBytes(cwd, args)
 }
 
 class ConflictOnceManifestGitProvider extends GitProvider {
@@ -1503,6 +1491,8 @@ test('M3：真实裸仓+真实 GitProvider batch CAS 冲突重试成功（不调
       branch: GIT_V2_DEFAULT_BRANCH,
       isolatedBranch: true,
       id: 'git:m3-batch-cas',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     })
     const runtime = await makeSyncV2Runtime({
       syncDir,
@@ -1553,7 +1543,6 @@ test('M3：真实裸仓+真实 GitProvider batch CAS 冲突重试成功（不调
       }
     }
   } finally {
-    resetWorkdirLockChainsForTest()
     await rm(root, { recursive: true, force: true })
   }
 })
@@ -1832,6 +1821,8 @@ test('M1/M3 补充：真实裸仓+真实 GitProvider 双向无变化轮零 Git �
       branch: GIT_V2_DEFAULT_BRANCH,
       isolatedBranch: true,
       id: 'git:m1-noop',
+      exec: memGit.exec,
+      execBytes: memGit.execBytes,
     })
     const runtime = await makeSyncV2Runtime({
       syncDir,
@@ -1869,7 +1860,7 @@ test('M1/M3 补充：真实裸仓+真实 GitProvider 双向无变化轮零 Git �
       '远端 manifest 字节不变',
     )
   } finally {
-    resetWorkdirLockChainsForTest()
     await rm(root, { recursive: true, force: true })
   }
+})
 })

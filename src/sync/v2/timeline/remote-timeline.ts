@@ -784,6 +784,8 @@ export interface HostRemoteTimelineOptions {
   readonly providerFactory?: (spec: ProviderSpec) => SyncProvider
   readonly limit?: number
   readonly fetchRemote?: boolean
+  readonly exec?: GitExecFn
+  readonly readBlob?: GitBlobReader
 }
 
 /** 宿主入口：按当前激活通道列出 Sync v2 远端多版本时间线。 */
@@ -831,6 +833,8 @@ export async function listHostRemoteV2Timeline(
       cipher,
       ...(options.limit === undefined ? {} : { limit: options.limit }),
       ...(options.fetchRemote === undefined ? {} : { fetchRemote: options.fetchRemote }),
+      ...(options.exec === undefined ? {} : { exec: options.exec }),
+      ...(options.readBlob === undefined ? {} : { readBlob: options.readBlob }),
     })
     return { kind: 'ok', versions: resolveDeviceNames(versions) }
   }

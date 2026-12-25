@@ -394,12 +394,15 @@ test('t32 源码守卫：地面代码里通道数组只有一处声明（其余�
   const files = await collectSourceFiles(srcRoot);
   const needle = "'git', 'webdav'";
   const hits: Array<{ file: string; line: number; text: string }> = [];
-  for (const file of files) {
-    const rel = path.relative(srcRoot, file).split(path.sep).join('/');
-    const content = await fs.readFile(file, 'utf8');
-    content.split(String.fromCharCode(10)).forEach((line, i) => {
-      if (line.includes(needle)) hits.push({ file: rel, line: i + 1, text: line.trim() });
-    });
+  for (let start = 0; start < files.length; start += 64) {
+    const chunk = files.slice(start, start + 64);
+    const contents = await Promise.all(chunk.map((file) => fs.readFile(file, 'utf8')));
+    for (let idx = 0; idx < chunk.length; idx++) {
+      const rel = path.relative(srcRoot, chunk[idx]!).split(path.sep).join('/');
+      contents[idx]!.split(String.fromCharCode(10)).forEach((line, i) => {
+        if (line.includes(needle)) hits.push({ file: rel, line: i + 1, text: line.trim() });
+      });
+    }
   }
   const canonical = hits.filter((h) => h.text.includes('export const SYNC_CHANNELS'));
   assert.equal(canonical.length, 1, 'SYNC_CHANNELS 必须且只能声明一次: ' + JSON.stringify(hits));
@@ -749,13 +752,16 @@ test('t88 跨侧常量守卫：S3 兼容商清单与云端点密钥槽位引用�
   const refNeedles = ['DSH_CONFIG_MANAGER_SYNC_S3_SECRET_ACCESS_KEY', 'DSH_CONFIG_MANAGER_SYNC_GIST_TOKEN'];
   const providerHits: string[] = [];
   const refHits: string[] = [];
-  for (const file of files) {
-    const rel = path.relative(srcRoot, file).split(path.sep).join('/');
-    const content = await fs.readFile(file, 'utf8');
-    content.split(String.fromCharCode(10)).forEach((line, i) => {
-      if (line.includes(providerNeedle)) providerHits.push(rel + ':' + (i + 1));
-      for (const needle of refNeedles) if (line.includes(needle)) refHits.push(needle + '@' + rel + ':' + (i + 1));
-    });
+  for (let start = 0; start < files.length; start += 64) {
+    const chunk = files.slice(start, start + 64);
+    const contents = await Promise.all(chunk.map((file) => fs.readFile(file, 'utf8')));
+    for (let idx = 0; idx < chunk.length; idx++) {
+      const rel = path.relative(srcRoot, chunk[idx]!).split(path.sep).join('/');
+      contents[idx]!.split(String.fromCharCode(10)).forEach((line, i) => {
+        if (line.includes(providerNeedle)) providerHits.push(rel + ':' + (i + 1));
+        for (const needle of refNeedles) if (line.includes(needle)) refHits.push(needle + '@' + rel + ':' + (i + 1));
+      });
+    }
   }
   assert.equal(providerHits.length, 1, '兼容商字面量只允许声明一次: ' + JSON.stringify(providerHits));
   assert.ok(providerHits[0]!.startsWith('utils/shared-constants.ts:'), '唯一声明处必须是零依赖共享模块: ' + providerHits[0]);

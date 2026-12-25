@@ -6,8 +6,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createInMemoryGitHub } from './helpers/in-memory-git.ts'
+const memGit = createInMemoryGitHub()
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -25,12 +26,7 @@ import { resetWorkdirLockChainsForTest } from '../src/utils/workdir-lock.ts'
 const BODY = new TextEncoder().encode('{"a":1}')
 
 function git(cwd: string, args: readonly string[]): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    maxBuffer: 32 * 1024 * 1024,
-  }).trim()
+  return memGit.gitSync(cwd, args)
 }
 
 function localSource(): LocalSectionSource {
@@ -106,7 +102,7 @@ test('无自动迁移也能首次 v2 推送：v1-only 远端写入 objects/，v1
     await writeFile(migratedManifestPath, migratedManifest)
 
     const workdir = join(syncDir, 'v2', 'work')
-    const provider = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:first-push' })
+    const provider = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:first-push', exec: memGit.exec, execBytes: memGit.execBytes })
     const runtime = await makeSyncV2Runtime({
       syncDir,
       adapters: [],

@@ -26,7 +26,7 @@ import fs from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 
-import { atomicWriteFile } from '../utils/atomic-write.ts'
+import { atomicWriteFile, syncFileHandle } from '../utils/atomic-write.ts'
 import { isENOENT, isRecord } from '../utils/guards.ts'
 import { sha256Hex } from '../utils/hashing.ts'
 
@@ -201,7 +201,7 @@ export class UndoJournalWriter {
     const prior = this.committedBytes
     try {
       await handle.write(line)
-      await handle.sync()
+      await syncFileHandle(handle)
     } catch (error) {
       // 写盘失败（磁盘满 / 句柄坏）⇒ 回截到写入前长度，**绝不留半行 JSON**；回截失败也不掩盖原始错误
       await this.truncateTo(prior)
@@ -246,7 +246,7 @@ export class UndoJournalWriter {
     if (handle === null) return
     try {
       await handle.truncate(length)
-      await handle.sync()
+      await syncFileHandle(handle)
     } catch {
       /* best-effort */
     }
@@ -536,7 +536,7 @@ async function trimTornJournalTail(file: string): Promise<void> {
     if (await endsWithNewline(handle, size)) return
     const cut = await lastNewlineOffset(handle, size)
     await handle.truncate(cut)
-    await handle.sync()
+    await syncFileHandle(handle)
   } finally {
     await handle.close()
   }

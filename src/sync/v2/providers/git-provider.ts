@@ -61,6 +61,7 @@ import {
   writeWorkIdentity,
 } from './git-remote-view.ts';
 import type {
+  GitBytesExecFn,
   GitWorkdirNotice,
   ParsedTree,
   ParsedTreeEntry,
@@ -121,6 +122,8 @@ export interface GitProviderOptions {
   author?: GitAuthor;
   /** git 执行器（测试注入用），缺省 v1 `defaultGitExec` */
   exec?: GitExecFn;
+  /** 原始字节 git 执行器（测试注入用），缺省 `runGitBytes` */
+  execBytes?: GitBytesExecFn;
   /** 单条 git 命令上限（毫秒），缺省 120_000 */
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -179,6 +182,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
   private readonly isolatedBranch: boolean;
   private readonly author: GitAuthor;
   private readonly exec: GitExecFn;
+  private readonly execBytes: GitBytesExecFn;
   private readonly timeoutMs: number;
   private readonly commitMessage: string;
   private readonly managedV2: boolean;
@@ -231,6 +235,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     this.isolatedBranch = options.isolatedBranch === true;
     this.author = options.author ?? GIT_DEFAULT_AUTHOR;
     this.exec = options.exec ?? defaultGitExec;
+    this.execBytes = options.execBytes ?? runGitBytes;
     this.timeoutMs = options.timeoutMs ?? 120_000;
     this.commitMessage = options.commitMessage ?? 'dsh-config-manager sync v2';
     this.onNotice = options.onNotice;
@@ -1524,7 +1529,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
       '-c', 'core.quotepath=false',
       'ls-tree', ...(recursive ? ['-r'] : []), '-l', '-z', oid, '--', pathArg,
     ];
-    const res = await runGitBytes(this.workdir, args, {
+    const res = await this.execBytes(this.workdir, args, {
       ...(this.timeoutMs === undefined ? {} : { timeoutMs: this.timeoutMs }),
       ...(this.signal === undefined ? {} : { signal: this.signal }),
     });
@@ -1600,7 +1605,7 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     if (lookup.size !== null && lookup.size > SYNC_V2_MAX_OBJECT_BYTES) {
       throw this.objectTooLarge(lookup.size);
     }
-    const res = await runGitBytes(
+    const res = await this.execBytes(
       this.workdir,
       ['-c', 'protocol.ext.allow=never', 'cat-file', 'blob', lookup.oid],
       {

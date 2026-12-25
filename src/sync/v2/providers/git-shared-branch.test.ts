@@ -1,18 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GitProvider } from './git-provider.ts';
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
 import { isSyncTransportError } from '../../transport.ts';
-import { defaultGitExec } from '../../git/git-transport.ts';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
+const memGit = createInMemoryGitHub();
+const defaultGitExec = memGit.exec;
 
 function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 async function makeBare(root: string, withV1: boolean): Promise<string> {
@@ -54,7 +55,7 @@ test('T3：v1-only 远端自动选默认分支，写入 objects/ 且保留 v1 �
   const workdir = join(root, 'v2', 'work');
   try {
     const bare = await makeBare(root, true);
-    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:v1-only' });
+    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:v1-only', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     await p.beginBatch();
     await p.write('manifest.json', enc('{"v2":true}\n'));
@@ -80,7 +81,7 @@ test('T3：旧 dsh-sync-v2 数据自动继续旧分支，不写默认分支', as
     const bare = await makeBare(root, true);
     await addLegacyBranch(root, bare);
     const mainBefore = git(bare, ['rev-parse', 'refs/heads/main']);
-    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:legacy' });
+    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:legacy', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     await p.beginBatch();
     await p.write('skills/b.md', enc('beta\n'));
@@ -100,13 +101,13 @@ test('T3：显式 git.branch 缺失 → git-remote-branch-missing；存在则直
   const workdir = join(root, 'v2', 'work');
   try {
     const bare = await makeBare(root, true);
-    const missing = new GitProvider({ workdir, repoUrl: bare, branch: 'release', isolatedBranch: true, id: 'git:missing' });
+    const missing = new GitProvider({ workdir, repoUrl: bare, branch: 'release', isolatedBranch: true, id: 'git:missing', exec: memGit.exec, execBytes: memGit.execBytes });
     await assert.rejects(() => missing.connect(), (err: unknown) => {
       assert.ok(isSyncTransportError(err));
       assert.equal(err.code, 'git-remote-branch-missing');
       return true;
     });
-    const p = new GitProvider({ workdir: join(root, 'v2b', 'work'), repoUrl: bare, branch: 'main', isolatedBranch: true, id: 'git:explicit' });
+    const p = new GitProvider({ workdir: join(root, 'v2b', 'work'), repoUrl: bare, branch: 'main', isolatedBranch: true, id: 'git:explicit', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     await p.beginBatch();
     await p.write('manifest.json', enc('{"v2":true}\n'));
@@ -124,7 +125,7 @@ test('T3：空远端用本地默认分支初始化，推送后远端只有 objec
   const workdir = join(root, 'v2', 'work');
   try {
     const bare = await makeBare(root, false);
-    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:empty' });
+    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:empty', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     await p.beginBatch();
     await p.write('manifest.json', enc('{"v2":true}\n'));
@@ -144,7 +145,7 @@ test('T5：managed v2 workdir 只落地 objectsRoot，HEAD 树仍含 v1 全树�
   const workdir = join(root, 'v2', 'work');
   try {
     const bare = await makeBare(root, true);
-    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:sparse' });
+    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:sparse', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     const workFiles = git(workdir, ['ls-files', '-t']).split('\n').filter((l) => l.startsWith('H ')).map((l) => l.slice(2)).sort();
     assert.deepEqual(workFiles, [], '初始工作树不应落地 v1 snapshots/blobs');
@@ -174,6 +175,7 @@ test('T5：传输层拒绝 --filter 时回落全量 fetch，仍可读写推送',
     let filterRejected = 0;
     const p = new GitProvider({
       workdir, repoUrl: bare, isolatedBranch: true, id: 'git:sparse-fallback',
+      execBytes: memGit.execBytes,
       exec: async (cmd, args, opts) => {
         if (args.includes('fetch') && args.includes('--filter=blob:none')) {
           filterRejected += 1;
@@ -211,7 +213,7 @@ test('B1：managed connect 自动分支探测后无 .git/shallow，历史提交�
       git(extra, ['commit', '-m', `commit ${i}`]);
       git(extra, ['push', 'origin', 'main']);
     }
-    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:b1-connect' });
+    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:b1-connect', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     assert.equal(git(workdir, ['rev-list', '--count', 'HEAD']), '4', '自动探测不得截断历史');
     await assert.rejects(stat(join(workdir, '.git', 'shallow')), 'managed workdir 不得变成 shallow');

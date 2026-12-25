@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,11 +7,13 @@ import { GitProvider } from './git-provider.ts';
 import type { GitWorkdirNotice } from './git-remote-view.ts';
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
 import { isSyncTransportError } from '../../transport.ts';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
+const memGit = createInMemoryGitHub();
 
 function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 async function seedRemote(root: string): Promise<{ bare: string; seed: string }> {
@@ -59,7 +60,7 @@ test('T4①：v1 并发提交期间 v2 push 非快进 → fetch+merge+重试成�
   const workdir = join(root, 'v2', 'work');
   try {
     const { bare, seed } = await seedRemote(root);
-    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:recover-v1' });
+    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:recover-v1', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     await p.beginBatch();
     await p.write('skills/mine.md', enc('mine\n'));
@@ -83,7 +84,7 @@ test('T4②：v2 并发改动 objectsRoot → 不覆盖不 force；managed workd
   const workdir = join(root, 'v2', 'work');
   try {
     const { bare, seed } = await seedRemote(root);
-    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:recover-v2' });
+    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:recover-v2', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     await p.beginBatch();
     await p.write('skills/mine.md', enc('mine\n'));
@@ -122,7 +123,7 @@ test('T4③：非 managed workdir 冲突仍失败且不清用户目录', async (
     git(root, ['clone', bare, workdir]);
     git(workdir, ['config', 'user.name', 'T']);
     git(workdir, ['config', 'user.email', 't@e']);
-    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:recover-nonmanaged' });
+    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:recover-nonmanaged', exec: memGit.exec, execBytes: memGit.execBytes });
     await p.connect();
     await p.beginBatch();
     await p.write('skills/mine.md', enc('mine\n'));
@@ -149,6 +150,7 @@ test('T4④：managed reconcile 遇到 head/pin 分叉 → reset+clean 并 notic
     const notices: GitWorkdirNotice[] = [];
     const p = new GitProvider({
       workdir, repoUrl: bare, isolatedBranch: true, id: 'git:diverged',
+      exec: memGit.exec, execBytes: memGit.execBytes,
       onNotice: (n) => { notices.push(n); },
     });
     await p.connect();
@@ -187,7 +189,7 @@ test('B1：非 managed 仓库自动探测失败后历史与工作树不被改动
     git(workdir, ['commit', '-m', 'local diverge']);
     const countBefore = git(workdir, ['rev-list', '--count', 'HEAD']);
     await commitAndPushV1(seed, 'snapshots/s2.json', '{"v1":2}\n');
-    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:b1-nonmanaged' });
+    const p = new GitProvider({ workdir, repoUrl: bare, isolatedBranch: true, id: 'git:b1-nonmanaged', exec: memGit.exec, execBytes: memGit.execBytes });
     await assert.rejects(() => p.connect());
     assert.equal(git(workdir, ['rev-list', '--count', 'HEAD']), countBefore, '非 managed 历史不得被截断');
     await assert.rejects(stat(join(workdir, '.git', 'shallow')), '非 managed 不得产生 shallow');

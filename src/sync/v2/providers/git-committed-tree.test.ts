@@ -5,7 +5,6 @@
  * 裸远端与真实 v2 workdir（`<syncDir>/v2/work`），不触碰任何真实用户仓库。
  */
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,8 +13,8 @@ import test from 'node:test';
 import { GitProvider, GIT_V2_DEFAULT_BRANCH } from './git-provider.ts';
 import type { GitProviderOptions } from './git-provider.ts';
 import { isSyncTransportError } from '../../transport.ts';
-import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitExecFn } from '../../git/git-transport.ts';
+import { createInMemoryGitHub } from '../../../../tests/helpers/in-memory-git.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { SYNC_V2_MAX_OBJECT_BYTES } from '../contracts.ts';
 import type { ProviderReadPin } from '../repair-contracts.ts';
@@ -35,40 +34,23 @@ const GIT_TEST_ENV = {
   GIT_COMMITTER_EMAIL: 't@t',
 }
 
-function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      args,
-      { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' } },
-      (err, stdout, stderr) => {
-        if (err !== null) {
-          reject(new Error(`git ${args.join(' ')} failed: ${String(stderr)}`));
-          return;
-        }
-        resolve({ stdout: String(stdout), stderr: String(stderr) });
-      },
-    );
-  });
+const memGit = createInMemoryGitHub();
+const defaultGitExec: GitExecFn = memGit.exec;
+
+async function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
+  const res = await memGit.exec('git', args, { cwd, env: GIT_TEST_ENV });
+  if (res.code !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`);
+  }
+  return { stdout: res.stdout, stderr: res.stderr };
 }
 
 function gitInput(args: string[], cwd: string, input: Buffer): string {
-  return execFileSync('git', args, {
-    cwd,
-    input,
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-    env: GIT_TEST_ENV,
-  }).trim();
+  return memGit.gitSync(cwd, args, input);
 }
 
 function gitStdout(args: string[], cwd: string): string {
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    env: GIT_TEST_ENV,
-  }).trim();
+  return memGit.gitSync(cwd, args);
 }
 
 async function makeEnv(prefix: string): Promise<{ root: string; bare: string; workdir: string }> {
@@ -126,6 +108,8 @@ function gitProvider(workdir: string, bare: string, extra: Partial<GitProviderOp
     branch: GIT_V2_DEFAULT_BRANCH,
     isolatedBranch: true,
     id: 'git:t1',
+    exec: memGit.exec,
+    execBytes: memGit.execBytes,
     ...extra,
   });
 }
@@ -563,7 +547,7 @@ test('S-03 写/flush/remove 不移动 defaultPin；下一次 openRemotePin 才�
 test('S-03 未建立 pin 时四个读面都报 remote-pin-unavailable，绝不回退工作树', async () => {
   const { root, workdir } = await makeEnv('dsh-t1-nopin-');
   try {
-    const provider = new GitProvider({ workdir, remote: '', id: 'git:nopin' });
+    const provider = new GitProvider({ workdir, remote: '', id: 'git:nopin', exec: memGit.exec, execBytes: memGit.execBytes });
     const calls: Array<Promise<unknown>> = [
       provider.listDetailed(''),
       provider.read({ key: 'manifest.json' }),

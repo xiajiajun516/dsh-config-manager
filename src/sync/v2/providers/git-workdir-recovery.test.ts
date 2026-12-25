@@ -8,18 +8,20 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import test from 'node:test';
+import { join } from 'node:path';
+import test, { after, describe } from 'node:test';
 import { GitProvider, GIT_V2_DEFAULT_BRANCH } from './git-provider.ts';
 import { normalizeGitRepoUrl } from './git-remote-view.ts';
 import type { GitWorkdirNotice } from './git-remote-view.ts';
 import { isSyncTransportError } from '../../transport.ts';
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
+import { createInMemoryGitHub, seedRealGitRemoteFast } from '../../../../tests/helpers/in-memory-git.ts';
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);
 const encBuf = (text: string): Buffer => Buffer.from(text, 'utf8');
+const memGit = createInMemoryGitHub();
 
-function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
+function realGitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
@@ -36,33 +38,27 @@ function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr
   });
 }
 
-async function makeEnv(prefix: string): Promise<{ root: string; bare: string; syncDir: string; workdir: string }> {
+async function gitAsync(args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
+  const res = await memGit.exec('git', args, { cwd });
+  if (res.code !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`);
+  }
+  return { stdout: res.stdout, stderr: res.stderr };
+}
+
+async function makeEnv(prefix: string, real = false): Promise<{ root: string; bare: string; syncDir: string; workdir: string }> {
   const root = await mkdtemp(join(tmpdir(), prefix));
   const bare = join(root, 'remote.git');
   const syncDir = join(root, 'sync');
   const workdir = join(syncDir, 'v2', 'work');
-  await gitAsync(['init', '--bare', '-q', bare], root);
+  if (real) await realGitAsync(['init', '--bare', '-q', bare], root);
+  else memGit.initBare(bare);
   return { root, bare, syncDir, workdir };
 }
 
-async function seedFiles(bare: string, branch: string, files: Record<string, string>): Promise<string> {
-  const seed = await mkdtemp(join(tmpdir(), 'dsh-t1-rec-seed-'));
-  try {
-    await gitAsync(['init', '-q', '-b', branch], seed);
-    await gitAsync(['config', 'user.email', 't@t'], seed);
-    await gitAsync(['config', 'user.name', 't'], seed);
-    for (const [rel, body] of Object.entries(files)) {
-      const abs = join(seed, ...rel.split('/'));
-      await mkdir(dirname(abs), { recursive: true });
-      await writeFile(abs, body);
-    }
-    await gitAsync(['add', '-A'], seed);
-    await gitAsync(['commit', '-q', '-m', 'seed'], seed);
-    await gitAsync(['push', '-q', bare, `HEAD:refs/heads/${branch}`], seed);
-    return (await gitAsync(['rev-parse', 'HEAD'], seed)).stdout.trim();
-  } finally {
-    await rm(seed, { recursive: true, force: true });
-  }
+async function seedFiles(bare: string, branch: string, files: Record<string, string>, real = false): Promise<string> {
+  if (real) return seedRealGitRemoteFast(bare, branch, files, 'seed');
+  return memGit.seedRemote(bare, branch, files, 'seed');
 }
 
 function gitProvider(
@@ -70,6 +66,7 @@ function gitProvider(
   repoUrl: string,
   notices: GitWorkdirNotice[] = [],
   extra: Record<string, unknown> = {},
+  real = false,
 ): GitProvider {
   return new GitProvider({
     workdir,
@@ -78,6 +75,7 @@ function gitProvider(
     isolatedBranch: true,
     id: 'git:recovery',
     onNotice: (notice) => { notices.push(notice); },
+    ...(real ? {} : { exec: memGit.exec, execBytes: memGit.execBytes }),
     ...extra,
   });
 }
@@ -94,7 +92,8 @@ async function staleSiblings(syncDir: string): Promise<string[]> {
   return names.filter((n) => n.startsWith('work.stale-')).sort();
 }
 
-function remoteTree(bare: string, branch: string): Promise<string[]> {
+async function remoteTree(bare: string, branch: string, real = false): Promise<string[]> {
+  if (!real) return memGit.remoteTree(bare, branch);
   return new Promise((resolve, reject) => {
     execFile('git', ['--git-dir', bare, 'ls-tree', '-r', '--name-only', branch], { encoding: 'utf8' }, (err, stdout) => {
       if (err !== null) reject(err);
@@ -106,6 +105,11 @@ function remoteTree(bare: string, branch: string): Promise<string[]> {
 /* ------------------------------------------------------------------ */
 /* 身份隔离                                                           */
 /* ------------------------------------------------------------------ */
+
+describe('git-workdir-recovery', { concurrency: 4 }, () => {
+after(() => {
+  resetWorkdirLockChainsForTest();
+});
 
 test('S-10：repoUrl 切换 → 旧 workdir 隔离改名到 work.stale-*，新树完整、旧树不可见，不碰用户其它目录', async () => {
   const { root, bare: bareA, syncDir, workdir } = await makeEnv('dsh-t1-switch-');
@@ -169,7 +173,6 @@ test('S-10：repoUrl 切换 → 旧 workdir 隔离改名到 work.stale-*，新�
     assert.deepEqual(await remoteTree(bareB, GIT_V2_DEFAULT_BRANCH), ['objects/manifest.json', 'objects/new.json']);
     assert.equal(await readFile(join(userDir, 'keep.txt'), 'utf8'), userHeadBefore);
   } finally {
-    resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -194,7 +197,6 @@ test('S-10：身份文件损坏 → 隔离重建并恢复新 pin', async () => {
     const restored = JSON.parse(await readFile(join(syncDir, 'v2', 'work-identity.json'), 'utf8')) as Record<string, unknown>;
     assert.equal(restored['repoUrlNormalized'], normalizeGitRepoUrl(bare));
   } finally {
-    resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -215,7 +217,6 @@ test('S-03：工作副本损坏（.git/HEAD 非法）→ 隔离重建并报告 w
     assert.deepEqual(await listedKeys(providerB), ['manifest.json']);
     assert.deepEqual(Buffer.from(await providerB.read({ key: 'manifest.json' })), encBuf('{"v":1}'));
   } finally {
-    resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -297,10 +298,10 @@ function waitExit(child: ReturnType<typeof spawn>): Promise<number | null> {
 }
 
 test('S-03 崩溃注入：批写入后子进程被强杀（工作树脏）→ 重启 connect 清理脏文件且残留永不出现在列表', async () => {
-  const { root, bare, workdir } = await makeEnv('dsh-t1-crash-dirty-');
+  const { root, bare, workdir } = await makeEnv('dsh-t1-crash-dirty-', true);
   let child: ReturnType<typeof spawn> | undefined;
   try {
-    await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' }, true);
     const script = await writeChildScript(root);
     child = spawn(process.execPath, [script, workdir, bare, GIT_V2_DEFAULT_BRANCH, 'dirty-batch'], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -311,14 +312,14 @@ test('S-03 崩溃注入：批写入后子进程被强杀（工作树脏）→ �
     await waitExit(child);
 
     const notices: GitWorkdirNotice[] = [];
-    const provider = gitProvider(workdir, bare, notices);
+    const provider = gitProvider(workdir, bare, notices, {}, true);
     await provider.connect();
     const recovered = notices.find((n) => n.kind === 'workdir-recovered');
     assert.ok(recovered !== undefined, '脏工作树 must trigger recovery');
     if (recovered.kind === 'workdir-recovered') assert.equal(recovered.reason, 'dirty-objects');
 
     await assert.rejects(() => stat(join(workdir, 'objects', 'staged.json')));
-    assert.equal((await gitAsync(['status', '--porcelain'], workdir)).stdout.trim(), '');
+    assert.equal((await realGitAsync(['status', '--porcelain'], workdir)).stdout.trim(), '');
     assert.deepEqual(await listedKeys(provider), ['manifest.json']);
     await assert.rejects(() => provider.read({ key: 'staged.json' }), (err: unknown) => {
       assert.ok(isSyncTransportError(err));
@@ -326,19 +327,18 @@ test('S-03 崩溃注入：批写入后子进程被强杀（工作树脏）→ �
       return true;
     });
     assert.equal(await provider.getVersion('staged.json'), undefined);
-    assert.deepEqual(await remoteTree(bare, GIT_V2_DEFAULT_BRANCH), ['objects/manifest.json']);
+    assert.deepEqual(await remoteTree(bare, GIT_V2_DEFAULT_BRANCH, true), ['objects/manifest.json']);
   } finally {
     if (child !== undefined && child.exitCode === null) child.kill('SIGKILL');
-    resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
   }
 });
 
 test('S-03 崩溃注入：commit 后 push 前子进程退出 → 重启 connect 丢弃未推送提交，远端 tree 不变', async () => {
-  const { root, bare, workdir } = await makeEnv('dsh-t1-crash-push-');
+  const { root, bare, workdir } = await makeEnv('dsh-t1-crash-push-', true);
   let child: ReturnType<typeof spawn> | undefined;
   try {
-    const pinOid = await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' });
+    const pinOid = await seedFiles(bare, GIT_V2_DEFAULT_BRANCH, { 'objects/manifest.json': '{"v":1}' }, true);
     const script = await writeChildScript(root);
     child = spawn(process.execPath, [script, workdir, bare, GIT_V2_DEFAULT_BRANCH, 'commit-then-die'], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -346,12 +346,12 @@ test('S-03 崩溃注入：commit 后 push 前子进程退出 → 重启 connect 
     const exitCode = await waitExit(child);
     assert.equal(exitCode, 9, '子进程必须在 push 前退出（模拟崩溃）');
 
-    const headAfterCrash = (await gitAsync(['rev-parse', 'HEAD'], workdir)).stdout.trim();
+    const headAfterCrash = (await realGitAsync(['rev-parse', 'HEAD'], workdir)).stdout.trim();
     assert.notEqual(headAfterCrash, pinOid, '崩溃后本地 HEAD 应停留在未推送提交');
     await stat(join(workdir, 'objects', 'unpushed.json'));
 
     const notices: GitWorkdirNotice[] = [];
-    const provider = gitProvider(workdir, bare, notices);
+    const provider = gitProvider(workdir, bare, notices, {}, true);
     const pin = await provider.openRemotePin();
     assert.equal(pin.kind, 'git-commit');
     if (pin.kind === 'git-commit') assert.equal(pin.oid, pinOid);
@@ -359,24 +359,23 @@ test('S-03 崩溃注入：commit 后 push 前子进程退出 → 重启 connect 
     assert.ok(recovered !== undefined, '未推送本地提交必须被恢复清理');
     if (recovered.kind === 'workdir-recovered') assert.equal(recovered.reason, 'local-ahead');
 
-    assert.equal((await gitAsync(['rev-parse', 'HEAD'], workdir)).stdout.trim(), pinOid);
+    assert.equal((await realGitAsync(['rev-parse', 'HEAD'], workdir)).stdout.trim(), pinOid);
     await assert.rejects(() => stat(join(workdir, 'objects', 'unpushed.json')));
-    assert.equal((await gitAsync(['status', '--porcelain'], workdir)).stdout.trim(), '');
+    assert.equal((await realGitAsync(['status', '--porcelain'], workdir)).stdout.trim(), '');
     assert.deepEqual(await listedKeys(provider), ['manifest.json']);
     await assert.rejects(() => provider.read({ key: 'unpushed.json' }), (err: unknown) => {
       assert.ok(isSyncTransportError(err));
       assert.equal(err.kind, 'notfound');
       return true;
     });
-    assert.deepEqual(await remoteTree(bare, GIT_V2_DEFAULT_BRANCH), ['objects/manifest.json']);
+    assert.deepEqual(await remoteTree(bare, GIT_V2_DEFAULT_BRANCH, true), ['objects/manifest.json']);
     assert.equal(
-      (await gitAsync(['--git-dir', bare, 'rev-parse', `refs/heads/${GIT_V2_DEFAULT_BRANCH}`], root)).stdout.trim(),
+      (await realGitAsync(['--git-dir', bare, 'rev-parse', `refs/heads/${GIT_V2_DEFAULT_BRANCH}`], root)).stdout.trim(),
       pinOid,
       '远端分支必须保持崩溃前提交',
     );
   } finally {
     if (child !== undefined && child.exitCode === null) child.kill('SIGKILL');
-    resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -410,7 +409,6 @@ test('S-03 abortBatch 幂等：回滚未推送批改动并清理 objectsRoot，d
     });
     assert.deepEqual(await remoteTree(bare, GIT_V2_DEFAULT_BRANCH), ['objects/manifest.json']);
   } finally {
-    resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -466,7 +464,6 @@ test('S-10 空远端 + 本地残留旧分支/旧对象：managed v2 workdir 隔�
     assert.equal(await provider2.read({ key: 'old.json' }).then(() => true, () => false), false);
     await assert.rejects(() => stat(join(workdir, 'objects', 'old.json')));
   } finally {
-    resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -506,7 +503,7 @@ test('S-10 空远端 + 非 managed 目录有本地历史：显式失败，不 re
     const refs = await gitAsync(['--git-dir', bare, 'show-ref'], tmpdir()).then((r) => r.stdout.trim(), () => '');
     assert.equal(refs, '');
   } finally {
-    resetWorkdirLockChainsForTest();
     await rm(root, { recursive: true, force: true });
   }
+});
 });

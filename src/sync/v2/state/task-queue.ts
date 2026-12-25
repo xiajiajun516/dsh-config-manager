@@ -44,7 +44,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { atomicWriteFile } from '../../../utils/atomic-write.ts';
+import { atomicWriteFile, syncFileHandle } from '../../../utils/atomic-write.ts';
 import type { AtomicIo } from '../../../utils/atomic-write.ts';
 import { EnvironmentLockUnavailableError } from '../../../utils/env-lock.ts';
 import { isENOENT } from '../../../utils/guards.ts';
@@ -1189,7 +1189,7 @@ export class PersistentTaskQueue implements TaskQueue {
     const handle = await fs.open(this.journalPath, 'a');
     try {
       await handle.writeFile(`${JSON.stringify(entry)}\n`, 'utf8');
-      await handle.sync();
+      await syncFileHandle(handle);
     } finally {
       await handle.close();
     }

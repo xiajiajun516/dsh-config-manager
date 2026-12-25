@@ -193,7 +193,22 @@ function logArgRanges(src: string, cls: CharClass[]): { ranges: Array<[number, n
   while ((m = re.exec(src)) !== null) {
     const open = m.index;
     if (cls[open] !== 'code') continue;
-    const head = src.slice(0, open).match(LOG_CALLEE_RE);
+    let start = open;
+    while (start > 0) {
+      const ch = src.charCodeAt(start - 1);
+      if (
+        (ch >= 48 && ch <= 57) || // 0-9
+        (ch >= 65 && ch <= 90) || // A-Z
+        (ch >= 97 && ch <= 122) || // a-z
+        ch === 95 || ch === 36 || ch === 46 // _ $ .
+      ) {
+        start--;
+      } else {
+        break;
+      }
+    }
+    const sliceStart = start > 0 ? start - 1 : 0;
+    const head = src.slice(sliceStart, open).match(LOG_CALLEE_RE);
     if (!head) continue;
     const close = matchParen(src, cls, open);
     if (close < 0) {
