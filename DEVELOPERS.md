@@ -407,7 +407,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 
 ### `customData` 适配器与规则（issue #179）
 
-- `customData` 复用 `PluginDataAdapter`（第三个实例，`sources: []`、`dynamicSources` 从 `$DSH_HOME/dsh-config-manager/custom-data.json` 读取用户规则）；协议解析/校验与插件 `dsh.dataDirs` 共用 `parseDeclaredAreas`。`role: 'config'` 与 `role: 'assets'` 都进入 `customData`，`cache` 与 `backup:'skip'` 不采集。
+- `customData` 复用 `PluginDataAdapter`（第三个实例，`sources: []`、`dynamicSources` 从 `$DSH_HOME/dsh-config-manager/custom-data.json` 读取用户规则）；协议解析/校验与插件 `dsh.dataDirs`（权威规范见 [`xiajiajun516/dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs)）共用 `parseDeclaredAreas`（仅 `customData` 开启私有选项 `allowDirectAbsolutePath: true`）。`role: 'config'` 与 `role: 'assets'` 都进入 `customData`，`cache` 与 `backup:'skip'` 不采集。
 - 规则文件在 `SELF_CONFIG_FILES` 白名单内；发现清单 `src/core/custom-data-scan.ts` 只扫两个 home 顶层目录、不读内容、不跟链接，带预算。
 - sync v2 的 absolute 区域使用 `@abs/<rootKey>[/<rel>]`；`src/sync/v2/engine/absolute-area-authority.ts` 仅接受本地匹配规则并走 `absoluteFsOf` 受限门面；`object-path-resolver` 默认拒绝 `@abs/`。Gist(v1) 同步不支持 `customData`。
 

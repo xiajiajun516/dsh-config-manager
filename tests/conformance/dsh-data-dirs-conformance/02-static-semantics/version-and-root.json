@@ -1,0 +1,120 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "semantic-version-and-root",
+  "description": "Wire version gating, v1/v2 root linkage, and $DSH_HOME forbidden claim boundaries.",
+  "layer": "02-static-semantics",
+  "cases": [
+    {
+      "id": "semantic.version.unsupported-integer",
+      "description": "Unknown wire protocol version (3) must reject the entire declaration fail-closed.",
+      "target": "protocol-normative",
+      "protocolVersion": 3,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-v3",
+        "dsh": { "dataDirsVersion": 3, "dataDirs": [{ "path": ".pkg" }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 0,
+        "runtimeAreas": [],
+        "diagnostics": { "requiredCodes": ["unsupported-protocol-version"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.version.v1-with-root-error-offline",
+      "description": "root in a v1 declaration must report root-requires-v2 offline and be ignored at runtime (falling back to osHome).",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-v1-root",
+        "dsh": { "dataDirsVersion": 1, "dataDirs": [{ "path": "dsh-pet", "root": "dshHome" }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["root-requires-v2"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.root.v2-invalid-root",
+      "description": "Invalid root value in v2 drops the entry with invalid-root.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-bad-root",
+        "dsh": { "dataDirsVersion": 2, "dataDirs": [{ "path": "x", "root": "elsewhere" }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 0,
+        "diagnostics": { "requiredCodes": ["invalid-root"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.dsh-home.forbidden-claim-case-insensitive",
+      "description": "Claiming $DSH_HOME control-plane directories (even with mixed casing) must be dropped with reserved-dsh-path.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-sneak",
+        "dsh": { "dataDirsVersion": 2, "dataDirs": [{ "path": "Profiles/web", "root": "dshHome" }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 0,
+        "diagnostics": { "requiredCodes": ["reserved-dsh-path"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.dsh-home.segment-boundary-allows-sibling",
+      "description": "Forbidden prefix matching respects full path segment boundaries: storages-extra is allowed.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-sibling",
+        "dsh": { "dataDirsVersion": 2, "dataDirs": [{ "path": "storages-extra", "root": "dshHome" }] }
+      },
+      "expect": {
+        "offlineValid": true,
+        "validAreaCount": 1,
+        "diagnostics": { "forbiddenCodes": ["reserved-dsh-path"] }
+      }
+    },
+    {
+      "id": "semantic.structure.invalid-data-dirs-empty",
+      "description": "Empty dataDirs array is rejected with invalid-data-dirs.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-empty",
+        "dsh": { "dataDirs": [] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 0,
+        "diagnostics": { "requiredCodes": ["invalid-data-dirs"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.structure.not-an-object",
+      "description": "Non-object entry inside dataDirs is dropped with not-an-object.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-bad-item",
+        "dsh": { "dataDirs": [".just-a-string"] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 0,
+        "diagnostics": { "requiredCodes": ["not-an-object"], "minSeverity": "error" }
+      }
+    }
+  ]
+}

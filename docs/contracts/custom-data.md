@@ -6,7 +6,7 @@
 - 形状：`{ "rules": [ { "id": "...", "name": "...", "dataDirsVersion"?: 1 | 2, "dataDirs": [ ... ] } ] }`
 - 规则元数据：`id` 必须匹配 `[a-z0-9][a-z0-9._-]{0,39}` 且全局唯一；`name` 去首尾空白后非空、≤ 80 字符且全局唯一；`dataDirsVersion` 缺省按 `2`，只接受 `1` / `2`；`dataDirs` 必须是数组（允许空数组，表示尚未声明区域的规则）。规则级元数据不合法的项在 `ruleErrors` 里定位并跳过自身，不影响其他规则。
 - 每条规则的 `dataDirs` 元素使用插件的 `dsh.dataDirs` 协议（v1/v2 全部字段：`root`、`id`、`label`、`path`、`include`、`exclude`、`children`、`env`、`resolve`、`required`、`backup`、`role`、`allowOutsideHome`），解析/校验/诊断与 `package.json` 的 `dsh.dataDirs` 共用 `parseDeclaredAreas`。文件与目录区域同形；单条坏条目只跳过自身，诊断带所属 `ruleId`。
-- 顶层规则可直接写绝对 `path`（v2；必须 `allowOutsideHome: true` + 固定 `id`），用于图形化手选主目录外目录；禁区/盘根拒绝，运行时走受限绝对路径通道。
+- 顶层规则可直接写绝对 `path`（v2；必须 `allowOutsideHome: true` + 固定 `id`），用于图形化手选主目录外目录；禁区/盘根拒绝，运行时走受限绝对路径通道。**这是 DCM `customData` 私有扩展**（通过 `parseDeclaredAreas(..., { allowDirectAbsolutePath: true })` 仅对规则文件开启），不属于上游公共 `dsh.dataDirs` 插件协议（[`xiajiajun516/dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs)）。
 - `role: 'config'` 与 `role: 'assets'` 的规则都进入 `customData`；`role: 'cache'` 与 `backup: 'skip'` 不采集。`role` 只作展示。
 - 同一物理区域（同根、路径相等或互为包含）被多条规则声明时：读取侧先声明者生效，后来规则的该区域被剔除并记 `dropped`（`ruleId` + `path` + `reason: 'duplicate-rule-path'`）；保存（PUT）遇到规则级错误或跨规则重叠直接返回 400 且不写文件。
 - 只接受上面的 `rules[]` 新形状；旧的单列表 `{ dataDirsVersion, dataDirs }` 不读取、不迁移、不回写（用户 2026-12-25 明确不做旧格式兼容）。

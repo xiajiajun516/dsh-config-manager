@@ -2109,7 +2109,11 @@ export function isWithinAnyPrefix(rel: string, prefixes: readonly string[]): boo
 export function parseDeclaredAreas(
   packageName: string,
   manifest: unknown,
-  options?: { readonly unlimitedWarnings?: boolean },
+  options?: {
+    readonly unlimitedWarnings?: boolean;
+    /** 仅 DCM 本地 `customData` 规则可开启：允许 v2 顶层直接写绝对 `path`（非公共 `dsh.dataDirs` 协议）。 */
+    readonly allowDirectAbsolutePath?: boolean;
+  },
 ): ParsedDeclaredAreas {
   const empty: ParsedDeclaredAreas = { source: null, areas: [], dropped: [], warnings: [], warningsOverflow: 0, areasTruncated: 0 };
   if (manifest === null || typeof manifest !== 'object') return empty;
@@ -2216,13 +2220,16 @@ export function parseDeclaredAreas(
         continue;
       }
       const relSeg = normalizeDeclaredRel(rec.path);
-      const directAbs = relSeg === null ? normalizeAbsolutePath(rec.path) : null;
+      const directAbs = relSeg === null && options?.allowDirectAbsolutePath === true
+        ? normalizeAbsolutePath(rec.path)
+        : null;
       if (relSeg === null && directAbs === null) {
         dropped.push({ path: describeDeclaredPath(rec.path), reason: 'invalid-path' });
         continue;
       }
-      // 自定义数据（issue #179）也允许直接写绝对路径（主目录外图形化手选目录）：v2 + 顶层 +
-      // allowOutsideHome: true + 固定 id；仍须通过禁区校验。文件/目录同形，协议其余字段照常解析。
+      // 仅当调用方显式开启 allowDirectAbsolutePath（DCM 本地 customData 规则，issue #179）时，
+      // 才允许 v2 顶层直接写绝对路径（必须 allowOutsideHome: true + 固定 id + 非禁区）。
+      // 公共插件 package.json 声明一律禁止直接写绝对路径。
       if (relSeg === null) {
         if (
           version !== 2

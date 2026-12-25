@@ -1,0 +1,265 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "schema-invalid-structure",
+  "description": "Invalid declarations that must be rejected by dsh-object.schema.json (and data-dirs.schema.json where applicable).",
+  "layer": "01-schema",
+  "cases": [
+    {
+      "id": "schema.invalid.v1-omitted-root-forbidden",
+      "description": "When dataDirsVersion is omitted (v1), the 'root' field is forbidden.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirs": [{ "path": "my-plugin", "root": "dshHome" }]
+        }
+      },
+      "expect": { "schemaValid": false }
+    },
+    {
+      "id": "schema.invalid.v1-explicit-nested-root-forbidden",
+      "description": "In explicit v1 declarations, 'root' is recursively forbidden inside children[].",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirsVersion": 1,
+          "dataDirs": [
+            {
+              "path": ".my-plugin",
+              "children": [{ "path": "sub", "root": "osHome" }]
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": false }
+    },
+    {
+      "id": "schema.invalid.unknown-protocol-version-3",
+      "description": "Unsupported integer protocol version must be rejected.",
+      "target": "protocol-normative",
+      "protocolVersion": 3,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirsVersion": 3,
+          "dataDirs": [{ "path": ".my-plugin" }]
+        }
+      },
+      "expect": { "schemaValid": false }
+    },
+    {
+      "id": "schema.invalid.unknown-protocol-version-string",
+      "description": "Non-integer protocol version ('1') must be rejected.",
+      "target": "protocol-normative",
+      "protocolVersion": null,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirsVersion": "1",
+          "dataDirs": [{ "path": ".my-plugin" }]
+        }
+      },
+      "expect": { "schemaValid": false }
+    },
+    {
+      "id": "schema.invalid.empty-data-dirs",
+      "description": "dataDirs must be a non-empty array.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": { "dataDirs": [] }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.empty-children",
+      "description": "children[] must be non-empty when present.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": { "dataDirs": [{ "path": ".a", "children": [] }] }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.unknown-key-typo",
+      "description": "Misspelled area keys such as 'exculde' must be rejected offline.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": { "dataDirs": [{ "path": ".a", "exculde": ["tmp"] }] }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.v1-direct-absolute-path",
+      "description": "Direct absolute paths are forbidden in v1 package.json declarations.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": { "dataDirs": [{ "path": "D:/Data/plugin", "id": "main", "allowOutsideHome": true }] }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.v2-direct-absolute-path",
+      "description": "Direct absolute paths are forbidden in public v2 package.json declarations (use relative path + env/resolve + allowOutsideHome).",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": "/opt/plugin-data", "id": "main", "allowOutsideHome": true }]
+        }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.reserved-at-dollar-prefix",
+      "description": "Paths starting with '@$' are reserved for internal encoding.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": "@$/plugin-data/x" }]
+        }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.traversal-and-separators",
+      "description": "Paths containing '..' or trailing '/' or backslashes are invalid.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": { "dataDirs": [{ "path": "a/../b" }] }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.allow-outside-home-missing-id",
+      "description": "Top-level allowOutsideHome: true requires an explicit id.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirs": [{ "path": ".outside", "env": ["OUT_DIR"], "allowOutsideHome": true }]
+        }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.bad-role-enum",
+      "description": "Only 'config', 'assets', and 'cache' are valid role values.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": { "dataDirs": [{ "path": ".a", "role": "memory" }] }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.v2-bad-root-enum",
+      "description": "Only 'osHome' and 'dshHome' are valid root values in v2.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": "x", "root": "elsewhere" }]
+        }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.unsupported-glob-syntax",
+      "description": "Patterns using '?', '[...]', '{...}', or leading '!' are unsupported.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": { "dataDirs": [{ "path": ".a", "exclude": ["!keep.txt"] }] }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.resolve-dotted-key",
+      "description": "resolve.key supports only a single top-level JSON key (no dots).",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".a",
+              "resolve": { "from": ".a/config.json", "key": "nested.dir" }
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.resolve-tilde-user",
+      "description": "resolve.from rejects '~user/' ambiguous expansion.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".a",
+              "resolve": { "from": "~bob/config.json", "key": "dir" }
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.localized-label-bad-key",
+      "description": "Localized label keys must match BCP-47 pattern.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": { "dataDirs": [{ "path": ".a", "label": { "bad_key!": "x" } }] }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    }
+  ]
+}

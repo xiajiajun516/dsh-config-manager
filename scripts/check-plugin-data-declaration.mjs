@@ -8,7 +8,7 @@
  * 职责划分（与 docs/contracts/plugin-data-declaration.md §5.11 一致）：
  *  1. 静态结构校验（对齐标准 Draft 2020-12 Schema：类型、必填、枚举、格式、长度、禁止未知键、dsh.dataDirsVersion）；
  *  2. 离线语义校验（复用 src/core/plugin-data-registry.ts 的 parseDeclaredAreas：id 唯一性、
- *     parent 引用完整性、父子成环、父区域 role=cache 限制、@$ 保留前缀等跨字段/跨元素约束）；
+ *     最大嵌套深度、父级字面 exclude 与 children 冲突、@$ 保留前缀、root 与版本联动、$DSH_HOME 禁认领路径）；
  *  3. 运行时文件系统安全（真实路径、符号链接/junction、物理重叠、恢复围栏）不在本离线脚本职责内。
  */
 import fs from 'node:fs/promises';
@@ -157,7 +157,12 @@ export function validateDeclarationManifest(manifest) {
           }
         }
       }
-      if (item.allowOutsideHome === true && item.env === undefined && item.resolve === undefined) {
+      if (
+        item.allowOutsideHome === true
+        && item.env === undefined
+        && item.resolve === undefined
+        && normalizeDeclaredRel(item.path) !== null
+      ) {
         warnings.push({
           path: typeof item.path === 'string' ? item.path : `(#${entryIndex})`,
           field: 'allowOutsideHome',

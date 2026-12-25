@@ -1,0 +1,227 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "semantic-ids-and-tree",
+  "description": "Area id rules, nesting depth limits, parent literal exclude conflicts, path boundaries, and backup defaults.",
+  "layer": "02-static-semantics",
+  "cases": [
+    {
+      "id": "semantic.id.invalid-format",
+      "description": "Area id must match ^[a-z0-9][a-z0-9._-]{0,39}$.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-bad-id",
+        "dsh": { "dataDirs": [{ "path": ".a", "id": "Bad_ID!" }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 0,
+        "diagnostics": { "requiredCodes": ["invalid-id"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.id.duplicate-across-tree",
+      "description": "Duplicate explicit id anywhere within the same declaration tree is rejected.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-dup-id",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".a",
+              "id": "shared",
+              "children": [{ "path": "sub", "id": "shared" }]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["duplicate-id"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.id.required-for-allow-outside-home",
+      "description": "allowOutsideHome: true without an explicit or derived ancestor id drops the entry with id-required.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-no-id",
+        "dsh": { "dataDirs": [{ "path": ".out", "env": ["OUT_DIR"], "allowOutsideHome": true }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 0,
+        "diagnostics": { "requiredCodes": ["id-required"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.tree.empty-children-rejected",
+      "description": "Declaring an empty children array is rejected with invalid-children.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-empty-ch",
+        "dsh": { "dataDirs": [{ "path": ".a", "children": [] }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["invalid-children"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.tree.max-depth-5-ok",
+      "description": "Nesting depth of exactly 5 levels (top-level = 1) is valid.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-depth-5",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".a",
+              "children": [
+                {
+                  "path": "b",
+                  "children": [
+                    {
+                      "path": "c",
+                      "children": [
+                        { "path": "d", "children": [{ "path": "e" }] }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": { "offlineValid": true, "validAreaCount": 5 }
+    },
+    {
+      "id": "semantic.tree.max-depth-6-exceeded",
+      "description": "Nesting depth of 6 levels drops the offending node with max-depth-exceeded.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-depth-6",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".a",
+              "children": [
+                {
+                  "path": "b",
+                  "children": [
+                    {
+                      "path": "c",
+                      "children": [
+                        {
+                          "path": "d",
+                          "children": [
+                            { "path": "e", "children": [{ "path": "f" }] }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["max-depth-exceeded"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.tree.parent-literal-exclude-conflicts-child",
+      "description": "Parent static literal exclude covering child.path is rejected with child-excluded-by-parent.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-excl-conflict",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".a",
+              "exclude": ["uploads"],
+              "children": [{ "path": "uploads", "role": "assets" }]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["child-excluded-by-parent"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.path.reserved-prefix",
+      "description": "Paths starting with '@$' are rejected with reserved-prefix.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-reserved",
+        "dsh": { "dataDirsVersion": 2, "dataDirs": [{ "path": "@$/plugin-data/x" }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 0,
+        "diagnostics": { "requiredCodes": ["reserved-prefix"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.path.v2-direct-absolute-rejected",
+      "description": "Public v2 package.json declarations reject direct absolute paths with invalid-path (U1=A).",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-abs",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": "D:/Data/plugin", "id": "main", "allowOutsideHome": true }]
+        }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 0,
+        "diagnostics": { "requiredCodes": ["invalid-path"], "minSeverity": "error" },
+        "notes": "In dsh-config-manager, direct absolute paths are a private customData-only extension, not part of the public dsh.dataDirs protocol."
+      }
+    },
+    {
+      "id": "semantic.tree.cache-parent-allows-config-child",
+      "description": "Parent role/backup policies do not cascade; a cache parent may contain a config child.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-cache-parent",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".c",
+              "role": "cache",
+              "children": [{ "path": "prefs", "role": "config" }]
+            }
+          ]
+        }
+      },
+      "expect": { "offlineValid": true, "validAreaCount": 2 }
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "semantic-diagnostics-and-caps",
+  "description": "Stable diagnostic codes for unknown keys, invalid optional fields/patterns, unused fields, and per-package area cap.",
+  "layer": "02-static-semantics",
+  "cases": [
+    {
+      "id": "semantic.diag.unknown-key-offline-error",
+      "description": "Unknown keys (including internal host options such as ownerDeduction or typos such as exculde) must emit declaration.unknown-key.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-unknown",
+        "dsh": { "dataDirs": [{ "path": ".a", "exculde": ["secret.json"] }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["declaration.unknown-key"], "minSeverity": "error" },
+        "notes": "See docs/compatibility.md for offline error vs. runtime fail-closed recommendation and legacy warn-and-keep caveat."
+      }
+    },
+    {
+      "id": "semantic.diag.invalid-optional-field",
+      "description": "Invalid optional field values (e.g., invalid role) emit declaration.field-ignored.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-bad-role",
+        "dsh": { "dataDirs": [{ "path": ".a", "role": "bogus" }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["declaration.field-ignored"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.diag.invalid-pattern-item",
+      "description": "Invalid include/exclude items (e.g., trailing '/') emit declaration.pattern-ignored.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-bad-pat",
+        "dsh": { "dataDirs": [{ "path": ".a", "exclude": ["cache/"] }] }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["declaration.pattern-ignored"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.diag.unused-allow-outside-home",
+      "description": "allowOutsideHome: true without env or resolve emits declaration.unused-field warning.",
+      "target": "consumer-recommended",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-unused-flag",
+        "dsh": { "dataDirs": [{ "path": ".a", "id": "main", "allowOutsideHome": true }] }
+      },
+      "expect": {
+        "offlineValid": true,
+        "diagnostics": { "requiredCodes": ["declaration.unused-field"], "minSeverity": "warning" }
+      }
+    },
+    {
+      "id": "semantic.cap.per-package-area-limit-exceeded",
+      "description": "Consumers enforcing the per-package 100-area cap must truncate deterministically and emit declaration.area-cap-exceeded.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-over-cap",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".root",
+              "id": "r",
+              "children": [
+                { "path": "d001" }, { "path": "d002" }, { "path": "d003" }, { "path": "d004" }, { "path": "d005" },
+                { "path": "d006" }, { "path": "d007" }, { "path": "d008" }, { "path": "d009" }, { "path": "d010" },
+                { "path": "d011" }, { "path": "d012" }, { "path": "d013" }, { "path": "d014" }, { "path": "d015" },
+                { "path": "d016" }, { "path": "d017" }, { "path": "d018" }, { "path": "d019" }, { "path": "d020" },
+                { "path": "d021" }, { "path": "d022" }, { "path": "d023" }, { "path": "d024" }, { "path": "d025" },
+                { "path": "d026" }, { "path": "d027" }, { "path": "d028" }, { "path": "d029" }, { "path": "d030" },
+                { "path": "d031" }, { "path": "d032" }, { "path": "d033" }, { "path": "d034" }, { "path": "d035" },
+                { "path": "d036" }, { "path": "d037" }, { "path": "d038" }, { "path": "d039" }, { "path": "d040" },
+                { "path": "d041" }, { "path": "d042" }, { "path": "d043" }, { "path": "d044" }, { "path": "d045" },
+                { "path": "d046" }, { "path": "d047" }, { "path": "d048" }, { "path": "d049" }, { "path": "d050" },
+                { "path": "d051" }, { "path": "d052" }, { "path": "d053" }, { "path": "d054" }, { "path": "d055" },
+                { "path": "d056" }, { "path": "d057" }, { "path": "d058" }, { "path": "d059" }, { "path": "d060" },
+                { "path": "d061" }, { "path": "d062" }, { "path": "d063" }, { "path": "d064" }, { "path": "d065" },
+                { "path": "d066" }, { "path": "d067" }, { "path": "d068" }, { "path": "d069" }, { "path": "d070" },
+                { "path": "d071" }, { "path": "d072" }, { "path": "d073" }, { "path": "d074" }, { "path": "d075" },
+                { "path": "d076" }, { "path": "d077" }, { "path": "d078" }, { "path": "d079" }, { "path": "d080" },
+                { "path": "d081" }, { "path": "d082" }, { "path": "d083" }, { "path": "d084" }, { "path": "d085" },
+                { "path": "d086" }, { "path": "d087" }, { "path": "d088" }, { "path": "d089" }, { "path": "d090" },
+                { "path": "d091" }, { "path": "d092" }, { "path": "d093" }, { "path": "d094" }, { "path": "d095" },
+                { "path": "d096" }, { "path": "d097" }, { "path": "d098" }, { "path": "d099" }, { "path": "d100" }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "offlineValid": false,
+        "validAreaCount": 100,
+        "areasTruncated": 1,
+        "diagnostics": { "requiredCodes": ["declaration.area-cap-exceeded"], "minSeverity": "error" }
+      }
+    }
+  ]
+}

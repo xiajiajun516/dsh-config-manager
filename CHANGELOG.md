@@ -28,9 +28,10 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
-> **{{本版主题}}**：{{一句话中文主题}}
->
-> **Theme**: {{one-line English theme}}
+### 🔧 变更 · Changed
+
+- **`dsh.dataDirs` 协议外迁至独立仓库并收紧插件路径校验**：插件数据目录声明协议规范与 Schema 已拆分至独立仓库 [`dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs)，本仓改作参考实现并通过锁定机器产物防漂移；插件 `package.json` 声明现在严格只接受相对 `path`（本地「自定义数据」规则仍支持主目录外绝对路径）。（[#239](https://github.com/xiajiajun516/dsh-config-manager/issues/239)）
+  **`dsh.dataDirs` protocol extracted to standalone repository with stricter plugin path checks**: the specification and schemas now live in [`dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs) while this repository acts as a reference consumer locked to verified machine artifacts; plugin `package.json` declarations now strictly require relative `path` values (local custom-data rules still allow absolute paths outside home). ([#239](https://github.com/xiajiajun516/dsh-config-manager/issues/239))
 
 ## [0.18.0] - 2026-12-25
 
