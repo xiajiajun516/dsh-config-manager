@@ -1,6 +1,6 @@
 # 磁盘按区整块删除 API 契约（disk-delete-api-v1）
 
-- 适用插件版本：`dsh-config-manager@0.17.0`（与 `package.json` 的 `version` 一致）
+- 适用插件版本：`dsh-config-manager@0.18.0`（与 `package.json` 的 `version` 一致）
 - 路由：`POST /api/dsh-config-manager/disk-usage/delete`（同步单条 exact 路由，过 loopback/同源围栏与 POST 方法白名单）
 
 本契约描述统一「占用与删除」页（环境 › 空间）的宿主侧按区删除接口。现有 `GET /api/dsh-config-manager/disk-usage` 与 `POST /api/dsh-config-manager/disk-usage/cleanup` 的语义、候选白名单与响应字段保持不变。
