@@ -1,0 +1,141 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "schema-ecosystem-released-v1",
+  "description": "Verbatim dsh blocks from real released DSH plugins (verified 2026-12-25) confirming backward compatibility with both Schemas.",
+  "layer": "01-schema",
+  "cases": [
+    {
+      "id": "ecosystem.released.dsh-wallpaper-engine-v1-5-5",
+      "description": "elysia395/dsh-wallpaper-engine@v1.5.5 (dataDirsVersion: 1, sibling bundle & client keys).",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-wallpaper-engine",
+        "dsh": {
+          "bundle": { "patch": "./cordis.patch.yml" },
+          "client": {
+            "inject": ["@deepseek-ai/dsh-client-runtime"],
+            "platform": "web",
+            "immediately": true
+          },
+          "dataDirsVersion": 1,
+          "dataDirs": [
+            {
+              "path": ".dsh-wallpaper-engine",
+              "id": "main",
+              "label": "壁纸引擎",
+              "role": "config",
+              "env": ["DSH_WE_DATA_DIR"],
+              "allowOutsideHome": true,
+              "include": ["config.json"],
+              "children": [
+                { "path": "fontsets", "label": "字体集", "role": "assets" },
+                { "path": "glass-presets", "label": "玻璃预设", "role": "assets" },
+                { "path": "avatars", "label": "会话头像", "role": "assets" },
+                { "path": "mascot", "label": "吉祥物", "role": "assets" },
+                { "path": "overrides", "label": "首帧覆盖", "role": "assets" },
+                { "path": "live-frames", "label": "实时帧", "role": "assets" },
+                { "path": "thinking", "label": "思考态动图", "role": "assets" },
+                { "path": "web-storage", "label": "网页壁纸状态", "role": "assets" },
+                {
+                  "path": "uploads",
+                  "id": "uploads",
+                  "label": "上传素材",
+                  "role": "assets",
+                  "env": ["DSH_WE_UPLOAD_DIR"],
+                  "resolve": { "from": ".dsh-wallpaper-engine/config.json", "key": "uploadDir" },
+                  "allowOutsideHome": true
+                },
+                {
+                  "path": "cache",
+                  "id": "cache",
+                  "label": "缓存",
+                  "role": "cache",
+                  "env": ["DSH_WE_CACHE_DIR"],
+                  "resolve": { "from": ".dsh-wallpaper-engine/config.json", "key": "cacheDir" },
+                  "allowOutsideHome": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "ecosystem.released.dsh-mnemon-v1-0-5",
+      "description": "omdsh-dev/dsh-mnemon@v1.0.5 (dataDirsVersion: 1, localized labels, backup: skip container).",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-mnemon",
+        "dsh": {
+          "dataDirsVersion": 1,
+          "dataDirs": [
+            {
+              "id": "mnemon",
+              "path": ".mnemon",
+              "role": "config",
+              "backup": "skip",
+              "env": ["MNEMON_DATA_DIR"],
+              "allowOutsideHome": true,
+              "label": { "zh": "Mnemon 数据", "en": "Mnemon data" },
+              "children": [
+                { "id": "runtime", "path": "runtime", "role": "config", "label": { "zh": "运行时记忆", "en": "Runtime memory" } },
+                { "id": "data", "path": "data", "role": "config", "label": { "zh": "本地记忆空间", "en": "Local memory spaces" } },
+                { "id": "documents", "path": "documents", "role": "config", "label": { "zh": "项目档案", "en": "Project documents" } },
+                { "id": "skills", "path": "skills", "role": "assets", "exclude": ["market"], "label": { "zh": "技能管理数据", "en": "Skill management data" } }
+              ]
+            }
+          ],
+          "bundle": { "patch": "./cordis.patch.yml" },
+          "client": {
+            "inject": [
+              "@deepseek-ai/dsh-client-connection",
+              "@deepseek-ai/dsh-client-ui-conversation",
+              "@deepseek-ai/dsh-client-ui-layout",
+              "@deepseek-ai/dsh-client-ui-sidebar",
+              "@deepseek-ai/dsh-client-ui-renderer",
+              "@deepseek-ai/dsh-client-ui-settings",
+              "@deepseek-ai/dsh-client-ui-session",
+              "@deepseek-ai/dsh-client-locale"
+            ],
+            "platform": "web"
+          }
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "ecosystem.released.dsh-warp-prism-v0-11-2",
+      "description": "kamasylvia/dsh-warp-prism@v0.11.2 (omitted dataDirsVersion defaults to 1, sibling manifestVersion & compatibility keys).",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-warp-prism",
+        "dsh": {
+          "manifestVersion": 1,
+          "bundle": { "patch": "./cordis.patch.yml" },
+          "client": {
+            "inject": ["@deepseek-ai/dsh-client-locale"],
+            "platform": "web"
+          },
+          "compatibility": {
+            "dshReleases": { "0.3.0-rc.2": "compatible" }
+          },
+          "dataDirs": [
+            {
+              "path": ".dsh/warp-prism",
+              "role": "config",
+              "exclude": ["debug.log", "probe-sessions"]
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    }
+  ]
+}

@@ -184,7 +184,7 @@ export function parseCustomDataRules(declaration: unknown): CustomDataRulesParse
       const sourceId = sourceIdOf(rawId)
       const parsed = parseDeclaredAreas(sourceId, {
         dsh: { dataDirsVersion, dataDirs: rawDataDirs },
-      })
+      }, { allowDirectAbsolutePath: true })
       for (const item of parsed.dropped) {
         dropped.push({ ruleId: rawId, path: String(item.path), reason: String(item.reason) })
       }

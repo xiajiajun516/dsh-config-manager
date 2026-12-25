@@ -1,0 +1,127 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "resolution-matching-and-deduction",
+  "description": "include/exclude glob semantics, exclude precedence over include, and parent-child ownership deduction.",
+  "layer": "03-resolution-and-safety",
+  "cases": [
+    {
+      "id": "match.shallow-vs-recursive-glob",
+      "description": "diag/* matches only direct children of diag/, whereas diag/** and plain 'diag' match recursively; *.log matches basenames at all depths.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-glob",
+        "dsh": {
+          "dataDirs": [
+            { "path": ".pkg", "exclude": ["diag/*", "*.log", "exact-file.json"] }
+          ]
+        }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "virtualFs": {
+          "dirs": ["/home/alice/.pkg/diag/nested", "/home/alice/.pkg/sub"],
+          "files": [
+            "/home/alice/.pkg/exact-file.json",
+            "/home/alice/.pkg/sub/exact-file.json",
+            "/home/alice/.pkg/app.log",
+            "/home/alice/.pkg/sub/trace.log",
+            "/home/alice/.pkg/diag/root.txt",
+            "/home/alice/.pkg/diag/nested/keep.txt"
+          ]
+        }
+      },
+      "expect": {
+        "matchedFiles": [
+          ".pkg/diag/nested/keep.txt",
+          ".pkg/sub/exact-file.json"
+        ]
+      }
+    },
+    {
+      "id": "match.exclude-always-overrides-include",
+      "description": "include cannot re-admit files matched by exclude.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-precedence",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".pkg",
+              "include": ["presets/**"],
+              "exclude": ["presets/blocked.json"]
+            }
+          ]
+        }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "virtualFs": {
+          "dirs": ["/home/alice/.pkg/presets"],
+          "files": [
+            "/home/alice/.pkg/presets/ok.json",
+            "/home/alice/.pkg/presets/blocked.json",
+            "/home/alice/.pkg/other.txt"
+          ]
+        }
+      },
+      "expect": {
+        "matchedFiles": [".pkg/presets/ok.json"]
+      }
+    },
+    {
+      "id": "deduction.parent-skips-children-and-cache",
+      "description": "Parent automatically deducts child subtrees (including assets, cache, and backup: skip) and does not cascade include/exclude to children.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-deduct",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".pkg",
+              "id": "main",
+              "role": "config",
+              "include": ["config.json"],
+              "children": [
+                { "path": "media", "role": "assets" },
+                { "path": "cache", "role": "cache" }
+              ]
+            }
+          ]
+        }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "virtualFs": {
+          "dirs": ["/home/alice/.pkg/media", "/home/alice/.pkg/cache"],
+          "files": [
+            "/home/alice/.pkg/config.json",
+            "/home/alice/.pkg/noise.tmp",
+            "/home/alice/.pkg/media/pic.png",
+            "/home/alice/.pkg/cache/thumb.bin"
+          ]
+        }
+      },
+      "expect": {
+        "matchedFiles": [
+          ".pkg/config.json",
+          ".pkg/media/pic.png"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,136 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "schema-v1-valid",
+  "description": "Valid wire protocol v1 declarations against dsh-object.schema.json and data-dirs.schema.json.",
+  "layer": "01-schema",
+  "cases": [
+    {
+      "id": "schema.v1.minimal-omitted-version",
+      "description": "Omitting dataDirsVersion defaults to v1 and accepts a minimal relative directory.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample",
+        "dsh": {
+          "dataDirs": [{ "path": ".sample", "role": "config" }]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v1.explicit-version-and-siblings",
+      "description": "Explicit dataDirsVersion: 1 coexists with unrelated sibling dsh fields like bundle and client.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample",
+        "dsh": {
+          "bundle": { "patch": "./cordis.patch.yml" },
+          "client": { "platform": "web" },
+          "dataDirsVersion": 1,
+          "dataDirs": [{ "path": "AppData/Local/Sample/themes", "label": "Themes", "role": "assets" }]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v1.localized-label",
+      "description": "Localized label objects accept standard language keys and non-empty strings.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample",
+        "dsh": {
+          "dataDirsVersion": 1,
+          "dataDirs": [
+            {
+              "path": ".sample",
+              "label": { "zh": "配置", "en": "Config", "zh-CN": "配置中心" }
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v1.nested-children-and-cache-take",
+      "description": "Nested children allow cache parent containers and explicit backup: take on cache children.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample",
+        "dsh": {
+          "dataDirsVersion": 1,
+          "dataDirs": [
+            {
+              "path": ".sample",
+              "id": "main",
+              "role": "cache",
+              "children": [
+                { "path": "prefs", "role": "config" },
+                { "path": "warm-cache", "role": "cache", "backup": "take" }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v1.resolve-from-with-and-without-tilde",
+      "description": "resolve.from accepts both plain relative paths and optional leading ~/.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample",
+        "dsh": {
+          "dataDirsVersion": 1,
+          "dataDirs": [
+            {
+              "path": ".sample/a",
+              "resolve": { "from": ".sample/config.json", "key": "dirA" }
+            },
+            {
+              "path": ".sample/b",
+              "resolve": { "from": "~/.sample/config.json", "key": "dirB" }
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v1.child-allow-outside-home-inherits-id",
+      "description": "Child areas may omit explicit id in schema when inheriting derived id from an ancestor.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample",
+        "dsh": {
+          "dataDirsVersion": 1,
+          "dataDirs": [
+            {
+              "path": ".sample",
+              "id": "main",
+              "children": [
+                {
+                  "path": "media",
+                  "role": "assets",
+                  "env": ["SAMPLE_MEDIA_DIR"],
+                  "allowOutsideHome": true
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    }
+  ]
+}

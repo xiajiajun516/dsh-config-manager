@@ -1,0 +1,189 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "resolution-env-and-resolve",
+  "description": "Dynamic path resolution via env and resolve, failure strategies, forbidden paths, and v2 physical-containment root classification.",
+  "layer": "03-resolution-and-safety",
+  "cases": [
+    {
+      "id": "resolve.env.first-non-empty-invalid-skips-without-fallback",
+      "description": "When the first non-empty env variable fails normalization (e.g., '..' or UNC), the area must be skipped with position.env-invalid without trying later env vars or falling back to path.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-env",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".pkg",
+              "id": "main",
+              "env": ["BAD_VAR", "GOOD_VAR"],
+              "allowOutsideHome": true
+            }
+          ]
+        }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "env": { "BAD_VAR": "../escape", "GOOD_VAR": "/opt/valid" },
+        "virtualFs": { "dirs": ["/home/alice/.pkg", "/opt/valid"], "files": [] }
+      },
+      "expect": {
+        "runtimeAreas": [],
+        "diagnostics": { "requiredCodes": ["position.env-invalid"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "resolve.env.outside-home-without-opt-in",
+      "description": "Resolving outside user home without allowOutsideHome: true collects 0 files and emits position.not-allowed (no fallback to path).",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-unauth",
+        "dsh": { "dataDirs": [{ "path": ".pkg", "id": "main", "env": ["OUT_VAR"] }] }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "env": { "OUT_VAR": "/opt/outside" },
+        "virtualFs": { "dirs": ["/home/alice/.pkg", "/opt/outside"], "files": ["/home/alice/.pkg/default.json"] }
+      },
+      "expect": {
+        "runtimeAreas": [],
+        "matchedFiles": [],
+        "diagnostics": { "requiredCodes": ["position.not-allowed"], "minSeverity": "warning" }
+      }
+    },
+    {
+      "id": "resolve.env.forbidden-system-path",
+      "description": "Even with allowOutsideHome: true, resolving to a forbidden Windows/POSIX system directory (including system32, libx32, libexec, users) is rejected with position.forbidden.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-forb",
+        "dsh": {
+          "dataDirs": [
+            { "path": ".pkg", "id": "main", "env": ["FORB_VAR"], "allowOutsideHome": true }
+          ]
+        }
+      },
+      "context": {
+        "platform": "win32",
+        "caseSensitive": false,
+        "osHome": "C:/Users/alice",
+        "dshHome": "C:/Users/alice/.dsh",
+        "env": { "FORB_VAR": "D:/Windows/System32" },
+        "virtualFs": { "dirs": ["D:/Windows/System32"], "files": [] }
+      },
+      "expect": {
+        "runtimeAreas": [],
+        "matchedFiles": [],
+        "diagnostics": { "requiredCodes": ["position.forbidden"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "resolve.config.normal-missing-falls-back",
+      "description": "Normal read failure (missing config file) falls back to path with resolve.missing diagnostic.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-res-miss",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".pkg/default",
+              "id": "main",
+              "resolve": { "from": ".pkg/config.json", "key": "dataDir" }
+            }
+          ]
+        }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "env": {},
+        "resolveFiles": {},
+        "virtualFs": { "dirs": ["/home/alice/.pkg/default"], "files": ["/home/alice/.pkg/default/ok.json"] }
+      },
+      "expect": {
+        "runtimeAreas": [{ "root": "osHome", "relPath": ".pkg/default" }],
+        "matchedFiles": [".pkg/default/ok.json"],
+        "diagnostics": { "requiredCodes": ["resolve.missing"] }
+      }
+    },
+    {
+      "id": "resolve.config.symlink-unsafe-skips-no-fallback",
+      "description": "Security boundary failure (symlink resolve.from) emits resolve.unsafe-path and skips the area without falling back to path.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": true,
+      "input": {
+        "packageName": "pkg-res-link",
+        "dsh": {
+          "dataDirs": [
+            {
+              "path": ".pkg/default",
+              "id": "main",
+              "resolve": { "from": ".pkg/config.json", "key": "dataDir" }
+            }
+          ]
+        }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "env": {},
+        "virtualFs": {
+          "dirs": ["/home/alice/.pkg/default"],
+          "files": ["/etc/passwd"],
+          "symlinks": [{ "path": "/home/alice/.pkg/config.json", "target": "/etc/passwd", "kind": "symlink" }]
+        }
+      },
+      "expect": {
+        "runtimeAreas": [],
+        "matchedFiles": [],
+        "diagnostics": { "requiredCodes": ["resolve.unsafe-path"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "resolve.v2.env-classifies-dsh-home-and-checks-forbidden",
+      "description": "In v2, an env target inside $DSH_HOME classifies as dshHome and is then checked against forbidden $DSH_HOME claims.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-v2-reclass",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [
+            { "path": "fallback", "root": "dshHome", "id": "main", "env": ["PLUGIN_DIR"] }
+          ]
+        }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/opt/dsh",
+        "env": { "PLUGIN_DIR": "/opt/dsh/profiles/web" },
+        "virtualFs": { "dirs": ["/opt/dsh/profiles/web"], "files": [] }
+      },
+      "expect": {
+        "runtimeAreas": [],
+        "diagnostics": { "requiredCodes": ["reserved-dsh-path"], "forbiddenCodes": ["position.not-allowed"], "minSeverity": "error" }
+      }
+    }
+  ]
+}

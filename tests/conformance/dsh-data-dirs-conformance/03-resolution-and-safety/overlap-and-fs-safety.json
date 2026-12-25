@@ -1,0 +1,93 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "resolution-overlap-and-fs-safety",
+  "description": "Non-parent overlap detection across sections and conservative symlink/junction refusal.",
+  "layer": "03-resolution-and-safety",
+  "cases": [
+    {
+      "id": "overlap.non-parent-cross-section-skipped",
+      "description": "Two areas without a parent-child relationship targeting the same directory across different roles must both be skipped with overlap.conflict.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-a",
+        "dsh": { "dataDirs": [{ "path": ".shared", "role": "config" }] }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "extraPackages": [
+          {
+            "packageName": "pkg-b",
+            "dsh": { "dataDirs": [{ "path": ".shared", "role": "assets" }] }
+          }
+        ],
+        "virtualFs": { "dirs": ["/home/alice/.shared"], "files": ["/home/alice/.shared/a.json"] }
+      },
+      "expect": {
+        "runtimeAreas": [],
+        "matchedFiles": [],
+        "diagnostics": { "requiredCodes": ["overlap.conflict"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "safety.symlink-directory-not-followed",
+      "description": "During scanning, symlinked directories and Windows junctions must never be followed (even if targeting inside user home).",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": true,
+      "input": {
+        "packageName": "pkg-symlink",
+        "dsh": { "dataDirs": [{ "path": ".link-app", "id": "main", "role": "config" }] }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "virtualFs": {
+          "dirs": ["/home/alice/.link-app/real-sub", "/tmp/outside-secret"],
+          "files": [
+            "/home/alice/.link-app/ok.json",
+            "/home/alice/.link-app/real-sub/inside.txt",
+            "/tmp/outside-secret/secret.txt"
+          ],
+          "symlinks": [
+            { "path": "/home/alice/.link-app/linked-outside", "target": "/tmp/outside-secret", "kind": "symlink" }
+          ]
+        }
+      },
+      "expect": {
+        "matchedFiles": [
+          ".link-app/ok.json",
+          ".link-app/real-sub/inside.txt"
+        ]
+      }
+    },
+    {
+      "id": "safety.required-missing-emits-diagnostic",
+      "description": "A missing directory marked required: true emits area.required-missing.",
+      "target": "protocol-normative",
+      "protocolVersion": 1,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-req",
+        "dsh": { "dataDirs": [{ "path": ".missing", "required": true }] }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "virtualFs": { "dirs": [], "files": [] }
+      },
+      "expect": {
+        "matchedFiles": [],
+        "diagnostics": { "requiredCodes": ["area.required-missing"] }
+      }
+    }
+  ]
+}

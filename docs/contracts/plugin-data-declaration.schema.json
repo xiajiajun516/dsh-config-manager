@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://dsh.deepseek.com/schemas/plugin-data-declaration.schema.json",
-  "title": "DSH Plugin Data Directories Declaration (dsh.dataDirs)",
-  "description": "Standard JSON Schema (Draft 2020-12, no custom extensions) for the dsh.dataDirs nested array in a DSH plugin's package.json. Covers static structure, types, required fields, enums, formats, lengths, unknown keys, recursive children, and protocol version shape; cross-element semantics (duplicate id, max nesting depth, parent exclude conflicts) are checked by the offline validator, and filesystem security is enforced by the runtime (contract: docs/contracts/plugin-data-declaration.md).",
+  "$id": "https://github.com/xiajiajun516/dsh-data-dirs/schemas/v1/data-dirs.schema.json",
+  "title": "DSH Plugin Data Directories Array (dsh.dataDirs)",
+  "description": "Standard JSON Schema (Draft 2020-12, no custom extensions) for the dsh.dataDirs array in a DSH plugin's package.json. Covers static structure, types, required fields, enums, formats, lengths, unknown keys, and recursive children. Because this schema validates only the dataDirs array and cannot inspect sibling dsh.dataDirsVersion, use dsh-object.schema.json when validating the full dsh object. Cross-element semantics (duplicate id, max nesting depth, parent exclude conflicts, forbidden $DSH_HOME claims) are checked by the semantic conformance layer, and filesystem security is enforced by consumers at runtime (see SPECIFICATION.md).",
   "type": "array",
   "minItems": 1,
   "items": {
@@ -12,7 +12,7 @@
     "DataDirsVersion": {
       "type": "integer",
       "enum": [1, 2],
-      "description": "Optional protocol version field at dsh.dataDirsVersion (defaults to 1 when omitted). Version 1 is the original protocol; version 2 adds the area field root (osHome | dshHome). Because this schema describes only the dataDirs array and cannot see the sibling dsh.dataDirsVersion, the version/root linkage is enforced by the offline semantic validator, dcm doctor, and the runtime: root is rejected in v1 declarations with root-requires-v2."
+      "description": "Optional wire protocol version field at dsh.dataDirsVersion (defaults to 1 when omitted). Version 1 is the original protocol; version 2 adds the area field root (osHome | dshHome)."
     },
     "AreaRoot": {
       "type": "string",
@@ -157,7 +157,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["path"],
-      "description": "Child area under children[]; may omit explicit id when inheriting derived id from an ancestor (enforced by offline validator & runtime).",
+      "description": "Child area under children[]; may omit explicit id when inheriting derived id from an ancestor (enforced by semantic validator & runtime).",
       "properties": {
         "path": { "$ref": "#/$defs/RelativeHomePath" },
         "root": { "$ref": "#/$defs/AreaRoot" },

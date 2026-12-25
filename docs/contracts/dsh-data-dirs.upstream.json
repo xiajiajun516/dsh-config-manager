@@ -1,0 +1,64 @@
+{
+  "repo": "xiajiajun516/dsh-data-dirs",
+  "url": "https://github.com/xiajiajun516/dsh-data-dirs",
+  "tag": "v1.0.0-rc.1",
+  "commit": "6d5a722e71d73e0e02deffe99fe5cb4b29a0a288",
+  "supportedProtocolVersions": [
+    1,
+    2
+  ],
+  "files": {
+    "docs/contracts/plugin-data-declaration.schema.json": {
+      "upstreamPath": "schema/data-dirs.schema.json",
+      "sha256": "5b3914d1492500b93f5443fb2ab3756c0dfaf16f3898a5c74dac2db1bd7674b4"
+    },
+    "docs/contracts/dsh-object.schema.json": {
+      "upstreamPath": "schema/dsh-object.schema.json",
+      "sha256": "56e69caa51e4c49ea1b83c142d9da09a54450528952aaf186975ade9cfb1dff3"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/suite.schema.json": {
+      "upstreamPath": "conformance/suite.schema.json",
+      "sha256": "cec55b14d94e7a69bfd7ac7d6fc48e83f36b690ca31ae2e6823e217e6b1fb19f"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/01-schema/ecosystem-released-v1.json": {
+      "upstreamPath": "conformance/01-schema/ecosystem-released-v1.json",
+      "sha256": "e3de1c92ad4e68386a1904f5b26db1ab82ecd1b9e12091ce9148d680dd4f78e9"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/01-schema/invalid-structure.json": {
+      "upstreamPath": "conformance/01-schema/invalid-structure.json",
+      "sha256": "b51ce7610fedb2029be614023847d72e5f74c3c11b656f39b4db7c53f69ed504"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/01-schema/v1-valid.json": {
+      "upstreamPath": "conformance/01-schema/v1-valid.json",
+      "sha256": "aeed2c02c1a9802f6ada98f179b92be8c5a332684f38f1e67596914fb0c21acf"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/01-schema/v2-valid.json": {
+      "upstreamPath": "conformance/01-schema/v2-valid.json",
+      "sha256": "e8eea1ce3e42986866db5a08365e6496db756634cfaf528ed1c20a05f5a8da33"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/02-static-semantics/diagnostics-and-caps.json": {
+      "upstreamPath": "conformance/02-static-semantics/diagnostics-and-caps.json",
+      "sha256": "4fff3de815be2bad375776999820a4e90d86bfea2bca4c6c0fb6a9aed3fdd1a5"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/02-static-semantics/ids-and-tree.json": {
+      "upstreamPath": "conformance/02-static-semantics/ids-and-tree.json",
+      "sha256": "eee5521a1e08224fdaeb70ffc6021a7f53fc18faad9664d542e4e40685ae73ff"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/02-static-semantics/version-and-root.json": {
+      "upstreamPath": "conformance/02-static-semantics/version-and-root.json",
+      "sha256": "e55e495b7153ea5d9c98d26e74977a37f269dbe14d77f6fc531d50aa1aa8e2a3"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/03-resolution-and-safety/env-and-resolve.json": {
+      "upstreamPath": "conformance/03-resolution-and-safety/env-and-resolve.json",
+      "sha256": "09181fc272a745420b16e302cf133821612be43bfa1c97320ce8282072c324f1"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/03-resolution-and-safety/matching-and-deduction.json": {
+      "upstreamPath": "conformance/03-resolution-and-safety/matching-and-deduction.json",
+      "sha256": "1e33aa1c4e7cf41b7dac0a9ca2ed1f4ff171e74040fe3a89cfda46ddfcd7480b"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/03-resolution-and-safety/overlap-and-fs-safety.json": {
+      "upstreamPath": "conformance/03-resolution-and-safety/overlap-and-fs-safety.json",
+      "sha256": "51ecc8790a330c1874e3b722073a9779374522a658ebd009a66dec17617a6861"
+    }
+  }
+}

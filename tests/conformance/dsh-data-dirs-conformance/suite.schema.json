@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/xiajiajun516/dsh-data-dirs/schemas/v1/conformance-suite.schema.json",
+  "title": "dsh.dataDirs Conformance Test Suite File",
+  "description": "Meta-schema for language-agnostic JSON conformance test suites under conformance/.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["suiteId", "layer", "cases"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "suiteId": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "description": { "type": "string" },
+    "layer": {
+      "type": "string",
+      "enum": ["01-schema", "02-static-semantics", "03-resolution-and-safety"]
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/TestCase" }
+    }
+  },
+  "$defs": {
+    "TestCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "description", "target", "protocolVersion", "requiresFs", "input", "expect"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9._-]*$"
+        },
+        "description": { "type": "string", "minLength": 1 },
+        "target": {
+          "type": "string",
+          "enum": ["protocol-normative", "consumer-recommended"]
+        },
+        "protocolVersion": {
+          "description": "Wire protocol version under test (integer, or null when testing missing/invalid version values).",
+          "type": ["integer", "null"]
+        },
+        "requiresFs": { "type": "boolean" },
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["packageName", "dsh"],
+          "properties": {
+            "packageName": { "type": "string", "minLength": 1 },
+            "dsh": {}
+          }
+        },
+        "context": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "platform": { "type": "string", "enum": ["linux", "darwin", "win32"] },
+            "caseSensitive": { "type": "boolean" },
+            "osHome": { "type": "string" },
+            "dshHome": { "type": "string" },
+            "env": {
+              "type": "object",
+              "additionalProperties": { "type": ["string", "null"] }
+            },
+            "resolveFiles": {
+              "type": "object",
+              "additionalProperties": {}
+            },
+            "virtualFs": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dirs": { "type": "array", "items": { "type": "string" } },
+                "files": { "type": "array", "items": { "type": "string" } },
+                "symlinks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["path", "target"],
+                    "properties": {
+                      "path": { "type": "string" },
+                      "target": { "type": "string" },
+                      "kind": { "type": "string", "enum": ["symlink", "junction"] }
+                    }
+                  }
+                }
+              }
+            },
+            "extraPackages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["packageName", "dsh"],
+                "properties": {
+                  "packageName": { "type": "string" },
+                  "dsh": {}
+                }
+              }
+            }
+          }
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schemaValid": { "type": "boolean" },
+            "arraySchemaValid": { "type": "boolean" },
+            "offlineValid": { "type": "boolean" },
+            "validAreaCount": { "type": "integer", "minimum": 0 },
+            "areasTruncated": { "type": "integer", "minimum": 0 },
+            "runtimeAreas": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "matchedFiles": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "diagnostics": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "requiredCodes": { "type": "array", "items": { "type": "string" } },
+                "forbiddenCodes": { "type": "array", "items": { "type": "string" } },
+                "minSeverity": { "type": "string", "enum": ["info", "warning", "error"] }
+              }
+            },
+            "notes": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

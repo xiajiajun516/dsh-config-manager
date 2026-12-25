@@ -8,7 +8,7 @@
 >   - **本插件读侧已接线并验证**：`src/core/plugin-data-registry.ts` 的 `reservedRootSources()` 已在 `PluginDataAdapter`（`src/adapters/plugin-data.ts`）接入来源表，会按当前 profile 的 `dependencies` 白名单扫描 `$DSH_HOME/plugin-data/<pkg>/`（受条目上限 `RESERVED_ROOT_MAX_ENTRIES` 保护，过滤敏感文件名并产出 `adapter.pluginDataReservedUnknownPackage` / `adapter.pluginDataReservedTruncated` 告警；已卸载插件目录由 `PluginDataAdapter` 的未知/悬空目录逻辑报告）。
 >   - **DSH 宿主写侧仍待落地**：DSH 本体目前尚未普遍把插件数据写入 `$DSH_HOME/plugin-data/<pkg>/`；在该目录为空或不存在时，本通道静默不产生文件、不报错也不阻塞导出。
 > - 取证基线：当前实现基线为 `dsh-config-manager@0.18.0`。
-> - 相关契约：`docs/contracts/plugin-data-declaration.md`（声明通道与 `@$` 身份前缀）、`docs/contracts/bundle-format-v1.md`（文件类分区的落盘形态）。
+> - 相关契约：[`plugin-data-declaration.md`](./plugin-data-declaration.md)（本仓消费者说明与 `@$` 身份前缀；公共 `dsh.dataDirs` 权威规范见 [`xiajiajun516/dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs)）、`docs/contracts/bundle-format-v1.md`（文件类分区的落盘形态）。
 
 ## 1. 为什么要有这个根
 
@@ -44,7 +44,7 @@
 
 ## 4. 身份与引用
 
-沿用 `docs/contracts/plugin-data-declaration.md` §2.2 的 `@$` 身份前缀，不新增第二套编码：
+沿用 `docs/contracts/plugin-data-declaration.md` 的 `@$` 身份前缀（上游公共协议规范见 [`xiajiajun516/dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs)），不新增第二套编码：
 
 - 单元 id = `<分区>:<身份键>`，`dshHome` 区域的身份键带 `@$`：`pluginData:@$plugin-data/<pkg>`、`pluginAssets:@$plugin-data/<pkg>/assets`。
 - 包内引用 = `@$/plugin-data/<pkg>/…`（`encodeRootRef`），导入侧用 `splitRootRef` 还原成「`$DSH_HOME` 相对路径」。

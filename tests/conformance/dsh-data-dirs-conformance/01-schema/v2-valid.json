@@ -1,0 +1,88 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "schema-v2-valid",
+  "description": "Valid wire protocol v2 declarations against dsh-object.schema.json and data-dirs.schema.json.",
+  "layer": "01-schema",
+  "cases": [
+    {
+      "id": "schema.v2.dsh-home-root",
+      "description": "v2 permits root: 'dshHome' on top-level areas.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-pet",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": "dsh-pet", "root": "dshHome", "role": "config" }]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v2.explicit-os-home-root",
+      "description": "v2 permits explicit root: 'osHome'.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": ".sample", "root": "osHome", "id": "main" }]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v2.child-inherit-and-detach-root",
+      "description": "v2 children may omit root (inherit parent) or declare a different root (detach).",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [
+            {
+              "path": "sample",
+              "root": "dshHome",
+              "id": "main",
+              "children": [
+                { "path": "assets", "role": "assets" },
+                { "path": "sub", "root": "dshHome", "role": "config" },
+                { "path": ".sample-os", "root": "osHome", "role": "assets" }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v2.outside-home-via-env-with-id",
+      "description": "v2 outside-home access uses relative path + env/resolve + id + allowOutsideHome: true.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [
+            {
+              "path": "sample/media",
+              "root": "dshHome",
+              "id": "media",
+              "role": "assets",
+              "env": ["SAMPLE_MEDIA_DIR"],
+              "allowOutsideHome": true
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    }
+  ]
+}

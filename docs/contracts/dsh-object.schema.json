@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/xiajiajun516/dsh-data-dirs/schemas/v1/dsh-object.schema.json",
+  "title": "DSH Package Manifest dsh Object (with dsh.dataDirs)",
+  "description": "Standard JSON Schema (Draft 2020-12, no custom extensions) for the package.json 'dsh' object containing dsh.dataDirs and optional sibling dsh.dataDirsVersion. Allows unrelated sibling keys (such as bundle, client, manifestVersion, compatibility). Enforces version-to-field linkage via standard if/then/else: when dataDirsVersion is omitted or 1, the 'root' field is recursively forbidden; when dataDirsVersion is 2, 'root' ('osHome' | 'dshHome') is permitted.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["dataDirs"],
+  "properties": {
+    "dataDirsVersion": {
+      "$ref": "#/$defs/DataDirsVersion"
+    },
+    "dataDirs": {
+      "type": "array",
+      "minItems": 1
+    }
+  },
+  "if": {
+    "properties": {
+      "dataDirsVersion": { "const": 2 }
+    },
+    "required": ["dataDirsVersion"]
+  },
+  "then": {
+    "properties": {
+      "dataDirs": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "$ref": "#/$defs/DataDirAreaV2"
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "dataDirs": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "$ref": "#/$defs/DataDirAreaV1"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "DataDirsVersion": {
+      "type": "integer",
+      "enum": [1, 2],
+      "description": "Optional wire protocol version (defaults to 1 when omitted)."
+    },
+    "AreaRoot": {
+      "type": "string",
+      "enum": ["osHome", "dshHome"],
+      "default": "osHome"
+    },
+    "RelativeHomePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!(?:@\\$|~(?:/|$)|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$)[^\\u0000-\\u001f]+$"
+    },
+    "AreaPattern": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!(?:!|@\\$|~(?:/|$)|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$)[^?\\[\\]{}\\u0000-\\u001f]+$"
+    },
+    "AreaId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$"
+    },
+    "LabelText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "LocalizedLabel": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 20,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$": {
+          "$ref": "#/$defs/LabelText"
+        }
+      }
+    },
+    "AreaLabel": {
+      "oneOf": [
+        { "$ref": "#/$defs/LabelText" },
+        { "$ref": "#/$defs/LocalizedLabel" }
+      ]
+    },
+    "ResolveConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "key"],
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?:~/)?(?!(?:@\\$|~|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$)[^\\u0000-\\u001f]+$"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[^.\\u0000-\\u001f]+$"
+        }
+      }
+    },
+    "DataDirAreaV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
+        "backup": { "type": "string", "enum": ["take", "skip"] },
+        "id": { "$ref": "#/$defs/AreaId" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirAreaV1" } },
+        "label": { "$ref": "#/$defs/AreaLabel" },
+        "required": { "type": "boolean", "default": false },
+        "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
+        "resolve": { "$ref": "#/$defs/ResolveConfig" },
+        "allowOutsideHome": { "type": "boolean", "default": false }
+      },
+      "if": {
+        "properties": { "allowOutsideHome": { "const": true } },
+        "required": ["allowOutsideHome"]
+      },
+      "then": { "required": ["id"] }
+    },
+    "ChildDataDirAreaV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
+        "backup": { "type": "string", "enum": ["take", "skip"] },
+        "id": { "$ref": "#/$defs/AreaId" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirAreaV1" } },
+        "label": { "$ref": "#/$defs/AreaLabel" },
+        "required": { "type": "boolean", "default": false },
+        "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
+        "resolve": { "$ref": "#/$defs/ResolveConfig" },
+        "allowOutsideHome": { "type": "boolean", "default": false }
+      }
+    },
+    "DataDirAreaV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "root": { "$ref": "#/$defs/AreaRoot" },
+        "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
+        "backup": { "type": "string", "enum": ["take", "skip"] },
+        "id": { "$ref": "#/$defs/AreaId" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirAreaV2" } },
+        "label": { "$ref": "#/$defs/AreaLabel" },
+        "required": { "type": "boolean", "default": false },
+        "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
+        "resolve": { "$ref": "#/$defs/ResolveConfig" },
+        "allowOutsideHome": { "type": "boolean", "default": false }
+      },
+      "if": {
+        "properties": { "allowOutsideHome": { "const": true } },
+        "required": ["allowOutsideHome"]
+      },
+      "then": { "required": ["id"] }
+    },
+    "ChildDataDirAreaV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "root": { "$ref": "#/$defs/AreaRoot" },
+        "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
+        "backup": { "type": "string", "enum": ["take", "skip"] },
+        "id": { "$ref": "#/$defs/AreaId" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirAreaV2" } },
+        "label": { "$ref": "#/$defs/AreaLabel" },
+        "required": { "type": "boolean", "default": false },
+        "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
+        "resolve": { "$ref": "#/$defs/ResolveConfig" },
+        "allowOutsideHome": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}
