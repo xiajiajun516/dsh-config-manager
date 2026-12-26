@@ -258,4 +258,14 @@ test('老载荷缺 value：validate 接受、planning 按 base 处理、apply �
   // 写回后两端一致 → Skip（幂等）
   const again = await adapter.analyzeImport(legacy as never, makeImportContext(dst, sections));
   assert.equal(again[0]?.kind, 'Skip');
+
+  // 老载荷同时缺 value 与 base 时，同样按 {} 兜底，不把 undefined 传给 replace
+  const legacyNoBase = { version: 1, namespaces: { 'ui-mermaid': { applies: ['live'] } } };
+  const dstNoBase = makeContext('win32', 'C:\\Users\\alice');
+  dstNoBase.settings.ns.set('ui-mermaid', { value: undefined, base: undefined, revision: 0, secrets: [] });
+  const secNoBase = new Map([['settings', legacyNoBase as never]]);
+  const itemsNoBase = await adapter.analyzeImport(legacyNoBase as never, makeImportContext(dstNoBase, secNoBase));
+  assert.equal(itemsNoBase[0]?.kind, 'Create');
+  await adapter.applyItem(itemsNoBase[0]!, makeImportContext(dstNoBase, secNoBase));
+  assert.deepEqual(dstNoBase.settings.ns.get('ui-mermaid')?.value, {});
 });
