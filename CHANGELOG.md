@@ -37,6 +37,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **同步 2.0 拉取插件清单不再整体失败，也不会把本机补丁层写坏**：桌面端能正确读到内置插件的补丁层，插件清单与补丁配置可正常从远端落地；补丁链读不全时不再写入第二条同 id 的 insert。（issue [#241](https://github.com/xiajiajun516/dsh-config-manager/issues/241)）
   **Sync 2.0 no longer fails the whole plugins section on pull, and no longer corrupts the local patch layer**: built-in plugin patch layers are read correctly on desktop so the plugin manifest and patch config land from the remote; when the patch chain is incomplete, no second insert for the same id is written. (issue [#241](https://github.com/xiajiajun516/dsh-config-manager/issues/241))
+- **设置分区不再因一个「未设置」的命名空间反复卡在未落地**：值为空（undefined）的命名空间导出时按默认值写出 `value`，旧版导出缺 `value` 的载荷也仍能正常读入；本机再导出与远端一致后，设置分区可干净落地。（issue [#242](https://github.com/xiajiajun516/dsh-config-manager/issues/242)）
+  **The settings section no longer gets stuck as unlanded because of one unset namespace**: a namespace whose value is undefined is now exported with `value` written as its default, and legacy payloads missing `value` are still accepted; once the re-export matches the remote the settings section lands cleanly. (issue [#242](https://github.com/xiajiajun516/dsh-config-manager/issues/242))
 
 ## [0.18.0] - 2026-12-25
 
