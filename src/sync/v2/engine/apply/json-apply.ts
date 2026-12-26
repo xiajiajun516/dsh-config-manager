@@ -141,10 +141,10 @@ export async function applyJsonSectionPayload(
       const rollbackItems = await adapter.analyzeImport(currentExported.data, rollbackCtx);
       for (const rbItem of rollbackItems) {
         if (!appliedIds.has(rbItem.id)) continue;
-        // 回滚批次同样只写「会写目标」的项：Warning / Skip / MissingDependency 都是信息项。
+        // 回滚批次同样只写「会写目标」的项：Warning / Skip / MissingDependency / Error 都不写。
         // （回滚批次读的是**写前导出的那份**，同一 id 在这一批里的 kind 可能与正向批次不同 ——
-        //  正向是 Update、回滚变成 Warning 是真会发生的形态。）
-        if (isInformationalPlanItem(rbItem)) continue;
+        //  正向是 Update、回滚变成 Warning/Error 是真会发生的形态。）
+        if (isInformationalPlanItem(rbItem) || rbItem.kind === 'Error') continue;
         if (rbItem.kind === 'Conflict') rollbackCtx.resolutions[rbItem.id] = 'useImported';
         await adapter.applyItem(rbItem, rollbackCtx).catch((rbErr) => {
           host.log.warn(`sync-v2 json rollback applyItem failed (${section}/${rbItem.id}): ${rbErr instanceof Error ? rbErr.message : String(rbErr)}`);

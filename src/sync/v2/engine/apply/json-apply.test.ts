@@ -207,19 +207,23 @@ test('applyJsonSectionPayload：回滚批次里的 Warning 计划项同样不写
       return { valid: true, issues: [] };
     },
     async analyzeImport(data) {
-      // 回滚批次读的是「写前导出的那份」：它的计划里 item-1 变成了一条 Warning
+      // 回滚批次读的是「写前导出的那份」：它的计划里 item-1 变成了一条 Warning，item-err 变成了 Error
       if (data.v === 'initial') {
-        return [{ id: 'item-1', kind: 'Warning', adapter: 'workspaces', description: 'rollback: 不写', severity: 'warning' }];
+        return [
+          { id: 'item-1', kind: 'Warning', adapter: 'workspaces', description: 'rollback: 不写', severity: 'warning' },
+          { id: 'item-err', kind: 'Error', adapter: 'workspaces', description: 'rollback: 阻断项不写', severity: 'error' },
+        ];
       }
       return [
         { id: 'item-1', kind: 'Update', adapter: 'workspaces', description: 'apply', severity: 'info' },
+        { id: 'item-err', kind: 'Update', adapter: 'workspaces', description: 'apply err', severity: 'info' },
         { id: 'item-2', kind: 'Update', adapter: 'workspaces', description: 'boom', severity: 'info' },
       ];
     },
     async applyItem(item) {
       calls.push({ id: item.id, kind: item.kind });
       if (item.id === 'item-2') return { ok: false, message: 'boom' };
-      if (item.kind === 'Warning') return { ok: false, message: '缺少 target.ref' };
+      if (item.kind === 'Warning' || item.kind === 'Error') return { ok: false, message: 'should not be called' };
       return { ok: true };
     },
   };
@@ -235,8 +239,8 @@ test('applyJsonSectionPayload：回滚批次里的 Warning 计划项同样不写
     /applyItem failed/,
   );
   assert.equal(
-    calls.some((call) => call.kind === 'Warning'),
+    calls.some((call) => call.kind === 'Warning' || call.kind === 'Error'),
     false,
-    `Warning 计划项在任何批次（正向 / 回滚）都不得进 applyItem: ${JSON.stringify(calls)}`,
+    `Warning / Error 计划项在任何批次（正向 / 回滚）都不得进 applyItem: ${JSON.stringify(calls)}`,
   );
 });
