@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 148" width="820" height="148" role="img" aria-label="DSH Config Manager migration flow: Machine A export to dsh-config.zip then import to Machine B">
+  <defs>
+    <marker id="arrow-en-light" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0969da"/>
+    </marker>
+  </defs>
+  <rect width="820" height="148" rx="12" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <!-- Box 1: Machine A -->
+  <rect x="24" y="28" width="188" height="92" rx="10" fill="#ffffff" stroke="#d0d7de" stroke-width="1.2"/>
+  <text x="118" y="64" text-anchor="middle" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="600">Machine A</text>
+  <text x="118" y="90" text-anchor="middle" fill="#656d76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13">Your current config</text>
+
+  <!-- Arrow 1 -->
+  <line x1="220" y1="74" x2="300" y2="74" stroke="#0969da" stroke-width="2" marker-end="url(#arrow-en-light)"/>
+  <rect x="224" y="42" width="76" height="22" rx="11" fill="#ddf4ff" stroke="#54aeff" stroke-opacity="0.6"/>
+  <text x="262" y="57" text-anchor="middle" fill="#0969da" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600">1. Export</text>
+
+  <!-- Box 2: ZIP -->
+  <rect x="312" y="28" width="196" height="92" rx="10" fill="#ffffff" stroke="#0969da" stroke-width="1.4"/>
+  <text x="410" y="64" text-anchor="middle" fill="#0969da" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600">dsh-config.zip</text>
+  <text x="410" y="90" text-anchor="middle" fill="#656d76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13">Single portable file</text>
+
+  <!-- Arrow 2 -->
+  <line x1="516" y1="74" x2="596" y2="74" stroke="#0969da" stroke-width="2" marker-end="url(#arrow-en-light)"/>
+  <rect x="520" y="42" width="76" height="22" rx="11" fill="#ddf4ff" stroke="#54aeff" stroke-opacity="0.6"/>
+  <text x="558" y="57" text-anchor="middle" fill="#0969da" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600">2. Import</text>
+
+  <!-- Box 3: Machine B -->
+  <rect x="608" y="28" width="188" height="92" rx="10" fill="#ffffff" stroke="#1a7f37" stroke-width="1.2"/>
+  <text x="702" y="64" text-anchor="middle" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" font-weight="600">Machine B</text>
+  <text x="702" y="90" text-anchor="middle" fill="#1a7f37" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13">All restored</text>
+</svg>
