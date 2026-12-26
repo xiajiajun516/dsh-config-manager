@@ -1807,3 +1807,43 @@ test('clearLocal：plugins 卸载已装插件（自身除外）、移除非 MCP 
   await assert.rejects(() => new PluginsAdapter().clearLocal!(failing), /plugin uninstall failed/);
   assert.equal(failing.patchFile.lines.has('keep-line'), true);
 })
+
+test('issue #241：patch 链读不完整时，本机没有的 patch 行按覆盖行计划（绝不写第二条 insert）', async () => {
+  const src = makeContext('win32', 'C:\\Users\\alice');
+  src.plugins.installed.set('pkg-a', { name: 'pkg-a', version: '1.0.0', enabled: true });
+  src.patchFile.lines.set('my-line', { lineId: 'my-line', raw: { id: 'my-line', name: 'pkg-c', config: { x: 1 } } });
+  const adapter = new PluginsAdapter();
+  const exported = await adapter.export(src, { includeSecrets: false });
+  const sections = new Map([['plugins', exported.data]]);
+
+  // 链读不完整：有一层（桌面端 asar 里的 bundle）读不出来
+  const dst = makeContext('linux', '/home/bob');
+  dst.patchFile.chain = {
+    sources: [],
+    failures: [{ file: 'bundles:@deepseek-ai/dsh-base', reason: 'package not installed in this profile' }],
+  };
+  const items = await adapter.analyzeImport(exported.data, makeImportContext(dst, sections));
+  const byId = new Map(items.map((i) => [i.id, i]));
+  assert.equal(
+    byId.get('patch:my-line')?.kind, 'Update',
+    '链不全时不能把「未知」当「确知没有」→ 不能判 Create（会写成第二条 insert）',
+  );
+  assert.ok(
+    items.some((i) => i.id === 'patch-chain:partial' && i.kind === 'Warning'),
+    '缺口本身仍然必须可见（告警项）',
+  );
+
+  // 走 applyItem → 写成顶层覆盖行（action=update），而不是 insert
+  const r = await adapter.applyItem(byId.get('patch:my-line')!, makeImportContext(dst, sections));
+  assert.equal(r.ok, true);
+  assert.deepEqual(
+    dst.patchFile.actions.filter((a) => a.lineId === 'my-line').map((a) => a.action), ['update'],
+    '必须是覆盖行 update，不能是 insert',
+  );
+
+  // 链可信（零失败层）时，真正的新 id 仍判 Create（happy path 不退化）
+  const dst2 = makeContext('linux', '/home/bob2');
+  dst2.patchFile.chain = { sources: [], failures: [] };
+  const items2 = await adapter.analyzeImport(exported.data, makeImportContext(dst2, sections));
+  assert.equal(items2.find((i) => i.id === 'patch:my-line')?.kind, 'Create');
+})

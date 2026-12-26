@@ -10,7 +10,7 @@
  * 绝不因为一个装坏的 bundle 拒绝写入 —— 但**必须登记**，否则判据缺口会静默变成「确知没有」。
  */
 import fs from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import {
   patchChainIndex,
   providedByOtherLayers,
@@ -18,7 +18,7 @@ import {
   type PatchChainSource,
 } from '../core/patch-chain.ts'
 import { USER_PATCH_FILE, profilePatchRel } from '../core/patch-layers.ts'
-import { isENOENT } from './guards.ts'
+import { errnoCodeOf, isENOENT } from './guards.ts'
 import { isSameOrChild } from './paths.ts'
 import { describePatchYamlError, loadPatchDocument } from './patch-yaml.ts'
 
@@ -107,10 +107,14 @@ export function downgradeProvidedInserts<T extends PatchChangeLike>(
 }
 
 /** 读整条生效链：bundle 层按声明顺序在前，其后 profile 层、home 层（与宿主合并序一致）。 */
-export async function readPatchChainFromProfile(homeDir: string, profile: string): Promise<PatchChainRead> {
+export async function readPatchChainFromProfile(
+  homeDir: string,
+  profile: string,
+  installAnchor?: string | null,
+): Promise<PatchChainRead> {
   const sources: PatchChainSource[] = []
   const failures: { file: string; reason: string }[] = []
-  sources.push(...await readBundleLayerSources(homeDir, profile, failures))
+  sources.push(...await readBundleLayerSources(homeDir, profile, failures, installAnchor))
   for (const file of [profilePatchRel(profile), USER_PATCH_FILE]) {
     try {
       sources.push({ file, doc: loadPatchDocument(await fs.readFile(resolve(homeDir, file), 'utf8')) })
@@ -136,6 +140,7 @@ async function readBundleLayerSources(
   homeDir: string,
   profile: string,
   failures: { file: string; reason: string }[],
+  installAnchor?: string | null,
 ): Promise<PatchChainSource[]> {
   const sources: PatchChainSource[] = []
   const manifestRel = `profiles/${profile}/package.json`
@@ -156,7 +161,7 @@ async function readBundleLayerSources(
       failures.push({ file: `bundles:${name}`, reason: 'illegal bundle name in profile manifest' })
       continue
     }
-    const patches = await readBundlePatches(homeDir, profile, name, failures)
+    const patches = await readBundlePatches(homeDir, profile, name, failures, installAnchor)
     if (patches === null) {
       failures.push({ file: `bundles:${name}`, reason: 'package not installed in this profile' })
       continue
@@ -164,6 +169,25 @@ async function readBundleLayerSources(
     sources.push(...patches)
   }
   return sources
+}
+
+/**
+ * 安装锚点 → 锚点所在的 **node_modules 根**（形状不对则 null = 不解析）。
+ *
+ * 锚点形态（宿主 `profileContext.installAnchor`，见 `core/plugin-cli.ts` 的
+ * `installAnchorFromProfileContext`）：**拉起本宿主那份** `@deepseek-ai/dsh/package.json`
+ * 的绝对路径。桌面端是 `<resources>/app.asar/dsh/node_modules/@deepseek-ai/dsh/package.json`
+ * ⇒ 往上三级正好是 node_modules 根（`@deepseek-ai/dsh` → `@deepseek-ai` → 根）。
+ *
+ * 为什么只在根的叶子名确实是 `node_modules` 时才认：锚点形状不对（老宿主给的是别的东西）
+ * 时宁可不解析 —— fail-open 回改造前的行为，绝不猜一个根出来乱探。
+ */
+export function nodeModulesRootFromInstallAnchor(anchor: string | null | undefined): string | null {
+  if (typeof anchor !== 'string') return null
+  const trimmed = anchor.trim()
+  if (trimmed === '') return null
+  const root = dirname(dirname(dirname(resolve(trimmed))))
+  return basename(root) === 'node_modules' ? root : null
 }
 
 /** 合法 bundle 名：`name` 或 `@scope/name`，分段不得为空、`.`、`..`，不得含分隔符/盘符/NUL。 */
@@ -176,12 +200,18 @@ function isBundleName(name: string): boolean {
 }
 
 /**
- * 一个 bundle 声明的全部 patch 文档；包不在本机任何已知 node_modules → `null`。
+ * 一个 bundle 声明的全部 patch 文档；包不在本机任何已知位置 → `null`。
  *
- * 三个候选位置都是**真实布局**（漏掉就不会命中，而漏掉在 fail-open 下等于「这个 bundle 不存在」）：
+ * 候选位置（**都是真实布局**；漏掉就不会命中，而漏掉在 fail-open 下等于「这个 bundle 不存在」）：
+ *   0. **安装锚点**的 node_modules（`nodeModulesRootFromInstallAnchor`）—— 桌面端的 inbox bundle
+ *      只存在于 `app.asar` 内，磁盘上没有；宿主按「锚点 1 = installAnchor、锚点 2 = profile 目录」
+ *      的两锚点解析 bundle，本仓原来只实现了锚点 2 ⇒ 锚点里的 bundle 永远读不到 ⇒ 判据永远不完整。
  *   1. `profiles/<p>/node_modules` —— profile 私有安装；
  *   2. `profiles/node_modules` —— pnpm hoisted 树（`nodeLinker: hoisted`，`@deepseek-ai/*` 在这）；
  *   3. `$DSH_HOME/node_modules` —— 早期 / 手工安装。
+ *
+ * 顺序 0 在前：判据必须读**宿主真正加载的那一份**（锚点 1 优先），否则「这个 id 是否已存在」
+ * 的结论会与运行时不一致 —— 读错副本比读不到更糟（它会给出「确知没有」的假结论）。
  *
  * 桌面端的 inbox bundle 只有 `app.asar` 内一份（磁盘上不存在），解析不到时如实进 `failures`。
  */
@@ -190,24 +220,46 @@ async function readBundlePatches(
   profile: string,
   name: string,
   failures: { file: string; reason: string }[],
+  installAnchor?: string | null,
 ): Promise<PatchChainSource[] | null> {
-  const candidates = [
-    resolve(homeDir, 'profiles', profile, 'node_modules', name),
-    resolve(homeDir, 'profiles', 'node_modules', name),
-    resolve(homeDir, 'node_modules', name),
-  ]
+  const anchorRoot = nodeModulesRootFromInstallAnchor(installAnchor)
+  const candidates: { dir: string; fromAnchor: boolean }[] = []
+  if (anchorRoot !== null) candidates.push({ dir: resolve(anchorRoot, name), fromAnchor: true })
+  candidates.push(
+    { dir: resolve(homeDir, 'profiles', profile, 'node_modules', name), fromAnchor: false },
+    { dir: resolve(homeDir, 'profiles', 'node_modules', name), fromAnchor: false },
+    { dir: resolve(homeDir, 'node_modules', name), fromAnchor: false },
+  )
   let pkgDir: string | null = null
   let manifest: unknown = null
-  for (const dir of candidates) {
-    if (!isSameOrChild(dir, homeDir)) continue
+  for (const candidate of candidates) {
+    if (candidate.fromAnchor) {
+      // 锚点候选**故意在 $DSH_HOME 之外**（桌面端：<resources>/app.asar/dsh/node_modules），
+      // 所以不能用 `isSameOrChild(dir, homeDir)` 那条 home 内的判据；改用「必须落在锚点解析出的
+      // node_modules 根之内」这一条更贴切的约束。
+      //
+      // 为什么读 $DSH_HOME 之外是安全的（与「跟随用户路径写盘」不是同一类风险）：
+      //  ① 锚点由**宿主自己**给出（`profileContext.installAnchor` = 拉起本宿主那份
+      //     `@deepseek-ai/dsh/package.json` 的绝对路径），既不是远端载荷里的路径，也不是用户输入；
+      //  ② bundle 名来自**本机** profile 清单，且已被 `isBundleName()` 校验（无 `..`、无绝对路径、
+      //     无盘符、无分隔符），所以读取面被钉死在这个 node_modules 根之内；
+      //  ③ 这里只**读**（判定「这个 id 是否已存在」），从不写；
+      //  ④ 根的叶子名必须确实是 `node_modules`（`nodeModulesRootFromInstallAnchor` 判过）。
+      if (anchorRoot === null || !isSameOrChild(candidate.dir, anchorRoot)) continue
+    } else if (!isSameOrChild(candidate.dir, homeDir)) continue
     try {
-      manifest = JSON.parse(await fs.readFile(resolve(dir, 'package.json'), 'utf8')) as unknown
-      pkgDir = dir
+      manifest = JSON.parse(await fs.readFile(resolve(candidate.dir, 'package.json'), 'utf8')) as unknown
+      pkgDir = candidate.dir
       break
     } catch (err) {
       // 不存在 → 试下一个候选；存在但读不出/解析不了 → 登记后**不再 fallback**
       // （换用另一个副本会拿错版本的 patch 清单，判据悄悄变味）
       if (isENOENT(err)) continue
+      // 纯 node（`dsh web`）下 asar 是**容器**不是目录：读容器内路径得到 ENOTDIR（Linux）/
+      // ENOENT（Windows，已在上面拦掉）。此时「这里没有」与「这里有但读不出」无法区分 ——
+      // 当成「这里没有」继续往下走，判据缺口照旧由 `failures` 登记（fail-open，绝不因为一个
+      // 装坏的 bundle 拒绝写入）。Electron 宿主里 fs 被 asar 虚拟化，直接读就能读到。
+      if (candidate.fromAnchor && errnoCodeOf(err) === 'ENOTDIR') continue
       failures.push({ file: `bundles:${name}/package.json`, reason: describePatchYamlError(err) })
       return null
     }

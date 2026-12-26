@@ -11,9 +11,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import {
-  PatchChainCache, downgradeProvidedInserts, readExistingPatchDocument, readPatchChainFromProfile,
+  PatchChainCache, downgradeProvidedInserts, nodeModulesRootFromInstallAnchor, readExistingPatchDocument, readPatchChainFromProfile,
   type PatchChangeLike,
 } from './patch-chain-read.ts'
+import { patchChainIndex } from '../core/patch-chain.ts'
 import { USER_PATCH_FILE, profilePatchRel } from '../core/patch-layers.ts'
 
 function tempHome(): { home: string; cleanup: () => void } {
@@ -168,4 +169,78 @@ test('#144 readExistingPatchDocument：ENOENT → undefined，解析不了必须
   } finally {
     cleanup()
   }
+})
+
+/* ------------------ 安装锚点：桌面端 inbox bundle 只在 app.asar 内 ------------------ */
+
+/**
+ * 桌面端的 bundle 只存在于 `app.asar` 内（磁盘上没有），而宿主按**两锚点**解析 bundle：
+ * 锚点 1 = `profileContext.installAnchor`（= 拉起本宿主那份 `@deepseek-ai/dsh/package.json`
+ * 的绝对路径），锚点 2 = profile 目录。本仓原来只实现了锚点 2 ⇒ 锚点里的 bundle 一个都读不到
+ * ⇒ 生效链判据永远不完整 ⇒ 「这个 id 是否已存在」被误判成「确知没有」。
+ */
+test('#144 readPatchChainFromProfile：只能经安装锚点解析到的 bundle 必须读得到（判据不再有缺口）', async () => {
+  const { home, cleanup } = tempHome()
+  const install = tempHome()
+  try {
+    // 本机 profile 清单声明了 bundle，但磁盘上的三棵 node_modules 都没有它
+    writeJson(join(home, 'profiles', 'web', 'package.json'), { name: 'web', dsh: { profile: { bundles: ['@deepseek-ai/demo-bundle'] } } })
+    // 安装锚点：<install>/node_modules/@deepseek-ai/dsh/package.json（bundle 就在同一棵树下）
+    const anchor = join(install.home, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
+    writeJson(anchor, { name: '@deepseek-ai/dsh', version: '0.4.0' })
+    const pkg = join(install.home, 'node_modules', '@deepseek-ai', 'demo-bundle')
+    writeJson(join(pkg, 'package.json'), { name: '@deepseek-ai/demo-bundle', dsh: { bundle: { patch: 'cordis.patch.yml' } } })
+    writeFileSync(join(pkg, 'cordis.patch.yml'), '- insert:\n    - id: anchor-only\n', 'utf8')
+
+    const chain = await readPatchChainFromProfile(home, 'web', anchor)
+    assert.deepEqual(
+      chain.failures,
+      [],
+      `锚点可解析的 bundle 不得进 failures（判据缺口就是从这里来的）: ${JSON.stringify(chain.failures)}`,
+    )
+    assert.deepEqual(
+      chain.sources.filter((s) => s.file.startsWith('bundles:')).map((s) => s.file),
+      ['bundles:@deepseek-ai/demo-bundle/cordis.patch.yml'],
+    )
+    const index = patchChainIndex(chain)
+    assert.ok(index.has('anchor-only'), 'bundle 层提供的 id 必须出现在链索引里: ' + JSON.stringify([...index.keys()]))
+  } finally {
+    cleanup()
+    install.cleanup()
+  }
+})
+
+test('#144 readPatchChainFromProfile：没有安装锚点时链条仍然不完整（缺口必须可见，不得静默当空层）', async () => {
+  const { home, cleanup } = tempHome()
+  const install = tempHome()
+  try {
+    writeJson(join(home, 'profiles', 'web', 'package.json'), { name: 'web', dsh: { profile: { bundles: ['@deepseek-ai/demo-bundle'] } } })
+    const anchor = join(install.home, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
+    writeJson(anchor, { name: '@deepseek-ai/dsh', version: '0.4.0' })
+    const pkg = join(install.home, 'node_modules', '@deepseek-ai', 'demo-bundle')
+    writeJson(join(pkg, 'package.json'), { name: '@deepseek-ai/demo-bundle', dsh: { bundle: { patch: 'cordis.patch.yml' } } })
+    writeFileSync(join(pkg, 'cordis.patch.yml'), '- insert:\n    - id: anchor-only\n', 'utf8')
+
+    const chain = await readPatchChainFromProfile(home, 'web')
+    assert.deepEqual(
+      chain.failures.map((f) => f.file),
+      ['bundles:@deepseek-ai/demo-bundle'],
+      '读不到的层必须登记 failures（否则「未知」会被渲染成「确知没有」）',
+    )
+    assert.equal(patchChainIndex(chain).has('anchor-only'), false)
+  } finally {
+    cleanup()
+    install.cleanup()
+  }
+})
+
+test('#144 nodeModulesRootFromInstallAnchor：锚点形状不对时不解析（fail-open，绝不猜根）', () => {
+  assert.equal(
+    nodeModulesRootFromInstallAnchor(join('C:', 'app', 'node_modules', '@deepseek-ai', 'dsh', 'package.json')),
+    join('C:', 'app', 'node_modules'),
+    '锚点是 <nm>/@deepseek-ai/dsh/package.json ⇒ 往上三级就是 node_modules 根',
+  )
+  assert.equal(nodeModulesRootFromInstallAnchor(join('C:', 'app', 'not-node-modules', '@deepseek-ai', 'dsh', 'package.json')), null)
+  assert.equal(nodeModulesRootFromInstallAnchor(null), null)
+  assert.equal(nodeModulesRootFromInstallAnchor('   '), null)
 })
