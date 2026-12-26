@@ -131,7 +131,9 @@ export const zh = {
   'sync.pushForceOverEncryptedRemote': 'force 强制覆盖：远端最新快照是加密的（分区清单不可见），本轮看不到它带着哪些分区 —— 强制覆盖会把其中那些分区的内容一并从最新快照丢弃（旧快照仍在历史里，需要时可以从历史拉回）。',
   // ---------- 文件类分区凭据处理（#165：同步侧与导出侧同一套判定；只报路径与原因码，绝不带值） ----------
   'sync.fileSectionSecretRedacted': '同步载荷 {section} 里的 {path} 命中疑似凭据，已脱敏后再上行（原值不写进远端）。',
-  'sync.fileSectionSecretExcluded': '同步载荷 {section} 里的 {path} 命中疑似凭据，已排除、不上行（原因码：{reason}）。'
+  'sync.fileSectionSecretExcluded': '同步载荷 {section} 里的 {path} 命中疑似凭据，已排除、不上行（原因码：{reason}）。',
+  // ---------- Sync v2 写回：信息项（Warning）不写目标，但要看得见 ----------
+  'sync.jsonWarningSkipped': '同步写入 {section} 分区时跳过一条告警项（{id}）：{description}（告警项不写目标，同批次的其余项照常写入）。',
 } as const;
 
 export const en: Record<keyof typeof zh, string> = {
@@ -227,7 +229,8 @@ export const en: Record<keyof typeof zh, string> = {
   'sync.pushForeignSessionsLedgerSkipped': 'The session copy in this snapshot is not this machine\u2019s export (the conflict-isolated push reused the newer remote sessions): the session ledger is not advanced in this round (no session units recorded, no deletion tombstones), otherwise the next round would treat the other side\u2019s conversations as deleted locally and push tombstones, which really deletes them on other devices. The snapshot itself is uploaded as usual and the remote copy is unaffected; once sessions export normally again (or the merge lands), the next round fills the ledger in.',
   'sync.pushForceOverEncryptedRemote': 'force overwrite: the latest remote snapshot is encrypted (its section list is invisible), so this round cannot see which sections it carries \u2014 forcing will also drop the contents of those sections from the latest snapshot (the old snapshots stay in the history and can still be pulled).',
   'sync.fileSectionSecretRedacted': '{path} in the {section} payload matched a suspected credential and was redacted before upload (the original value is never written to the remote side).',
-  'sync.fileSectionSecretExcluded': '{path} in the {section} payload matched a suspected credential and was excluded from the upload (reason code: {reason}).'
+  'sync.fileSectionSecretExcluded': '{path} in the {section} payload matched a suspected credential and was excluded from the upload (reason code: {reason}).',
+  'sync.jsonWarningSkipped': 'Skipped a warning item while writing the {section} section ({id}): {description} (warning items never write a target; the other items in the batch were written as planned).'
 };
 
 registerMessageCatalog({ id: 'sync-domain', zh, en });

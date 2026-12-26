@@ -715,7 +715,7 @@ export class ConfigManagerHostContext implements HostContext {
     }
     this.settings = new DshSettingsFacade(ctx)
     this.credentials = new DshCredentialsFacade(ctx)
-    this.patchFile = new DshPatchFileFacade(homeDir, profile, this.msg)
+    this.patchFile = new DshPatchFileFacade(homeDir, profile, this.msg, installAnchor)
     this.plugins = new DshPluginsFacade(homeDir, profile, this.patchFile, undefined, this.msg)
     this.workspace = new DshWorkspaceFacade(ctx, this.msg)
     this.fs = new DshFileSystemFacade(homeDir, this.msg)

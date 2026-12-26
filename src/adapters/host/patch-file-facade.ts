@@ -48,11 +48,24 @@ export class DshPatchFileFacade implements PatchFileFacade {
   private readonly homeDir: string
   private readonly profile: string
   private readonly msg: MsgFunc
+  /**
+   * 宿主给出的**安装锚点**（`profileContext.installAnchor` = 拉起本宿主那份
+   * `@deepseek-ai/dsh/package.json` 的绝对路径；桌面端在 `app.asar` 内）。
+   *
+   * 为什么链读取要它：bundle 层除了 profile 目录那几棵 node_modules，还可能只存在于**运行时
+   * 自己的安装目录**里（桌面端的 inbox bundle 只在 `app.asar` 内，磁盘上没有）。宿主按
+   * 「锚点 1 = installAnchor、锚点 2 = profile 目录」两锚点解析 bundle；只实现锚点 2 时，
+   * 锚点里的 bundle 一个都读不到 ⇒ 生效链判据永远不完整 ⇒ 「这个 id 是否已存在」被误判。
+   *
+   * 缺省 null = 宿主没给锚点（老宿主 / 测试替身）⇒ 判据退化为改造前的三个 home 内候选。
+   */
+  private readonly installAnchor: string | null
 
-  constructor(homeDir: string, profile: string, msg: MsgFunc = zhMsg) {
+  constructor(homeDir: string, profile: string, msg: MsgFunc = zhMsg, installAnchor: string | null = null) {
     this.homeDir = homeDir
     this.profile = profile
     this.msg = msg
+    this.installAnchor = installAnchor
   }
 
   /**
@@ -192,7 +205,7 @@ export class DshPatchFileFacade implements PatchFileFacade {
 
   /** 读整条生效 patch 链（issue #144）：bundle 层 → profile 层 → home 层，宿主合并序。 */
   async readPatchChain(): Promise<PatchChainRead> {
-    return this.chainCache.get(() => readPatchChainFromProfile(this.homeDir, this.profile))
+    return this.chainCache.get(() => readPatchChainFromProfile(this.homeDir, this.profile, this.installAnchor))
   }
 
   /** 读链失败（profile 清单整体不可读等）→ `null`：判定退化为两层，绝不阻断写入。 */
