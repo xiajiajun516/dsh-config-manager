@@ -54,6 +54,7 @@ DSH 自动发现 `.dsh/skills/<name>/SKILL.md`；skill 是「按需加载的操�
 |---|---|
 | `plan-writing`（`.dsh/skills/plan-writing/SKILL.md`） | 写计划、拆任务、收尾验收 |
 | `team-review`（`.dsh/skills/team-review/SKILL.md`） | 团队任务的两轴评审、反馈处理与整分支复审 |
+| `pr-review`（`.dsh/skills/pr-review/SKILL.md`） | 外部 / 他人 PR 的第一性原理只读审查与固定报告 |
 | `pr-submit`（`.dsh/skills/pr-submit/SKILL.md`） | 提交 / 更新 PR（push、`gh pr create` / `edit`、回读与 checks） |
 | `changelog-writing`（`.dsh/skills/changelog-writing/SKILL.md`） | 写 CHANGELOG / 发版亮点段 |
 | `repo-self-update`（`.dsh/skills/repo-self-update/SKILL.md`） | 增删改规则、工作流文档或项目 skill |

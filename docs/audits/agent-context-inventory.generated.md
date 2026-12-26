@@ -7,12 +7,12 @@
 | 类别 | 文件数 | 字节 | 估算 token |
 |---|---:|---:|---:|
 | 无条件注入（每会话必付） | 1 | 8303 | 2361 |
-| 路由表「必读」列点名（一开工就要求读） | 12 | 91400 | 26687 |
-| 技能（按需加载） | 7 | 34526 | 10128 |
+| 路由表「必读」列点名（一开工就要求读） | 12 | 91521 | 26722 |
+| 技能（按需加载） | 8 | 40305 | 11870 |
 | 根目录长文（按需打开） | 2 | 121225 | 34942 |
 | 根指令里提到过（按需打开） | 19 | 760698 | 219975 |
 | 无人点名（只有主动搜索才会打开） | 79 | 2648113 | 754475 |
-| **合计** | 120 | — | 1048568 |
+| **合计** | 121 | — | 1050345 |
 
 根指令 `AGENTS.md`：8303 B ≈ 2361 token（占无条件上下文 100%）。
 
@@ -24,7 +24,7 @@
 | `docs/architecture/core.md` | 路由表「必读」列点名（一开工就要求读） | 17705 | 5082 | 168 | 8 | 14 |
 | `docs/contributing/doc-maintenance.md` | 路由表「必读」列点名（一开工就要求读） | 17615 | 5218 | 213 | 8 | 26 |
 | `docs/architecture/agent-tools.md` | 路由表「必读」列点名（一开工就要求读） | 10228 | 2983 | 71 | 6 | 7 |
-| `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 8079 | 2394 | 85 | 8 | 22 |
+| `docs/agents/workflow.md` | 路由表「必读」列点名（一开工就要求读） | 8200 | 2429 | 86 | 8 | 22 |
 | `docs/architecture/sessions-import-export-rules.md` | 路由表「必读」列点名（一开工就要求读） | 7121 | 2126 | 30 | 1 | 22 |
 | `docs/agents/issue-tracker.md` | 路由表「必读」列点名（一开工就要求读） | 6269 | 1777 | 95 | 16 | 25 |
 | `docs/architecture/sync-rules.md` | 路由表「必读」列点名（一开工就要求读） | 5632 | 1670 | 24 | 1 | 16 |
@@ -33,8 +33,9 @@
 | `docs/architecture/client-ui-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3720 | 1073 | 32 | 3 | 18 |
 | `docs/architecture/recovery-rules.md` | 路由表「必读」列点名（一开工就要求读） | 3714 | 1101 | 22 | 1 | 13 |
 | `docs/architecture/testing-rules.md` | 路由表「必读」列点名（一开工就要求读） | 2137 | 625 | 23 | 3 | 9 |
-| `.dsh/skills/issue-intake-response/SKILL.md` | 技能（按需加载） | 11526 | 3393 | 199 | 8 | 4 |
+| `.dsh/skills/issue-intake-response/SKILL.md` | 技能（按需加载） | 11758 | 3461 | 199 | 8 | 4 |
 | `.dsh/skills/changelog-writing/SKILL.md` | 技能（按需加载） | 7352 | 2157 | 122 | 6 | 19 |
+| `.dsh/skills/pr-review/SKILL.md` | 技能（按需加载） | 5547 | 1674 | 118 | 11 | 29 |
 | `.dsh/skills/plan-writing/SKILL.md` | 技能（按需加载） | 3923 | 1169 | 33 | 3 | 5 |
 | `.dsh/skills/pr-submit/SKILL.md` | 技能（按需加载） | 3717 | 1061 | 34 | 3 | 7 |
 | `.dsh/skills/technical-documentation/SKILL.md` | 技能（按需加载） | 2894 | 853 | 43 | 7 | 0 |

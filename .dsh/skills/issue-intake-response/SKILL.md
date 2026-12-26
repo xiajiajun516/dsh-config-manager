@@ -96,20 +96,20 @@ We will update this issue once the fix is released.
 
 触发词：发版 / 发布新版本 / 打 tag / 出新版本 / release。
 
-执行时机 = **CI 发布成功、registry 上真能装到该版本之后**（回复里写版本号，就必须真的装得上）。
-发布还没成功 → 不回复，只报告。
+执行时机 = **CI 发布工作流（`publish.yml`）通过且 `npm publish` / GitHub Release 已成功创建之后**，即可直接进入收尾，**不需要等待 npm CDN 传播可见**。
+发布工作流失败 → 不回复，只报告。
 
 1. **读台账**（release ref，不是工作区）：`git show <tag>:.dsh/issue-ledger.md`
 2. **筛候选**：所有 `awaiting-release` 的行 —— **不只是你自己这个对话修的那几条**。
 3. **逐行验证，任一不成立就不回该条**：
    - `git merge-base --is-ancestor <sha> <tag>` 退出 0 ⇒ 修复确实进了本版（唯一硬证据）。
-   - `npm view <pkg>@<ver> version` 能查到 ⇒ 用户真的装得上（registry 有延迟）。
+   - `gh release view <tag>` 存在且 `publish.yml` 中 `npm publish` 已成功提交；若 `npm view <pkg>@<ver> version` 暂因 CDN 传播延迟返回 404，不阻塞收尾（可在回复中附注「npm 镜像如有短暂传播延迟可稍后重试」）。
    - CHANGELOG 本版段有无该 issue 的条目：**有＝加分证据，没有≠没修** —— 历史版本段存在漏标 issue 号的条目，不能拿它反推。
 4. **幂等闸门**（两个对话同时发版时必须有）：先查该 issue 有没有你自己发的、含本版版本号的评论；有 → 跳过评论，只做收尾。
 5. **回复 + 标签**：每条一条版本号评论（模板见下），摘掉 `awaiting-release`、加 `fixed`。
 6. **回读校验**：`gh issue view <n> --repo <owner/name> --json comments,labels,issueType` —— 最后一条是你、含版本号、标签里有 `fixed`、没有 `awaiting-release`。
 7. **删行**：台账删掉该行；历史靠 issue 评论与 git 保住。
-8. **给用户一句汇总**：回了哪几条、哪几条仍是 `awaiting-release` 及原因（sha 没进本版 / 版本没装上）。
+8. **给用户一句汇总**：回了哪几条、哪几条仍是 `awaiting-release` 及原因（sha 没进本版 / 发布工作流未成功）。
 
 发版回复的模板（中文 issue）：
 
