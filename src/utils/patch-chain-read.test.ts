@@ -235,12 +235,13 @@ test('#144 readPatchChainFromProfile：没有安装锚点时链条仍然不完�
 })
 
 test('#144 nodeModulesRootFromInstallAnchor：锚点形状不对时不解析（fail-open，绝不猜根）', () => {
+  const appRoot = resolve('/', 'app')
   assert.equal(
-    nodeModulesRootFromInstallAnchor(join('C:', 'app', 'node_modules', '@deepseek-ai', 'dsh', 'package.json')),
-    join('C:', 'app', 'node_modules'),
+    nodeModulesRootFromInstallAnchor(join(appRoot, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')),
+    join(appRoot, 'node_modules'),
     '锚点是 <nm>/@deepseek-ai/dsh/package.json ⇒ 往上三级就是 node_modules 根',
   )
-  assert.equal(nodeModulesRootFromInstallAnchor(join('C:', 'app', 'not-node-modules', '@deepseek-ai', 'dsh', 'package.json')), null)
+  assert.equal(nodeModulesRootFromInstallAnchor(join(appRoot, 'not-node-modules', '@deepseek-ai', 'dsh', 'package.json')), null)
   assert.equal(nodeModulesRootFromInstallAnchor(null), null)
   assert.equal(nodeModulesRootFromInstallAnchor('   '), null)
 })
