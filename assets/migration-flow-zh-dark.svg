@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 148" width="820" height="148" role="img" aria-label="DSH Config Manager 迁移流程：电脑 A 一键导出为 dsh-config.zip，再一键导入到电脑 B">
+  <defs>
+    <marker id="arrow-zh-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+    </marker>
+  </defs>
+  <rect width="820" height="148" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <!-- Box 1: 电脑 A -->
+  <rect x="24" y="28" width="182" height="92" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+  <text x="115" y="64" text-anchor="middle" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16" font-weight="600">电脑 A</text>
+  <text x="115" y="90" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13">我的配置</text>
+
+  <!-- Arrow 1 -->
+  <line x1="214" y1="74" x2="300" y2="74" stroke="#58a6ff" stroke-width="2" marker-end="url(#arrow-zh-dark)"/>
+  <rect x="217" y="42" width="84" height="22" rx="11" fill="#1f6feb" fill-opacity="0.2" stroke="#388bfd" stroke-opacity="0.45"/>
+  <text x="259" y="57" text-anchor="middle" fill="#79c0ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" font-weight="600">① 一键导出</text>
+
+  <!-- Box 2: ZIP -->
+  <rect x="312" y="28" width="196" height="92" rx="10" fill="#161b22" stroke="#388bfd" stroke-width="1.4"/>
+  <text x="410" y="64" text-anchor="middle" fill="#79c0ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600">dsh-config.zip</text>
+  <text x="410" y="90" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13">单个便携文件</text>
+
+  <!-- Arrow 2 -->
+  <line x1="516" y1="74" x2="602" y2="74" stroke="#58a6ff" stroke-width="2" marker-end="url(#arrow-zh-dark)"/>
+  <rect x="519" y="42" width="84" height="22" rx="11" fill="#1f6feb" fill-opacity="0.2" stroke="#388bfd" stroke-opacity="0.45"/>
+  <text x="561" y="57" text-anchor="middle" fill="#79c0ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" font-weight="600">② 一键导入</text>
+
+  <!-- Box 3: 电脑 B -->
+  <rect x="614" y="28" width="182" height="92" rx="10" fill="#161b22" stroke="#2ea043" stroke-width="1.2"/>
+  <text x="705" y="64" text-anchor="middle" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16" font-weight="600">电脑 B</text>
+  <text x="705" y="90" text-anchor="middle" fill="#56d364" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13">配置全部恢复</text>
+</svg>
