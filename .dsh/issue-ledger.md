@@ -6,6 +6,9 @@
 
 | issue | 症状 | 状态 | 修复提交 | 更新 |
 |---|---|---|---|---|
+| 239 | `dsh.dataDirs` 协议外迁至独立仓库并收紧插件相对路径校验 | awaiting-release | 0ff1cd25 | 2026-12-26 |
+| 241 | 同步 2.0 拉取 `plugins` 分区遇到 `Warning` 项失败及桌面端内置补丁层漏读 | awaiting-release | 56f50ac7 | 2026-12-26 |
+| 242 | `settings` 分区 `value` 为 `undefined` 的命名空间导出缺键导致永久未落地 | awaiting-release | bffed304 | 2026-12-26 |
 
 ## 环境页 backlog（非 GitHub issue，待立项）
 

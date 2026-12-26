@@ -28,6 +28,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-26
+
+> **同步 2.0 落地可靠性与 `dsh.dataDirs` 协议收敛**：修复同步 2.0 拉取 `plugins` 分区遇到告警项失败与桌面端内置补丁层漏读问题，修复 `settings` 未设置命名空间导致的永久未落地问题，并完成 `dsh.dataDirs` 协议外迁与相对路径校验收紧。
+>
+> **Theme**: Sync 2.0 landing reliability and `dsh.dataDirs` protocol extraction — fixes Sync 2.0 `plugins` pull failures on warning items and missing desktop bundle layers, fixes `settings` getting stuck unlanded on unset namespaces, and extracts the `dsh.dataDirs` protocol with stricter relative path validation.
+
 ### 🔧 变更 · Changed
 
 - **`dsh.dataDirs` 协议外迁至独立仓库并收紧插件路径校验**：插件数据目录声明协议规范与 Schema 已拆分至独立仓库 [`dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs)，本仓改作参考实现并通过锁定机器产物防漂移；插件 `package.json` 声明现在严格只接受相对 `path`（本地「自定义数据」规则仍支持主目录外绝对路径）。（[#239](https://github.com/xiajiajun516/dsh-config-manager/issues/239)）
