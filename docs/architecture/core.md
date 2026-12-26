@@ -157,6 +157,7 @@ Cordis fiber 注入（client `ctx.slots.inject`、host `ctx.get()`）、`src/ui/
 - **一律不加抽象**：否。四条平台强制边界砍掉会破坏宿主契约与可测性。
 - **以最小耦合为最高目标**：否。会把一起变化的代码拆开，改一次要动多处，与「改动局部性」直接冲突。
 - **单独立一份决策文档**：否。裁决标准写不出可验证断言，主题又与本文（分层现状）同源 ⇒ 并入本节。原 docs/adr/ 目录已于 2026-12-02 退役，历史编号与详细背景见 git 历史。
+- **状态机防退化（禁散落 `if-else`）**：显式状态机（如 `src/sync/v2/contracts.ts` `LEGAL_TRANSITIONS` + `src/sync/v2/core/fsm.ts`）必须保持表驱动或 `Readonly<Record<State, ...>>` 穷举约束，禁止拆成散落的 `if-else` 补丁；基础能力索引见 `docs/architecture/capability-map.yaml`。
 - **在 `AGENTS.md` 另起小节**：否。预算上限 28 KiB，且本文件规则要求「只补一行 + 指针，不另起小节」。
 
 ## 8. 读完之后

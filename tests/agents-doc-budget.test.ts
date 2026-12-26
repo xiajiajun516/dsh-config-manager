@@ -6,6 +6,7 @@ const mod = (await import(new URL('../scripts/check-agents-budget.mjs', import.m
   LIMITS: {
     hardCapBytes: number;
     warnBytes: number;
+    maxLines: number;
     maxLineBytes: number;
     maxBulletsPerSection: number;
     maxTotalBullets: number;
@@ -77,4 +78,10 @@ test('AGENTS.md 守卫：单节条数超限必红', () => {
   ].join('\n');
   const r = mod.evaluateAgentsText(doc);
   assert.ok(r.errors.some((e) => /超过上限/.test(e)), r.errors.join('\n'));
+});
+
+test('AGENTS.md 守卫：总行数超限必红', () => {
+  const extraLines = Array.from({ length: mod.LIMITS.maxLines }, () => '').join('\n');
+  const r = mod.evaluateAgentsText(minimalValidDoc(extraLines));
+  assert.ok(r.errors.some((e) => /超过硬上限.*行/.test(e)), r.errors.join('\n'));
 });

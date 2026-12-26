@@ -89,33 +89,10 @@ description: 写或修改 CHANGELOG.md（待发布条目、版本亮点段、Git
 
 ## 4. 写后自检（必须做）
 
+`[Unreleased]` 段的中英配平、空分组与禁用技术细节已由 `node scripts/check-changelog.mjs`（纳入 `npm run check:docs` / `npm run check:all`）自动校验；发版前额外跑一次发布说明抽取确认非空：
+
 ```bash
-# ① 结构与分组（Unreleased 段应当只有「有内容」的分组标题）
-grep -nE '^### ' CHANGELOG.md | head -20
-
-# ② 条目配平：中文条目数与英文续行数应当一致
-grep -c '^- \*\*' CHANGELOG.md          # 中文条目
-grep -cE '^ {2}\*\*' CHANGELOG.md       # 英文续行
-
-# ③ 新条目里不该有技术细节（看 [Unreleased] 段；命中即改写）
-grep -nE '^- \*\*.*(src/|tests/|\.test\.|\.ts\b|G-[0-9]|NOT VERIFIED)' CHANGELOG.md
-
-# ④ 发版前：本地跑一次抽取，确认当前版本段非空（这一步就是 CI 的门禁）
 python3 .github/scripts/extract-release-notes.py "$(node -p 'require("./package.json").version')" CHANGELOG.md | head -20
 ```
 
-自检不通过就别宣布完成：宁可让用户看见「还差一段」，也不要让 CI 在打 tag 时才发现。
-
-## 5. 常见错误
-
-| 错误 | 后果 | 正确做法 |
-|---|---|---|
-| 一条里写「症状 → 根因 → 改法 → 护栏」 | 用户读不懂、也不需要，发布说明变成技术台账 | 一句话说清「现在能做什么 / 不再怎样」 |
-| 一次提交写一条 | 同一功能拆成十几条，读者看不出重点 | 按**功能**合并，一个功能一条 |
-| 把文件名 / 测试名 / 行数写进去 | 用户完全不关心 | 挪到 commit message / PR |
-| 新条目直接写 `## [X.Y.Z]` 段 | 版本号没 bump 就对不上；发版时又得搬一次 | 未发布一律写 `## [Unreleased]` 的对应分组 |
-| 修复写进「新增」、变更写进「修复」 | 发布说明误导读者 | 按第 1 节的分组表落位 |
-| 空分组也留标题 | 发布说明里全是空壳 | 没内容就不写那个标题 |
-| 只写中文或只写英文 | 本仓 changelog 是双语的 | 中英成对写 |
-| 顺手回改历史版本段 | 巨大无意义 diff，且改动已发布的记录 | 只动 `## [Unreleased]`（用户明确要求除外） |
-| 改了体例但只改本 Skill | 约定漂移 | 三处一起改：`CHANGELOG.md` 头部「条目落位」、本 Skill、`.github/changelog-template.md` |
+若改动了本仓库的体例约定，须同步 `CHANGELOG.md` 头部说明、本 Skill 与 `.github/changelog-template.md`。

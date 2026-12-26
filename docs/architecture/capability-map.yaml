@@ -1,0 +1,106 @@
+# 基础能力模块地图（Capability Map）
+# 写新功能前先查本表，优先复用仓库现有实现；由 scripts/check-capability-map.mjs 自动校验路径与导出。
+
+version: 1
+
+capabilities:
+  - id: auth_and_route_guard
+    name: 鉴权与 HTTP 路由围栏
+    summary: 统一包装回环/宿主信任面鉴权、HTTP 方法白名单与 JSON 错误序列化；禁止裸注册路由。
+    paths:
+      - src/routes/kit.ts
+      - src/routes/request-trust.ts
+    exports:
+      - endpoint
+      - registerRoutes
+      - isLoopbackRequest
+      - createHostRequestTrust
+      - installHostRequestTrust
+    reuse_rule: 新增 HTTP 路由必须经 endpoint() + registerRoutes() 声明；复用宿主 connection.admit / requestRejection 边界。
+
+  - id: schedulers
+    name: 定时任务与自动调度
+    summary: 自动同步、定时备份与宿主缓存清理调度器，统一管理间隔、启动延迟与生命周期清理。
+    paths:
+      - src/sync/autosync-scheduler.ts
+      - src/sync/backup-scheduler.ts
+      - src/core/host-schedulers/cache-cleanup.ts
+    exports:
+      - AutoSyncScheduler
+      - intervalToMs
+      - BackupScheduler
+      - createCacheCleanupScheduler
+    reuse_rule: 禁止在业务模块散写裸 setInterval；统一复用或参照现有 Scheduler 生命周期封装。
+
+  - id: storage_and_atomic_write
+    name: 存储、分区适配与原子落盘
+    summary: 配置文件分区读写适配器与跨平台原子写盘（防半写入与符号链接越界）。
+    paths:
+      - src/utils/atomic-write.ts
+      - src/adapters/index.ts
+    exports:
+      - atomicWriteFile
+      - atomicWriteFileSync
+      - atomicCopyFile
+      - writeHostFile
+      - createAdapters
+    reuse_rule: 写持久化文件必须走 atomicWriteFile / atomicWriteFileSync，禁止直接 fs.writeFile 覆盖关键状态。
+
+  - id: concurrency_locks
+    name: 并发锁与写互斥
+    summary: 跨进程环境锁（心跳/过期回收）与导入导出进程内互斥锁。
+    paths:
+      - src/utils/env-lock.ts
+      - src/core/export-import-lock.ts
+    exports:
+      - EnvironmentLockManager
+      - withMutationLock
+      - runWithMutationLock
+      - withExportLock
+      - tryAcquireExportLock
+    reuse_rule: 写配置、迁移或导入恢复前必须持锁执行，不得自建布尔标志位锁。
+
+  - id: security_and_redaction
+    name: 脱敏、加密与 ZIP 安全
+    summary: 日志/UI 凭据脱敏、scrypt+AES 归档加密与硬化 ZIP 解析（防 Zip Slip / 炸弹）。
+    paths:
+      - src/security/redaction.ts
+      - src/security/zip-security.ts
+      - src/security/encryption.ts
+    exports:
+      - redact
+      - redactValue
+      - createRedactor
+      - parseZipHardened
+      - safeExtractHardened
+      - encryptArchive
+      - decryptArchive
+    reuse_rule: 所有错误与日志出口必须过 redact/redactValue；所有外部 ZIP 必须走 parseZipHardened / safeExtractHardened。
+
+  - id: recovery_and_wal
+    name: 写前日志、续跑与 SAFE MODE
+    summary: 恢复 WAL 日志、按锚点判定续跑及单一实现 SAFE MODE 解除判据。
+    paths:
+      - src/core/restore-wal.ts
+      - src/core/restore-resume.ts
+      - src/core/recovery-orchestrator.ts
+    exports:
+      - createRestoreWal
+      - judgeRestoreResume
+      - runRestoreWithResume
+      - resolveSafeModeMarker
+    reuse_rule: 恢复写入前必须先落 WAL；解除 SAFE MODE 只能走 resolveSafeModeMarker，禁止无条件清标记。
+
+  - id: sync_v2_state_machine
+    name: 同步 2.0 表驱动状态机
+    summary: 冻结的合法状态转移表与纯函数状态机判定/续跑规划；禁止退化为散落 if-else。
+    paths:
+      - src/sync/v2/contracts.ts
+      - src/sync/v2/core/fsm.ts
+    exports:
+      - LEGAL_TRANSITIONS
+      - canTransition
+      - assertTransition
+      - planTransition
+      - planResume
+    reuse_rule: 所有同步阶段流转必须经 LEGAL_TRANSITIONS 与 fsm.ts 判定，禁止绕过状态表硬编码条件分支。

@@ -6,6 +6,7 @@
 | 文档 | 覆盖范围 |
 |---|---|
 | `core.md` | 分层与依赖方向、路由层与围栏（84 条怎么来）、领域模块表、五条关键数据流、结构性债 |
+| `capability-map.yaml` | 基础能力模块地图（鉴权/定时/存储/锁/加密/WAL/状态机的路径与导出索引，由 `check-capability-map.mjs` 机检） |
 | `backup-restore.md` | 导出、快照、恢复、导入、加密、ZIP 安全边界、失败与回退语义 |
 | `sync.md` | 同步状态机、四传输能力差异、自动同步、sessions/optInSections、档案复制 |
 | `recovery.md` | 回滚点两态采集、台账与预算、删除集判据、回退 = fork + 归档、SAFE MODE、三道写入门 |

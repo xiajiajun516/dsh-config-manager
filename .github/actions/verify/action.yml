@@ -77,6 +77,11 @@ runs:
       shell: bash
       run: node scripts/check-agents-budget.mjs
 
+    - name: DESIGN.md format guard
+      # DESIGN.md 采用 8 段式结构 + YAML token 块 + 禁硬编码 hex + 体积预算，防止非纯视觉细则回流。
+      shell: bash
+      run: node scripts/check-design-format.mjs
+
     - name: Doc style guard
       # 体例问题不是审美问题：收尾围栏带语言会让 markdown 认为围栏从未关闭，后续整块错位，
       # 渲染时把正文文字露出来（实测一次修掉 46 处）。规则与豁免理由 → docs/contributing/doc-quality.md。

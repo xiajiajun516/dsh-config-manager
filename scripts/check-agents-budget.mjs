@@ -8,18 +8,18 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ALLOWED_SECTIONS = [
-  '全局红线与验证',
-  '安全不变量',
-  '架构与代码基线',
-  '域规则与文档路由',
+  '项目定位',
+  '本地验证',
+  '文档路标',
 ];
 
 export const LIMITS = {
-  hardCapBytes: 12 * 1024,
-  warnBytes: 10 * 1024,
+  hardCapBytes: 4 * 1024,
+  warnBytes: 3 * 1024,
+  maxLines: 35,
   maxLineBytes: 320,
-  maxBulletsPerSection: 14,
-  maxTotalBullets: 36,
+  maxBulletsPerSection: 12,
+  maxTotalBullets: 24,
   maxSemicolonsPerBullet: 2,
 };
 
@@ -29,6 +29,13 @@ export function evaluateAgentsText(text, pathExists = () => true) {
   const warnings = [];
   const norm = String(text).replace(/\r\n/g, '\n');
   const bytes = Buffer.byteLength(norm, 'utf8');
+  const lines = norm.replace(/\n$/, '').split('\n');
+
+  if (lines.length > LIMITS.maxLines) {
+    errors.push(
+      `AGENTS.md 共 ${lines.length} 行，超过硬上限 ${LIMITS.maxLines} 行：禁止往 AGENTS.md 堆砌细则，请放进 docs/ 或 .dsh/skills/`,
+    );
+  }
 
   if (bytes > LIMITS.hardCapBytes) {
     errors.push(
@@ -121,24 +128,13 @@ export function evaluateAgentsText(text, pathExists = () => true) {
     if (!pathExists(r)) errors.push(`AGENTS.md 指针指向不存在的文件：${r}`);
   }
 
-  return { bytes, totalBullets, errors, warnings, refs: [...refs] };
+  return { bytes, lines: lines.length, totalBullets, errors, warnings, refs: [...refs] };
 }
 
 export function checkAgentsDoc(root = resolve(dirname(fileURLToPath(import.meta.url)), '..')) {
   const text = readFileSync(join(root, 'AGENTS.md'), 'utf8');
   const res = evaluateAgentsText(text, (rel) => existsSync(join(root, rel)));
   const errors = [...res.errors];
-
-  const archDir = join(root, 'docs/architecture');
-  if (existsSync(archDir)) {
-    const refSet = new Set(res.refs);
-    for (const f of readdirSync(archDir).filter((f) => f.endsWith('-rules.md'))) {
-      const rel = `docs/architecture/${f}`;
-      if (!refSet.has(rel)) {
-        errors.push(`域规则文件 ${rel} 未登记到 AGENTS.md「域规则与文档路由」表`);
-      }
-    }
-  }
 
   const lessonsDir = join(root, 'docs/evidence');
   const indexFile = join(lessonsDir, 'README.md');
@@ -160,7 +156,7 @@ if (invokedDirectly) {
   for (const w of r.warnings) console.warn('warn  ' + w);
   for (const e of r.errors) console.error('error ' + e);
   console.log(
-    `AGENTS.md ${r.bytes} B / 硬上限 ${LIMITS.hardCapBytes} B；条数 ${r.totalBullets} / ${LIMITS.maxTotalBullets}；指针 ${r.refs.length} 条；` +
+    `AGENTS.md ${r.lines} 行 / 上限 ${LIMITS.maxLines} 行；${r.bytes} B / 硬上限 ${LIMITS.hardCapBytes} B；条数 ${r.totalBullets} / ${LIMITS.maxTotalBullets}；指针 ${r.refs.length} 条；` +
       (r.errors.length ? `${r.errors.length} error` : 'OK'),
   );
   process.exit(r.errors.length ? 1 : 0);

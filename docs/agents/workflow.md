@@ -4,14 +4,12 @@
 
 ## 1 开发流程
 
-1. **复述并确认**：接到需求先复述范围 / 口径 / 改动点与不做什么，等用户确认后再动代码（`AGENTS.md`「全局红线与验证」）。
-2. **查事实与影响面**：只读相关代码与文档，确认调用链、改动涉及面与验收标准；把证据写进计划，不确定的标「待确认」。
-3. **先写计划**：非平凡改动先建计划三件套，按项目 skill `plan-writing` 执行；计划经确认后再实施。团队协作的计划必须有 `team.md`（规则见 `docs/plans/README.md` §2）。
-4. **隔离实施**：大改在独立分支或 worktree 进行，按 `plan-writing` 的隔离步骤开工；按 TDD 先补失败测试再实现；只改与任务直接相关的代码，完成一项勾一项。
-5. **质量门**：按 `AGENTS.md`「验证顺序」跑检查；改动后 `npm run check:all` 须 0 违规；文档按 `docs/contributing/doc-maintenance.md` 同轮更新；完成前证据规则见 §7。
-6. **收尾与交接**：把真实命令与结果写进 `walkthrough.md`，AC 逐条判 PASS / FAIL / NOT VERIFIED；需要时归档到 `docs/plans/archive/`（见 `docs/plans/README.md`）；提交信息用 `type: 摘要`，不推送远端除非用户明确指定；用户明确要求提 PR 时按 `docs/contributing/pr-workflow.md` 与 skill `pr-submit` 执行。
+1. **复述并确认**：先复述范围、口径与不做什么，等用户确认（`AGENTS.md`）。
+2. **查事实与写计划**：非平凡改动按 `plan-writing` 查调用链并建 `docs/plans/<YYYY-MM-DD>-<slug>/` 三件套；团队协作附 `team.md`（`docs/plans/README.md` §2）。
+3. **隔离与实施**：大改在独立分支/worktree 按 TDD 推进，只改任务相关代码。
+4. **验证与收尾**：按 `AGENTS.md` 跑验证至 `npm run check:all` 0 违规；更新 `walkthrough.md` 与必要文档；提 PR 走 `pr-submit`。
 
-> **修 bug**：先加载 `systematic-debugging` 确认根因；hard bug / 性能回归用 `diagnosing-bugs`。本仓附加规则：根因未确认不提交修复；调试插桩统一带 `[DEBUG-xxxx]` 前缀并在结束前清除；输出命令 / 证据前脱敏凭据（`<REDACTED>`）。
+> **修 bug**：先加载 `systematic-debugging` 确认根因；根因未确认不提交修复；调试插桩统一带 `[DEBUG-xxxx]` 前缀并在结束前清除；输出命令 / 证据前脱敏凭据（`<REDACTED>`）。
 
 ## 2 自更新协议（文档、规则与 skill）
 
@@ -75,9 +73,7 @@ DSH 自动发现 `.dsh/skills/<name>/SKILL.md`；skill 是「按需加载的操�
 
 ## 7 完成前的证据规则
 
-- 声称「完成 / 通过 / 已修复」前，必须在**本轮**运行相应验证命令，读完整输出、退出码与失败数；不得用上一轮结果、推断或「应该会通过」代替。
-- 只跑了子集就只报「部分验证」；未跑的写 NOT VERIFIED 并说明原因。`walkthrough.md` 的验证表逐行写命令与结果，AC 逐条判 PASS / FAIL / NOT VERIFIED。
-- 团队任务以仓库实际 diff 与验证输出为准，不以成员的口头「完成」为准。
+- 声称「完成 / 通过 / 已修复」前须在**本轮**跑完对应验证并读完整输出；仅跑子集须标 NOT VERIFIED 及原因，团队任务以仓库实际 diff 与验证输出为准。
 
 ## 8 团队协作与评审协议
 
