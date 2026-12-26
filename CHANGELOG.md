@@ -33,6 +33,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **`dsh.dataDirs` 协议外迁至独立仓库并收紧插件路径校验**：插件数据目录声明协议规范与 Schema 已拆分至独立仓库 [`dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs)，本仓改作参考实现并通过锁定机器产物防漂移；插件 `package.json` 声明现在严格只接受相对 `path`（本地「自定义数据」规则仍支持主目录外绝对路径）。（[#239](https://github.com/xiajiajun516/dsh-config-manager/issues/239)）
   **`dsh.dataDirs` protocol extracted to standalone repository with stricter plugin path checks**: the specification and schemas now live in [`dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs) while this repository acts as a reference consumer locked to verified machine artifacts; plugin `package.json` declarations now strictly require relative `path` values (local custom-data rules still allow absolute paths outside home). ([#239](https://github.com/xiajiajun516/dsh-config-manager/issues/239))
 
+### 🐛 修复 · Fixed
+
+- **同步 2.0 拉取插件清单不再整体失败，也不会把本机补丁层写坏**：桌面端能正确读到内置插件的补丁层，插件清单与补丁配置可正常从远端落地；补丁链读不全时不再写入第二条同 id 的 insert。（issue [#241](https://github.com/xiajiajun516/dsh-config-manager/issues/241)）
+  **Sync 2.0 no longer fails the whole plugins section on pull, and no longer corrupts the local patch layer**: built-in plugin patch layers are read correctly on desktop so the plugin manifest and patch config land from the remote; when the patch chain is incomplete, no second insert for the same id is written. (issue [#241](https://github.com/xiajiajun516/dsh-config-manager/issues/241))
+
 ## [0.18.0] - 2026-12-25
 
 > **同步命名空间统一、多规则自定义数据与 DSH 0.4 支持**：同步 2.0 默认与旧版共用分支/命名空间并修复多通道、鉴权与启动抢锁问题，新增多规则自定义数据分区并统一空间清理页，同时支持 DSH 0.4。

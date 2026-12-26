@@ -1083,11 +1083,24 @@ export class PluginsAdapter implements ConfigAdapter<PluginsSection> {
         // ⇒ 这不是「新建」，而是对既有条目的覆盖。写成 insert 就是第二条新增；顶层覆盖行才是
         // 宿主认可的形状（ConfigEditor 自己也是这么写的）。
         const elsewhere = chain === null ? undefined : providedByOtherLayers(chain, layer).get(pl.lineId)
+        // 链读不完整时 `elsewhere === undefined` 只说明「读得到的层里没有」，**不能证明该 id 不存在**。
+        // 此时写成 Create（→ 第二条 insert）会把补丁层写坏（DSH 报 overridden，issue #144）；
+        // 而顶层覆盖行在 id 存在时正确覆盖、不存在时被宿主整行丢弃（无害）。
+        // 所以「未知」一律压成覆盖行，绝不渲染成「确知没有」。
+        const chainIncomplete = chainRead.failures.length > 0
         if (elsewhere !== undefined) {
           items.push({
             id, kind: 'Update', adapter: 'plugins',
             description: msg('adapter.patchLineOverride', { lineId: pl.lineId }),
             detail: msg('adapter.patchLineOverrideDetail', { layers: elsewhere.layers.join(', ') }),
+            severity: 'info',
+            target: { adapter: 'plugins', ref: pl.lineId, file: layer },
+          });
+        } else if (chainIncomplete) {
+          items.push({
+            id, kind: 'Update', adapter: 'plugins',
+            description: msg('adapter.patchLineOverrideIncomplete', { lineId: pl.lineId }),
+            detail: msg('adapter.patchLineOverrideIncompleteDetail', { count: String(chainRead.failures.length) }),
             severity: 'info',
             target: { adapter: 'plugins', ref: pl.lineId, file: layer },
           });
