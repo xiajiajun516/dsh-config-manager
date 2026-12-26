@@ -89,8 +89,15 @@ export async function collectNamespaceRecords(
   for (const name of names) {
     try {
       const info = all !== null ? namespaceFromMap(all, name) : await ctx.settings.describe(name, { redactSecrets: true });
+      // DSH 的 settings.describe() 对「只有 base、没有任何用户覆盖」的命名空间会返回
+      // value: undefined（真机实例：ui-mermaid，base={}）。JSON.stringify 会丢掉值为
+      // undefined 的键 → 导出少一个 `value` → 本适配器的 validate 又要求 `'value' in rec`
+      // ⇒ 导出产物被自己的校验拒绝；并且本机再导出与远端永远差一个键（v2「落地=本机再导出
+      // 字节等于远端」的判据永远不成立 → 分区一直 unlanded）。这里把 undefined 归一为 base
+      // （base 也缺省时用 {}）：语义仍是「未设置 = 默认值」，但 value 一定存在且可序列化。
+      const value = info.value === undefined ? (info.base === undefined ? {} : info.base) : info.value;
       namespaces[name] = {
-        value: info.value,
+        value,
         base: info.base,
         revision: info.revision,
         applies: info.applies,
@@ -143,6 +150,9 @@ export async function planNamespaceItems(
   const msg = ctx.msg;
   const items: PlanItem[] = [];
   for (const [name, rec] of Object.entries(data)) {
+    // 老版本导出在 value===undefined 时会丢键：读侧把缺失的 value 视作 base（未设置=默认值），
+    // 与新版导出的归一化同口径。否则「Skip」判不出来，还会把 undefined 送进 replace。
+    const importedValue = rec.value === undefined ? rec.base : rec.value;
     let current: NamespaceInfo | null = null;
     let targetUnavailable = false;
     try {
@@ -159,7 +169,7 @@ export async function planNamespaceItems(
         description: msg('adapter.settingsUnregistered', { ns: name }),
         severity: 'warning', target: { adapter, ref: name },
       });
-    } else if (current !== null && isDeepStrictEqual(current.value, rec.value)) {
+    } else if (current !== null && isDeepStrictEqual(current.value, importedValue)) {
       // 值相等优先于「目标为空」：两端皆空（如注册后从未配置的 {}）必须 Skip（issue #73）。
       items.push({ id, kind: 'Skip', adapter, description: msg('adapter.settingsSame', { name }), severity: 'info' });
     } else if (current === null || isEmptyValue(current.value)) {
@@ -171,8 +181,8 @@ export async function planNamespaceItems(
     } else {
       items.push({
         id, kind: 'Conflict', adapter, description: msg('adapter.settingsDiff', { name }),
-        detail: `current=${JSON.stringify(current.value)} imported=${JSON.stringify(rec.value)}`.slice(0, 200),
-        conflictPreview: { local: current.value, remote: rec.value },
+        detail: `current=${JSON.stringify(current.value)} imported=${JSON.stringify(importedValue)}`.slice(0, 200),
+        conflictPreview: { local: current.value, remote: importedValue },
         severity: 'warning', target: { adapter, ref: name },
       });
     }
@@ -191,6 +201,8 @@ export async function applyNamespaceItem(
   const data = ctx.sections.get(sectionId) as { namespaces?: Record<string, NamespaceRecord> } | undefined;
   const rec = data?.namespaces?.[ref];
   if (!rec) return { ok: false, message: ctx.msg('adapter.namespaceMissing', { ref }) };
+  // 老版本导出缺 value 的载荷：value 视作 base（与 planNamespaceItems 同口径）。
+  const value = rec.value === undefined ? rec.base : rec.value;
   // 写入前读当前 revision 作为 expectedRevision（读时锁）：目标不存在（Create）则不带锁提交
   let expected: number | undefined;
   try {
@@ -198,7 +210,7 @@ export async function applyNamespaceItem(
   } catch {
     expected = undefined;
   }
-  await ctx.target.settings.replace(ref, rec.value, expected);
+  await ctx.target.settings.replace(ref, value, expected);
   return { ok: true };
 }
 
@@ -277,9 +289,8 @@ export class SettingsAdapter implements ConfigAdapter<SettingsSection> {
           if (rec.revision !== undefined && typeof rec.revision !== 'number') {
             issues.push({ path: `namespaces.${name}.revision`, message: msg('adapter.validate.number', { subject: 'revision' }), severity: 'error' });
           }
-          if (!('value' in rec)) {
-            issues.push({ path: `namespaces.${name}.value`, message: msg('adapter.validate.missingValue'), severity: 'error' });
-          }
+          // `value` 缺省合法：老版本导出在 value===undefined 时会丢键（真机实例：ui-mermaid），
+          // 新版导出已把它归一为 base。读侧按「未设置=base」处理，不再把这种历史载荷拒之门外。
         }
       }
     });

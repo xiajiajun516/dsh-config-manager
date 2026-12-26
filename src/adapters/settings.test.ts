@@ -225,3 +225,37 @@ test('clearLocal：settings 把本机 namespace 重置为 base，不动 UI 类�
   assert.equal((await adapter.clearLocal!(ctx)).cleared, 0, '已是 base → 不再制造写入');
 });
 
+test('导出归一化：namespace 的 value 为 undefined 时按 base 写出 value 键（不再被自己的 validate 拒绝）', async () => {
+  const ctx = makeContext('win32', 'C:\\Users\\alice');
+  // 复刻真机形态：只有 base、没有用户覆盖的命名空间（如 ui-mermaid）→ DSH describe() 返回 value: undefined
+  ctx.settings.ns.set('ui-mermaid', { value: undefined, base: {}, revision: 1, secrets: [] });
+  const adapter = new SettingsAdapter(['ui-mermaid']);
+  const out = await adapter.export(ctx, { includeSecrets: false });
+  const rec = out.data.namespaces['ui-mermaid'];
+  assert.ok(rec !== undefined);
+  assert.equal('value' in rec, true, '导出必须带 value 键（JSON.stringify 会丢掉 undefined）');
+  assert.deepEqual(rec.value, {});
+  const v = await adapter.validate(out.data);
+  assert.equal(v.valid, true);
+});
+
+test('老载荷缺 value：validate 接受、planning 按 base 处理、apply 把 base 写回', async () => {
+  const legacy = { version: 1, namespaces: { 'ui-mermaid': { applies: ['live'], base: {} } } };
+  const adapter = new SettingsAdapter(['ui-mermaid']);
+  const v = await adapter.validate(legacy as never);
+  assert.equal(v.valid, true, '老版本导出缺 value 的载荷必须仍被接受');
+
+  // 目标也是「未设置」(value undefined) → 按 base 作为导入值：目标为空 → Create
+  const dst = makeContext('win32', 'C:\\Users\\alice');
+  dst.settings.ns.set('ui-mermaid', { value: undefined, base: {}, revision: 0, secrets: [] });
+  const sections = new Map([['settings', legacy as never]]);
+  const items = await adapter.analyzeImport(legacy as never, makeImportContext(dst, sections));
+  assert.equal(items[0]?.kind, 'Create');
+  const r = await adapter.applyItem(items[0]!, makeImportContext(dst, sections));
+  assert.equal(r.ok, true);
+  assert.deepEqual(dst.settings.ns.get('ui-mermaid')?.value, {});
+
+  // 写回后两端一致 → Skip（幂等）
+  const again = await adapter.analyzeImport(legacy as never, makeImportContext(dst, sections));
+  assert.equal(again[0]?.kind, 'Skip');
+});
