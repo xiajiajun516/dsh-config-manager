@@ -33,6 +33,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 - **`dsh.dataDirs` 协议外迁至独立仓库并收紧插件路径校验**：插件数据目录声明协议规范与 Schema 已拆分至独立仓库 [`dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs)，本仓改作参考实现并通过锁定机器产物防漂移；插件 `package.json` 声明现在严格只接受相对 `path`（本地「自定义数据」规则仍支持主目录外绝对路径）。（[#239](https://github.com/xiajiajun516/dsh-config-manager/issues/239)）
   **`dsh.dataDirs` protocol extracted to standalone repository with stricter plugin path checks**: the specification and schemas now live in [`dsh-data-dirs`](https://github.com/xiajiajun516/dsh-data-dirs) while this repository acts as a reference consumer locked to verified machine artifacts; plugin `package.json` declarations now strictly require relative `path` values (local custom-data rules still allow absolute paths outside home). ([#239](https://github.com/xiajiajun516/dsh-config-manager/issues/239))
 
+### 🐛 修复 · Fixed
+
+- **设置分区不再因一个「未设置」的命名空间反复卡在未落地**：值为空（undefined）的命名空间导出时按默认值写出 `value`，旧版导出缺 `value` 的载荷也仍能正常读入；本机再导出与远端一致后，设置分区可干净落地。（issue [#242](https://github.com/xiajiajun516/dsh-config-manager/issues/242)）
+  **The settings section no longer gets stuck as unlanded because of one unset namespace**: a namespace whose value is undefined is now exported with `value` written as its default, and legacy payloads missing `value` are still accepted; once the re-export matches the remote the settings section lands cleanly. (issue [#242](https://github.com/xiajiajun516/dsh-config-manager/issues/242))
+
 ## [0.18.0] - 2026-12-25
 
 > **同步命名空间统一、多规则自定义数据与 DSH 0.4 支持**：同步 2.0 默认与旧版共用分支/命名空间并修复多通道、鉴权与启动抢锁问题，新增多规则自定义数据分区并统一空间清理页，同时支持 DSH 0.4。
