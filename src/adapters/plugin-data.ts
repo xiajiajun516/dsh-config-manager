@@ -62,6 +62,7 @@ import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import {
   buildPluginDataAreaManifest,
+  checkPluginDataRootSafety,
   classifyPluginDataFile,
   collectReservedRootSourcesVia,
   declaredProfileName,
@@ -1698,24 +1699,19 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         }
       } else {
         const rootAbs = area.root === 'dshHome' ? ctx.homeDir : osHomeDirOf(ctx);
-        if (rootAbs !== '' && fsSync.existsSync(rootAbs)) {
-          const targetAbs = path.resolve(rootAbs, rel);
-          const ancDenied = checkAncestorSymlinks(targetAbs, rootAbs);
-          const denied = ancDenied ?? createTargetSafetyChecker(rootAbs)(targetAbs);
-          if (denied !== null) {
-            const skipReason = denied === 'parent-escape' ? 'outside-home' : denied === 'target-symlink' ? 'link' : 'unreadable';
-            listing.skippedLinks.push({ path: rel, reason: skipReason });
-            this.pushDiagnostic({
-              code: 'scan.unsafe-path',
-              severity: 'error',
-              packageName: declaredPackageOf(entry.source) ?? entry.source.id,
-              ...(area.areaId !== undefined ? { areaId: area.areaId } : {}),
-              field: 'path',
-              detail: { plugin: declaredPackageOf(entry.source) ?? entry.source.id, path: rel, reason: denied },
-              message: engineMsg('adapter.pluginDataPathNotAllowed', { path: rel }),
-            });
-            continue;
-          }
+        const safety = checkPluginDataRootSafety(rootAbs, rel);
+        if (!safety.safe) {
+          listing.skippedLinks.push({ path: rel, reason: safety.reason });
+          this.pushDiagnostic({
+            code: 'scan.unsafe-path',
+            severity: 'error',
+            packageName: declaredPackageOf(entry.source) ?? entry.source.id,
+            ...(area.areaId !== undefined ? { areaId: area.areaId } : {}),
+            field: 'path',
+            detail: { plugin: declaredPackageOf(entry.source) ?? entry.source.id, path: rel, reason: safety.rawReason },
+            message: engineMsg('adapter.pluginDataPathNotAllowed', { path: rel }),
+          });
+          continue;
         }
       }
       // 这条区域本次真正收进了几个文件：required 的判据是「声明了却一个都没收到」

@@ -8,7 +8,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, stat, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { readFile, stat, mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -204,5 +204,94 @@ test('跨端闭环：离线 CLI 导出含 dsh-tavern 声明的 ZIP 可直接经�
     await rm(srcOsHome, { recursive: true, force: true });
     await rm(dstHome, { recursive: true, force: true });
     await rm(dstOsHome, { recursive: true, force: true });
+  }
+});
+
+test('离线 CLI 与宿主端对 pluginData 符号链接 / Junction 统一跳过并告警，且单文件区域一致收录', async () => {
+  const srcHome = await mkdtemp(join(tmpdir(), 'dcm-pd-link-src-'));
+  const extTarget = await mkdtemp(join(tmpdir(), 'dcm-pd-link-ext-'));
+  const linkType: 'junction' | 'dir' = process.platform === 'win32' ? 'junction' : 'dir';
+  try {
+    const profileDir = join(srcHome, 'profiles', 'web');
+    const pkgDir = join(profileDir, 'node_modules', 'dsh-tavern');
+    await mkdir(pkgDir, { recursive: true });
+    await writeFile(join(profileDir, 'package.json'), JSON.stringify({ dependencies: { 'dsh-tavern': '1.0.0' } }));
+    await writeFile(join(pkgDir, 'package.json'), JSON.stringify({
+      name: 'dsh-tavern',
+      dsh: {
+        dataDirsVersion: 3,
+        dataDirs: [
+          { id: 'ancestor-linked', root: 'dshHome', path: 'profile-data/tavern-anc/data', role: 'config' },
+          { id: 'root-linked', root: 'dshHome', path: 'profile-data/tavern-root', role: 'config' },
+          { id: 'inner-linked', root: 'dshHome', path: 'profile-data/tavern-normal/data', role: 'config' },
+          { id: 'single-file', root: 'dshHome', path: 'profile-data/tavern-single/board.json', role: 'config' },
+        ],
+      },
+    }));
+
+    // 外部真实目录（被 junction/symlink 指向）
+    await mkdir(join(extTarget, 'data'), { recursive: true });
+    await writeFile(join(extTarget, 'data', 'escaped.json'), '{"escaped":true}');
+    await writeFile(join(extTarget, 'root-escaped.json'), '{"escaped":true}');
+
+    // 1) 祖先目录是 junction/symlink
+    await mkdir(join(srcHome, 'profile-data'), { recursive: true });
+    await symlink(extTarget, join(srcHome, 'profile-data', 'tavern-anc'), linkType);
+
+    // 2) 区域根自身是 junction/symlink
+    await symlink(extTarget, join(srcHome, 'profile-data', 'tavern-root'), linkType);
+
+    // 3) 正常区域内的子目录是 junction/symlink + 正常文件 + 单文件区域
+    await mkdir(join(srcHome, 'profile-data', 'tavern-normal', 'data'), { recursive: true });
+    await writeFile(join(srcHome, 'profile-data', 'tavern-normal', 'data', 'local.json'), '{"ok":true}');
+    await symlink(extTarget, join(srcHome, 'profile-data', 'tavern-normal', 'data', 'linked-sub'), linkType);
+
+    await mkdir(join(srcHome, 'profile-data', 'tavern-single'), { recursive: true });
+    await writeFile(join(srcHome, 'profile-data', 'tavern-single', 'board.json'), '{"board":1}');
+
+    // 离线 CLI 收集
+    const col = await collectBackupEntries(srcHome, ['pluginData'], { profile: 'web', osHomeDir: srcHome });
+    const offlineNames = col.entries.map((e) => e.name).sort();
+    assert.deepEqual(offlineNames, [
+      'plugin-data/@$/profile-data/tavern-normal/data/local.json',
+      'plugin-data/@$/profile-data/tavern-single/board.json',
+    ]);
+    assert.ok(
+      col.warnings.some((w) => w.includes('tavern-anc/data')),
+      `离线 warnings 应提示祖先链接被跳过：${JSON.stringify(col.warnings)}`,
+    );
+    assert.ok(
+      col.warnings.some((w) => w.includes('tavern-root')),
+      `离线 warnings 应提示区域根链接被跳过：${JSON.stringify(col.warnings)}`,
+    );
+    assert.ok(
+      col.warnings.some((w) => w.includes('linked-sub')),
+      `离线 warnings 应提示内部链接被跳过：${JSON.stringify(col.warnings)}`,
+    );
+
+    // 宿主端导出对比
+    const hostCtx = {
+      ...makeContext(process.platform, srcHome, 'web'),
+      homeDir: srcHome,
+      osHomeDir: srcHome,
+      profile: 'web',
+      fs: new DshFileSystemFacade(srcHome),
+      homeFs: new DshFileSystemFacade(srcHome),
+    };
+    const adapter = new PluginDataAdapter('pluginData');
+    const hostExported = await adapter.export(hostCtx, { includeSecrets: false });
+    const hostFiles = (hostExported.data as FilesSection).files.map((f) => f.relativePath).sort();
+    assert.deepEqual(hostFiles, [
+      '@$/profile-data/tavern-normal/data/local.json',
+      '@$/profile-data/tavern-single/board.json',
+    ]);
+    const hostWarnings = hostExported.warnings ?? [];
+    assert.ok(
+      hostWarnings.length >= 3,
+      `宿主端导出 warnings 应提示跳过的链接：${JSON.stringify(hostWarnings)}`,
+    );
+  } finally {
+    await rm(srcHome, { recursive: true, force: true });
+    await rm(extTarget, { recursive: true, force: true });
   }
 });

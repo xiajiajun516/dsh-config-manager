@@ -14,11 +14,17 @@
  *    就影响内置来源或整次导出；
  *  - 本函数**不缓存**（缓存策略由调用方决定：pluginData 有实例级 TTL 缓存，plugins 有模块级缓存）。
  */
+import fsSync from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { MAX_TOTAL_DECLARED_AREAS, parseDeclaredAreas } from './plugin-data-registry.ts';
 import type {
   PluginDataDeclaredWarning, PluginDataDroppedArea, PluginDataSource,
 } from './plugin-data-registry.ts';
 import type { HostContext } from './types.ts';
+import { listRecursiveFollowingLinks, type ListRecursiveOptions, type RecursiveListing } from '../utils/recursive-walk.ts';
+import { checkAncestorSymlinks, createTargetSafetyChecker } from '../utils/target-safety.ts';
+import { isENOENT } from '../utils/guards.ts';
 
 /** 单次扫描最多读取多少个已安装插件的 manifest（防御性上限：profile 依赖数量异常时不无限读） */
 export const MAX_DECLARED_PACKAGES = 300;
@@ -289,7 +295,7 @@ export function buildPluginDataAreaManifest(
   return out;
 }
 
-import { isReservedInternalRel, isSensitivePluginFile } from '../utils/paths.ts';
+import { isReservedInternalRel, isSensitivePluginFile, normalizePath } from '../utils/paths.ts';
 import {
   isDeductedRel,
   isExcludedByDeclaration,
@@ -329,4 +335,70 @@ export function classifyPluginDataFile(
   if (isReservedInternalRel(rootRel)) return 'reserved-internal';
   if (isSensitivePluginFile(rootRel)) return 'sensitive';
   return 'keep';
+}
+
+export type PluginDataRootSafetyResult =
+  | { readonly safe: true }
+  | { readonly safe: false; readonly reason: 'outside-home' | 'link' | 'unreadable'; readonly rawReason: string };
+
+/**
+ * 校验 `pluginData` 区域根及祖先段在真实磁盘上是否安全（P0-3：拒绝符号链接 / Windows junction / 路径逃逸）。
+ * 宿主端与离线 CLI 共用同一判据，防止双端在跨盘链接目录上出现行为漂移。
+ */
+export function checkPluginDataRootSafety(rootAbs: string, rel: string): PluginDataRootSafetyResult {
+  if (rootAbs === '' || !fsSync.existsSync(rootAbs)) return { safe: true };
+  const targetAbs = path.resolve(rootAbs, rel);
+  const ancDenied = checkAncestorSymlinks(targetAbs, rootAbs);
+  const denied = ancDenied ?? createTargetSafetyChecker(rootAbs)(targetAbs);
+  if (denied === null) return { safe: true };
+  const reason = denied === 'parent-escape' ? 'outside-home' : denied === 'target-symlink' ? 'link' : 'unreadable';
+  return { safe: false, reason, rawReason: denied };
+}
+
+export type SafePluginDataAreaScanResult =
+  | { readonly kind: 'unsafe'; readonly reason: 'outside-home' | 'link' | 'unreadable'; readonly rawReason: string }
+  | { readonly kind: 'file'; readonly path: string }
+  | { readonly kind: 'dir'; readonly listing: RecursiveListing };
+
+/**
+ * 离线侧 `pluginData` 区域安全扫描（与宿主端 P0-3 口径对齐）：
+ *  1. 区域根与祖先段过 `checkPluginDataRootSafety`（拒绝符号链接 / Windows junction / 越界）；
+ *  2. 单文件区域直接按常规文件返回（不走 `readdir`）；
+ *  3. 目录区域强制 `followLinks: false`，并透传 `deductedRel` 剪枝子树。
+ */
+export async function scanSafePluginDataArea(
+  area: PluginDataArea,
+  rootAbs: string,
+  options: Omit<ListRecursiveOptions, 'followLinks' | 'pruneDirs'> = {},
+): Promise<SafePluginDataAreaScanResult> {
+  const rel = normalizePath(area.relPath);
+  const safety = checkPluginDataRootSafety(rootAbs, rel);
+  if (!safety.safe) {
+    return { kind: 'unsafe', reason: safety.reason, rawReason: safety.rawReason };
+  }
+  const targetAbs = path.join(rootAbs, ...rel.split('/'));
+  try {
+    const st = await fs.lstat(targetAbs);
+    if (st.isSymbolicLink()) {
+      return { kind: 'unsafe', reason: 'link', rawReason: 'target-symlink' };
+    }
+    if (st.isFile()) {
+      return { kind: 'file', path: rel };
+    }
+  } catch (err) {
+    if (isENOENT(err)) {
+      return {
+        kind: 'dir',
+        listing: { paths: [], skippedLinks: [], skippedDepDirs: [], followedLinks: 0, unreadableDirs: [] },
+      };
+    }
+    return { kind: 'unsafe', reason: 'unreadable', rawReason: 'target-unreadable' };
+  }
+  const pruneDirs = (area.deductedRel ?? []).map((d) => (rel === '' ? d : `${rel}/${d}`));
+  const listing = await listRecursiveFollowingLinks(targetAbs, rootAbs, {
+    ...options,
+    followLinks: false,
+    ...(pruneDirs.length > 0 ? { pruneDirs } : {}),
+  });
+  return { kind: 'dir', listing };
 }
