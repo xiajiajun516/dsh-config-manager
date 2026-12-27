@@ -28,6 +28,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-27
+
+> **离线与宿主插件数据安全扫描对齐**：使离线备份对插件数据目录的符号链接、Windows Junction 与单文件区域处理与宿主导出完全对齐。
+>
+> **Theme**: Offline & host plugin-data safety scan parity — aligns offline backup handling of symlinks, Windows junctions, and single-file declared areas with host exports.
+
 ### 🐛 修复 · Fixed
 
 - **离线备份的插件数据目录现在与宿主导出一致跳过符号链接与 Windows Junction 并提示告警，同时完整支持单文件声明区域**：跨盘迁移后通过符号链接或 Junction 保留原路径的插件数据在离线与宿主两端都会安全跳过并给出明确提示，不再出现离线端跟随链接而宿主端拒绝的行为差异（`flizzywine/dsh-tavern#2320`）。
