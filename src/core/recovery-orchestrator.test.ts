@@ -156,13 +156,15 @@ test('recoverStaleLock：未被判定为 stale → ok=false（绝不谎称成功
  * 同时锁分支必须排在 :operationId 解析之前——'lock' 不是 UUID，否则会被 400 挡掉。
  * 按文本解析源码前先归一化行尾（Windows 工作区 CRLF / CI LF），否则守卫只在一边通过。
  */
-/** W1 起路由按域拆到 src/routes/*.ts：源码级守卫必须扫**全部**宿主路由源，否则会静默失去覆盖。 */
+/** W1 与宿主拆分后路由/接线分布于 src/index.ts、src/host/*.ts、src/routes/*.ts。 */
 async function hostRouteSource(): Promise<string> {
   const parts = [await fs.readFile(new URL('../index.ts', import.meta.url), 'utf8')];
-  const dir = new URL('../routes/', import.meta.url);
-  for (const entry of (await fs.readdir(dir)).sort()) {
-    if (!entry.endsWith('.ts') || entry.endsWith('.test.ts')) continue;
-    parts.push(await fs.readFile(new URL(entry, dir), 'utf8'));
+  for (const sub of ['../host/', '../routes/']) {
+    const dir = new URL(sub, import.meta.url);
+    for (const entry of (await fs.readdir(dir)).sort()) {
+      if (!entry.endsWith('.ts') || entry.endsWith('.test.ts')) continue;
+      parts.push(await fs.readFile(new URL(entry, dir), 'utf8'));
+    }
   }
   return parts.join('\n').replace(/\r\n/g, '\n');
 }

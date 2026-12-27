@@ -58,9 +58,9 @@ test('T11 删除处置：autosync.ts 及其专属测试已删除，createAutosyn
 })
 
 test('T11 保留路径：v2 自动同步仍只有 makeHostV2AutosyncRunner 这一条生产接线', async () => {
-  const indexSource = await readFile(join(REPO_ROOT, 'src/index.ts'), 'utf8')
-  assert.match(indexSource, /makeHostV2AutosyncRunner\(/, '生产 index.ts 必须继续经 makeHostV2AutosyncRunner 接线自动轮')
-  assert.match(indexSource, /createSyncV2RunHost\(/, '生产 index.ts 必须继续经 createSyncV2RunHost 装配唯一运行时入口')
+  const hostSource = `${await readFile(join(REPO_ROOT, 'src/index.ts'), 'utf8')}\n${await readFile(join(REPO_ROOT, 'src/host/autosync-wiring.ts'), 'utf8')}`
+  assert.match(hostSource, /makeHostV2AutosyncRunner\(/, '生产 host 必须继续经 makeHostV2AutosyncRunner 接线自动轮')
+  assert.match(hostSource, /createSyncV2RunHost\(/, '生产 host 必须继续经 createSyncV2RunHost 装配唯一运行时入口')
 
   const assembleSource = await readFile(join(REPO_ROOT, 'src/sync/v2/engine/assemble.ts'), 'utf8')
   assert.match(

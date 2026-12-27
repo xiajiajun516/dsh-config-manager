@@ -508,11 +508,13 @@ test('H3：密码与凭据指纹零泄露（日志捕获、错误、临时目录
 test('T6：生产 runtime 创建路径唯一，index/assemble 不再注入 makeLazySyncV2Groups', async () => {
   const root = process.cwd()
   const indexSrc = await readFile(join(root, 'src', 'index.ts'), 'utf8')
+  const hostAutosyncSrc = await readFile(join(root, 'src', 'host', 'autosync-wiring.ts'), 'utf8')
+  const hostSrc = `${indexSrc}\n${hostAutosyncSrc}`
   const assembleSrc = await readFile(join(root, 'src', 'sync', 'v2', 'engine', 'assemble.ts'), 'utf8')
-  assert.equal(indexSrc.includes('makeLazySyncV2Groups'), false, 'index.ts 不得再引用第二套 runtime 缓存')
+  assert.equal(hostSrc.includes('makeLazySyncV2Groups'), false, 'index.ts / host 不得再引用第二套 runtime 缓存')
   assert.equal(assembleSrc.includes('makeLazySyncV2Groups'), false, 'assemble.ts 不得再转出第二套 runtime 缓存')
-  assert.equal(indexSrc.includes('createSyncV2RunHost('), true, '生产 host 入口必须走协调器封装')
-  assert.equal(indexSrc.includes('makeSyncV2Runtime('), false, 'index.ts 不得直接创建 runtime')
+  assert.equal(hostAutosyncSrc.includes('createSyncV2RunHost('), true, '生产 host 入口必须走协调器封装')
+  assert.equal(hostSrc.includes('makeSyncV2Runtime('), false, 'index.ts / host 不得直接创建 runtime')
 
   // 除 runtime.ts 定义与测试专用 makeLazy 外，生产代码里只有协调器调用 makeSyncV2Runtime。
   const callers: string[] = []
