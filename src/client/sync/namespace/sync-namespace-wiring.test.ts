@@ -165,7 +165,7 @@ test('NSW-08 Git 分支全链路：表单快照/保存体/脏字段/回填/清�
   const guard = read('src/client/sync/config-clear-guard.ts')
   assert.match(guard, /gitBranch\?: string/, 'ClearedFormFields 含 gitBranch')
   assert.match(guard, /git: \{ repoUrl: '', gitBranch: '', token: '' \}/, '断开 git 通道清空 gitBranch')
-  const store = read('src/client/run-store.ts')
+  const store = read('src/client/run-store/types.ts')
   assert.match(store, /gitBranch: string/, 'SyncStoreSlice 含 gitBranch')
   assert.match(CTRL, /gitBranch: s\.gitBranch \?\? ''/, 'initFromStore 兼容旧持久化切片')
   const snapshot = read('src/client/sync/namespace/sync-form-snapshot.ts')
