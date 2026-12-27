@@ -11,12 +11,13 @@
  *   4. 透传单文件 / node --test 过滤参数（如 `npm test -- path/to/foo.test.ts`）。
  */
 import { spawn } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TIMINGS_FILE = path.join(ROOT, '.tmp', 'test-timings.json');
 const NO_FSYNC_PRELOAD_URL = pathToFileURL(path.join(ROOT, 'tests', 'helpers', 'register-no-fsync-io.mts')).href;
 
 /** 涉及真实 fsync 持久性契约、永不注入非 fsync 测试 IO 适配器的测试文件。 */
@@ -419,6 +420,39 @@ export async function runWithConcurrency(items, maxConcurrent, workerFn) {
   return results;
 }
 
+/** 从 `.tmp/test-timings.json` 读取上次各隔离文件实测耗时（仅用于 LPT 排序，不缓存结果）。 */
+export function loadTimings(filePath = TIMINGS_FILE) {
+  try {
+    const raw = JSON.parse(readFileSync(filePath, 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const clean = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) clean[k] = v;
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function saveTimings(prev, recorded, filePath = TIMINGS_FILE) {
+  try {
+    mkdirSync(path.dirname(filePath), { recursive: true });
+    writeFileSync(filePath, `${JSON.stringify({ ...prev, ...recorded }, null, 2)}\n`, 'utf8');
+  } catch { /* 计时文件写入失败不影响测试结论 */ }
+}
+
+/** 将实测耗时（ms）合并进权重表（500ms ≈ 权重 1，未记录文件回落静态权重）。 */
+export function mergeTimingWeights(baseWeights, recordedMs) {
+  const merged = new Map(baseWeights);
+  for (const [rawKey, ms] of Object.entries(recordedMs)) {
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) continue;
+    const key = toPosixRel(rawKey);
+    merged.set(key, Math.max(1, Math.round(ms / 500)));
+  }
+  return merged;
+}
+
 /** 构建统一 LPT 任务队列（按预估权重降序排列，重任务 t=0 先启动）。 */
 export function buildJobPlan(isolated, shards, weights = DEFAULT_FILE_WEIGHTS) {
   const jobs = [];
@@ -466,10 +500,12 @@ async function main() {
   }
 
   const start = performance.now();
+  const prevTimings = loadTimings();
+  const effectiveWeights = mergeTimingWeights(DEFAULT_FILE_WEIGHTS, prevTimings);
   const allFiles = discoverTestFiles(ROOT);
   const { isolated, pooled } = partitionFiles(allFiles);
-  const shards = buildShards(pooled, opts.shards);
-  const jobs = buildJobPlan(isolated, shards);
+  const shards = buildShards(pooled, opts.shards, effectiveWeights);
+  const jobs = buildJobPlan(isolated, shards, effectiveWeights);
 
   const results = await runWithConcurrency(jobs, opts.workers, (job) => {
     if (job.kind === 'isolated') {
@@ -482,15 +518,18 @@ async function main() {
 
   const summaries = [];
   const allTests = [];
+  const recordedTimings = {};
   let failedChildren = 0;
 
   for (let i = 0; i < results.length; i++) {
     const r = results[i];
+    const j = jobs[i];
+    if (j.kind === 'isolated' && r.code === 0) {
+      recordedTimings[j.files[0]] = r.ms;
+    }
     const s = parseTapSummary(r.stdout);
     summaries.push(s);
-    if (opts.profile) {
-      allTests.push(...parseTopSlowTests(r.stdout, 40).map((t) => ({ ...t, source: r.label })));
-    }
+    allTests.push(...parseTopSlowTests(r.stdout, opts.profile ? 40 : 10).map((t) => ({ ...t, source: r.label })));
     if (r.code !== 0 || s.fail > 0) {
       failedChildren++;
       console.error(`\n--- FAIL ${r.label} (exit=${r.code}, ${r.ms}ms) ---`);
@@ -500,6 +539,11 @@ async function main() {
 
   const total = aggregateSummaries(summaries);
   total.durationMs = wallMs;
+  allTests.sort((a, b) => b.ms - a.ms);
+
+  if (failedChildren === 0 && total.fail === 0 && total.cancelled === 0) {
+    saveTimings(prevTimings, recordedTimings);
+  }
 
   if (opts.profile) {
     const shardResults = results
@@ -529,12 +573,25 @@ async function main() {
     for (const r of isoResults) {
       console.log(`  ${r.label}: ${r.ms}ms`);
     }
-    allTests.sort((a, b) => b.ms - a.ms);
     console.log('top 30 slowest tests:');
     for (const t of allTests.slice(0, 30)) {
       console.log(`  ${(t.ms / 1000).toFixed(2).padStart(6)}s  [${t.source}] ${t.name.slice(0, 100)}`);
     }
     console.log('===============\n');
+  } else if (results.length > 0) {
+    const topJobs = [...results]
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, 5)
+      .map((r) => `${r.label} ${(r.ms / 1000).toFixed(1)}s`)
+      .join(' | ');
+    console.log(`ℹ top5_jobs ${topJobs}`);
+    if (allTests.length > 0) {
+      const topTests = allTests
+        .slice(0, 5)
+        .map((t) => `${t.name.slice(0, 40)} ${(t.ms / 1000).toFixed(2)}s`)
+        .join(' | ');
+      console.log(`ℹ top5_tests ${topTests}`);
+    }
   }
 
   console.log(`ℹ tests ${total.tests}`);

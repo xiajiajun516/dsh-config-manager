@@ -40,6 +40,11 @@ const GLOBAL_MUTATORS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: 'resetMessageCatalogs()', pattern: /\bresetMessageCatalogs\s*\(/ },
   { label: 'mock.module()', pattern: /\bmock\.module\s*\(/ },
   { label: 'mock.timers.enable()', pattern: /\bmock\.timers\.enable\s*\(/ },
+  { label: 'process.exit()', pattern: /\bprocess\.exit\s*\(/ },
+  {
+    label: 'globalThis.fetch/XMLHttpRequest 覆写',
+    pattern: /\bglobalThis\.(?:fetch|XMLHttpRequest)\s*=/,
+  },
   {
     label: 'setDefaultAtomicIoForTest()/restoreDefaultAtomicIo()',
     pattern: /\b(?:setDefaultAtomicIoForTest|restoreDefaultAtomicIo)\s*\(/,
@@ -178,6 +183,9 @@ test('rule 4 catches unisolated global mutators and allows them in isolated file
     `resetMessageCatalogs();`,
     `mock.module('./x.ts', { namedExports: {} });`,
     `mock.timers.enable({ apis: ['Date'] });`,
+    `process.exit(1);`,
+    `globalThis.fetch = async () => new Response('');`,
+    `globalThis.XMLHttpRequest = FakeXHR;`,
     `restoreDefaultAtomicIo();`,
     `setDefaultAtomicIoForTest(io);`,
   ];
