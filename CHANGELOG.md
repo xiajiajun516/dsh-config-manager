@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🐛 修复 · Fixed
+
+- **离线备份的插件数据目录现在与宿主导出一致跳过符号链接与 Windows Junction 并提示告警，同时完整支持单文件声明区域**：跨盘迁移后通过符号链接或 Junction 保留原路径的插件数据在离线与宿主两端都会安全跳过并给出明确提示，不再出现离线端跟随链接而宿主端拒绝的行为差异（`flizzywine/dsh-tavern#2320`）。
+  **Offline plugin-data backups now match host exports by skipping symlinks and Windows junctions with warnings, and consistently support single-file declared areas**: plugin data relocated via symlinks or junctions is now skipped with visible warnings on both offline CLI and host exports, eliminating the previous divergence (`flizzywine/dsh-tavern#2320`).
+
 ## [0.19.2] - 2026-12-27
 
 > **离线备份与宿主恢复对齐及同步可靠性修复**：修复离线备份对 DSH 主目录插件数据的归档编码并统一收集/装配事实源，同时修复同步「本机为准」重开、本地插件打包哈希漂移与推送冲突提示。

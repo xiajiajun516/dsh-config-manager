@@ -52,12 +52,13 @@ import {
   encodePluginDataArchiveEntry,
   mergePluginDataSources,
   scanDeclaredDataSourcesVia,
+  scanSafePluginDataArea,
 } from './plugin-data-declared.ts';
 import { buildChecksums } from '../utils/hashing.ts';
 import { stringifyJsonSafe } from '../utils/json.ts';
 import { buildManifest, CHECKSUMS_FILE, MANIFEST_FILE } from '../schema/manifest.ts';
 import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
-import type { ListRecursiveOptions, SkippedLink } from '../utils/recursive-walk.ts';
+import type { ListRecursiveOptions, RecursiveListing, SkippedLink } from '../utils/recursive-walk.ts';
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
 import {
   normalizePath,
@@ -285,13 +286,7 @@ function skippedLinkWarning(s: SkippedLink): string {
  * 并把「跟随了多少链接」「哪些链接/目录没进来（及原因）」写进 warnings。
  * 旧实现遇到链接目录直接跳过且零告警，用户拿到的是「成功但缺斤少两」的备份。
  */
-async function listFilesRecursive(
-  dirAbs: string,
-  homeDir: string,
-  warnings: string[],
-  options: ListRecursiveOptions = {},
-): Promise<string[]> {
-  const listing = await listRecursiveFollowingLinks(dirAbs, homeDir, options);
+function emitRecursiveListingWarnings(listing: RecursiveListing, warnings: string[]): void {
   for (const s of listing.skippedLinks) {
     warnings.push(skippedLinkWarning(s));
   }
@@ -308,6 +303,16 @@ async function listFilesRecursive(
   if (listing.followedLinks > 0) {
     warnings.push(engineMsg('core.backupPlan.followedLinks', { count: listing.followedLinks }));
   }
+}
+
+async function listFilesRecursive(
+  dirAbs: string,
+  homeDir: string,
+  warnings: string[],
+  options: ListRecursiveOptions = {},
+): Promise<string[]> {
+  const listing = await listRecursiveFollowingLinks(dirAbs, homeDir, options);
+  emitRecursiveListingWarnings(listing, warnings);
   // P0-4c（F3-02 · CLI 侧）：链接目标命中凭据/私钥判据 ⇒ 该链接**按链接名收进来的目标内容**必须剔除。
   // 为什么必须在这里补：GUI 那条路已由 `adapters/file-collection.ts` 的 `dropSensitiveLinks` 堵住，但 CLI
   // 离线收集不走 adapter —— 它直接消费 walker 的 `paths`，而 `paths` 里放的是**链接名**，
@@ -547,9 +552,19 @@ export async function collectBackupEntries(
       for (const area of resolved.areas) {
         assertNotAborted(signal, `backup-plan:${sectionId}:${area.relPath}`);
         const areaRel = normalizePath(area.relPath);
-        const rels = await listFilesRecursive(
-          path.join(area.base, ...areaRel.split('/')), area.base, warnings, { signal, ioTimeoutMs, resumeAfterRel },
-        );
+        const scan = await scanSafePluginDataArea(area.area, area.base, { signal, ioTimeoutMs, resumeAfterRel });
+        if (scan.kind === 'unsafe') {
+          warnings.push(skippedLinkWarning({ path: areaRel, reason: scan.reason }));
+          excluded += 1;
+          continue;
+        }
+        let rels: readonly string[];
+        if (scan.kind === 'file') {
+          rels = [scan.path];
+        } else {
+          emitRecursiveListingWarnings(scan.listing, warnings);
+          rels = scan.listing.paths;
+        }
         for (const baseRel of rels) {
           const norm = normalizePath(baseRel);
           const inner = norm === areaRel ? '' : norm.startsWith(areaRel + '/') ? norm.slice(areaRel.length + 1) : norm;
