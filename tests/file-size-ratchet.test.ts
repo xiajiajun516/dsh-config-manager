@@ -80,8 +80,7 @@ const CEILINGS: Record<string, number> = {
   // + toPersistedState 白名单 1 行 + 旧载荷兜底 1 行（`!== false` ⇒ 缺字段回落 true，升级不改
   // 失败语义），**无新逻辑**；同轮已压缩本文件 5 行既有注释抵消一部分。拆解计划同 tech-debt #24
   // （sync 表单切片整体下沉），不另立条目。
-  // 2026-12-27 收紧上限至当前实测值（2149 → 2143）。
-  'src/client/run-store.ts': 2143,
+  // src/client/run-store.ts 已拆入 src/client/run-store/（2026-12-27，2143 → 608 行），移入下方 DEMOTED 防止长回。
   // 1481 → 1440（2026-11-21，P1-P4）：分析期会话体检（格式探针 / 逐条比对 / 计划项标记）
   // 下沉到 src/core/session-analyze.ts，纯函数 + 显式入参。
   // 1440 → 1489（2026-11-26，P2 导入内存）：整包不驻留 + 超大条目落盘旁路。+49 行全部是本轮
@@ -136,6 +135,7 @@ function lineCount(path: string): number {
 const DEMOTED: Record<string, number> = {
   'src/cli/actions.ts': 1400,     // 2026-11-13 审计修复：1610 → 1357
   'src/client/sync/SyncPanel.tsx': 1400, // 2026-12-11 前端拆分：1426 → 125
+  'src/client/run-store.ts': 1400, // 2026-12-27 拆入 src/client/run-store/：2143 → 608
 };
 
 test('F-01 巨型文件不得超过登记上限（棘轮只许下调）', () => {
