@@ -59,7 +59,6 @@ export const TRAE_DB_IV_BYTES = 16;
 /** 第 1 页开头的 salt 长度（不是密文，也不参与解密） */
 export const TRAE_DB_SALT_BYTES = 16;
 /** raw AES-256 密钥长度 */
-export const TRAE_DB_KEY_BYTES = 32;
 /**
  * 缺省密钥：参考实现 xitula/trae-session-export 公开的 raw key 常量。
  *

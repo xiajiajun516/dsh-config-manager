@@ -31,7 +31,6 @@ const queues = new Map<string, PersistentTaskQueue>()
 /** 首开回收在环境锁里登记的操作名（锁占用提示与诊断都按它显示）。 */
 export const SYNC_V2_QUEUE_RECOVER_OP = 'sync-v2-queue-recover'
 /** 队列写操作在环境锁里登记的操作名（BUG-20 / queue lock）。 */
-export const SYNC_V2_QUEUE_WRITE_OP = 'sync-v2-queue-write'
 
 export interface SyncV2QueueOptions {
   /** 兼容旧路径：GLOBAL 端口/scope（仅用于首开回收，不再作为队列写锁）。 */

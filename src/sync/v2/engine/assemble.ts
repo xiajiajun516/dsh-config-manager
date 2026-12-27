@@ -56,7 +56,7 @@ import type { PinnedRemoteCommitTreeSource } from './version-catalog.ts'
 // 供宿主组合根（src/index.ts）一行内取用：index 行数有棘轮，这里 re-export 不新增 index 行。
 export { makeHostRestoreVersion } from './host-restore.ts'
 export { createHostRemoteChangeProbe } from './host-diff.ts'
-export type { HostRestore, HostRestoreFs, HostRestoreOptions } from './host-restore.ts'
+export type { HostRestoreFs } from './host-restore.ts'
 export { makeHostV2AutosyncRunner } from '../coordinator/host-autosync.ts'
 export { makeHostPluginPolicy } from './apply/plugin-policy.ts'
 import {
@@ -383,24 +383,23 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
  */
 export { makeSectionScanLocal } from './section-scan.ts'
 export { createLocalObjectIndex as makeLocalObjectIndex } from './local-object-index.ts'
-export type { LocalObjectIndex, LocalObjectIndexOptions } from './local-object-index.ts'
+export type { LocalObjectIndex } from './local-object-index.ts'
 // 扫描作用域（勾选面 → 扫描面）与扫描器同源转出：组合根那一行里两个参数必须一起出现，
 // 分开 import 会多占 index.ts 的一行棘轮预算。
 export { makeScanScope } from './scan-scope.ts'
-export type { ScanScopeOptions, SyncScanScope } from './scan-scope.ts'
+export type { SyncScanScope } from './scan-scope.ts'
 
 // group 注册表在 `groups.ts`（runtime 与这里共用；放在这里会与 runtime 成环）。
 export { makeSyncV2Groups } from './groups.ts'
-export type { SyncV2GroupsOptions } from './groups.ts'
 
 // 供宿主组合根一行取用（index 行数有棘轮，这里转出不新增 index 行）。
 export { createSectionExecutor, makeAdapterSectionSource } from './executor.ts'
 export type { LocalSectionSnapshot, LocalSectionSource, SectionExecutorOptions } from './executor.ts'
-export { DEFAULT_RUN_PENDING_LIMIT, enqueueSyncTask, runPending, sectionOfTask } from './runner.ts'
-export type { RunPendingOptions, RunPendingReport, SyncIntent, SyncRunnerEngine } from './runner.ts'
+export { enqueueSyncTask, runPending, sectionOfTask } from './runner.ts'
+export type { RunPendingReport, SyncRunnerEngine } from './runner.ts'
 // 宿主运行时（D3）：index 侧一行 `await makeSyncV2Runtime({...})` 即可拿到 engine/queue/enqueue/runOnce。
 export { makeSyncV2Runtime } from './runtime.ts'
 export type { SyncV2Runtime, SyncV2RuntimeIntent, SyncV2RuntimeOptions } from './runtime.ts'
 // 宿主运行入口（D3 接线）：enqueue / runOnce 两个动作 + 惰性单例 + 并发防重。
 export { createSyncV2RunHost } from './host-run.ts'
-export type { SyncV2RunHost, SyncV2RunHostOptions, SyncV2RunOutcome, SyncV2RunRuntime } from './host-run.ts'
+export type { SyncV2RunRuntime } from './host-run.ts'

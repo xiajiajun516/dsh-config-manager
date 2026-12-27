@@ -43,7 +43,7 @@ import {
   stemOf,
   walkFiles,
 } from './session-read.ts';
-import { firstUserText, GENERIC_TRANSCRIPT_SHAPE } from './session-source.ts';
+import { firstUserText } from './session-source.ts';
 import {
   irBump,
   irEarlier,
@@ -59,7 +59,6 @@ import type {
   RootProbeOptions,
   SessionReadOutcome,
   TranscriptRecord,
-  TranscriptShape,
 } from './session-source.ts';
 import type { ForeignSkip } from './types.ts';
 
@@ -86,11 +85,6 @@ export function piSessionsDir(opts: RootProbeOptions): string {
 /**
  * 通用 JSONL 形态（**遗留**：Pi 走专用事件流解析，本常量只为保留既有公开导出名）。
  */
-export const PI_SHAPE: TranscriptShape = {
-  ...GENERIC_TRANSCRIPT_SHAPE,
-  cwdKeys: [...HEADER_CWD_KEYS, 'projectPath', 'project_path', 'workspacePath', 'workspace_path'],
-  titleKeys: ['title', 'summary', 'sessionTitle'],
-};
 
 /** 一条已解析的 Pi 会话 */
 export interface PiSessionFile {

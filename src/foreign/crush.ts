@@ -64,4 +64,3 @@ export function createCrushSource(): ForeignSource {
 }
 
 /** 模块级单例（无状态；每个进程一份即可，注册表按引用装配） */
-export const crushSource: ForeignSource = createCrushSource();

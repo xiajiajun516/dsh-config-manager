@@ -14,7 +14,7 @@
  * → 读回算 sha256 校验；失败回写旧字节。范围限制见 `docs/known-issues/known-limits.md`。
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -784,20 +784,8 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
 }
 
 /** 测试用：把一段字节写成某个 home-relative 路径（仅便利函数，不参与生产）。 */
-export async function writeHomeFileForTest(homeDir: string, relPath: string, bytes: Uint8Array): Promise<void> {
-  const abs = join(homeDir, relPath)
-  await mkdir(join(abs, '..'), { recursive: true })
-  await writeFile(abs, bytes)
-}
 
 /** 测试用：读回 home-relative 文件（不存在返回 null）。 */
-export async function readHomeFileForTest(homeDir: string, relPath: string): Promise<Uint8Array | null> {
-  try {
-    return new Uint8Array(await readFile(join(homeDir, relPath)))
-  } catch {
-    return null
-  }
-}
 
 /** 测试用：mkdtemp 包装（保持 node:os 依赖只在本文件）。 */
 export async function makeTempDirForTest(prefix: string): Promise<string> {

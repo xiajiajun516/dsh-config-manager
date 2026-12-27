@@ -6,12 +6,11 @@
  *   SECTION_IDS / SECTION_JSON_PATHS / SECTION_FILE_PREFIXES / isFileSection ← SECTION_REGISTRY
  *   分区载荷版本校验 ← versions.ts 的 sectionDataVersionIssue（注册表 dataVersion 是唯一来源）
  */
-import { parseJsonSafe } from '../utils/json.ts';
 import { isPathSafe } from '../utils/paths.ts';
 import { schemaMsg } from './messages.ts';
 import { sectionMetaOf, type SectionMeta } from './section-registry.ts';
 import { sectionDataVersionIssue } from './versions.ts';
-import type { SectionData, SectionId } from './types.ts';
+import type { SectionId } from './types.ts';
 
 /* —— 分区集合与 ZIP 布局：单一来源是 section-registry.ts，此处仅原样再导出（保持既有 import 路径可用） —— */
 export {
@@ -53,15 +52,6 @@ export function requireSectionMeta(id: string): SectionMeta {
 }
 
 /** 从 ZIP 内 JSON 解析分区数据（深度保护 + 结构校验） */
-export function parseSectionJson<T extends SectionData>(sectionId: SectionId, raw: string): T {
-  const parsed = parseJsonSafe(raw) as T;
-  const issues = validateSectionData(sectionId, parsed);
-  const errors = issues.filter((i) => i.severity === 'error');
-  if (errors.length > 0) {
-    throw new Error(schemaMsg('schema.sectionDataInvalid', { section: sectionId, issues: errors.map((e) => e.message).join('; ') }));
-  }
-  return parsed;
-}
 
 export interface SectionIssue { path: string; message: string; severity: 'error' | 'warning'; }
 

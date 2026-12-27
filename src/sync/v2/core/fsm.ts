@@ -41,7 +41,6 @@ export const IN_PROGRESS_PHASES: readonly SyncPhase[] = [
 ];
 
 /** 控制态：非 idle、非 failed、非终态；与主链一起构成 14 个「进行中态」。 */
-export const CONTROL_PHASES: readonly SyncPhase[] = ['retrying', 'paused', 'recovering'];
 
 /**
  * 提交阶段：会产生需要补偿的落地副作用（快照/远端写入/校验落定）。

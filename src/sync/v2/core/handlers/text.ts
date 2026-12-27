@@ -16,7 +16,6 @@ import type { TextMergeConflict } from '../../../text-merge.ts';
 import {
   buildConflictBundle,
   bytesContent,
-  decodeTextStrict,
   parseTextLocation,
   encodeText,
 } from './conflict.ts';
@@ -221,11 +220,5 @@ function resolveStrategy(path: ObjectPath, kind: 'text' | 'json' | 'binary' | 't
 }
 
 /** 供测试与上层诊断：本 handler 是否会把该路径当文本。 */
-export function isTextPath(path: ObjectPath): boolean {
-  return TEXT_EXTENSIONS.has(extensionOf(path));
-}
 
 /** 供测试：确认文本解码也走严格 UTF-8（非法字节应当由嗅探判成 binary）。 */
-export function canDecodeAsText(bytes: Uint8Array): boolean {
-  return decodeTextStrict(bytes) !== null;
-}

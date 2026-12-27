@@ -151,6 +151,3 @@ export function posixLocalShare(platform: ForeignPlatform, homeDir: string): str
 }
 
 /** 把任意分隔符形态的串归一成 POSIX 形态（**位置标签**与人读文案一律 POSIX） */
-export function toPosixLabel(p: string): string {
-  return p.split(BS).join('/');
-}

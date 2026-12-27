@@ -14,7 +14,6 @@
  * 绝不返回 `[]`。
  */
 import type { RemoteObjectRef } from '../contracts.ts';
-import { objectListCorrupt, objectListMissing } from './errors.ts';
 
 /** 对象索引读取结果（三态）。 */
 export type ObjectListOutcome =
@@ -33,9 +32,6 @@ export function listOk(objects: RemoteObjectRef[]): ObjectListOutcome {
 }
 
 /** missing 结果构造器。 */
-export function listMissing(): ObjectListOutcome {
-  return { kind: 'missing' };
-}
 
 /** corrupt 结果构造器。 */
 export function listCorrupt(reason: string, detail: string): ObjectListOutcome {
@@ -47,24 +43,8 @@ export function listCorrupt(reason: string, detail: string): ObjectListOutcome {
  *
  * providerId 只用于报错文案与 code 归属，不参与判定。
  */
-export function listOrThrow(
-  providerId: string,
-  prefix: string,
-  outcome: ObjectListOutcome,
-): RemoteObjectRef[] {
-  if (outcome.kind === 'ok') return outcome.objects;
-  if (outcome.kind === 'missing') throw objectListMissing(providerId, prefix);
-  throw objectListCorrupt(providerId, prefix, `${outcome.reason}: ${outcome.detail}`);
-}
 
 /** 按逻辑 key 前缀过滤（调用方可能只想看某个子命名空间）。 */
-export function filterByPrefix(
-  objects: readonly RemoteObjectRef[],
-  prefix: string,
-): RemoteObjectRef[] {
-  if (prefix === '') return [...objects];
-  return objects.filter((o) => o.key.startsWith(prefix));
-}
 
 /**
  * 判断一个字节序列是否是「目录/索引不存在」的**确证**。

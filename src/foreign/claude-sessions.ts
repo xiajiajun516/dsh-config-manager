@@ -40,7 +40,6 @@
  *     承载位（docs/known-issues/known-gaps.md F-01）→ 计报 `thinking`，**绝不伪装成正文**；非 Claude 原生的
  *     `{type:'reasoning',text:…}` 刻意保持既有口径（理由与切换方式见 `REASONING_BLOCK_TYPES`）。
  */
-import type { Stats } from 'node:fs';
 
 import { projectKeyOf } from '../core/session-select.ts';
 import { encodeZstdFrame } from '../utils/zstd-frame.ts';
@@ -111,15 +110,6 @@ export type ClaudeSessionFile = ClaudeSessionInput;
  * 到转码器的调用，不是这个内部形状）。真正需要它的是「同一会话被再次导入时只转尾段」那条路
  * （竞品 `tailSessionEvents` 的等价物），属于 t4 之后的档 B 工作。
  */
-export interface ClaudeReadHandle {
-  readonly id: string;
-  /** 只需要文件元信息与大小（宿主侧用 `ctx.fs.stat` 即可满足，避免为了 size 读整份文件） */
-  stat(): Promise<Stats>;
-  /** 只读前 n 字节（可选实现；未提供时由调用方整读后再截取） */
-  readHead?(bytes: number): Promise<string>;
-  /** 只读后 n 字节（可选实现） */
-  readTail?(bytes: number): Promise<string>;
-}
 
 export interface ClaudeSessionInfo {
   records: number;
@@ -336,18 +326,6 @@ function irMessageOf(
  * 反应：坏行不抛、计数上报（`stats.unparsable`）；缺 cwd 时**不产出会话**（由调用方转成 skip 码），
  * 因为 DSH 会按 cwd 的目录键归位，猜一个 cwd 等于把会话放到错误的项目里。
  */
-export function parseClaudeSession(
-  file: ClaudeSessionFile,
-  options: TranscodeOptions,
-  stats?: IrParseStats,
-): IrSession | undefined {
-  const parsed = parseClaudeSessionText(file, options);
-  if (stats !== undefined) {
-    stats.records = parsed.records.length;
-    stats.unparsable = parsed.unparsable;
-  }
-  return parsed.records.length === 0 ? undefined : parsed.session;
-}
 
 function typeOf(rec: Record<string, unknown>): string {
   return irStr(rec['type']) ?? 'unknown';

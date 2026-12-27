@@ -1096,9 +1096,6 @@ export interface MergeResolution {
  * 用它们钉住宿主字段形状，删类型等于连这份契约守卫一起删掉。
  * knip 会把这两个 interface 列为 unused export —— 是为契约保留，不是遗漏。
  */
-export interface MergeApplyPayload extends MergePreviewPayload {
-  resolutions: MergeResolution[];
-}
 
 /** POST /sync/apply-merge 响应（字段与 /sync/apply-items 同风格 + pendingConflicts）。 */
 export interface MergeApplyResponse {
