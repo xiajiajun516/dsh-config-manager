@@ -136,6 +136,8 @@ function lineCount(path: string): number {
 const DEMOTED: Record<string, number> = {
   'src/cli/actions.ts': 1400,     // 2026-11-13 审计修复：1610 → 1357
   'src/client/sync/SyncPanel.tsx': 1400, // 2026-12-11 前端拆分：1426 → 125
+  'src/core/plugin-data-registry.ts': 1400, // 2026-12-27 拆入 src/core/plugin-data/：2499 → 5
+  'src/adapters/plugin-data.ts': 1400, // 2026-12-27 拆入 src/adapters/plugin-data/：2617 → 767
 };
 
 test('F-01 巨型文件不得超过登记上限（棘轮只许下调）', () => {
