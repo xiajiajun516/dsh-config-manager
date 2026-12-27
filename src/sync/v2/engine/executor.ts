@@ -932,44 +932,47 @@ export function createSectionExecutor(options: SectionExecutorOptions): SectionE
         }
 
         if (choice === 'keep-local') {
-          if (recordedLocal === null || localHashNow !== recordedLocal) {
+          if (recordedLocal === null) {
             return await reopen(`local side changed since resolution: ${path}`);
           }
-          if (remoteHashNow !== recordedRemote && remoteHashNow !== recordedLocal) {
-            return await reopen(`remote side changed since resolution: ${path}`);
-          }
-          if (localEntryNow === undefined) {
+          if (localEntryNow === undefined || localHashNow === null) {
             return await reopen(`local object disappeared: ${path}`);
           }
-          if (remoteHashNow === recordedLocal) {
+          // issue #247：keep-local 保护被覆盖的远端侧（防覆盖其他设备新推的 R2）；
+          // 本机作为用户选定的权威方，允许在远端未变时以当前本机最新态 localHashNow 推送收敛。
+          if (remoteHashNow !== recordedRemote && remoteHashNow !== localHashNow) {
+            return await reopen(`remote side changed since resolution: ${path}`);
+          }
+          const targetLocalHash = localHashNow;
+          if (remoteHashNow === targetLocalHash) {
             await converge(path, {
-              localHash: recordedLocal,
-              remoteHash: recordedLocal,
+              localHash: targetLocalHash,
+              remoteHash: targetLocalHash,
               reason: 'keep-local-converged',
               pending: true,
               remoteMayChange: true,
             });
-            markLanded(path, 'in-sync', recordedLocal, recordedLocal, localEntryNow);
+            markLanded(path, 'in-sync', targetLocalHash, targetLocalHash, localEntryNow);
             return `\u2013 ${path}`;
           }
           if (!provider.capabilities.has('write')) {
             throw unsupportedCapability(provider.id, 'write', 'pending keep-local requires remote write');
           }
-          const body = await readLocalChecked(local, path, recordedLocal);
+          const body = await readLocalChecked(local, path, targetLocalHash);
           const expected: ExpectedCurrent =
             remoteRefNow === undefined || remoteHashNow === null
               ? { kind: 'absent' }
               : writeExpectationFor(remoteRefNow, { hash: remoteHashNow });
           surfaceGuardNotice(await writeGuarded(provider, pendingKey, body, expected));
-          await opts.onBaseBlob?.(recordedLocal, body);
+          await opts.onBaseBlob?.(targetLocalHash, body);
           await converge(path, {
-            localHash: recordedLocal,
-            remoteHash: recordedLocal,
+            localHash: targetLocalHash,
+            remoteHash: targetLocalHash,
             reason: 'keep-local-applied',
             pending: true,
             remoteMayChange: true,
           });
-          markLanded(path, 'pushed', recordedLocal, recordedLocal, localEntryNow);
+          markLanded(path, 'pushed', targetLocalHash, targetLocalHash, localEntryNow);
           return `\u2713 ${path}`;
         }
 
