@@ -287,7 +287,7 @@ test('离线 pluginData 遵守 dsh.dataDirs 的 exclude / cache / backup:skip / 
 
     const plan = await collectBackupEntries(home, ['pluginData'], { profile: 'web' });
     const names = plan.entries.map((e) => e.name);
-    assert.deepEqual(names, ['plugin-data/dshHome/profile-data/tavern/config.json']);
+    assert.deepEqual(names, ['plugin-data/@$/profile-data/tavern/config.json']);
   } finally {
     await fs.rm(home, { recursive: true, force: true });
   }

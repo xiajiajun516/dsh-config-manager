@@ -61,13 +61,20 @@ import type { CustomDataRuleDeclaration, CustomDataRuleSnapshot } from '../core/
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import {
+  buildPluginDataAreaManifest,
+  classifyPluginDataFile,
+  collectReservedRootSourcesVia,
+  declaredProfileName,
+  isReservedSelfPackage,
+  scanDeclaredDataSources,
+} from '../core/plugin-data-declared.ts';
+import {
   BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection,
   buildIdentityTable,
-  cacheHolesOf, detectNonParentOverlaps, dshHomePrefixInOsHome, encodeRootRef, isDeductedRel, isExcludedByDeclaration,
+  cacheHolesOf, detectNonParentOverlaps, dshHomePrefixInOsHome, encodeRootRef,
   isExcludedRel, isForbiddenAbsolutePath, isForbiddenDshHomeClaim, isUnderCacheHole, isValidFromSettingKey, isWithinAnyPrefix, normalizeEnvPath, normalizeResolveFrom,
-  resolveAreaLabel, resolveDeclaredOverlaps, reservedRootSources, splitRootRef, storedAbsoluteToOsPath,
+  resolveAreaLabel, resolveDeclaredOverlaps, splitRootRef, storedAbsoluteToOsPath,
 } from '../core/plugin-data-registry.ts';
-import { declaredProfileName, readProfileDependencies, scanDeclaredDataSources } from '../core/plugin-data-declared.ts';
 import {
   EMPTY_LEDGER, classifyDrift, diffDeclarations, driftPaths, isEmptyDrift, ledgerKey, parseLedger, recordOf, withPackage,
 } from '../core/plugin-data-drift.ts';
@@ -220,13 +227,6 @@ function clipReportValue(value: string): string {
  * 不含任何文件内容。`dsh-config-manager` 因此被排除在「第三方插件数据」的收集面之外。
  */
 const DECLARATION_LEDGER_REL = 'plugin-data/dsh-config-manager/declarations.json';
-
-/** 本插件的包名：预留根里自己的目录永不被当作第三方插件数据收走 */
-const SELF_PACKAGES: readonly string[] = ['dsh-config-manager'];
-
-function isReservedSelfPackage(name: string): boolean {
-  return SELF_PACKAGES.includes(name);
-}
 
 /**
  * 被忽略的区域声明原因 → 字典键。
@@ -592,15 +592,14 @@ export class PluginDataAdapter extends FileCollectionAdapter {
    * 影响，也不遍历 `node_modules`（计划 D4）。目录不存在 = 空，DSH 未落地也不阻塞。
    */
   private async reservedSources(ctx: HostContext): Promise<PluginDataSource[]> {
-    const deps = await readProfileDependencies(ctx);
-    const present: string[] = [];
-    for (const name of deps) {
-      if (isReservedSelfPackage(name)) continue;
-      if (await ctx.fs.exists('plugin-data/' + name)) present.push(name);
-    }
+    const res = await collectReservedRootSourcesVia(
+      (rel) => ctx.fs.exists(rel),
+      (rel) => ctx.fs.readFile(rel),
+      ctx.profile,
+    );
     const scope = this.scope.getStore();
-    if (scope !== undefined) scope.reservedDeps = deps;
-    return reservedRootSources(present);
+    if (scope !== undefined) scope.reservedDeps = [...res.deps];
+    return res.sources;
   }
 
   /**
@@ -1774,22 +1773,21 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       listing.followedLinks += sub.followedLinks;
       for (const rawP of sub.paths) {
         const p = area.root === 'absolute' ? `${rel}/${rawP}` : rawP;
-        // 归属收敛计数必须在 `isExcludedRel` 之前：扣除生效时这些路径正是被它排除的，
-        // 放到 `isExcludedRel` 之后就会永远数到 0 —— 这里统计的正是「本该归子区域」的文件数。
-        if (isDeductedRel(area, p) && !isExcludedByDeclaration(area, p)) ownerConverged += 1;
-        if (isExcludedRel(area, p)) continue;
         // `include` 是**区域相对**白名单，而 p 是根内相对：先把区域前缀剥掉再比
-        // （不剥会让 `include: ['sub']` 永远命中不了，整片区域静默变空）
         const inner = area.root === 'absolute'
           ? rawP
           : (p === rel ? '' : p.startsWith(rel + '/') ? p.slice(rel.length + 1) : p);
-        if (!isWithinAnyPrefix(inner, area.includeRel ?? [])) continue;
-        if (isUnderCacheHole(area.root, p, holes)) continue;
-        if (this.isSensitiveRef(p)) {
+        const verdict = classifyPluginDataFile(area, area.root, p, inner, holes);
+        if (verdict === 'deducted') {
+          ownerConverged += 1;
+          continue;
+        }
+        if (verdict === 'sensitive') {
           sensitiveSkipped += 1;
           if (sensitiveSample === '') sensitiveSample = p;
           continue;
         }
+        if (verdict !== 'keep') continue;
         if (area.consistency === 'sqlite-wal' && isSqliteWalSidecarRel(p)) {
           // WAL / SHM 碎片文件随在线一致快照合并进主库，不单独裸拷进包
           continue;
@@ -1954,29 +1952,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
     entries: readonly PluginDataEntry[],
     files: readonly { relativePath: string }[],
   ): ManifestArea[] {
-    if (files.length === 0) return [];
-    const hitKeys = new Set<string>();
-    for (const file of files) {
-      const decoded = splitRootRef(file.relativePath);
-      if (decoded === null) continue;
-      const hit = areaOfPath(entries, decoded.root, decoded.rel);
-      if (hit !== null) hitKeys.add(`${hit.source.id}\0${hit.area.root}\0${hit.area.relPath}`);
-    }
-    if (hitKeys.size === 0) return [];
-    const table = this.identityTableFor(entries);
-    const out: ManifestArea[] = [];
-    for (const record of table.records) {
-      if (!hitKeys.has(`${record.sourceId}\0${record.root}\0${record.relPath}`)) continue;
-      out.push({
-        section: this.id,
-        pkg: record.identity.packageName,
-        areaId: record.identity.areaId,
-        root: record.root,
-        relPath: record.relPath,
-        identity: record.identity.key,
-      });
-    }
-    return out;
+    return buildPluginDataAreaManifest(this.id, entries, files, this.identityTableFor(entries));
   }
 
   /** `P1-3` 导出侧入口（`exporter` 通过可选能力调用；没有清单就返回空，不产字段） */

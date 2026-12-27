@@ -11,13 +11,12 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { buildChecksums } from '../utils/hashing.ts';
 import { stringifyJsonSafe } from '../utils/json.ts';
-import { buildManifest, CHECKSUMS_FILE, MANIFEST_FILE, EXPORTER_NAME } from '../schema/manifest.ts';
+import { finalizeBackupEntries, isSensitiveFileName } from './backup-plan.ts';
+import { EXPORTER_NAME } from '../schema/manifest.ts';
 import { SECTION_JSON_PATHS, SECTION_FILE_PREFIXES, isFileSection } from '../schema/config.ts';
 import { DEFAULT_SENSITIVE_RELS, refreshVault } from '../security/vault.ts';
 import { isSensitiveHomeRel } from '../utils/paths.ts';
-import { isSensitiveFileName } from './backup-plan.ts';
 import { CUSTOM_DATA_SOURCE_ID, readCustomDataRules } from './custom-data-rules.ts';
 import { encodeRootRef } from './plugin-data-registry.ts';
 import { planZipWrite, writeZip, BUNDLE_ZIP_LIMITS, type ZipSafetyLimits } from '../utils/zip.ts';
@@ -651,16 +650,12 @@ export class Exporter {
       }
     }
 
-    // 5. checksums（覆盖除 manifest/checksums 外的全部条目）
-    const checksums = buildChecksums(entries);
-    entries.push({ name: CHECKSUMS_FILE, data: Buffer.from(stringifyJsonSafe(checksums, { space: 2 }), 'utf8') });
-
-    // 6. manifest（最后写：需要完整分区与安全信息）
+    // 5 & 6. checksums + manifest（由 core/archive-assemble.ts 统一装配）
     const customDataRules = sectionFlags.customData === true
       ? await customDataRulesForBundle(entries, bundleAreas, this.ctx.homeDir)
       : [];
-    const manifest = buildManifest({
-      // 跨机基础路径重定基的依据（issue #45）：本机 DSH home 随包走
+    const { entries: finalizedEntries, manifest } = finalizeBackupEntries({
+      entries,
       sourceHome: this.ctx.homeDir,
       exporterVersion: this.exporterVersion,
       dshVersion: this.ctx.dshVersion,
@@ -671,22 +666,15 @@ export class Exporter {
       encrypted,
       encryption,
       exportedAt: this.now().toISOString(),
+      areas: bundleAreas,
+      customDataSkipped,
+      fileSectionRedactions,
+      customDataRules,
     });
-    // 预算超限清单是「可缺省」字段（计划 §5）：为空即不写，旧包/无 customData 的包字节不变。
-    if (customDataSkipped.length > 0) manifest.customDataSkipped = customDataSkipped;
-    // #164 脱敏清单：可缺省字段，为空即不写（旧包字节不变）；结构扩展写入，
-    // 因为 src/schema/types.ts 的 Manifest 类型不在本次改动作用域内。
-    if (fileSectionRedactions.length > 0) {
-      manifest.fileSectionRedactions = fileSectionRedactions;
-    }
-    // `P1-3` 包内区域清单：可缺省字段，为空即不写（旧包字节不变）。两阶段上线：本版只写不读。
-    if (bundleAreas.length > 0) manifest.areas = bundleAreas;
-    if (customDataRules.length > 0) manifest.customDataRules = customDataRules;
-    entries.push({ name: MANIFEST_FILE, data: Buffer.from(stringifyJsonSafe(manifest, { space: 2 }), 'utf8') });
 
     // 7. 落盘
     const outPath = options.outPath ?? defaultOutPath(this.now());
-    await writeZip(outPath, entries);
+    await writeZip(outPath, finalizedEntries);
     const stat = await fs.stat(outPath);
 
     // 日志不泄值：只记分区与命中数量

@@ -3,16 +3,23 @@
  *
  * 这三条只钉三件事：
  *  1. 区域表来自「已装插件自述 dsh.dataDirs」，复用 GUI 同一份扫描器（不手抄）；
- *  2. 归档名带 root 段（`plugin-data/<root>/<relPath>/<file>`），两个根下同名 relPath 不会撞名；
+ *  2. 归档名走 `encodeRootRef` 契约（`plugin-data/@$/<relPath>/<file>` vs `plugin-data/<relPath>/<file>`），两个根下同名 relPath 不会撞名；
  *  3. 白名单键形与备份一致（`pluginData:<relPath>`）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { readFile, stat, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { collectBackupEntries, parseSectionsArg } from './backup-plan.ts';
+import { buildSectionFlags, collectBackupEntries, finalizeBackupEntries, parseSectionsArg } from './backup-plan.ts';
+import { extractSectionsMerged, readChecksumsTable } from './analyzer-integrity.ts';
+import { zhMsg } from './messages.ts';
+import { parseZip, zipToBuffer } from '../utils/zip.ts';
+import { PluginDataAdapter } from '../adapters/plugin-data.ts';
+import { makeContext, makeImportContext } from '../adapters/test-helpers.ts';
+import { DshFileSystemFacade } from '../index.ts';
+import type { FilesSection } from '../schema/types.ts';
 
 async function makeHome(): Promise<string> {
   const home = await mkdtemp(join(tmpdir(), 'dcm-pd-home-'));
@@ -57,8 +64,8 @@ test('pluginData：按已装插件自述声明收录，归档名带 root 段', a
   try {
     const out = await collectBackupEntries(home, ['pluginData'], { profile: 'web', osHomeDir: osHome });
     assert.deepEqual(out.entries.map((e) => e.name).sort(), [
-      'plugin-data/osHome/.demo/data/a.json',
-      'plugin-data/osHome/.demo/secret/b.json',
+      'plugin-data/.demo/data/a.json',
+      'plugin-data/.demo/secret/b.json',
     ]);
     assert.ok(out.included.includes('pluginData'), 'pluginData 必须进 manifest.sections');
   } finally {
@@ -76,9 +83,126 @@ test('pluginData：includeItems 按 pluginData:<relPath> 收窄，键形与备�
       osHomeDir: osHome,
       includeItems: ['pluginData:.demo/data'],
     });
-    assert.deepEqual(out.entries.map((e) => e.name), ['plugin-data/osHome/.demo/data/a.json']);
+    assert.deepEqual(out.entries.map((e) => e.name), ['plugin-data/.demo/data/a.json']);
   } finally {
     await rm(home, { recursive: true, force: true });
     await rm(osHome, { recursive: true, force: true });
+  }
+});
+
+test('跨端闭环：离线 CLI 导出含 dsh-tavern 声明的 ZIP 可直接经宿主端 analyze + applyItem 恢复', async () => {
+  const srcHome = await mkdtemp(join(tmpdir(), 'dcm-pd-e2e-src-'));
+  const srcOsHome = await mkdtemp(join(tmpdir(), 'dcm-pd-e2e-src-os-'));
+  const dstHome = await mkdtemp(join(tmpdir(), 'dcm-pd-e2e-dst-'));
+  const dstOsHome = await mkdtemp(join(tmpdir(), 'dcm-pd-e2e-dst-os-'));
+  const installPlugin = async (homeDir: string): Promise<void> => {
+    const profileDir = join(homeDir, 'profiles', 'web');
+    const tavernPkgDir = join(profileDir, 'node_modules', 'dsh-tavern');
+    const demoPkgDir = join(profileDir, 'node_modules', 'demo-plugin');
+    await mkdir(tavernPkgDir, { recursive: true });
+    await mkdir(demoPkgDir, { recursive: true });
+    await writeFile(join(profileDir, 'package.json'), JSON.stringify({
+      dependencies: { 'dsh-tavern': '1.0.0', 'demo-plugin': '1.0.0' },
+    }));
+    await writeFile(join(tavernPkgDir, 'package.json'), JSON.stringify({
+      name: 'dsh-tavern',
+      version: '1.0.0',
+      dsh: {
+        dataDirsVersion: 2,
+        dataDirs: [{
+          id: 'tavern-profile-data',
+          root: 'dshHome',
+          path: 'profile-data/tavern',
+          role: 'config',
+          exclude: ['*.tmp*'],
+          children: [{ id: 'tavern-cache', path: 'cache', role: 'cache' }],
+        }],
+      },
+    }));
+    await writeFile(join(demoPkgDir, 'package.json'), JSON.stringify({
+      name: 'demo-plugin',
+      version: '1.0.0',
+      dsh: {
+        dataDirs: [{ path: '.demo/data', role: 'config' }],
+      },
+    }));
+  };
+
+  try {
+    await installPlugin(srcHome);
+    await installPlugin(dstHome);
+    await mkdir(join(srcHome, 'profile-data', 'tavern', 'data'), { recursive: true });
+    await mkdir(join(srcHome, 'profile-data', 'tavern', 'cache'), { recursive: true });
+    await mkdir(join(srcOsHome, '.demo', 'data'), { recursive: true });
+    await writeFile(join(srcHome, 'profile-data', 'tavern', 'data', 'card.json'), '{"name":"Alice"}');
+    await writeFile(join(srcHome, 'profile-data', 'tavern', 'cache', 'thumb.bin'), 'cache-bytes');
+    await writeFile(join(srcHome, 'profile-data', 'tavern', 'state.tmp-1'), 'tmp-bytes');
+    await writeFile(join(srcOsHome, '.demo', 'data', 'a.json'), '{"a":1}');
+
+    const col = await collectBackupEntries(srcHome, ['pluginData'], { profile: 'web', osHomeDir: srcOsHome });
+    assert.ok(col.areas.length >= 2, '离线收集必须产出 manifest.areas[]');
+    const finalized = finalizeBackupEntries({
+      entries: col.entries,
+      sourceHome: srcHome,
+      exporterVersion: '0.19.1',
+      dshVersion: 'cli-offline',
+      platform: process.platform as 'win32' | 'darwin' | 'linux',
+      arch: process.arch,
+      sections: buildSectionFlags(col.included),
+      containsSecrets: col.secretsHandled,
+      encrypted: false,
+      encryption: null,
+      areas: col.areas,
+    });
+    const zipBuf = zipToBuffer(finalized.entries);
+    const archive = parseZip(zipBuf);
+    const checksums = readChecksumsTable(archive);
+    const extracted = await extractSectionsMerged({
+      archive,
+      manifest: finalized.manifest,
+      checksums,
+      externalDir: null,
+      externalizable: new Set(),
+      msg: zhMsg,
+    });
+
+    const pluginDataSection = extracted.sections.get('pluginData') as FilesSection;
+    assert.ok(pluginDataSection !== undefined, '宿主提取必须读出 pluginData 分区');
+    assert.deepEqual(
+      pluginDataSection.files.map((f) => f.relativePath).sort(),
+      ['.demo/data/a.json', '@$/profile-data/tavern/data/card.json'],
+    );
+
+    const dstFs = new DshFileSystemFacade(dstHome);
+    const dstHost = {
+      ...makeContext(process.platform, dstHome, 'web'),
+      homeDir: dstHome,
+      osHomeDir: dstOsHome,
+      profile: 'web',
+      fs: dstFs,
+      homeFs: new DshFileSystemFacade(dstOsHome),
+    };
+    const importCtx = makeImportContext(dstHost, extracted.sections, {
+      manifest: finalized.manifest,
+    });
+    const adapter = new PluginDataAdapter('pluginData');
+    const planItems = await adapter.analyzeImport(pluginDataSection, importCtx);
+    assert.equal(planItems.filter((i) => i.kind === 'Error').length, 0, `不得有拒绝项：${JSON.stringify(planItems)}`);
+    assert.deepEqual(planItems.map((i) => i.kind), ['Create', 'Create']);
+
+    for (const item of planItems) {
+      const res = await adapter.applyItem(item, importCtx);
+      assert.equal(res.ok, true, `applyItem 必须成功：${JSON.stringify(res)}`);
+    }
+
+    assert.equal(await readFile(join(dstHome, 'profile-data', 'tavern', 'data', 'card.json'), 'utf8'), '{"name":"Alice"}');
+    assert.equal(await readFile(join(dstOsHome, '.demo', 'data', 'a.json'), 'utf8'), '{"a":1}');
+    await assert.rejects(() => stat(join(dstHome, 'profile-data', 'tavern', 'cache', 'thumb.bin')));
+    await assert.rejects(() => stat(join(dstHome, 'profile-data', 'tavern', 'state.tmp-1')));
+  } finally {
+    await rm(srcHome, { recursive: true, force: true });
+    await rm(srcOsHome, { recursive: true, force: true });
+    await rm(dstHome, { recursive: true, force: true });
+    await rm(dstOsHome, { recursive: true, force: true });
   }
 });

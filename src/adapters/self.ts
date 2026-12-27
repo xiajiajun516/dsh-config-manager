@@ -54,26 +54,16 @@ import type { AutosyncConfig } from '../sync/autosync-config.ts';
 import type { BackupScheduleConfig } from '../sync/backup-schedule-config.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
+import { SELF_CONFIG_FILES } from '../schema/backup-specs.ts';
 import { isSec01SelfRel, SEC01_SELF_BLOCKED_RELS } from '../core/sec01.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
 
 /**
  * self 分区白名单文件（相对 baseDir，即 $DSH_HOME/dsh-config-manager/）。
  *
- * `sync/sync-config.json` 与 `sync/sync-autosync.json` **不在其中**（SEC-01）：同步目标与自动同步开关
- * 属于「目标机自己的决定」，跨机搬运等于让包决定把本机配置推到哪里。白名单只管导出侧；
- * 导入侧的包内容不受白名单约束，所以另有 `SELF_IMPORT_BLOCKED_RELS` 显式挡下。
+ * 单一事实源在 `src/core/backup-specs.ts`，此处原样再导出以保持既有接口稳定。
  */
-export const SELF_CONFIG_FILES: readonly string[] = [
-  'custom-data.json',
-  'sync/sync-selection.json',
-  'sync/ui-prefs.json',
-  'sync/backup-schedule.json',
-  'market/market-config.json',
-  // P0-④：导出产物备注清单（exports/.backup-notes.json）——随 self 分区迁移，
-  // 换机器后备份列表仍能看到手动导出时填写的备注
-  'exports/.backup-notes.json',
-];
+export { SELF_CONFIG_FILES };
 
 /**
  * 导入侧**一律不写盘**的 rel（SEC-01）。

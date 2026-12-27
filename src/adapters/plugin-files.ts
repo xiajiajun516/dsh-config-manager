@@ -25,8 +25,9 @@ import { sectionMeta } from '../schema/section-registry.ts';
 import { validateJsonSection } from './json-section.ts';
 import { writeImportFile } from './file-collection.ts';
 import { isSensitivePluginFile } from '../core/backup-plan.ts';
+import { DEFAULT_PLUGIN_FILE_WHITELIST } from '../schema/backup-specs.ts';
 
-export const DEFAULT_PLUGIN_FILE_WHITELIST: readonly string[] = ['pet.json'];
+export { DEFAULT_PLUGIN_FILE_WHITELIST };
 
 export class PluginFilesAdapter implements ConfigAdapter<FilesSection> {
   readonly id = 'pluginFiles' as const;

@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🐛 修复 · Fixed
+
+- **离线备份生成的插件数据归档现在可以直接通过宿主导入恢复**：修复离线备份对 DSH 主目录插件数据的归档路径格式与宿主恢复校验不一致的问题，同时补齐离线收集对内置插件数据来源与预留目录的覆盖（`flizzywine/dsh-tavern#2320`）。
+  **Offline backup archives containing plugin data can now be restored directly through the host importer**: fixes the archive path format mismatch for DSH-home plugin data between offline backup and host restore, and aligns offline collection with built-in plugin data sources and reserved plugin directories (`flizzywine/dsh-tavern#2320`).
+
 ## [0.19.1] - 2026-12-27
 
 > **离线归档插件数据过滤对齐**：使离线备份归档与运行时导出一致地遵守插件数据目录的排除、白名单、缓存、跳过、资源分区与父子扣除规则。

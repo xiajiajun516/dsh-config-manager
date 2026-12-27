@@ -174,3 +174,159 @@ export async function scanDeclaredDataSourcesVia(
   }
   return { sources, dropped, warnings, warningsOverflow, areasTruncated, truncatedPackages, packagesTruncated };
 }
+
+import type { ManifestArea } from '../schema/types.ts';
+import {
+  areaOfPath,
+  buildIdentityTable,
+  encodeRootRef,
+  reservedRootSources,
+  resolveDeclaredOverlaps,
+  splitRootRef,
+  type IdentityTable,
+  type PluginDataArea,
+  type PluginDataRoot,
+} from './plugin-data-registry.ts';
+
+/** 本插件的包名：预留根与自述声明里自己的目录永不被当作第三方插件数据收走。 */
+const SELF_PACKAGES: readonly string[] = ['dsh-config-manager'];
+
+/** 判断包名是否为本插件自身保留包名。 */
+export function isReservedSelfPackage(name: string): boolean {
+  return SELF_PACKAGES.includes(name);
+}
+
+/**
+ * 读取 C 类预留根（`$DSH_HOME/plugin-data/<pkg>/` = 磁盘存在 ∩ 本 profile `dependencies`）。
+ */
+export async function collectReservedRootSourcesVia(
+  exists: (rel: string) => Promise<boolean>,
+  read: (rel: string) => Promise<Uint8Array>,
+  profile?: string,
+): Promise<{ readonly sources: PluginDataSource[]; readonly deps: readonly string[] }> {
+  const { deps } = await readProfileDependenciesVia(read, profile);
+  const present: string[] = [];
+  for (const name of deps) {
+    if (isReservedSelfPackage(name)) continue;
+    if (await exists('plugin-data/' + name)) present.push(name);
+  }
+  return { sources: reservedRootSources(present), deps };
+}
+
+/**
+ * 合并内置来源、自述声明与 C 类预留根，并消解与内置来源的重叠。
+ */
+export function mergePluginDataSources(
+  builtin: readonly PluginDataSource[],
+  declared: readonly PluginDataSource[],
+  reserved: readonly PluginDataSource[],
+  dshHomePrefix: string | null,
+): {
+  readonly sources: PluginDataSource[];
+  readonly shadowed: ReturnType<typeof resolveDeclaredOverlaps>['shadowed'];
+} {
+  const external = declared.filter((s) => !s.packages.some((name) => isReservedSelfPackage(name)));
+  const resolved = resolveDeclaredOverlaps(builtin, external, dshHomePrefix);
+  return {
+    sources: [...builtin, ...resolved.kept, ...reserved],
+    shadowed: resolved.shadowed,
+  };
+}
+
+/**
+ * 将 `(root, normRel)` 编码为归档相对路径与 ZIP 条目名（单一事实源：`encodeRootRef`）。
+ */
+export function encodePluginDataArchiveEntry(
+  prefix: string,
+  root: PluginDataRoot,
+  normRel: string,
+): { readonly ref: string; readonly zipName: string } | null {
+  const ref = encodeRootRef(root, normRel);
+  if (ref === null) return null;
+  return { ref, zipName: `${prefix}${ref}` };
+}
+
+/**
+ * 根据实际产出的文件列表与来源表生成 `manifest.areas[]`。
+ */
+export function buildPluginDataAreaManifest(
+  sectionId: ManifestArea['section'],
+  entries: readonly { readonly source: PluginDataSource; readonly area: PluginDataArea }[],
+  files: readonly { readonly relativePath: string }[],
+  identityTable?: IdentityTable,
+): ManifestArea[] {
+  if (files.length === 0) return [];
+  const hitKeys = new Set<string>();
+  for (const file of files) {
+    const decoded = splitRootRef(file.relativePath);
+    if (decoded === null) continue;
+    const hit = areaOfPath(entries, decoded.root, decoded.rel);
+    if (hit !== null) hitKeys.add(`${hit.source.id}\0${hit.area.root}\0${hit.area.relPath}`);
+  }
+  if (hitKeys.size === 0) return [];
+  const table = identityTable ?? (() => {
+    const seen = new Set<string>();
+    const sources: PluginDataSource[] = [];
+    for (const entry of entries) {
+      if (seen.has(entry.source.id)) continue;
+      seen.add(entry.source.id);
+      sources.push(entry.source);
+    }
+    return buildIdentityTable(sources);
+  })();
+  const out: ManifestArea[] = [];
+  for (const record of table.records) {
+    if (!hitKeys.has(`${record.sourceId}\0${record.root}\0${record.relPath}`)) continue;
+    out.push({
+      section: sectionId,
+      pkg: record.identity.packageName,
+      areaId: record.identity.areaId,
+      root: record.root,
+      relPath: record.relPath,
+      identity: record.identity.key,
+    });
+  }
+  return out;
+}
+
+import { isReservedInternalRel, isSensitivePluginFile } from '../utils/paths.ts';
+import {
+  isDeductedRel,
+  isExcludedByDeclaration,
+  isExcludedRel,
+  isIncludedByDeclaration,
+  isUnderCacheHole,
+  isWithinAnyPrefix,
+  type PluginDataCacheHole,
+} from './plugin-data-registry.ts';
+
+export type PluginDataFileVerdict =
+  | 'keep'
+  | 'deducted'
+  | 'excluded'
+  | 'not-included'
+  | 'cache-hole'
+  | 'sensitive'
+  | 'reserved-internal';
+
+/**
+ * 统一判定 `pluginData` 区域内单个文件是否应收入包内（单一事实源）。
+ */
+export function classifyPluginDataFile(
+  area: PluginDataArea,
+  root: PluginDataRoot,
+  rootRel: string,
+  innerRel: string,
+  holes: readonly PluginDataCacheHole[],
+): PluginDataFileVerdict {
+  if (isDeductedRel(area, rootRel) && !isExcludedByDeclaration(area, rootRel)) return 'deducted';
+  if (isExcludedRel(area, rootRel)) return 'excluded';
+  const included = root === 'absolute'
+    ? isWithinAnyPrefix(innerRel, area.includeRel ?? [])
+    : isIncludedByDeclaration(area, rootRel);
+  if (!included) return 'not-included';
+  if (isUnderCacheHole(root, rootRel, holes)) return 'cache-hole';
+  if (isReservedInternalRel(rootRel)) return 'reserved-internal';
+  if (isSensitivePluginFile(rootRel)) return 'sensitive';
+  return 'keep';
+}

@@ -424,3 +424,33 @@ export function collectAbsolutePaths(value: unknown, prefix = ''): { value: stri
   visit(value, prefix);
   return hits;
 }
+
+/** 凭据类文件名黑名单（整文件即秘密，绝不进备份）。 */
+export const SENSITIVE_FILE_BASENAMES: readonly string[] = [
+  '.credentials.yaml',
+  '.credentials.yml',
+  '.credentials.json',
+  '.env',
+  'secrets.yaml',
+  'secrets.yml',
+  'id_rsa',
+  'id_dsa',
+  'id_ecdsa',
+  'id_ed25519',
+  'dsh-ssh.json',
+];
+
+/** 敏感扩展名（私钥/证书/密钥库整文件）：即便文件名不含 secret 也不收。 */
+const SENSITIVE_EXTENSIONS: readonly string[] = ['.pem', '.key', '.p12', '.pfx', '.keystore'];
+
+/** 文件名是否为凭据类（大小写不敏感；按 basename 判定，防子目录绕过）。 */
+export function isSensitiveFileName(relPath: string): boolean {
+  const base = path.posix.basename(relPath.replace(/\\/g, '/')).toLowerCase();
+  if (SENSITIVE_FILE_BASENAMES.some((n) => n.toLowerCase() === base)) return true;
+  return SENSITIVE_EXTENSIONS.some((ext) => base.endsWith(ext));
+}
+
+/** 统一敏感路径判据：同时覆盖文件名/私钥扩展名（`isSensitiveFileName`）与凭据/token/vault 形态（`isSensitiveHomeRel`）。 */
+export function isSensitivePluginFile(relPath: string): boolean {
+  return isSensitiveFileName(relPath) || isSensitiveHomeRel(relPath);
+}

@@ -15,14 +15,12 @@ import path from 'node:path';
 import {
   collectBackupEntries,
   buildSectionFlags,
+  finalizeBackupEntries,
   type BackupCollection,
 } from '../core/backup-plan.ts';
 import { verifyBackupZip, type BackupVerifyResult } from '../core/backup-verify.ts';
-import { buildManifest, CHECKSUMS_FILE, MANIFEST_FILE } from '../schema/manifest.ts';
 import type { Manifest, SectionId } from '../schema/types.ts';
 import { EnvironmentLockManager, EnvironmentLockUnavailableError, runWithMutationLock } from '../utils/env-lock.ts';
-import { buildChecksums } from '../utils/hashing.ts';
-import { stringifyJsonSafe } from '../utils/json.ts';
 import { formatDateStamp } from '../utils/time.ts';
 import { writeZip } from '../utils/zip.ts';
 import { readRunningInstances } from './actions.ts';
@@ -122,8 +120,9 @@ export async function executeGuardedOfflineBackup(input: GuardedBackupInput): Pr
       if (outPath === null) return { kind: 'exit' as const, code: 1 };
 
       const sectionFlags = buildSectionFlags(collection.included);
-      const checksums = buildChecksums(collection.entries);
-      const manifest = buildManifest({
+      const { entries } = finalizeBackupEntries({
+        entries: collection.entries,
+        sourceHome: homeDir,
         exporterVersion,
         // 离线 CLI 探测不到真实 DSH 版本：如实标注（不谎报成某个版本号）
         dshVersion: 'cli-offline',
@@ -133,12 +132,8 @@ export async function executeGuardedOfflineBackup(input: GuardedBackupInput): Pr
         containsSecrets: collection.secretsHandled,
         encrypted: false,
         encryption: null,
+        areas: collection.areas,
       });
-      const entries = [
-        ...collection.entries,
-        { name: CHECKSUMS_FILE, data: new TextEncoder().encode(stringifyJsonSafe(checksums, { space: 2 })) },
-        { name: MANIFEST_FILE, data: new TextEncoder().encode(stringifyJsonSafe(manifest, { space: 2 })) },
-      ];
       try {
         await fsp.mkdir(path.dirname(outPath), { recursive: true });
         await writeZip(outPath, entries);

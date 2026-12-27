@@ -45,25 +45,47 @@ import { engineMsg } from './messages-core.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
-import { scanDeclaredDataSourcesVia } from './plugin-data-declared.ts';
+import {
+  buildPluginDataAreaManifest,
+  classifyPluginDataFile,
+  collectReservedRootSourcesVia,
+  encodePluginDataArchiveEntry,
+  mergePluginDataSources,
+  scanDeclaredDataSourcesVia,
+} from './plugin-data-declared.ts';
+import { buildChecksums } from '../utils/hashing.ts';
+import { stringifyJsonSafe } from '../utils/json.ts';
+import { buildManifest, CHECKSUMS_FILE, MANIFEST_FILE } from '../schema/manifest.ts';
 import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
 import type { ListRecursiveOptions, SkippedLink } from '../utils/recursive-walk.ts';
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
-import { normalizePath, isPathSafe, isReservedInternalRel, isSensitiveHomeRel } from '../utils/paths.ts';
 import {
+  normalizePath,
+  isPathSafe,
+  isReservedInternalRel,
+  isSensitiveFileName,
+  isSensitivePluginFile,
+  SENSITIVE_FILE_BASENAMES,
+} from '../utils/paths.ts';
+import {
+  BUILTIN_PLUGIN_DATA_SOURCES,
   areaKey,
   areasForSection,
   cacheHolesOf,
   dshHomePrefixInOsHome,
-  isExcludedRel,
   isForbiddenDshHomeClaim,
-  isIncludedByDeclaration,
-  isUnderCacheHole,
   type PluginDataArea,
   type PluginDataCacheHole,
+  type PluginDataSource,
 } from './plugin-data-registry.ts';
 import { SECTION_FILE_PREFIXES, SECTION_IDS, requireSectionMeta } from '../schema/config.ts';
-import type { FileSectionExclusionReason, SectionId } from '../schema/types.ts';
+import {
+  DEFAULT_PLUGIN_FILE_WHITELIST,
+  PLUGIN_FILES_DEFAULT_COLLECT_DIR,
+  SELF_BASE_DIR,
+  SELF_CONFIG_FILES,
+} from '../schema/backup-specs.ts';
+import type { FileSectionExclusionReason, Manifest, ManifestArea, SectionId } from '../schema/types.ts';
 import {
   MAX_FILE_SECTION_WARNINGS_PER_SECTION,
   NOOP_OBJECT_SECRET_SCANNER,
@@ -131,42 +153,7 @@ for (const id of [
  * `DEFAULT_SENSITIVE_RELS` 同语义（此处独立声明，避免 CLI 传递依赖 `security/vault.ts`
  * 而拉入 FileSystemFacade 面）。
  */
-export const SENSITIVE_FILE_BASENAMES: readonly string[] = [
-  '.credentials.yaml',
-  '.credentials.yml',
-  '.credentials.json',
-  '.env',
-  'secrets.yaml',
-  'secrets.yml',
-  // 私钥族（F3-01）：OpenSSH 默认私钥名。名称固定、内容即秘密，按 basename 判（与上表同口径）。
-  // 为什么必须在这里：`utils/paths.ts` 的 isSensitiveHomeRel 只覆盖凭据/token 形态，不含私钥名；
-  // 而 id_rsa 是「用户把 skills 目录当 dotfiles 仓」时最常见被顺手带走的文件。
-  'id_rsa',
-  'id_dsa',
-  'id_ecdsa',
-  'id_ed25519',
-  // Q17-A / RV-07：dsh-ssh.json 内含明文 SSH 主机密码，整文件即秘密，绝不进备份
-  'dsh-ssh.json',
-];
-
-/** 敏感扩展名（私钥/证书/密钥库整文件）：即便文件名不含 secret 也不收 */
-const SENSITIVE_EXTENSIONS: readonly string[] = ['.pem', '.key', '.p12', '.pfx', '.keystore'];
-
-/** 文件名是否为凭据类（大小写不敏感；按 basename 判定，防子目录绕过） */
-export function isSensitiveFileName(relPath: string): boolean {
-  const base = path.basename(relPath).toLowerCase();
-  if (SENSITIVE_FILE_BASENAMES.some((n) => n.toLowerCase() === base)) return true;
-  return SENSITIVE_EXTENSIONS.some((ext) => base.endsWith(ext));
-}
-
-/**
- * `pluginFiles` 分区（GUI 与离线 CLI 共用）统一敏感路径判据（Q17-A / RV-07）：
- * 同时覆盖文件名黑名单/私钥扩展名（`isSensitiveFileName`）与凭据/token/vault 形态（`isSensitiveHomeRel`）。
- * 两侧收集与 symlink 目标复核共用此唯一判据，防止白名单、约定目录或链接绕过。
- */
-export function isSensitivePluginFile(relPath: string): boolean {
-  return isSensitiveFileName(relPath) || isSensitiveHomeRel(relPath);
-}
+export { SENSITIVE_FILE_BASENAMES, isSensitiveFileName, isSensitivePluginFile };
 
 /**
  * 一个分区的收集定义。
@@ -201,21 +188,13 @@ interface SectionCollectSpec {
  * `src/adapters/self.ts` 的 `SELF_IMPORT_BLOCKED_RELS` 是**两张故意分开的表**——那张管「包里有也
  * 不落地」（导入侧），这张管「根本不带走」（导出侧）；一边将来因别的理由变宽，不该连带解除另一边。
  */
-export const SELF_OFFLINE_FILES: readonly string[] = [
-  'dsh-config-manager/custom-data.json',
-  'dsh-config-manager/sync/sync-selection.json',
-  'dsh-config-manager/sync/ui-prefs.json',
-  'dsh-config-manager/sync/backup-schedule.json',
-  'dsh-config-manager/market/market-config.json',
-  'dsh-config-manager/exports/.backup-notes.json',
-];
+export const SELF_OFFLINE_FILES: readonly string[] = SELF_CONFIG_FILES.map((rel) => `${SELF_BASE_DIR}/${rel}`);
 
 /**
  * `pluginFiles` 分区**离线（CLI）导出**固定白名单文件（home 相对路径）。
- * 具名导出供 `tests/core/collection-drift-guard.test.ts` 与 GUI `DEFAULT_PLUGIN_FILE_WHITELIST` 对齐。
- * `dsh-ssh.json` 已移入 `isSensitivePluginFile` 黑名单，不进包。
+ * 直接派生自 `src/core/backup-specs.ts` 的 `DEFAULT_PLUGIN_FILE_WHITELIST`。
  */
-export const PLUGIN_FILES_OFFLINE_FILES: readonly string[] = ['pet.json'];
+export const PLUGIN_FILES_OFFLINE_FILES: readonly string[] = DEFAULT_PLUGIN_FILE_WHITELIST;
 
 /** 分区 → 离线收集定义（与各 adapter 的 baseDir / 白名单严格对齐） */
 const SECTION_SPECS: Partial<Record<SectionId, SectionCollectSpec>> = {
@@ -229,7 +208,7 @@ const SECTION_SPECS: Partial<Record<SectionId, SectionCollectSpec>> = {
   pluginFiles: {
     baseDir: '',
     files: PLUGIN_FILES_OFFLINE_FILES,
-    dirs: ['plugin-config'],
+    dirs: [PLUGIN_FILES_DEFAULT_COLLECT_DIR],
     label: "Other Plugins' Loose Files",
     get risk() { return engineMsg('core.backupPlan.pluginFilesRisk') },
   },
@@ -276,6 +255,8 @@ export interface BackupCollection {
   empty: SectionId[];
   /** 内容级凭据脱敏或排除是否命中（W8：真值推导 manifest.security.containsSecrets） */
   secretsHandled: boolean;
+  /** 本轮实际收进包内的 pluginData 区域身份清单（供写入 manifest.areas[]） */
+  areas: ManifestArea[];
 }
 
 /**
@@ -406,20 +387,36 @@ async function resolvePluginDataAreas(
   homeDir: string,
   options: CollectBackupOptions,
   warnings: string[],
-): Promise<{ areas: PluginDataAreaTarget[]; holes: readonly PluginDataCacheHole[]; excluded: number }> {
+): Promise<{
+  areas: PluginDataAreaTarget[];
+  holes: readonly PluginDataCacheHole[];
+  excluded: number;
+  sourceEntries: readonly { source: PluginDataSource; area: PluginDataArea }[];
+}> {
   const read = (rel: string): Promise<Uint8Array> =>
     fs.readFile(path.join(homeDir, ...normalizePath(rel).split('/')));
+  const exists = async (rel: string): Promise<boolean> => {
+    try {
+      await fs.stat(path.join(homeDir, ...normalizePath(rel).split('/')));
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const scan = await scanDeclaredDataSourcesVia(read, options.profile);
   for (const d of scan.dropped) {
     warnings.push(engineMsg('core.backupPlan.pluginDataDropped', { packageName: d.packageName, path: d.path, reason: d.reason }));
   }
+  const reserved = await collectReservedRootSourcesVia(exists, read, options.profile);
   const want = options.includeItems === undefined ? null : new Set(options.includeItems);
   const osHome = options.osHomeDir ?? homedir();
   const prefix = dshHomePrefixInOsHome(osHome, homeDir);
+  const merged = mergePluginDataSources(BUILTIN_PLUGIN_DATA_SOURCES, scan.sources, reserved.sources, prefix);
   const areas: PluginDataAreaTarget[] = [];
-  const holes = cacheHolesOf(scan.sources);
+  const holes = cacheHolesOf(merged.sources);
+  const sourceEntries = areasForSection(merged.sources, 'pluginData');
   let excluded = 0;
-  for (const { source: src, area } of areasForSection(scan.sources, 'pluginData')) {
+  for (const { source: src, area } of sourceEntries) {
     const key = areaKey(area.root, area.relPath);
     if (want !== null && (key === null || !want.has('pluginData:' + key))) continue;
     if (area.root === 'absolute') {
@@ -449,7 +446,7 @@ async function resolvePluginDataAreas(
     }
     areas.push({ root: area.root, relPath: area.relPath, base: area.root === 'dshHome' ? homeDir : osHome, area });
   }
-  return { areas, holes, excluded };
+  return { areas, holes, excluded, sourceEntries };
 }
 
 /**
@@ -471,6 +468,7 @@ export async function collectBackupEntries(
   const empty: SectionId[] = [];
   const selected = only.length > 0 ? only : DEFAULT_BACKUP_SECTIONS;
   let secretsHandled = false;
+  const manifestAreas: ManifestArea[] = [];
 
   for (const sectionId of selected) {
     assertNotAborted(signal, `backup-plan:${sectionId}`);
@@ -541,9 +539,11 @@ export async function collectBackupEntries(
 
     // 2b) 动态区域（pluginData）：区域 = 内置来源 + 已装插件自述 dsh.dataDirs，路径带 root 段
     //     （两个根下同名 relPath 是不同区域，包内必须能分开，否则撞名）。
+    let pluginDataSourceEntries: readonly { source: PluginDataSource; area: PluginDataArea }[] | undefined;
     if (spec.dynamic === 'pluginData') {
       const resolved = await resolvePluginDataAreas(homeDir, options, warnings);
       excluded += resolved.excluded;
+      pluginDataSourceEntries = resolved.sourceEntries;
       for (const area of resolved.areas) {
         assertNotAborted(signal, `backup-plan:${sectionId}:${area.relPath}`);
         const areaRel = normalizePath(area.relPath);
@@ -552,13 +552,14 @@ export async function collectBackupEntries(
         );
         for (const baseRel of rels) {
           const norm = normalizePath(baseRel);
-          if (
-            isExcludedRel(area.area, norm)
-            || !isIncludedByDeclaration(area.area, norm)
-            || isUnderCacheHole(area.root, norm, resolved.holes)
-            || isReservedInternalRel(norm)
-            || isSensitivePluginFile(norm)
-          ) {
+          const inner = norm === areaRel ? '' : norm.startsWith(areaRel + '/') ? norm.slice(areaRel.length + 1) : norm;
+          if (classifyPluginDataFile(area.area, area.root, norm, inner, resolved.holes) !== 'keep') {
+            excluded += 1;
+            continue;
+          }
+          const encoded = encodePluginDataArchiveEntry(prefix, area.root, norm);
+          if (encoded === null) {
+            warnings.push(engineMsg('core.backupPlan.unsafeEntryName', { name: `${prefix}${norm}` }));
             excluded += 1;
             continue;
           }
@@ -566,8 +567,7 @@ export async function collectBackupEntries(
             const data = await withIoTimeout(
               fs.readFile(path.join(area.base, ...norm.split('/'))), ioTimeoutMs, `readFile:${norm}`, signal,
             );
-            // `norm` 已相对 `area.base`（含区域 relPath），归档名只需再补 root 段
-            push(norm, `${prefix}${area.root}/${norm}`, new Uint8Array(data));
+            push(encoded.ref, encoded.zipName, new Uint8Array(data));
           } catch (err) {
             if (isIoControlError(err)) throw err;
             warnings.push(engineMsg('core.backupPlan.readFailed', { path: norm, reason: err instanceof Error ? err.message : String(err) }));
@@ -608,6 +608,9 @@ export async function collectBackupEntries(
       }
     }
     for (const f of finalFiles) entries.push({ name: f.zipName, data: f.data });
+    if (sectionId === 'pluginData' && pluginDataSourceEntries !== undefined) {
+      manifestAreas.push(...buildPluginDataAreaManifest('pluginData', pluginDataSourceEntries, finalFiles));
+    }
     const collected = finalFiles.length;
 
     sections.push({
@@ -622,7 +625,7 @@ export async function collectBackupEntries(
     }
   }
 
-  return { entries, sections, warnings, included, empty, secretsHandled };
+  return { entries, sections, warnings, included, empty, secretsHandled, areas: manifestAreas };
 }
 
 function secretExclusionReasonKey(reason: FileSectionExclusionReason): string {
@@ -646,4 +649,63 @@ export function buildSectionFlags(included: readonly SectionId[]): Record<Sectio
   const flags = {} as Record<SectionId, boolean>;
   for (const id of SECTION_IDS) flags[id] = has.has(id);
   return flags;
+}
+
+export interface FinalizeBackupArchiveInput {
+  readonly entries: readonly { name: string; data: Uint8Array }[];
+  readonly sourceHome?: string;
+  readonly exporterVersion: string;
+  readonly dshVersion: string;
+  readonly platform: Manifest['source']['platform'];
+  readonly arch: string;
+  readonly sections: Record<SectionId, boolean>;
+  readonly containsSecrets: boolean;
+  readonly encrypted: boolean;
+  readonly encryption: Manifest['security']['encryption'];
+  readonly exportedAt?: string;
+  readonly areas?: readonly ManifestArea[];
+  readonly customDataSkipped?: Manifest['customDataSkipped'];
+  readonly fileSectionRedactions?: Manifest['fileSectionRedactions'];
+  readonly customDataRules?: Manifest['customDataRules'];
+}
+
+/**
+ * 为已收集好的归档条目追加 `integrity/checksums.json` 与 `manifest.json`，返回可直接写入 ZIP 的完整条目与 manifest。
+ */
+export function finalizeBackupEntries(input: FinalizeBackupArchiveInput): {
+  readonly entries: { name: string; data: Uint8Array }[];
+  readonly manifest: Manifest;
+} {
+  const checksums = buildChecksums([...input.entries]);
+  const manifest = buildManifest({
+    ...(input.sourceHome !== undefined ? { sourceHome: input.sourceHome } : {}),
+    exporterVersion: input.exporterVersion,
+    dshVersion: input.dshVersion,
+    platform: input.platform,
+    arch: input.arch,
+    sections: input.sections,
+    containsSecrets: input.containsSecrets,
+    encrypted: input.encrypted,
+    encryption: input.encryption,
+    ...(input.exportedAt !== undefined ? { exportedAt: input.exportedAt } : {}),
+  });
+  if (input.customDataSkipped !== undefined && input.customDataSkipped.length > 0) {
+    manifest.customDataSkipped = [...input.customDataSkipped];
+  }
+  if (input.fileSectionRedactions !== undefined && input.fileSectionRedactions.length > 0) {
+    manifest.fileSectionRedactions = [...input.fileSectionRedactions];
+  }
+  if (input.areas !== undefined && input.areas.length > 0) {
+    manifest.areas = [...input.areas];
+  }
+  if (input.customDataRules !== undefined && input.customDataRules.length > 0) {
+    manifest.customDataRules = [...input.customDataRules];
+  }
+  const encoder = new TextEncoder();
+  const entries = [
+    ...input.entries,
+    { name: CHECKSUMS_FILE, data: encoder.encode(stringifyJsonSafe(checksums, { space: 2 })) },
+    { name: MANIFEST_FILE, data: encoder.encode(stringifyJsonSafe(manifest, { space: 2 })) },
+  ];
+  return { entries, manifest };
 }
