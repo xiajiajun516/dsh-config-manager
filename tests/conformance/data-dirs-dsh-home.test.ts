@@ -177,7 +177,7 @@ const petManifest = (pathValue = 'dsh-pet') => ({
 /* ================================ ① 协议版本与 v1 兼容 ================================ */
 
 test('V2-01 协议版本：当前为 2；v2+root 通过、v1+root 报 root-requires-v2、未知版本三端拒绝、v1 行为不变', async () => {
-  assert.equal(DATA_DIRS_PROTOCOL_VERSION, 2, '协议版本必须升到 2');
+  assert.equal(DATA_DIRS_PROTOCOL_VERSION, 3, '协议版本必须升到 3');
 
   const v2 = parseDeclaredAreas('pkg-v2', petManifest());
   assert.equal(v2.dropped.length, 0);
@@ -207,13 +207,13 @@ test('V2-01 协议版本：当前为 2；v2+root 通过、v1+root 报 root-requi
   assert.ok(doctorV1Root.some((i) => i.code === 'root-requires-v2' && i.severity === 'error'));
 
   // 未知版本（旧宿主视角）：整份拒绝
-  const v3 = { name: 'pkg-v3', dsh: { dataDirsVersion: 3, dataDirs: [{ path: '.v3' }] } };
-  assert.equal(parseDeclaredAreas('pkg-v3', v3).dropped[0]?.reason, 'unsupported-protocol-version');
-  const offlineV3 = await validateOffline(v3);
-  assert.equal(offlineV3.ok, false);
-  assert.ok(offlineV3.errors.some((e) => e.code === 'unsupported-protocol-version'));
-  const doctorV3 = inspectDeclaredManifest('pkg-v3', v3).issues;
-  assert.ok(doctorV3.some((i) => i.code === 'unsupported-protocol-version'));
+  const v4 = { name: 'pkg-v4', dsh: { dataDirsVersion: 4, dataDirs: [{ path: '.v4' }] } };
+  assert.equal(parseDeclaredAreas('pkg-v4', v4).dropped[0]?.reason, 'unsupported-protocol-version');
+  const offlineV4 = await validateOffline(v4);
+  assert.equal(offlineV4.ok, false);
+  assert.ok(offlineV4.errors.some((e) => e.code === 'unsupported-protocol-version'));
+  const doctorV4 = inspectDeclaredManifest('pkg-v4', v4).issues;
+  assert.ok(doctorV4.some((i) => i.code === 'unsupported-protocol-version'));
 
   // 当前版本接受 v2（无 root 也合法）
   const offlineV2PlusOpt = await validateOffline({ name: 'pkg-v2-opt', dsh: { dataDirsVersion: 2, dataDirs: [{ path: '.ok' }] } });
@@ -719,7 +719,7 @@ test('V2-12 Schema 与离线校验器：DataDirsVersion 枚举 [1,2]、两个区
     };
   };
   const versions = schema.$defs.DataDirsVersion.enum ?? (schema.$defs.DataDirsVersion.const !== undefined ? [schema.$defs.DataDirsVersion.const] : []);
-  assert.deepEqual([...versions].sort(), [1, 2]);
+  assert.deepEqual([...versions].sort(), [1, 2, 3]);
   const defs = schema.$defs as unknown as Record<string, { properties?: Record<string, unknown> }>;
   const areaRoot = defs['AreaRoot'] as { enum?: string[]; default?: string } | undefined;
   assert.ok(areaRoot !== undefined, '必须有 AreaRoot 定义');

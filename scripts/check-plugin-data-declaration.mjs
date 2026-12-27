@@ -21,6 +21,8 @@ import {
   SUPPORTED_DATA_DIRS_VERSIONS,
   hasUnsupportedGlobSyntax,
   isSupportedDataDirsVersion,
+  isValidFromSettingKey,
+  isValidResolveKey,
   normalizeAreaLabel,
   normalizeDeclaredRel,
   normalizeResolveFrom,
@@ -29,6 +31,7 @@ import {
 
 const ROLE_VALUES = new Set(['config', 'assets', 'cache']);
 const BACKUP_VALUES = new Set(['take', 'skip']);
+const CONSISTENCY_VALUES = new Set(['default', 'sqlite-wal']);
 
 function isValidResolveFrom(value) {
   return normalizeResolveFrom(value) !== null;
@@ -96,9 +99,16 @@ export function validateDeclarationManifest(manifest) {
       }
       if (item.root !== undefined) {
         if (version < 2) {
-          errors.push({ index: entryIndex, field: 'root', code: 'root-requires-v2', message: 'root 字段仅在 dsh.dataDirsVersion: 2 中可用' });
+          errors.push({ index: entryIndex, field: 'root', code: 'root-requires-v2', message: 'root 字段仅在 dsh.dataDirsVersion: 2+ 中可用' });
         } else if (item.root !== 'osHome' && item.root !== 'dshHome') {
           errors.push({ index: entryIndex, field: 'root', code: 'invalid-root', message: 'root 只允许 osHome / dshHome' });
+        }
+      }
+      if (item.consistency !== undefined) {
+        if (version < 3) {
+          errors.push({ index: entryIndex, field: 'consistency', code: 'consistency-requires-v3', message: 'consistency 字段仅在 dsh.dataDirsVersion: 3 中可用' });
+        } else if (!CONSISTENCY_VALUES.has(item.consistency)) {
+          errors.push({ index: entryIndex, field: 'consistency', code: 'invalid-consistency', message: 'consistency 只允许 default / sqlite-wal' });
         }
       }
       if (item.label !== undefined && normalizeAreaLabel(item.label) === undefined) {
@@ -136,24 +146,30 @@ export function validateDeclarationManifest(manifest) {
       }
       if (item.resolve !== undefined) {
         if (item.resolve === null || typeof item.resolve !== 'object' || Array.isArray(item.resolve)) {
-          errors.push({ index: entryIndex, field: 'resolve', code: 'invalid-resolve', message: 'resolve 必须是包含 from 与 key 的对象' });
+          errors.push({ index: entryIndex, field: 'resolve', code: 'invalid-resolve', message: 'resolve 必须是包含 (from, key) 或 fromSetting 的对象' });
         } else {
           for (const rKey of Object.keys(item.resolve)) {
-            if (rKey !== 'from' && rKey !== 'key') {
+            if (rKey !== 'from' && rKey !== 'key' && rKey !== 'fromSetting') {
               errors.push({ index: entryIndex, field: `resolve.${rKey}`, code: 'unknown-key', message: `resolve 未知字段 "${rKey}"` });
             }
           }
-          if (!isValidResolveFrom(item.resolve.from)) {
-            errors.push({ index: entryIndex, field: 'resolve.from', code: 'invalid-resolve-from', message: 'resolve.from 必须是相对主目录的安全路径（可选 ~/ 开头）' });
-          }
-          if (
-            typeof item.resolve.key !== 'string'
-            || item.resolve.key.trim() === ''
-            || item.resolve.key.trim().length > 64
-            || item.resolve.key.includes('.')
-            || /[\u0000-\u001f]/.test(item.resolve.key)
-          ) {
-            errors.push({ index: entryIndex, field: 'resolve.key', code: 'invalid-resolve-key', message: 'resolve.key 必须是 1..64 字符的单层非空键名（不含 . 或控制字符）' });
+          if ('fromSetting' in item.resolve) {
+            if (version < 3) {
+              errors.push({ index: entryIndex, field: 'resolve.fromSetting', code: 'from-setting-requires-v3', message: 'resolve.fromSetting 仅在 dsh.dataDirsVersion: 3 中可用' });
+            }
+            if ('from' in item.resolve || 'key' in item.resolve) {
+              errors.push({ index: entryIndex, field: 'resolve', code: 'invalid-resolve', message: 'resolve.fromSetting 不能与 from / key 混用' });
+            }
+            if (!isValidFromSettingKey(item.resolve.fromSetting)) {
+              errors.push({ index: entryIndex, field: 'resolve.fromSetting', code: 'invalid-resolve-fromSetting', message: 'resolve.fromSetting 必须是 1..64 字符的简单键名或受限点路径' });
+            }
+          } else {
+            if (!isValidResolveFrom(item.resolve.from)) {
+              errors.push({ index: entryIndex, field: 'resolve.from', code: 'invalid-resolve-from', message: 'resolve.from 必须是相对主目录的安全路径（可选 ~/ 开头）' });
+            }
+            if (!isValidResolveKey(item.resolve.key)) {
+              errors.push({ index: entryIndex, field: 'resolve.key', code: 'invalid-resolve-key', message: 'resolve.key 必须是 1..64 字符的单层非空键名（不含 . 或控制字符）' });
+            }
           }
         }
       }
@@ -205,7 +221,8 @@ export function validateDeclarationManifest(manifest) {
     }
     if (code === 'invalid-role' || code === 'invalid-backup' || code === 'invalid-required'
       || code === 'invalid-allowOutsideHome' || code === 'invalid-label' || code === 'invalid-resolve'
-      || code === 'invalid-resolve-from' || code === 'invalid-resolve-key') {
+      || code === 'invalid-resolve-from' || code === 'invalid-resolve-key'
+      || code === 'invalid-resolve-fromSetting' || code === 'invalid-consistency') {
       return 'declaration.field-ignored';
     }
     return code;

@@ -6,13 +6,13 @@
   "cases": [
     {
       "id": "semantic.version.unsupported-integer",
-      "description": "Unknown wire protocol version (3) must reject the entire declaration fail-closed.",
+      "description": "Unknown wire protocol version (4) must reject the entire declaration fail-closed.",
       "target": "protocol-normative",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "requiresFs": false,
       "input": {
-        "packageName": "pkg-v3",
-        "dsh": { "dataDirsVersion": 3, "dataDirs": [{ "path": ".pkg" }] }
+        "packageName": "pkg-v4",
+        "dsh": { "dataDirsVersion": 4, "dataDirs": [{ "path": ".pkg" }] }
       },
       "expect": {
         "offlineValid": false,
@@ -114,6 +114,70 @@
         "offlineValid": false,
         "validAreaCount": 0,
         "diagnostics": { "requiredCodes": ["not-an-object"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.version.v2-from-setting-error-offline",
+      "description": "resolve.fromSetting in a v2 declaration must report from-setting-requires-v3 offline.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-v2-from-setting",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": "x", "root": "dshHome", "resolve": { "fromSetting": "localStoragePath" } }]
+        }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["from-setting-requires-v3"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.version.v2-consistency-error-offline",
+      "description": "consistency in a v2 declaration must report consistency-requires-v3 offline.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-v2-consistency",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": "x", "root": "dshHome", "consistency": "sqlite-wal" }]
+        }
+      },
+      "expect": {
+        "offlineValid": false,
+        "diagnostics": { "requiredCodes": ["consistency-requires-v3"], "minSeverity": "error" }
+      }
+    },
+    {
+      "id": "semantic.version.v3-valid",
+      "description": "v3 declaration with resolve.fromSetting and consistency passes offline validation.",
+      "target": "protocol-normative",
+      "protocolVersion": 3,
+      "requiresFs": false,
+      "input": {
+        "packageName": "pkg-v3-valid",
+        "dsh": {
+          "dataDirsVersion": 3,
+          "dataDirs": [
+            {
+              "path": "memory",
+              "root": "dshHome",
+              "id": "memory",
+              "role": "assets",
+              "resolve": { "fromSetting": "memoryDir" },
+              "consistency": "sqlite-wal",
+              "allowOutsideHome": true
+            }
+          ]
+        }
+      },
+      "expect": {
+        "offlineValid": true,
+        "validAreaCount": 1
       }
     }
   ]

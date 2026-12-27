@@ -1,0 +1,87 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "schema-v3-valid",
+  "description": "Valid wire protocol v3 declarations against dsh-object.schema.json and data-dirs.schema.json.",
+  "layer": "01-schema",
+  "cases": [
+    {
+      "id": "schema.v3.resolve-from-setting",
+      "description": "v3 permits resolve.fromSetting on top-level and child areas.",
+      "target": "protocol-normative",
+      "protocolVersion": 3,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-imagegen",
+        "dsh": {
+          "dataDirsVersion": 3,
+          "dataDirs": [
+            {
+              "path": "imagegen",
+              "root": "dshHome",
+              "id": "images",
+              "role": "assets",
+              "resolve": { "fromSetting": "localStoragePath" },
+              "allowOutsideHome": true
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v3.consistency-sqlite-wal",
+      "description": "v3 permits consistency: 'sqlite-wal' on areas with SQLite databases.",
+      "target": "protocol-normative",
+      "protocolVersion": 3,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-memory-evolve",
+        "dsh": {
+          "dataDirsVersion": 3,
+          "dataDirs": [
+            {
+              "path": "memory",
+              "root": "dshHome",
+              "id": "memory",
+              "role": "assets",
+              "resolve": { "fromSetting": "memoryDir" },
+              "consistency": "sqlite-wal",
+              "allowOutsideHome": true
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    },
+    {
+      "id": "schema.v3.child-consistency-and-dotted-setting",
+      "description": "v3 supports dotted fromSetting keys and consistency on children.",
+      "target": "protocol-normative",
+      "protocolVersion": 3,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-sample-v3",
+        "dsh": {
+          "dataDirsVersion": 3,
+          "dataDirs": [
+            {
+              "path": "sample",
+              "root": "dshHome",
+              "id": "main",
+              "exclude": ["*credential*", "*.lock"],
+              "children": [
+                {
+                  "path": "db",
+                  "role": "assets",
+                  "consistency": "sqlite-wal",
+                  "resolve": { "fromSetting": "storage.dbPath" }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": { "schemaValid": true, "arraySchemaValid": true }
+    }
+  ]
+}

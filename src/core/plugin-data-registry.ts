@@ -29,16 +29,17 @@ import type { SectionId } from '../schema/types.ts';
  *
  * 历史：
  *  - 1：原始协议（`path` 只相对 OS 主目录）；
- *  - 2：新增 `root: "osHome" | "dshHome"`（缺省随父/顶层 osHome），v2 的 env/resolve 结果按物理包含归类。
+ *  - 2：新增 `root: "osHome" | "dshHome"`（缺省随父/顶层 osHome），v2 的 env/resolve 结果按物理包含归类；
+ *  - 3：新增 `resolve.fromSetting`（宿主代理读取插件 settings 键）与 `consistency: "default" | "sqlite-wal"`。
  */
-export const DATA_DIRS_PROTOCOL_VERSION = 2;
+export const DATA_DIRS_PROTOCOL_VERSION = 3;
 
 /** 当前运行时/离线校验器仍接受的协议版本（旧声明无需改写）。 */
-export const SUPPORTED_DATA_DIRS_VERSIONS: readonly number[] = Object.freeze([1, 2]);
+export const SUPPORTED_DATA_DIRS_VERSIONS: readonly number[] = Object.freeze([1, 2, 3]);
 
 /** `dsh.dataDirsVersion` 是否受当前实现支持（非整数、字符串一律不支持）。 */
-export function isSupportedDataDirsVersion(version: unknown): version is 1 | 2 {
-  return version === 1 || version === 2;
+export function isSupportedDataDirsVersion(version: unknown): version is 1 | 2 | 3 {
+  return version === 1 || version === 2 || version === 3;
 }
 
 /** 统一机器可读诊断结构（跨运行时、离线校验器与 `dcm doctor` 同口径）。 */
@@ -76,12 +77,19 @@ export type PluginDataBackup = 'take' | 'skip';
  * 内核只保存声明、**不读文件**：读盘、大小上限、普通文件判定与失败回退都在适配器里做，
  * registry 保持纯函数（同一条声明在任何机器上解析出的结构相同）。
  */
-export interface PluginDataResolve {
-  /** 配置文件路径，相对主目录；允许 `~/` 开头 */
-  readonly from: string;
-  /** 配置文件里的顶层键名（不解析嵌套键） */
-  readonly key: string;
-}
+export type PluginDataConsistency = 'default' | 'sqlite-wal';
+
+export type PluginDataResolve =
+  | {
+      /** 配置文件路径，相对主目录；允许 `~/` 开头 */
+      readonly from: string;
+      /** 配置文件里的顶层键名（不解析嵌套键） */
+      readonly key: string;
+    }
+  | {
+      /** 宿主 settings.yaml 中当前插件命名空间下的设置键（v3 新增，与 from/key 互斥） */
+      readonly fromSetting: string;
+    };
 
 /**
  * 区域所在的根：
@@ -140,6 +148,8 @@ export interface PluginDataArea {
   readonly parentRelPath?: string;
   /** 让 DSH 读插件自己的配置决定实际位置；解析失败退回 `relPath`。 */
   readonly resolve?: PluginDataResolve;
+  /** 导出期快照一致性策略（v3 新增，缺省 default；sqlite-wal 对 SQLite 库做在线一致快照）。 */
+  readonly consistency?: PluginDataConsistency;
   /**
    * 允许 `resolve`/`env` 把位置解析到主目录之外（只认严格 `true`；必须同时有最终身份）。
    *
@@ -201,7 +211,7 @@ export interface PluginDataSource {
    * 省略 = v1 语义：env/resolve 解析结果永远按 OS 主目录归类；2 = v2 语义：按物理包含归
    * `dshHome` / `osHome` / `absolute`。只影响 `resolveAreaPosition` 的调用口径，不进包。
    */
-  readonly protocolVersion?: 1 | 2;
+  readonly protocolVersion?: 1 | 2 | 3;
 }
 
 /**
@@ -1308,6 +1318,15 @@ export function isDeductedRel(area: PluginDataArea, rel: string): boolean {
   return matchesAnyRel(area.deductedRel ?? [], inner);
 }
 
+/** 作者手写的 `includeRel` 白名单是否命中（空清单 = 全部允许） */
+export function isIncludedByDeclaration(area: PluginDataArea, rel: string): boolean {
+  const includes = area.includeRel ?? [];
+  if (includes.length === 0) return true;
+  const inner = innerRelOf(area, rel);
+  if (inner === null || inner === '') return false;
+  return matchesAnyRel(includes, inner);
+}
+
 /** rel 剥成区域相对（不在区域内 = null；区域自身 = 空串） */
 function innerRelOf(area: PluginDataArea, rel: string): string | null {
   if (rel === area.relPath) return '';
@@ -1864,13 +1883,34 @@ export interface PluginDataDroppedArea {
 }
 
 /**
- * 声明条目合法的 13 个契约字段名（`P1-10` 未知键差集；与 `docs/contracts/plugin-data-declaration.md` 同口径）。
- * `root` 只在协议 v2 合法；v1 里出现按未知键告警并忽略（离线校验器报 `root-requires-v2`）。
+ * 声明条目合法的 14 个契约字段名（`P1-10` 未知键差集；与 `docs/contracts/plugin-data-declaration.md` 同口径）。
+ * `root` 只在协议 v2+ 合法；`consistency` 只在协议 v3 合法；旧版本里出现按未知键告警并忽略。
  */
 export const KNOWN_DECLARED_AREA_KEYS: ReadonlySet<string> = new Set([
   'path', 'role', 'backup', 'id', 'children', 'include', 'exclude', 'env', 'required', 'label',
-  'resolve', 'allowOutsideHome', 'root',
+  'resolve', 'allowOutsideHome', 'root', 'consistency',
 ]);
+
+const FROM_SETTING_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
+const FORBIDDEN_SETTING_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** 校验 `resolve.key`（1..64 字符单层键名，不含 `.` 或控制字符）。 */
+export function isValidResolveKey(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.trim() !== '' &&
+    value.trim().length <= 64 &&
+    !value.includes('.') &&
+    !/[\u0000-\u001f]/.test(value)
+  );
+}
+
+/** 校验 `resolve.fromSetting` 键名（1..64 字符，`[A-Za-z0-9_-]` 分段，禁止原型链键）。 */
+export function isValidFromSettingKey(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 64) return false;
+  if (!FROM_SETTING_RE.test(value)) return false;
+  return !value.split('.').some((seg) => FORBIDDEN_SETTING_SEGMENTS.has(seg));
+}
 
 /**
  * 声明里「写了但不会生效」的**单项 / 字段**（`include` / `exclude` 里的非法路径、`env` 里的非字符串、
@@ -1890,7 +1930,7 @@ export interface PluginDataDeclaredWarning {
   readonly field:
     | 'include' | 'exclude' | 'env'
     | 'resolve' | 'allowOutsideHome'
-    | 'role' | 'backup' | 'required' | 'label'
+    | 'role' | 'backup' | 'required' | 'label' | 'consistency'
     | 'unknownKey';
   /** 原值，只用于报告（`describeDeclaredPath` 的结果，或未知键名） */
   readonly value: string;
@@ -2130,7 +2170,7 @@ export function parseDeclaredAreas(
       areasTruncated: 0,
     };
   }
-  const version: 1 | 2 = rawVersion === undefined ? 1 : rawVersion;
+  const version: 1 | 2 | 3 = rawVersion === undefined ? 1 : rawVersion;
   const raw = (dsh as { dataDirs?: unknown }).dataDirs;
   if (raw === undefined) return empty;
   if (!Array.isArray(raw) || raw.length === 0) {
@@ -2211,7 +2251,7 @@ export function parseDeclaredAreas(
       const rec = item as {
         path?: unknown; role?: unknown; backup?: unknown; id?: unknown; children?: unknown;
         include?: unknown; required?: unknown; env?: unknown; exclude?: unknown; label?: unknown;
-        resolve?: unknown; allowOutsideHome?: unknown; root?: unknown;
+        resolve?: unknown; allowOutsideHome?: unknown; root?: unknown; consistency?: unknown;
       };
       // `@$` 是 dshHome 的保留前缀：自述声明一律相对 OS home，出现该前缀说明条目在试探编码空间，
       // 整条丢弃（不剥前缀、不猜根），避免与 dshHome 区域撞同一身份。
@@ -2321,27 +2361,57 @@ export function parseDeclaredAreas(
       const includes = collectPatterns(rec.include, 'include', fullRelPath, warningSink);
       const envOverrides = collectEnvNames(rec.env, fullRelPath, warningSink);
       const excludes = collectPatterns(rec.exclude, 'exclude', fullRelPath, warningSink);
+      let consistency: PluginDataConsistency | undefined;
+      if (rec.consistency !== undefined) {
+        if (version < 3) {
+          pushDeclaredWarning(warningSink, { path: fullRelPath, field: 'unknownKey', value: 'consistency' });
+        } else if (rec.consistency === 'default' || rec.consistency === 'sqlite-wal') {
+          consistency = rec.consistency;
+        } else {
+          pushDeclaredWarning(warningSink, {
+            path: fullRelPath,
+            field: 'consistency',
+            value: describeDeclaredPath(rec.consistency),
+          });
+        }
+      }
       // `resolve` 非法只丢这个字段（区域仍在，退回用 path），不像 path 非法那样整条丢。
       let resolve: PluginDataResolve | undefined;
       if (rec.resolve !== undefined) {
         const isObj = typeof rec.resolve === 'object' && rec.resolve !== null && !Array.isArray(rec.resolve);
         if (isObj) {
           for (const rKey of Object.keys(rec.resolve as Record<string, unknown>)) {
-            if (rKey !== 'from' && rKey !== 'key') {
+            if (rKey !== 'from' && rKey !== 'key' && rKey !== 'fromSetting') {
               pushDeclaredWarning(warningSink, { path: fullRelPath, field: 'unknownKey', value: 'resolve.' + rKey });
             }
           }
         }
-        const from = isObj
-          ? normalizeResolveFrom((rec.resolve as { from?: unknown }).from)
-          : null;
-        const key = isObj
-          ? (rec.resolve as { key?: unknown }).key
-          : undefined;
-        const keyOk = typeof key === 'string' && key.trim() !== '' && key.trim().length <= 64
-          && !key.includes('.') && !/[\u0000-\u001f]/.test(key);
-        if (from !== null && keyOk) resolve = { from, key: (key as string).trim() };
-        else pushDeclaredWarning(warningSink, { path: fullRelPath, field: 'resolve', value: describeDeclaredPath(rec.resolve) });
+        if (isObj && 'fromSetting' in (rec.resolve as Record<string, unknown>)) {
+          if (version < 3) {
+            pushDeclaredWarning(warningSink, { path: fullRelPath, field: 'unknownKey', value: 'resolve.fromSetting' });
+          } else if (
+            'from' in (rec.resolve as Record<string, unknown>) ||
+            'key' in (rec.resolve as Record<string, unknown>) ||
+            !isValidFromSettingKey((rec.resolve as { fromSetting?: unknown }).fromSetting)
+          ) {
+            pushDeclaredWarning(warningSink, {
+              path: fullRelPath,
+              field: 'resolve',
+              value: describeDeclaredPath(rec.resolve),
+            });
+          } else {
+            resolve = { fromSetting: (rec.resolve as { fromSetting: string }).fromSetting };
+          }
+        } else {
+          const from = isObj
+            ? normalizeResolveFrom((rec.resolve as { from?: unknown }).from)
+            : null;
+          const key = isObj
+            ? (rec.resolve as { key?: unknown }).key
+            : undefined;
+          if (from !== null && isValidResolveKey(key)) resolve = { from, key: key.trim() };
+          else pushDeclaredWarning(warningSink, { path: fullRelPath, field: 'resolve', value: describeDeclaredPath(rec.resolve) });
+        }
       }
       let allowOutsideHome = false;
       if (rec.allowOutsideHome !== undefined) {
@@ -2376,6 +2446,7 @@ export function parseDeclaredAreas(
         ...(declaredId !== null ? { declaredId } : {}),
         ...(parent !== null && !detached && relSeg !== null ? { parentIndex: parent.index, parentRelPath: relSeg } : {}),
         ...(resolve !== undefined ? { resolve } : {}),
+        ...(consistency !== undefined ? { consistency } : {}),
         ...(allowOutsideHome ? { allowOutsideHome: true } : {}),
         ...(includes.length > 0 ? { includeRel: includes } : {}),
         ...(required ? { required: true } : {}),

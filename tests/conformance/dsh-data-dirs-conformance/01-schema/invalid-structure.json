@@ -39,15 +39,15 @@
       "expect": { "schemaValid": false }
     },
     {
-      "id": "schema.invalid.unknown-protocol-version-3",
+      "id": "schema.invalid.unknown-protocol-version-4",
       "description": "Unsupported integer protocol version must be rejected.",
       "target": "protocol-normative",
-      "protocolVersion": 3,
+      "protocolVersion": 4,
       "requiresFs": false,
       "input": {
         "packageName": "dsh-bad",
         "dsh": {
-          "dataDirsVersion": 3,
+          "dataDirsVersion": 4,
           "dataDirs": [{ "path": ".my-plugin" }]
         }
       },
@@ -258,6 +258,56 @@
       "input": {
         "packageName": "dsh-bad",
         "dsh": { "dataDirs": [{ "path": ".a", "label": { "bad_key!": "x" } }] }
+      },
+      "expect": { "schemaValid": false, "arraySchemaValid": false }
+    },
+    {
+      "id": "schema.invalid.v2-from-setting-forbidden",
+      "description": "resolve.fromSetting is forbidden when dataDirsVersion is 2.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": ".my-plugin", "resolve": { "fromSetting": "storageDir" } }]
+        }
+      },
+      "expect": { "schemaValid": false }
+    },
+    {
+      "id": "schema.invalid.v2-consistency-forbidden",
+      "description": "consistency is forbidden when dataDirsVersion is 2.",
+      "target": "protocol-normative",
+      "protocolVersion": 2,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirsVersion": 2,
+          "dataDirs": [{ "path": ".my-plugin", "consistency": "sqlite-wal" }]
+        }
+      },
+      "expect": { "schemaValid": false }
+    },
+    {
+      "id": "schema.invalid.v3-resolve-mixed-forbidden",
+      "description": "resolve.fromSetting cannot be combined with from/key in v3.",
+      "target": "protocol-normative",
+      "protocolVersion": 3,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-bad",
+        "dsh": {
+          "dataDirsVersion": 3,
+          "dataDirs": [
+            {
+              "path": ".my-plugin",
+              "resolve": { "fromSetting": "storageDir", "from": "a.json", "key": "k" }
+            }
+          ]
+        }
       },
       "expect": { "schemaValid": false, "arraySchemaValid": false }
     }

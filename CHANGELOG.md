@@ -28,6 +28,17 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-27
+
+> **支持 `dsh.dataDirs` v3 协议**：新增从插件自身宿主设置读取自定义目录、SQLite WAL 数据库在线一致性快照与恢复清理，并同步上游 `dsh-data-dirs@1.2.0` 规范与一致性向量。
+>
+> **Theme**: `dsh.dataDirs` v3 protocol support — adds host-proxied plugin setting path lookup, online SQLite WAL snapshot and restore cleanup, and syncs upstream `dsh-data-dirs@1.2.0` schemas and conformance vectors.
+
+### 🆕 新增 · Added
+
+- **插件数据目录支持从宿主设置解析自定义路径与 SQLite WAL 一致性快照**：声明了 v3 协议的插件现在可以由宿主代理读取自身插件设置中的自定义数据目录，并在导出活跃 SQLite WAL 数据库时自动做在线一致快照、恢复时清理残留事务日志碎片，降低热拷损坏风险。
+  **Plugin data directories now support host-setting path lookup and SQLite WAL consistent snapshots**: plugins declaring protocol v3 can let the host read their custom data directory from their own plugin settings namespace, capture online consistent snapshots of active SQLite WAL databases during export, and clean up stale WAL sidecar files on restore.
+
 ## [0.18.1] - 2026-12-26
 
 > **同步 2.0 落地可靠性与 `dsh.dataDirs` 协议收敛**：修复同步 2.0 拉取 `plugins` 分区遇到告警项失败与桌面端内置补丁层漏读问题，修复 `settings` 未设置命名空间导致的永久未落地问题，并完成 `dsh.dataDirs` 协议外迁与相对路径校验收紧。

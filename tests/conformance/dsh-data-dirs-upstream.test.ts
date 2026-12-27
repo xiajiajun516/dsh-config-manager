@@ -164,14 +164,18 @@ test('dual schemas: $id 命名空间与 KNOWN_DECLARED_AREA_KEYS 严格对齐', 
     $defs: {
       DataDirAreaV1: { additionalProperties: boolean; properties: Record<string, unknown> };
       DataDirAreaV2: { additionalProperties: boolean; properties: Record<string, unknown> };
+      DataDirAreaV3: { additionalProperties: boolean; properties: Record<string, unknown> };
     };
   };
   assert.equal(dshSchema.$id, 'https://github.com/xiajiajun516/dsh-data-dirs/schemas/v1/dsh-object.schema.json');
   assert.equal(dshSchema.additionalProperties, true, 'dsh 对象 Schema 必须允许 bundle/client 等同级键');
   assert.equal(dshSchema.$defs.DataDirAreaV1.additionalProperties, false);
   assert.equal(dshSchema.$defs.DataDirAreaV2.additionalProperties, false);
-  assert.deepEqual(Object.keys(dshSchema.$defs.DataDirAreaV2.properties).sort(), [...KNOWN_DECLARED_AREA_KEYS].sort());
-  const expectedV1 = [...KNOWN_DECLARED_AREA_KEYS].filter((k) => k !== 'root').sort();
+  assert.equal(dshSchema.$defs.DataDirAreaV3.additionalProperties, false);
+  assert.deepEqual(Object.keys(dshSchema.$defs.DataDirAreaV3.properties).sort(), [...KNOWN_DECLARED_AREA_KEYS].sort());
+  const expectedV2 = [...KNOWN_DECLARED_AREA_KEYS].filter((k) => k !== 'consistency').sort();
+  assert.deepEqual(Object.keys(dshSchema.$defs.DataDirAreaV2.properties).sort(), expectedV2);
+  const expectedV1 = [...KNOWN_DECLARED_AREA_KEYS].filter((k) => k !== 'root' && k !== 'consistency').sort();
   assert.deepEqual(Object.keys(dshSchema.$defs.DataDirAreaV1.properties).sort(), expectedV1);
 });
 

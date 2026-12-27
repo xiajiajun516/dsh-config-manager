@@ -2,17 +2,17 @@
 
 > **语言 / Language**：中文 | [English](./plugin-data-declaration.en.md)
 >
-> **适用插件版本**：`dsh-config-manager@0.18.1`（支持协议版本 `dsh.dataDirsVersion = 1` 与 `2`）
+> **适用插件版本**：`dsh-config-manager@0.19.0`（支持协议版本 `dsh.dataDirsVersion = 1`、`2` 与 `3`）
 >
 > **本页为永久跳转页与参考实现附注。** `dsh.dataDirs` 公共协议的唯一权威来源已独立迁移至：
 >
-> - **规范正文（英文权威）**：https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.1.1/SPECIFICATION.md
-> - **规范翻译（中文同步）**：https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.1.1/SPECIFICATION.zh-CN.md
+> - **规范正文（英文权威）**：https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.2.0/SPECIFICATION.md
+> - **规范翻译（中文同步）**：https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.2.0/SPECIFICATION.zh-CN.md
 > - **JSON Schema**：[`dsh-object.schema.json`](./dsh-object.schema.json) / [`plugin-data-declaration.schema.json`](./plugin-data-declaration.schema.json)（只读 vendored 副本，勿本地修改）
 > - **独立离线校验 CLI（零依赖）**：`npx dsh-data-dirs validate [path/to/package.json]`（支持 `--strict` / `--json` / `--dsh-only`，覆盖 Schema 与静态语义）
-> - **兼容性政策与安全模型**：[兼容性政策](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.1.1/docs/compatibility.md) / [安全模型](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.1.1/docs/security.md)
-> - **语言无关一致性向量**：https://github.com/xiajiajun516/dsh-data-dirs/tree/v1.1.1/conformance
-> - **兼容插件登记表**：https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.1.1/ecosystem/compatible-plugins.md
+> - **兼容性政策与安全模型**：[兼容性政策](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.2.0/docs/compatibility.md) / [安全模型](https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.2.0/docs/security.md)
+> - **语言无关一致性向量**：https://github.com/xiajiajun516/dsh-data-dirs/tree/v1.2.0/conformance
+> - **兼容插件登记表**：https://github.com/xiajiajun516/dsh-data-dirs/blob/v1.2.0/ecosystem/compatible-plugins.md
 
 ## 本仓角色：Reference Consumer Implementation #1
 
@@ -20,7 +20,8 @@
 
 | 维度 | `dsh-config-manager` 实现口径 |
 |---|---|
-| 上游锁定版本 | 见 [`dsh-data-dirs.upstream.json`](./dsh-data-dirs.upstream.json)（当前 `v1.1.1`，`supportedProtocolVersions: [1, 2]`） |
+| 上游锁定版本 | 见 [`dsh-data-dirs.upstream.json`](./dsh-data-dirs.upstream.json)（当前 `v1.2.0`，`supportedProtocolVersions: [1, 2, 3]`） |
+| 协议 v3 能力 | `resolve.fromSetting` 经 `ctx.readPluginSetting` / `ctx.settings.describe(pkg, { redactSecrets: true })` 严格限定在当前插件命名空间；`consistency: "sqlite-wal"` 导出期通过 Node 内置 `node:sqlite` 做在线一致快照并跳过 `-wal`/`-shm` 碎片 |
 | 分区映射 | `config` → `pluginData`；`assets` 及 `cache + backup: "take"` → `pluginAssets`；`customData` 独立归属用户规则 |
 | 包内编码 | `osHome` 相对路径；`dshHome` 记 `@$/<rel>`（单元键 `@$<rel>`）；`absolute` 记 `//<abs>`；`manifest.areas[]` 记录归属元数据（见 [`bundle-format-v1.md`](./bundle-format-v1.md)） |
 | 默认触发边界 | 默认不进入自动/定时备份，需用户在导出或定时备份分区树中显式勾选 |

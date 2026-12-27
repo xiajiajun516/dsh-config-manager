@@ -1,0 +1,87 @@
+{
+  "$schema": "../suite.schema.json",
+  "suiteId": "resolution-v3-setting-and-consistency",
+  "description": "Wire v3 resolve.fromSetting host-proxied lookup, root classification, and consistency: 'sqlite-wal' semantics.",
+  "layer": "03-resolution-and-safety",
+  "cases": [
+    {
+      "id": "resolve.v3.from-setting-isolated-fallback",
+      "description": "When resolve.fromSetting key is absent in the plugin's own setting namespace, the area falls back to declared path with resolve.key-absent.",
+      "target": "protocol-normative",
+      "protocolVersion": 3,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-imagegen",
+        "dsh": {
+          "dataDirsVersion": 3,
+          "dataDirs": [
+            {
+              "path": "imagegen",
+              "root": "dshHome",
+              "id": "images",
+              "role": "assets",
+              "resolve": { "fromSetting": "localStoragePath" },
+              "allowOutsideHome": true
+            }
+          ]
+        }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "env": {},
+        "virtualFs": { "dirs": ["/home/alice/.dsh/imagegen"], "files": [] }
+      },
+      "expect": {
+        "runtimeAreas": [
+          { "root": "dshHome", "relPath": "imagegen", "role": "assets", "areaId": "images" }
+        ],
+        "diagnostics": { "requiredCodes": ["resolve.key-absent"], "minSeverity": "warning" }
+      }
+    },
+    {
+      "id": "resolve.v3.consistency-sqlite-wal-preserves-area",
+      "description": "An assets area with consistency: 'sqlite-wal' remains collectible and skips bare -wal/-shm sidecars during online snapshot.",
+      "target": "protocol-normative",
+      "protocolVersion": 3,
+      "requiresFs": false,
+      "input": {
+        "packageName": "dsh-memory-evolve",
+        "dsh": {
+          "dataDirsVersion": 3,
+          "dataDirs": [
+            {
+              "path": "memory",
+              "root": "dshHome",
+              "id": "memory",
+              "role": "assets",
+              "consistency": "sqlite-wal"
+            }
+          ]
+        }
+      },
+      "context": {
+        "platform": "linux",
+        "caseSensitive": true,
+        "osHome": "/home/alice",
+        "dshHome": "/home/alice/.dsh",
+        "env": {},
+        "virtualFs": {
+          "dirs": ["/home/alice/.dsh/memory"],
+          "files": [
+            "/home/alice/.dsh/memory/memory.sqlite",
+            "/home/alice/.dsh/memory/memory.sqlite-wal",
+            "/home/alice/.dsh/memory/memory.sqlite-shm"
+          ]
+        }
+      },
+      "expect": {
+        "runtimeAreas": [
+          { "root": "dshHome", "relPath": "memory", "role": "assets", "areaId": "memory" }
+        ]
+      }
+    }
+  ]
+}

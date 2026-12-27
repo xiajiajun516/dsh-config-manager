@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/xiajiajun516/dsh-data-dirs/schemas/v1/dsh-object.schema.json",
   "title": "DSH Package Manifest dsh Object (with dsh.dataDirs)",
-  "description": "Standard JSON Schema (Draft 2020-12, no custom extensions) for the package.json 'dsh' object containing dsh.dataDirs and optional sibling dsh.dataDirsVersion. Allows unrelated sibling keys (such as bundle, client, manifestVersion, compatibility). Enforces version-to-field linkage via standard if/then/else: when dataDirsVersion is omitted or 1, the 'root' field is recursively forbidden; when dataDirsVersion is 2, 'root' ('osHome' | 'dshHome') is permitted.",
+  "description": "Standard JSON Schema (Draft 2020-12, no custom extensions) for the package.json 'dsh' object containing dsh.dataDirs and optional sibling dsh.dataDirsVersion. Allows unrelated sibling keys (such as bundle, client, manifestVersion, compatibility). Enforces version-to-field linkage via standard if/then: when dataDirsVersion is omitted or 1, 'root', 'consistency', and 'resolve.fromSetting' are recursively forbidden; when dataDirsVersion is 2, 'root' is permitted while 'consistency' and 'resolve.fromSetting' remain forbidden; when dataDirsVersion is 3, 'root', 'consistency', and 'resolve.fromSetting' are permitted.",
   "type": "object",
   "additionalProperties": true,
   "required": ["dataDirs"],
@@ -15,44 +15,70 @@
       "minItems": 1
     }
   },
-  "if": {
-    "properties": {
-      "dataDirsVersion": { "const": 2 }
+  "allOf": [
+    {
+      "if": {
+        "properties": { "dataDirsVersion": { "const": 3 } },
+        "required": ["dataDirsVersion"]
+      },
+      "then": {
+        "properties": {
+          "dataDirs": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/$defs/DataDirAreaV3" }
+          }
+        }
+      }
     },
-    "required": ["dataDirsVersion"]
-  },
-  "then": {
-    "properties": {
-      "dataDirs": {
-        "type": "array",
-        "minItems": 1,
-        "items": {
-          "$ref": "#/$defs/DataDirAreaV2"
+    {
+      "if": {
+        "properties": { "dataDirsVersion": { "const": 2 } },
+        "required": ["dataDirsVersion"]
+      },
+      "then": {
+        "properties": {
+          "dataDirs": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/$defs/DataDirAreaV2" }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          { "not": { "required": ["dataDirsVersion"] } },
+          { "properties": { "dataDirsVersion": { "const": 1 } }, "required": ["dataDirsVersion"] }
+        ]
+      },
+      "then": {
+        "properties": {
+          "dataDirs": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/$defs/DataDirAreaV1" }
+          }
         }
       }
     }
-  },
-  "else": {
-    "properties": {
-      "dataDirs": {
-        "type": "array",
-        "minItems": 1,
-        "items": {
-          "$ref": "#/$defs/DataDirAreaV1"
-        }
-      }
-    }
-  },
+  ],
   "$defs": {
     "DataDirsVersion": {
       "type": "integer",
-      "enum": [1, 2],
+      "enum": [1, 2, 3],
       "description": "Optional wire protocol version (defaults to 1 when omitted)."
     },
     "AreaRoot": {
       "type": "string",
       "enum": ["osHome", "dshHome"],
       "default": "osHome"
+    },
+    "AreaConsistency": {
+      "type": "string",
+      "enum": ["default", "sqlite-wal"],
+      "default": "default"
     },
     "RelativeHomePath": {
       "type": "string",
@@ -111,6 +137,24 @@
         }
       }
     },
+    "ResolveConfigV3": {
+      "oneOf": [
+        { "$ref": "#/$defs/ResolveConfig" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fromSetting"],
+          "properties": {
+            "fromSetting": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^(?!.*(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$))[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*$"
+            }
+          }
+        }
+      ]
+    },
     "DataDirAreaV1": {
       "type": "object",
       "additionalProperties": false,
@@ -152,6 +196,53 @@
         "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
         "resolve": { "$ref": "#/$defs/ResolveConfig" },
         "allowOutsideHome": { "type": "boolean", "default": false }
+      }
+    },
+    "DataDirAreaV3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "root": { "$ref": "#/$defs/AreaRoot" },
+        "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
+        "backup": { "type": "string", "enum": ["take", "skip"] },
+        "id": { "$ref": "#/$defs/AreaId" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirAreaV3" } },
+        "label": { "$ref": "#/$defs/AreaLabel" },
+        "required": { "type": "boolean", "default": false },
+        "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
+        "resolve": { "$ref": "#/$defs/ResolveConfigV3" },
+        "allowOutsideHome": { "type": "boolean", "default": false },
+        "consistency": { "$ref": "#/$defs/AreaConsistency" }
+      },
+      "if": {
+        "properties": { "allowOutsideHome": { "const": true } },
+        "required": ["allowOutsideHome"]
+      },
+      "then": { "required": ["id"] }
+    },
+    "ChildDataDirAreaV3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "root": { "$ref": "#/$defs/AreaRoot" },
+        "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
+        "backup": { "type": "string", "enum": ["take", "skip"] },
+        "id": { "$ref": "#/$defs/AreaId" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirAreaV3" } },
+        "label": { "$ref": "#/$defs/AreaLabel" },
+        "required": { "type": "boolean", "default": false },
+        "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
+        "resolve": { "$ref": "#/$defs/ResolveConfigV3" },
+        "allowOutsideHome": { "type": "boolean", "default": false },
+        "consistency": { "$ref": "#/$defs/AreaConsistency" }
       }
     },
     "DataDirAreaV2": {
@@ -197,6 +288,53 @@
         "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
         "resolve": { "$ref": "#/$defs/ResolveConfig" },
         "allowOutsideHome": { "type": "boolean", "default": false }
+      }
+    },
+    "DataDirAreaV3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "root": { "$ref": "#/$defs/AreaRoot" },
+        "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
+        "backup": { "type": "string", "enum": ["take", "skip"] },
+        "id": { "$ref": "#/$defs/AreaId" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirAreaV3" } },
+        "label": { "$ref": "#/$defs/AreaLabel" },
+        "required": { "type": "boolean", "default": false },
+        "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
+        "resolve": { "$ref": "#/$defs/ResolveConfigV3" },
+        "allowOutsideHome": { "type": "boolean", "default": false },
+        "consistency": { "$ref": "#/$defs/AreaConsistency" }
+      },
+      "if": {
+        "properties": { "allowOutsideHome": { "const": true } },
+        "required": ["allowOutsideHome"]
+      },
+      "then": { "required": ["id"] }
+    },
+    "ChildDataDirAreaV3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/RelativeHomePath" },
+        "root": { "$ref": "#/$defs/AreaRoot" },
+        "role": { "type": "string", "enum": ["config", "assets", "cache"], "default": "config" },
+        "backup": { "type": "string", "enum": ["take", "skip"] },
+        "id": { "$ref": "#/$defs/AreaId" },
+        "children": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ChildDataDirAreaV3" } },
+        "label": { "$ref": "#/$defs/AreaLabel" },
+        "required": { "type": "boolean", "default": false },
+        "include": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
+        "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
+        "resolve": { "$ref": "#/$defs/ResolveConfigV3" },
+        "allowOutsideHome": { "type": "boolean", "default": false },
+        "consistency": { "$ref": "#/$defs/AreaConsistency" }
       }
     }
   }

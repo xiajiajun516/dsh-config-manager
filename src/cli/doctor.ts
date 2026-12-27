@@ -258,8 +258,32 @@ export function inspectDeclaredManifest(packageName: string, manifest: unknown):
           index: idx,
           field: 'root',
           code: 'root-requires-v2',
-          reason: 'root 字段仅在 dsh.dataDirsVersion: 2 中可用（v1 声明里会被当作未知字段忽略）',
-          fix: '将 dsh.dataDirsVersion 设为 2，并将 root 设为 "osHome" 或 "dshHome"',
+          reason: 'root 字段仅在 dsh.dataDirsVersion: 2+ 中可用（v1 声明里会被当作未知字段忽略）',
+          fix: '将 dsh.dataDirsVersion 设为 2 或 3，并将 root 设为 "osHome" 或 "dshHome"',
+        });
+        continue;
+      }
+      if (warn.value === 'consistency') {
+        issues.push({
+          severity: 'error',
+          packageName,
+          index: idx,
+          field: 'consistency',
+          code: 'consistency-requires-v3',
+          reason: 'consistency 字段仅在 dsh.dataDirsVersion: 3 中可用（v1/v2 声明里会被当作未知字段忽略）',
+          fix: '将 dsh.dataDirsVersion 设为 3，并将 consistency 设为 "default" 或 "sqlite-wal"',
+        });
+        continue;
+      }
+      if (warn.value === 'resolve.fromSetting') {
+        issues.push({
+          severity: 'error',
+          packageName,
+          index: idx,
+          field: 'resolve.fromSetting',
+          code: 'from-setting-requires-v3',
+          reason: 'resolve.fromSetting 字段仅在 dsh.dataDirsVersion: 3 中可用（v1/v2 声明里会被当作未知字段忽略）',
+          fix: '将 dsh.dataDirsVersion 设为 3',
         });
         continue;
       }

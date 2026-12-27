@@ -812,6 +812,11 @@ export interface HostContext {
   /** 当前管理的 DSH profile 名（如 web）；引擎用它定位 profiles/<profile>/cordis.patch.yml。宿主不暴露时缺省 */
   profile?: string;
   /**
+   * 代理读取指定插件命名空间下的设置键（Move 3 `resolve.fromSetting`）。
+   * 仅允许读取 `packageName` 自身命名空间；缺省时回退到 `ctx.settings.describe(packageName, { redactSecrets: true })`。
+   */
+  readPluginSetting?(packageName: string, settingKey: string): Promise<unknown> | unknown;
+  /**
    * profile 目录的**绝对路径**（宿主解析，缺省 undefined）。
    *
    * 为什么不能由调用方拼接 `homeDir + '/profiles/' + profile`：DSH 的档案目录不保证是

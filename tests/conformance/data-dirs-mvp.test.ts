@@ -191,19 +191,19 @@ test('MVP 协议版本（P1-2）与统一诊断（P1-4）：省略与 version=1 
   assert.equal(explicitV1.areas.length, 1);
   assert.equal(explicitV1.dropped.length, 0);
 
-  const unknownV3 = { name: 'pkg-v3', dsh: { dataDirsVersion: 3, dataDirs: [{ path: '.v3' }] } };
-  const runtimeV3 = parseDeclaredAreas('pkg-v3', unknownV3);
-  assert.equal(runtimeV3.source, null);
-  assert.equal(runtimeV3.dropped[0]?.reason, 'unsupported-protocol-version');
+  const unknownV4 = { name: 'pkg-v4', dsh: { dataDirsVersion: 4, dataDirs: [{ path: '.v4' }] } };
+  const runtimeV4 = parseDeclaredAreas('pkg-v4', unknownV4);
+  assert.equal(runtimeV4.source, null);
+  assert.equal(runtimeV4.dropped[0]?.reason, 'unsupported-protocol-version');
 
-  const offlineV3 = await validateOffline(unknownV3);
-  assert.equal(offlineV3.ok, false);
-  assert.ok(offlineV3.errors.some((e) => e.code === 'unsupported-protocol-version'));
-  assert.ok(offlineV3.diagnostics.some((d) => d.code === 'unsupported-protocol-version' && d.severity === 'error'));
+  const offlineV4 = await validateOffline(unknownV4);
+  assert.equal(offlineV4.ok, false);
+  assert.ok(offlineV4.errors.some((e) => e.code === 'unsupported-protocol-version'));
+  assert.ok(offlineV4.diagnostics.some((d) => d.code === 'unsupported-protocol-version' && d.severity === 'error'));
 
   await withTmp(async (tmp) => {
     const pkgFile = path.join(tmp, 'package.json');
-    await fs.writeFile(pkgFile, JSON.stringify(unknownV3), 'utf8');
+    await fs.writeFile(pkgFile, JSON.stringify(unknownV4), 'utf8');
     const out: string[] = [];
     const code = await runDoctorCommand(
       { positionals: [pkgFile], json: true },
@@ -1013,8 +1013,8 @@ test('Final-2（P0 resolve 安全失败不回退 + ~/ / 裸 ~ / ~user 三端一�
   // 1) ~/ 允许，裸 ~ 与 ~user 在 Schema / 离线校验器 / 运行时三端统一拒绝
   const schemaRaw = JSON.parse(
     await fs.readFile(path.resolve('docs/contracts/plugin-data-declaration.schema.json'), 'utf8'),
-  ) as { $defs: { ResolveConfig: { properties: { from: { pattern: string } } } } };
-  const fromRe = new RegExp(schemaRaw.$defs.ResolveConfig.properties.from.pattern);
+  ) as { $defs: { ResolveConfig: { oneOf: Array<{ properties?: { from?: { pattern: string } } }> } } };
+  const fromRe = new RegExp(schemaRaw.$defs.ResolveConfig.oneOf[0]!.properties!.from!.pattern);
 
   assert.equal(fromRe.test('~/app/config.json'), true);
   assert.equal(normalizeResolveFrom('~/app/config.json'), '~/app/config.json');
@@ -1506,8 +1506,8 @@ test('AUD-04 / AUD-07 / AUD-10 / AUD-11 / AUD-12：结构丢弃、三端门禁�
   assert.equal(badChildren.dropped[0]?.reason, 'invalid-children');
 
   // AUD-07：dataDirsVersion 必须在空 dataDirs 之前作为第一门禁判定
-  const verFirst = { name: 'pkg-v3-empty', dsh: { dataDirsVersion: 3, dataDirs: [] } };
-  assert.equal(parseDeclaredAreas('pkg-v3-empty', verFirst).dropped[0]?.reason, 'unsupported-protocol-version');
+  const verFirst = { name: 'pkg-v4-empty', dsh: { dataDirsVersion: 4, dataDirs: [] } };
+  assert.equal(parseDeclaredAreas('pkg-v4-empty', verFirst).dropped[0]?.reason, 'unsupported-protocol-version');
   const offlineVerFirst = await validateOffline(verFirst);
   assert.equal(offlineVerFirst.ok, false);
   assert.equal(offlineVerFirst.errors[0]?.code, 'unsupported-protocol-version');

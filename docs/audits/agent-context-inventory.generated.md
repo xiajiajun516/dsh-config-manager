@@ -10,8 +10,8 @@
 | 技能（按需加载） | 8 | 37165 | 10907 |
 | 根目录长文（按需打开） | 2 | 67069 | 18918 |
 | 根指令里提到过（按需打开） | 1 | 9084 | 2556 |
-| 无人点名（只有主动搜索才会打开） | 110 | 3508445 | 1003608 |
-| **合计** | 122 | — | 1036902 |
+| 无人点名（只有主动搜索才会打开） | 110 | 3509066 | 1003773 |
+| **合计** | 122 | — | 1037067 |
 
 根指令 `AGENTS.md`：3268 B ≈ 913 token（占无条件上下文 100%）。
 
@@ -125,10 +125,10 @@
 | `docs/architecture/sync-rules.md` | 无人点名（只有主动搜索才会打开） | 5632 | 1670 | 24 | 1 | 16 |
 | `docs/archive/README.md` | 无人点名（只有主动搜索才会打开） | 5148 | 1482 | 80 | 4 | 0 |
 | `docs/archive/2026-10-28-native-directory-picker.md` | 无人点名（只有主动搜索才会打开） | 4810 | 1390 | 47 | 5 | 15 |
+| `docs/contracts/plugin-data-declaration.en.md` | 无人点名（只有主动搜索才会打开） | 4779 | 1192 | 39 | 2 | 0 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 无人点名（只有主动搜索才会打开） | 4751 | 1357 | 34 | 3 | 20 |
-| `docs/contracts/plugin-data-declaration.en.md` | 无人点名（只有主动搜索才会打开） | 4460 | 1112 | 38 | 2 | 0 |
+| `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 4707 | 1344 | 39 | 2 | 0 |
 | `docs/agents/triage-labels.md` | 无人点名（只有主动搜索才会打开） | 4429 | 1281 | 78 | 8 | 11 |
-| `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 4405 | 1259 | 38 | 2 | 0 |
 | `docs/audits/ablation-preregistration.md` | 无人点名（只有主动搜索才会打开） | 4128 | 1234 | 56 | 7 | 6 |
 | `docs/architecture/client-ui-rules.md` | 无人点名（只有主动搜索才会打开） | 3720 | 1073 | 32 | 3 | 18 |
 | `docs/architecture/recovery-rules.md` | 无人点名（只有主动搜索才会打开） | 3714 | 1101 | 22 | 1 | 13 |

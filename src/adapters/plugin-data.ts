@@ -39,7 +39,10 @@
  *  - **不产生用户可见散文**：告警与计划项文案一律走消息目录（i18n 铁律）。
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import fsSync from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 import { isReservedInternalRel, isSensitiveHomeRel, normalizePath } from '../utils/paths.ts';
@@ -61,7 +64,7 @@ import {
   BUILTIN_PLUGIN_DATA_SOURCES, RESERVED_ROOT_MAX_ENTRIES, areaKey, areaOfPath, areasForSection,
   buildIdentityTable,
   cacheHolesOf, detectNonParentOverlaps, dshHomePrefixInOsHome, encodeRootRef, isDeductedRel, isExcludedByDeclaration,
-  isExcludedRel, isForbiddenAbsolutePath, isForbiddenDshHomeClaim, isUnderCacheHole, isWithinAnyPrefix, normalizeEnvPath, normalizeResolveFrom,
+  isExcludedRel, isForbiddenAbsolutePath, isForbiddenDshHomeClaim, isUnderCacheHole, isValidFromSettingKey, isWithinAnyPrefix, normalizeEnvPath, normalizeResolveFrom,
   resolveAreaLabel, resolveDeclaredOverlaps, reservedRootSources, splitRootRef, storedAbsoluteToOsPath,
 } from '../core/plugin-data-registry.ts';
 import { declaredProfileName, readProfileDependencies, scanDeclaredDataSources } from '../core/plugin-data-declared.ts';
@@ -294,6 +297,21 @@ interface CollectScope {
   hints?: DataDirHint[];
   /** 本轮产出的机器可读诊断（`P2-1` / `F1-15`） */
   diagnostics?: ReportDiagnostic[];
+  /** Move 3 `consistency: "sqlite-wal"` 区域命中的 SQLite 数据库 ref 集合 */
+  sqliteWalRefs?: Set<string>;
+  /** 单轮 `describeAll` 设置快照缓存（避免多插件 `fromSetting` 触发 O(N²) 全量序列化） */
+  settingsAllPromise?: Promise<ReadonlyMap<string, unknown> | null>;
+}
+
+const SQLITE_DB_EXT_RE = /\.(?:sqlite|sqlite3|db)$/i;
+const SQLITE_WAL_SIDECAR_RE = /\.(?:sqlite|sqlite3|db)-(?:wal|shm)$/i;
+
+function isSqliteDbRel(relPath: string): boolean {
+  return SQLITE_DB_EXT_RE.test(relPath);
+}
+
+function isSqliteWalSidecarRel(relPath: string): boolean {
+  return SQLITE_WAL_SIDECAR_RE.test(relPath);
 }
 
 export interface PluginDataAdapterOptions {
@@ -684,15 +702,20 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         const resolve = area.resolve;
         let value: string | null = envHit !== null ? envHit.value : null;
         if (envHit === null && resolve !== undefined) {
-          const fromResolve = await this.readResolveValue(ctx, resolve.from, resolve.key, cache);
+          const isFromSetting = 'fromSetting' in resolve;
+          const resolveFromLabel = isFromSetting ? 'settings.yaml' : resolve.from;
+          const resolveKeyLabel = isFromSetting ? resolve.fromSetting : resolve.key;
+          const fromResolve = isFromSetting
+            ? await this.readPluginSettingValue(ctx, pkgName, resolve.fromSetting, cache)
+            : await this.readResolveValue(ctx, resolve.from, resolve.key, cache);
           if (fromResolve.ok) {
             value = fromResolve.value;
           } else {
             const msg = engineMsg('adapter.pluginDataResolveFallback', {
               name: pkgName,
               path: area.relPath,
-              from: resolve.from,
-              key: resolve.key,
+              from: resolveFromLabel,
+              key: resolveKeyLabel,
               reason: engineMsg(RESOLVE_FAILURE_REASON_KEYS[fromResolve.reason]),
             });
             if (resolveWarnings.length < MAX_DECLARATION_WARNINGS) {
@@ -710,8 +733,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
               detail: {
                 plugin: pkgName,
                 path: area.relPath,
-                from: resolve.from,
-                key: resolve.key,
+                from: resolveFromLabel,
+                key: resolveKeyLabel,
                 reason: fromResolve.reason,
               },
               message: msg,
@@ -728,7 +751,7 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         }
         const pos = resolveAreaPosition(area, value, homeAbs, ctx.platform ?? process.platform, {
           dshHomeAbs: ctx.homeDir,
-          classifyDshHome: source.protocolVersion === 2,
+          classifyDshHome: (source.protocolVersion ?? 1) >= 2,
         });
         if (pos.disposition === 'fallback') {
           // AUD-03：第一个非空 env 变量若无法落到合法子目录（例如恰好指向用户主目录本身），
@@ -753,11 +776,13 @@ export class PluginDataAdapter extends FileCollectionAdapter {
             continue;
           }
           if (resolve !== undefined) {
+            const resolveFromLabel = 'fromSetting' in resolve ? 'settings.yaml' : resolve.from;
+            const resolveKeyLabel = 'fromSetting' in resolve ? resolve.fromSetting : resolve.key;
             const msg = engineMsg('adapter.pluginDataResolveFallback', {
               name: pkgName,
               path: area.relPath,
-              from: resolve.from,
-              key: resolve.key,
+              from: resolveFromLabel,
+              key: resolveKeyLabel,
               reason: engineMsg(RESOLVE_FAILURE_REASON_KEYS['invalid-value']),
             });
             if (resolveWarnings.length < MAX_DECLARATION_WARNINGS) {
@@ -774,8 +799,8 @@ export class PluginDataAdapter extends FileCollectionAdapter {
               detail: {
                 plugin: pkgName,
                 path: area.relPath,
-                from: resolve.from,
-                key: resolve.key,
+                from: resolveFromLabel,
+                key: resolveKeyLabel,
                 reason: 'invalid-value',
               },
               message: msg,
@@ -916,6 +941,77 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       out.push({ ...source, areas: allowed });
     }
     return { sources: out, resolveWarnings, resolveWarningsOverflow, positionDiagnostics, forbiddenDropped };
+  }
+
+  /** 读 Move 3 `resolve.fromSetting`（宿主代理读取当前插件命名空间设置键，不暴露 settings.yaml 原文）。 */
+  private async readPluginSettingValue(
+    ctx: HostContext,
+    packageName: string,
+    settingKey: string,
+    cache: Map<string, ResolveReadResult>,
+  ): Promise<ResolveReadResult> {
+    const memo = `setting:${packageName}\u0000${settingKey}`;
+    const hit = cache.get(memo);
+    if (hit !== undefined) return hit;
+    const fail = (reason: ResolveReadFailureReason): ResolveReadResult => {
+      const res: ResolveReadResult = { ok: false, reason };
+      cache.set(memo, res);
+      return res;
+    };
+    if (packageName === '' || packageName === 'unknown-package' || !isValidFromSettingKey(settingKey)) {
+      return fail('unreadable');
+    }
+    let raw: unknown;
+    try {
+      if (typeof ctx.readPluginSetting === 'function') {
+        raw = await ctx.readPluginSetting(packageName, settingKey);
+      } else if (ctx.settings !== undefined) {
+        let nsValue: unknown;
+        if (typeof ctx.settings.describeAll === 'function') {
+          const scope = this.scope.getStore();
+          const loadAll = async (): Promise<ReadonlyMap<string, unknown> | null> => {
+            const items = await ctx.settings.describeAll!({ redactSecrets: true });
+            const map = new Map<string, unknown>();
+            for (const item of items) map.set(item.ns, item.info.value);
+            return map;
+          };
+          const allPromise = scope !== undefined
+            ? (scope.settingsAllPromise ??= loadAll())
+            : loadAll();
+          const allMap = await allPromise;
+          nsValue = allMap?.get(packageName);
+        } else if (typeof ctx.settings.describe === 'function') {
+          const info = await ctx.settings.describe(packageName, { redactSecrets: true });
+          nsValue = info?.value;
+        } else {
+          return fail('unreadable');
+        }
+        let cur: unknown = nsValue;
+        for (const seg of settingKey.split('.')) {
+          if (seg === '__proto__' || seg === 'constructor' || seg === 'prototype') {
+            return fail('unsafe-path');
+          }
+          if (typeof cur !== 'object' || cur === null || Array.isArray(cur) || !Object.prototype.hasOwnProperty.call(cur, seg)) {
+            cur = undefined;
+            break;
+          }
+          cur = (cur as Record<string, unknown>)[seg];
+        }
+        raw = cur;
+      } else {
+        return fail('unreadable');
+      }
+    } catch {
+      return fail('unreadable');
+    }
+    if (raw === undefined) return fail('key-absent');
+    if (typeof raw !== 'string') return fail('invalid-value');
+    const trimmed = raw.trim();
+    if (trimmed === '') return fail('empty');
+    if (trimmed.length > 4096 || /[\u0000-\u001f]/.test(trimmed)) return fail('invalid-value');
+    const okRes: ResolveReadResult = { ok: true, value: trimmed };
+    cache.set(memo, okRes);
+    return okRes;
   }
 
   /** 读 `resolve` 指向的配置键（P1-11）：返回成功值或七类失败原因之一（不抛）。 */
@@ -1633,7 +1729,14 @@ export class PluginDataAdapter extends FileCollectionAdapter {
         }
         // 文件本身就是区域根：`include` 描述的是「目录里的哪些子路径」，对单文件没有意义 ⇒ 不参与过滤
         const ref = encodeRootRef(area.root, rel);
-        if (ref !== null) { pushUnique(ref); areaPushed += 1; }
+        if (ref !== null) {
+          if (area.consistency === 'sqlite-wal' && isSqliteDbRel(rel)) {
+            scope.sqliteWalRefs ??= new Set();
+            scope.sqliteWalRefs.add(ref);
+          }
+          pushUnique(ref);
+          areaPushed += 1;
+        }
         continue;
       }
       let sub: RecursiveListing;
@@ -1687,8 +1790,19 @@ export class PluginDataAdapter extends FileCollectionAdapter {
           if (sensitiveSample === '') sensitiveSample = p;
           continue;
         }
+        if (area.consistency === 'sqlite-wal' && isSqliteWalSidecarRel(p)) {
+          // WAL / SHM 碎片文件随在线一致快照合并进主库，不单独裸拷进包
+          continue;
+        }
         const ref = encodeRootRef(area.root, p);
-        if (ref !== null) { pushUnique(ref); areaPushed += 1; }
+        if (ref !== null) {
+          if (area.consistency === 'sqlite-wal' && isSqliteDbRel(p)) {
+            scope.sqliteWalRefs ??= new Set();
+            scope.sqliteWalRefs.add(ref);
+          }
+          pushUnique(ref);
+          areaPushed += 1;
+        }
       }
       // required：声明方说「这块目录必须存在」；仅在目录确实不存在时告警（空目录或全过滤不误报缺失，见 P2-04）。
       if (area.required === true && areaPushed === 0) {
@@ -1893,8 +2007,11 @@ export class PluginDataAdapter extends FileCollectionAdapter {
   ): Promise<{ data: Uint8Array; sizeBytes: number; contentHash: string }> {
     const decoded = splitRootRef(rel);
     if (decoded === null) throw new Error(engineMsg('adapter.pluginDataPathNotAllowed', { path: rel }));
+    const scope = this.scope.getStore();
+    const isSqliteWalEntry = scope?.sqliteWalRefs?.has(rel) === true && isSqliteDbRel(decoded.rel);
+    const useSqliteSnapshot = mode === 'content' && isSqliteWalEntry;
     if (decoded.root === 'absolute') {
-      const entries = this.scope.getStore()?.entries ?? await this.allowedEntries(ctx);
+      const entries = scope?.entries ?? await this.allowedEntries(ctx);
       const hit = areaOfPath(entries, 'absolute', decoded.rel);
       if (hit === null) throw new Error(engineMsg('adapter.pluginDataPathNotAllowed', { path: rel }));
       const innerRel = decoded.rel === hit.area.relPath ? '' : decoded.rel.slice(hit.area.relPath.length + 1);
@@ -1902,13 +2019,88 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       if (absFile === null) {
         throw new Error(engineMsg('adapter.pluginDataAbsoluteUnsupported', { path: decoded.rel }));
       }
-      return super.readMember({ ...ctx, fs: absFile.facade }, absFile.fileRel, mode, statTimes);
+      const areaRootAbs = storedAbsoluteToOsPath(hit.area.relPath);
+      const srcAbs = areaRootAbs === null ? '' : (innerRel === '' ? areaRootAbs : path.resolve(areaRootAbs, innerRel));
+      if (useSqliteSnapshot) {
+        const snap = await this.tryReadSqliteSnapshot(srcAbs, rel);
+        if (snap !== null) return snap;
+      }
+      const base = await super.readMember({ ...ctx, fs: absFile.facade }, absFile.fileRel, mode, statTimes);
+      return mode === 'size' && isSqliteWalEntry ? this.addSqliteWalSizeEstimate(srcAbs, base) : base;
     }
     const facade = this.facadeOf(ctx, decoded.root);
     if (facade === undefined) {
       throw new Error(engineMsg('adapter.pluginDataNoOsHome'));
     }
-    return super.readMember({ ...ctx, fs: facade }, decoded.rel, mode, statTimes);
+    const rootAbs = decoded.root === 'dshHome' ? ctx.homeDir : osHomeDirOf(ctx);
+    const srcAbs = rootAbs === '' ? '' : path.resolve(rootAbs, decoded.rel);
+    if (useSqliteSnapshot) {
+      const snap = await this.tryReadSqliteSnapshot(srcAbs, rel);
+      if (snap !== null) return snap;
+    }
+    const base = await super.readMember({ ...ctx, fs: facade }, decoded.rel, mode, statTimes);
+    return mode === 'size' && isSqliteWalEntry ? this.addSqliteWalSizeEstimate(srcAbs, base) : base;
+  }
+
+  /** 在 `preview(size)` 模式下将未 checkpoint 的 `-wal` 体积计入预估上界。 */
+  private async addSqliteWalSizeEstimate(
+    srcAbs: string,
+    base: { data: Uint8Array; sizeBytes: number; contentHash: string },
+  ): Promise<{ data: Uint8Array; sizeBytes: number; contentHash: string }> {
+    if (srcAbs === '') return base;
+    try {
+      const walStat = await fs.stat(`${srcAbs}-wal`);
+      if (walStat.isFile() && walStat.size > 0) {
+        return { ...base, sizeBytes: base.sizeBytes + walStat.size };
+      }
+    } catch {
+      // 无 -wal 文件时保持主库体积
+    }
+    return base;
+  }
+
+  /** 使用 Node 内置 `node:sqlite` 对 WAL 数据库做在线一致快照（异步文件 I/O，失败时记录诊断并回退普通读取）。 */
+  private async tryReadSqliteSnapshot(
+    srcAbs: string,
+    rel: string,
+  ): Promise<{ data: Uint8Array; sizeBytes: number; contentHash: string } | null> {
+    if (srcAbs === '') return null;
+    try {
+      const st = await fs.stat(srcAbs);
+      if (!st.isFile()) return null;
+    } catch {
+      return null;
+    }
+    const tmpSnap = path.join(os.tmpdir(), `dcm-sqlite-snap-${randomUUID()}.sqlite`);
+    try {
+      const { DatabaseSync, backup } = await import('node:sqlite');
+      const srcDb = new DatabaseSync(srcAbs, { readOnly: true });
+      try {
+        await backup(srcDb, tmpSnap);
+      } finally {
+        srcDb.close();
+      }
+      const data = new Uint8Array(await fs.readFile(tmpSnap));
+      return { data, sizeBytes: data.byteLength, contentHash: sha256Hex(data) };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      const msg = engineMsg('adapter.pluginDataSqliteSnapshotFallback', { path: rel, reason });
+      this.scope.getStore()?.warnings.push(msg);
+      this.pushDiagnostic({
+        code: 'consistency.sqlite-snapshot-fallback',
+        severity: 'warning',
+        field: 'consistency',
+        detail: { path: rel, reason },
+        message: msg,
+      });
+      return null;
+    } finally {
+      try {
+        await fs.rm(tmpSnap, { force: true });
+      } catch {
+        // 清理临时文件失败不阻塞导出
+      }
+    }
   }
 
   override async export(ctx: HostContext, options: ExportOptions): Promise<ExportSection<FilesSection>> {
@@ -2411,10 +2603,22 @@ export class PluginDataAdapter extends FileCollectionAdapter {
       remapped.set(writeRel, externalEntry);
       externalEntries = remapped;
     }
-    return super.applyItem(
+    const res = await super.applyItem(
       { ...item, target: { ...target, adapter: target.adapter ?? this.id, ref: writeRel } },
       { ...ctx, sections, externalEntries, target: { ...ctx.target, fs: facade, osHomeDir } },
     );
+    if (res.ok && area.area.consistency === 'sqlite-wal' && isSqliteDbRel(writeRel)) {
+      for (const sidecar of [`${writeRel}-wal`, `${writeRel}-shm`]) {
+        try {
+          if (await facade.exists(sidecar)) {
+            await facade.remove(sidecar);
+          }
+        } catch {
+          // 清理残留 WAL/SHM 碎片失败不阻断已成功写回的主库
+        }
+      }
+    }
+    return res;
   }
 }
 

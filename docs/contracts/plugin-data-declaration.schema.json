@@ -11,14 +11,20 @@
   "$defs": {
     "DataDirsVersion": {
       "type": "integer",
-      "enum": [1, 2],
-      "description": "Optional wire protocol version field at dsh.dataDirsVersion (defaults to 1 when omitted). Version 1 is the original protocol; version 2 adds the area field root (osHome | dshHome)."
+      "enum": [1, 2, 3],
+      "description": "Optional wire protocol version field at dsh.dataDirsVersion (defaults to 1 when omitted). Version 1 is the original protocol; version 2 adds root (osHome | dshHome); version 3 adds resolve.fromSetting and consistency."
     },
     "AreaRoot": {
       "type": "string",
       "enum": ["osHome", "dshHome"],
       "default": "osHome",
-      "description": "Path base root. Valid only when dsh.dataDirsVersion is 2; top-level defaults to osHome, children inherit the parent's root when omitted, and an explicit different root detaches the child from its parent."
+      "description": "Path base root. Valid only when dsh.dataDirsVersion >= 2; top-level defaults to osHome, children inherit the parent's root when omitted, and an explicit different root detaches the child from its parent."
+    },
+    "AreaConsistency": {
+      "type": "string",
+      "enum": ["default", "sqlite-wal"],
+      "default": "default",
+      "description": "Snapshot consistency mode during export. Valid only when dsh.dataDirsVersion is 3. 'sqlite-wal' instructs the host to capture SQLite databases via an online consistent snapshot instead of raw file copy."
     },
     "RelativeHomePath": {
       "type": "string",
@@ -60,22 +66,39 @@
       ]
     },
     "ResolveConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["from", "key"],
-      "properties": {
-        "from": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^(?:~/)?(?!(?:@\\$|~|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$)[^\\u0000-\\u001f]+$"
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "key"],
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?:~/)?(?!(?:@\\$|~|/|\\\\|[a-zA-Z]:))(?!.*\\\\)(?!.*//)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*(?:^|/)\\.(?:/|$))(?!.*(?:^|/)~(?:/|$))(?!.*/$)[^\\u0000-\\u001f]+$"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[^.\\u0000-\\u001f]+$"
+            }
+          }
         },
-        "key": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
-          "pattern": "^[^.\\u0000-\\u001f]+$"
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fromSetting"],
+          "properties": {
+            "fromSetting": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^(?!.*(?:^|\\.)(?:__proto__|constructor|prototype)(?:\\.|$))[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*$"
+            }
+          }
         }
-      }
+      ]
     },
     "DataDirArea": {
       "type": "object",
@@ -141,6 +164,9 @@
         "allowOutsideHome": {
           "type": "boolean",
           "default": false
+        },
+        "consistency": {
+          "$ref": "#/$defs/AreaConsistency"
         }
       },
       "if": {
@@ -171,7 +197,8 @@
         "exclude": { "type": "array", "items": { "$ref": "#/$defs/AreaPattern" } },
         "env": { "type": "array", "items": { "type": "string", "minLength": 1, "pattern": "^\\S.*$" } },
         "resolve": { "$ref": "#/$defs/ResolveConfig" },
-        "allowOutsideHome": { "type": "boolean", "default": false }
+        "allowOutsideHome": { "type": "boolean", "default": false },
+        "consistency": { "$ref": "#/$defs/AreaConsistency" }
       }
     }
   }

@@ -1,20 +1,21 @@
 {
   "repo": "xiajiajun516/dsh-data-dirs",
   "url": "https://github.com/xiajiajun516/dsh-data-dirs",
-  "tag": "v1.1.1",
-  "commit": "d26e9bc33c6afed3c76dea3d1cda5ee623c82385",
+  "tag": "v1.2.0",
+  "commit": "502cf60d51ebf5c3cd6348f3ccf5da2adca1b61a",
   "supportedProtocolVersions": [
     1,
-    2
+    2,
+    3
   ],
   "files": {
     "docs/contracts/plugin-data-declaration.schema.json": {
       "upstreamPath": "schema/data-dirs.schema.json",
-      "sha256": "5b3914d1492500b93f5443fb2ab3756c0dfaf16f3898a5c74dac2db1bd7674b4"
+      "sha256": "369907ee890018a603d00b8e9dae4c30986f54cbf249048371a987920559b93d"
     },
     "docs/contracts/dsh-object.schema.json": {
       "upstreamPath": "schema/dsh-object.schema.json",
-      "sha256": "56e69caa51e4c49ea1b83c142d9da09a54450528952aaf186975ade9cfb1dff3"
+      "sha256": "63b490512be52857a6c70807ae19d4cec454d2e03c76ebf8298648dc6483c2ac"
     },
     "tests/conformance/dsh-data-dirs-conformance/suite.schema.json": {
       "upstreamPath": "conformance/suite.schema.json",
@@ -26,7 +27,7 @@
     },
     "tests/conformance/dsh-data-dirs-conformance/01-schema/invalid-structure.json": {
       "upstreamPath": "conformance/01-schema/invalid-structure.json",
-      "sha256": "b51ce7610fedb2029be614023847d72e5f74c3c11b656f39b4db7c53f69ed504"
+      "sha256": "c617795e064eac48cf45bf1b7682f9e625e87388d102b8ba6440b09abb0383ca"
     },
     "tests/conformance/dsh-data-dirs-conformance/01-schema/v1-valid.json": {
       "upstreamPath": "conformance/01-schema/v1-valid.json",
@@ -46,7 +47,7 @@
     },
     "tests/conformance/dsh-data-dirs-conformance/02-static-semantics/version-and-root.json": {
       "upstreamPath": "conformance/02-static-semantics/version-and-root.json",
-      "sha256": "e55e495b7153ea5d9c98d26e74977a37f269dbe14d77f6fc531d50aa1aa8e2a3"
+      "sha256": "82204cd9c989f74ace073de973c4e32369e7de6eee7875006ff9262a736fce45"
     },
     "tests/conformance/dsh-data-dirs-conformance/03-resolution-and-safety/env-and-resolve.json": {
       "upstreamPath": "conformance/03-resolution-and-safety/env-and-resolve.json",
@@ -59,6 +60,14 @@
     "tests/conformance/dsh-data-dirs-conformance/03-resolution-and-safety/overlap-and-fs-safety.json": {
       "upstreamPath": "conformance/03-resolution-and-safety/overlap-and-fs-safety.json",
       "sha256": "51ecc8790a330c1874e3b722073a9779374522a658ebd009a66dec17617a6861"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/01-schema/v3-valid.json": {
+      "upstreamPath": "conformance/01-schema/v3-valid.json",
+      "sha256": "465c4932e45bc6fafb427c5a77e745ba0c89be5db783320757fbe03db1fe9cca"
+    },
+    "tests/conformance/dsh-data-dirs-conformance/03-resolution-and-safety/v3-resolution-and-consistency.json": {
+      "upstreamPath": "conformance/03-resolution-and-safety/v3-resolution-and-consistency.json",
+      "sha256": "d90ba1a75e0e546a1f5513f5b01b58c4af14f4c0296c0a6a728004b9f38a948e"
     }
   }
 }
