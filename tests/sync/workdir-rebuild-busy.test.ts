@@ -51,8 +51,9 @@ async function waitUntil(check: () => boolean, timeoutMs: number): Promise<void>
 
 /** 从 `src/index.ts` 切出 `syncWorkDir.rebuild` 的委托（属性名到该行行尾）。 */
 function rebuildBlockOf(source: string): string {
-  const start = source.indexOf('\n        rebuild: (')
-  assert.notEqual(start, -1, 'src/index.ts 里必须仍然存在 syncWorkDir.rebuild')
+  const match = /\r?\n[ \t]+rebuild: \(/.exec(source)
+  assert.notEqual(match, null, 'src/index.ts 里必须仍然存在 syncWorkDir.rebuild')
+  const start = match!.index
   const tail = source.indexOf('rebuildWorkdirChecked(', start)
   assert.notEqual(tail, -1, 'rebuild 必须委托给 rebuildWorkdirChecked（判定已下沉到 sync/workdir/rebuild-guard.ts）')
   const end = source.indexOf('\n', tail)

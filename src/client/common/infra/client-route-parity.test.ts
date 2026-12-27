@@ -140,11 +140,13 @@ function collectTs(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** 宿主路由源码：src/index.ts + src/routes/**（W1 拆分后的落点）。 */
+/** 宿主路由源码：src/index.ts + src/host/** + src/routes/**（W1 与宿主拆分后的落点）。 */
 function hostRouteSources(): string[] {
   const files = [path.join(ROOT, 'src', 'index.ts')];
-  const routesDir = path.join(ROOT, 'src', 'routes');
-  if (fs.existsSync(routesDir)) collectTs(routesDir, files);
+  for (const sub of ['host', 'routes']) {
+    const dir = path.join(ROOT, 'src', sub);
+    if (fs.existsSync(dir)) collectTs(dir, files);
+  }
   return files;
 }
 

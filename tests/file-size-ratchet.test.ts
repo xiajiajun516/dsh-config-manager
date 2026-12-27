@@ -56,8 +56,7 @@ const CEILINGS: Record<string, number> = {
   // 搬到 src/adapters/host/session-store-facade.ts，宿主依赖收成 `ServiceGetter` 结构端口。
   // 2854 → 2669（2026-12-13，下行拆分 S3）：`DshPatchFileFacade`（162 行，patch 两层读写 + 生效链缓存）
   // 搬到 src/adapters/host/patch-file-facade.ts；patch 方言接线守卫随之改指该文件（判据不变）。
-  // 2026-12-27 收紧上限至当前实测值（2669 → 2668）。
-  'src/index.ts': 2668,
+  // src/index.ts 已拆入 src/host/（2026-12-27，2668 → 1385 行），移入下方 DEMOTED 防止长回。
   // 2213 → 2209（2026-11-14，同步缺陷 P2）：待裁决的纯状态写入下沉到 src/sync/pending-merge.ts，
   // 引擎只留 3 行委托（recordPendingMerge / pendingMergeFor / writeMergeBaseline）。
   // 2209 → 2237（2026-11-25，issue #155 / D-4）：未落地分区不得回推 —— 纯逻辑全部下沉到
@@ -140,6 +139,7 @@ const DEMOTED: Record<string, number> = {
   'src/client/sync/SyncPanel.tsx': 1400, // 2026-12-11 前端拆分：1426 → 125
   'src/core/plugin-data-registry.ts': 1400, // 2026-12-27 拆入 src/core/plugin-data/：2499 → 5
   'src/adapters/plugin-data.ts': 1400, // 2026-12-27 拆入 src/adapters/plugin-data/：2617 → 767
+  'src/index.ts': 1400, // 2026-12-27 拆入 src/host/：2668 → 1385
 };
 
 test('F-01 巨型文件不得超过登记上限（棘轮只许下调）', () => {
