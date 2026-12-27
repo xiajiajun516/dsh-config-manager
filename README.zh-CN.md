@@ -74,7 +74,7 @@ DSH 是你的 AI 助手工作台，存着模型配置、插件、技能与工作
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-zh-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="assets/how-it-works-zh-light.svg" />
-  <img alt="DSH Config Manager 工作原理：导出、导入与自动回滚、对话回退流程" src="assets/how-it-works-zh-dark.svg" width="860" />
+  <img alt="DSH Config Manager 核心工作流程：备份与回退、跨机迁移、云端同步与市场、30 款工具导入与离线救援" src="assets/how-it-works-zh-dark.svg" width="860" />
 </picture>
 
 ---

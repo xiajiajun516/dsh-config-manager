@@ -1,103 +1,117 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 356" width="860" height="356" role="img" aria-label="How DSH Config Manager works: Export, Import with automatic rollback, and Rewind workflows">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 388" width="860" height="388" role="img" aria-label="How DSH Config Manager works for users: Backup &amp; Rewind, Cross-machine Migration, Cloud Sync &amp; Market, and 30-Agent Import &amp; Offline Rescue">
   <defs>
     <marker id="arr-en-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
     </marker>
-    <marker id="arr-warn-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f85149"/>
+    <marker id="arr-grn-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+    </marker>
+    <marker id="arr-pur-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#bc8cff"/>
+    </marker>
+    <marker id="arr-amb-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d29922"/>
     </marker>
   </defs>
-  <rect width="860" height="356" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <rect width="860" height="388" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
 
-  <!-- Row 1: Export -->
-  <rect x="16" y="16" width="828" height="76" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-  <rect x="28" y="28" width="110" height="52" rx="8" fill="#1f6feb" fill-opacity="0.18" stroke="#388bfd" stroke-opacity="0.5"/>
-  <text x="83" y="51" text-anchor="middle" fill="#79c0ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">EXPORT</text>
-  <text x="83" y="69" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">Read-only</text>
+  <!-- Row 1: Backup & Rewind -->
+  <rect x="16" y="16" width="828" height="80" rx="10" fill="#161b22" stroke="#30363d"/>
+  <rect x="28" y="28" width="136" height="56" rx="8" fill="#1f6feb" fill-opacity="0.18" stroke="#388bfd" stroke-opacity="0.5"/>
+  <text x="96" y="52" text-anchor="middle" fill="#79c0ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700">BACKUP &amp; REWIND</text>
+  <text x="96" y="70" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">Everyday safety</text>
 
-  <rect x="154" y="34" width="114" height="40" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="211" y="58" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Read config</text>
-  <line x1="270" y1="54" x2="288" y2="54" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="180" y="30" width="142" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="251" y="52" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">DSH Environment</text>
+  <text x="251" y="69" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Settings · MCP · Skills</text>
+  <line x1="324" y1="56" x2="342" y2="56" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
 
-  <rect x="292" y="34" width="118" height="40" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="351" y="58" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Strip secrets</text>
-  <line x1="412" y1="54" x2="430" y2="54" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="346" y="30" width="146" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="419" y="52" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">One-Click / Schedule</text>
+  <text x="419" y="69" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">GFS retention tiers</text>
+  <line x1="494" y1="56" x2="512" y2="56" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
 
-  <rect x="434" y="34" width="124" height="40" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="496" y="58" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Build manifest</text>
-  <line x1="560" y1="54" x2="578" y2="54" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="516" y="30" width="146" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="589" y="52" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Safe Snapshot</text>
+  <text x="589" y="69" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Secrets excluded</text>
+  <line x1="664" y1="56" x2="682" y2="56" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
 
-  <rect x="582" y="34" width="118" height="40" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="641" y="58" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">SHA-256 hash</text>
-  <line x1="702" y1="54" x2="720" y2="54" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="686" y="30" width="146" height="52" rx="7" fill="#0d1117" stroke="#388bfd"/>
+  <text x="759" y="52" text-anchor="middle" fill="#79c0ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Restore / Rewind</text>
+  <text x="759" y="69" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Config &amp; chat turns</text>
 
-  <rect x="724" y="34" width="106" height="40" rx="7" fill="#0d1117" stroke="#388bfd"/>
-  <text x="777" y="58" text-anchor="middle" fill="#79c0ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Pack ZIP</text>
+  <!-- Row 2: Migrate Machines -->
+  <rect x="16" y="108" width="828" height="80" rx="10" fill="#161b22" stroke="#30363d"/>
+  <rect x="28" y="120" width="136" height="56" rx="8" fill="#2ea043" fill-opacity="0.16" stroke="#2ea043" stroke-opacity="0.5"/>
+  <text x="96" y="144" text-anchor="middle" fill="#56d364" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700">MIGRATE</text>
+  <text x="96" y="162" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">Move across PCs</text>
 
-  <!-- Row 2: Import -->
-  <rect x="16" y="104" width="828" height="144" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-  <rect x="28" y="116" width="110" height="120" rx="8" fill="#2ea043" fill-opacity="0.15" stroke="#2ea043" stroke-opacity="0.5"/>
-  <text x="83" y="168" text-anchor="middle" fill="#56d364" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">IMPORT</text>
-  <text x="83" y="186" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">Preview &amp; backup</text>
-  <text x="83" y="201" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">before writing</text>
+  <rect x="180" y="122" width="142" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="251" y="144" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Export ZIP Bundle</text>
+  <text x="251" y="161" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Optional encryption</text>
+  <line x1="324" y1="148" x2="342" y2="148" stroke="#3fb950" stroke-width="1.6" marker-end="url(#arr-grn-d)"/>
 
-  <!-- Import line 1 -->
-  <rect x="154" y="118" width="144" height="36" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="226" y="140" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Select &amp; verify ZIP</text>
-  <line x1="300" y1="136" x2="318" y2="136" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="346" y="122" width="146" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="419" y="144" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Dry-Run Preview</text>
+  <text x="419" y="161" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Pick conflicts &amp; paths</text>
+  <line x1="494" y1="148" x2="512" y2="148" stroke="#3fb950" stroke-width="1.6" marker-end="url(#arr-grn-d)"/>
 
-  <rect x="322" y="118" width="152" height="36" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="398" y="140" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Schema &amp; compat</text>
-  <line x1="476" y1="136" x2="494" y2="136" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="516" y="122" width="146" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="589" y="144" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Snapshot + Apply</text>
+  <text x="589" y="161" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Never writes silently</text>
+  <line x1="664" y1="148" x2="682" y2="148" stroke="#3fb950" stroke-width="1.6" marker-end="url(#arr-grn-d)"/>
 
-  <rect x="498" y="118" width="160" height="36" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="578" y="140" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Consult &amp; build plan</text>
-  <line x1="660" y1="136" x2="678" y2="136" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="686" y="122" width="146" height="52" rx="7" fill="#0d1117" stroke="#2ea043"/>
+  <text x="759" y="144" text-anchor="middle" fill="#56d364" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Ready on New PC</text>
+  <text x="759" y="161" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Auto-rollback on error</text>
 
-  <rect x="682" y="118" width="148" height="36" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="756" y="140" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Items &amp; conflicts</text>
+  <!-- Row 3: Cloud Sync & Market -->
+  <rect x="16" y="200" width="828" height="80" rx="10" fill="#161b22" stroke="#30363d"/>
+  <rect x="28" y="212" width="136" height="56" rx="8" fill="#a371f7" fill-opacity="0.16" stroke="#a371f7" stroke-opacity="0.5"/>
+  <text x="96" y="236" text-anchor="middle" fill="#d2a8ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700">SYNC &amp; MARKET</text>
+  <text x="96" y="254" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">Cloud &amp; sharing</text>
 
-  <!-- Connector line 1 -> line 2 -->
-  <path d="M 756 154 L 756 164 L 226 164 L 226 170" fill="none" stroke="#58a6ff" stroke-width="1.4" stroke-dasharray="3,3" marker-end="url(#arr-en-d)"/>
+  <rect x="180" y="214" width="142" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="251" y="236" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">4 Cloud Channels</text>
+  <text x="251" y="253" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Git · WebDAV · S3 · Gist</text>
+  <line x1="324" y1="240" x2="342" y2="240" stroke="#bc8cff" stroke-width="1.6" marker-end="url(#arr-pur-d)"/>
 
-  <!-- Import line 2 -->
-  <rect x="154" y="174" width="152" height="36" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="230" y="196" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Path map &amp; secrets</text>
-  <line x1="308" y1="192" x2="328" y2="192" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="346" y="214" width="146" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="419" y="236" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Push / Pull Sync</text>
+  <text x="419" y="253" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Versioned history</text>
+  <line x1="494" y1="240" x2="512" y2="240" stroke="#bc8cff" stroke-width="1.6" marker-end="url(#arr-pur-d)"/>
 
-  <rect x="332" y="174" width="160" height="36" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="412" y="196" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Auto-snapshot first</text>
-  <line x1="494" y1="192" x2="514" y2="192" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="516" y="214" width="146" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="589" y="236" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Conflict Workbench</text>
+  <text x="589" y="253" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Visual 3-way merge</text>
+  <line x1="664" y1="240" x2="682" y2="240" stroke="#bc8cff" stroke-width="1.6" marker-end="url(#arr-pur-d)"/>
 
-  <rect x="518" y="174" width="144" height="36" rx="7" fill="#0d1117" stroke="#388bfd"/>
-  <text x="590" y="196" text-anchor="middle" fill="#79c0ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Apply &amp; validate</text>
-  <line x1="664" y1="192" x2="684" y2="192" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="686" y="214" width="146" height="52" rx="7" fill="#0d1117" stroke="#a371f7"/>
+  <text x="759" y="236" text-anchor="middle" fill="#d2a8ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Config Marketplace</text>
+  <text x="759" y="253" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">1-click install &amp; share</text>
 
-  <rect x="688" y="174" width="142" height="36" rx="7" fill="#0d1117" stroke="#2ea043"/>
-  <text x="759" y="196" text-anchor="middle" fill="#56d364" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Done</text>
+  <!-- Row 4: Import 30 Agents & Rescue CLI -->
+  <rect x="16" y="292" width="828" height="80" rx="10" fill="#161b22" stroke="#30363d"/>
+  <rect x="28" y="304" width="136" height="56" rx="8" fill="#d29922" fill-opacity="0.16" stroke="#d29922" stroke-opacity="0.5"/>
+  <text x="96" y="328" text-anchor="middle" fill="#e3b341" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="700">SWITCH &amp; RESCUE</text>
+  <text x="96" y="346" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">Import &amp; recovery</text>
 
-  <!-- Rollback branch -->
-  <path d="M 590 210 L 590 228 L 622 228" fill="none" stroke="#f85149" stroke-width="1.5" marker-end="url(#arr-warn-d)"/>
-  <text x="630" y="232" fill="#ffa198" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Failed midway? Auto-rollback (toggleable on confirm)</text>
+  <rect x="180" y="306" width="142" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="251" y="328" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">30 AI Agents</text>
+  <text x="251" y="345" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Claude · Cursor · Codex</text>
+  <line x1="324" y1="332" x2="342" y2="332" stroke="#d29922" stroke-width="1.6" marker-end="url(#arr-amb-d)"/>
 
-  <!-- Row 3: Rewind -->
-  <rect x="16" y="260" width="828" height="80" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-  <rect x="28" y="272" width="110" height="56" rx="8" fill="#a371f7" fill-opacity="0.16" stroke="#a371f7" stroke-opacity="0.5"/>
-  <text x="83" y="296" text-anchor="middle" fill="#d2a8ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="700">REWIND</text>
-  <text x="83" y="314" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11">Per-turn points</text>
+  <rect x="346" y="306" width="146" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="419" y="328" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Auto-Translate</text>
+  <text x="419" y="345" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Configs &amp; chat history</text>
+  <line x1="494" y1="332" x2="512" y2="332" stroke="#d29922" stroke-width="1.6" marker-end="url(#arr-amb-d)"/>
 
-  <rect x="154" y="280" width="138" height="40" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="223" y="304" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Click "↺ rewind"</text>
-  <line x1="294" y1="300" x2="312" y2="300" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
+  <rect x="516" y="306" width="146" height="52" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="589" y="328" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">DSH Won't Start?</text>
+  <text x="589" y="345" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">Offline standalone mode</text>
+  <line x1="664" y1="332" x2="682" y2="332" stroke="#d29922" stroke-width="1.6" marker-end="url(#arr-amb-d)"/>
 
-  <rect x="316" y="280" width="152" height="40" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="392" y="304" text-anchor="middle" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Preview file diff</text>
-  <line x1="470" y1="300" x2="488" y2="300" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
-
-  <rect x="492" y="280" width="180" height="40" rx="7" fill="#0d1117" stroke="#a371f7"/>
-  <text x="582" y="304" text-anchor="middle" fill="#d2a8ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">New branch + archive</text>
-  <line x1="674" y1="300" x2="692" y2="300" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#arr-en-d)"/>
-
-  <rect x="696" y="280" width="134" height="40" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="763" y="304" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">Rescue point undo</text>
+  <rect x="686" y="306" width="146" height="52" rx="7" fill="#0d1117" stroke="#d29922"/>
+  <text x="759" y="328" text-anchor="middle" fill="#e3b341" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">CLI / Web Rescue</text>
+  <text x="759" y="345" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5">dcm web · restore · fix</text>
 </svg>

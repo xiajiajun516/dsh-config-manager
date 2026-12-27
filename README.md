@@ -74,7 +74,7 @@ DSH is your AI assistant workbench — it holds your model configs, plugins, ski
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-en-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="assets/how-it-works-en-light.svg" />
-  <img alt="How DSH Config Manager works: Export, Import with automatic rollback, and Rewind workflows" src="assets/how-it-works-en-dark.svg" width="860" />
+  <img alt="How DSH Config Manager works: Backup &amp; Rewind, Cross-machine Migration, Cloud Sync &amp; Market, and 30-Agent Import &amp; Offline Rescue" src="assets/how-it-works-en-dark.svg" width="860" />
 </picture>
 
 ---
