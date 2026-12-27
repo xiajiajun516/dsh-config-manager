@@ -10,8 +10,8 @@
 | 技能（按需加载） | 8 | 37165 | 10907 |
 | 根目录长文（按需打开） | 2 | 67069 | 18918 |
 | 根指令里提到过（按需打开） | 1 | 9084 | 2556 |
-| 无人点名（只有主动搜索才会打开） | 110 | 3509066 | 1003773 |
-| **合计** | 122 | — | 1037067 |
+| 无人点名（只有主动搜索才会打开） | 111 | 3513192 | 1004968 |
+| **合计** | 123 | — | 1038262 |
 
 根指令 `AGENTS.md`：3268 B ≈ 913 token（占无条件上下文 100%）。
 
@@ -130,6 +130,7 @@
 | `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 4707 | 1344 | 39 | 2 | 0 |
 | `docs/agents/triage-labels.md` | 无人点名（只有主动搜索才会打开） | 4429 | 1281 | 78 | 8 | 11 |
 | `docs/audits/ablation-preregistration.md` | 无人点名（只有主动搜索才会打开） | 4128 | 1234 | 56 | 7 | 6 |
+| `docs/contributing/external-review.md` | 无人点名（只有主动搜索才会打开） | 3938 | 1138 | 35 | 4 | 5 |
 | `docs/architecture/client-ui-rules.md` | 无人点名（只有主动搜索才会打开） | 3720 | 1073 | 32 | 3 | 18 |
 | `docs/architecture/recovery-rules.md` | 无人点名（只有主动搜索才会打开） | 3714 | 1101 | 22 | 1 | 13 |
 | `docs/architecture/README.md` | 无人点名（只有主动搜索才会打开） | 3632 | 1062 | 36 | 2 | 6 |
@@ -138,6 +139,6 @@
 | `docs/architecture/testing-rules.md` | 无人点名（只有主动搜索才会打开） | 2137 | 625 | 23 | 3 | 9 |
 | `docs/ui/README.md` | 无人点名（只有主动搜索才会打开） | 1824 | 535 | 14 | 0 | 0 |
 | `docs/out-of-scope/README.md` | 无人点名（只有主动搜索才会打开） | 1636 | 491 | 49 | 7 | 2 |
+| `docs/contributing/README.md` | 无人点名（只有主动搜索才会打开） | 1634 | 474 | 20 | 2 | 2 |
 | `docs/agents/README.md` | 无人点名（只有主动搜索才会打开） | 1448 | 417 | 20 | 2 | 2 |
-| `docs/contributing/README.md` | 无人点名（只有主动搜索才会打开） | 1446 | 417 | 19 | 2 | 2 |
 | `docs/known-issues/README.md` | 无人点名（只有主动搜索才会打开） | 1112 | 334 | 21 | 2 | 5 |
