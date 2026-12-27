@@ -6,11 +6,14 @@ import {
   aggregateSummaries,
   buildJobPlan,
   buildShards,
+  loadTimings,
+  mergeTimingWeights,
   parseArgs,
   parseTapSummary,
   partitionFiles,
   parseTopSlowTests,
   runWithConcurrency,
+  saveTimings,
 } from '../scripts/run-tests.mjs';
 
 test('parseArgs separates --profile from passthrough args and detects direct runs', () => {
@@ -171,4 +174,41 @@ test('buildJobPlan orders isolated and pooled jobs by descending estimated weigh
     ['isolated:src/b.test.ts', 'shard-1(2)', 'isolated:src/a.test.ts', 'shard-2(1)'],
   );
   assert.deepEqual(plan.map((j) => j.weight), [25, 22, 5, 1]);
+});
+
+test('mergeTimingWeights overrides weights from recorded ms and falls back cleanly', () => {
+  const base = new Map([
+    ['src/a.test.ts', 4],
+    ['src/b.test.ts', 10],
+  ]);
+  const merged = mergeTimingWeights(base, {
+    'src\\a.test.ts': 12_400,
+    'src/new-slow.test.ts': 8_200,
+    'src/bad-zero.test.ts': 0,
+    'src/bad-nan.test.ts': Number.NaN,
+  });
+  assert.equal(merged.get('src/a.test.ts'), 25);
+  assert.equal(merged.get('src/b.test.ts'), 10);
+  assert.equal(merged.get('src/new-slow.test.ts'), 16);
+  assert.equal(merged.has('src/bad-zero.test.ts'), false);
+  assert.equal(merged.has('src/bad-nan.test.ts'), false);
+});
+
+test('loadTimings returns empty object for missing or corrupt file and round-trips valid entries', async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'dcm-timings-'));
+  try {
+    const file = path.join(dir, 'nested', 'timings.json');
+    assert.deepEqual(loadTimings(file), {});
+    saveTimings({}, { 'src/x.test.ts': 1234 }, file);
+    assert.deepEqual(loadTimings(file), { 'src/x.test.ts': 1234 });
+    saveTimings(loadTimings(file), { 'src/y.test.ts': 567 }, file);
+    assert.deepEqual(loadTimings(file), { 'src/x.test.ts': 1234, 'src/y.test.ts': 567 });
+    writeFileSync(file, '{not-json', 'utf8');
+    assert.deepEqual(loadTimings(file), {});
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

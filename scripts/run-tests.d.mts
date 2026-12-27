@@ -55,6 +55,16 @@ export function runWithConcurrency<T, R>(
   maxConcurrent: number,
   workerFn: (item: T, index: number) => Promise<R>,
 ): Promise<R[]>;
+export function loadTimings(filePath?: string): Record<string, number>;
+export function saveTimings(
+  prev: Record<string, number>,
+  recorded: Record<string, number>,
+  filePath?: string,
+): void;
+export function mergeTimingWeights(
+  baseWeights: ReadonlyMap<string, number>,
+  recordedMs: Record<string, number>,
+): Map<string, number>;
 export function buildJobPlan(
   isolated: string[],
   shards: string[][],
