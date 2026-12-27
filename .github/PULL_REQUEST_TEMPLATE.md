@@ -1,18 +1,26 @@
 ## Summary
 
-<选能说清改动的最小视图：伪代码 / 调用树 / 组件树 / 文件树 / Mermaid / 改形 diff；不放开场白。写法见 docs/contributing/pr-workflow.md>
+<!-- What problem does this PR solve, what is the scope of changes, and how does it work? (A concise summary, call tree, or diff is enough.) -->
+<!-- 说明这个 PR 解决了什么问题、改动范围与实现方式（简述、调用链或最小视图即可）。 -->
 
 ## Evidence
 
-- **Before:** <改前的真实失败测试 / 旧行为 / 截图>
-- **After:** <改后的真实通过测试 / 新行为 / 截图；不要只写「测试全绿」>
+- **Before:** <!-- Previous behavior, failing test, or before-screenshot / 改前行为、失败测试或截图 -->
+- **After:** <!-- New behavior, passing test commands & results, or after-screenshot / 改后行为、通过的测试命令与结果或截图 -->
 
 ## Spec / Plan
 
-<链接到 `docs/plans/<YYYY-MM-DD>-<slug>/` 或 issue（issue 用 `Refs #N`）；没有写「无」>
+<!-- Link related issue with `Refs #N` (avoid `Closes` / `Fixes`), or link `docs/plans/...`; write `None` / `无` if not applicable. -->
 
 ## Merge Danger
 
-**Door:** <one-way / two-way — 能否低成本撤回及理由>
+**Door:** <!-- `two-way` (easily reverted) or `one-way` (data migration, public contract, or irreversible change) -->
 
-**Blast Radius:** <low / medium / high — 影响范围、最坏情况与回滚方式>
+**Blast Radius:** <!-- `low` / `medium` / `high` — affected behavior, compatibility/migration risk, and how to roll back -->
+
+## Checklist
+
+- [ ] Relevant checks/tests passed (see `.github/CONTRIBUTING.md`)
+- [ ] User-visible changes noted in `CHANGELOG.md` under `## [Unreleased]` (or N/A)
+- [ ] Documentation updated if needed (or N/A)
+- [ ] No real secrets, tokens, or personal paths included
