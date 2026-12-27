@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🐛 修复 · Fixed
+
+- **本地源插件打包字节跨设备一致，且推送预检弹窗现在会提示未决冲突**：为本地插件的 `.tgz` 归档规范化元数据与条目顺序以消除同步哈希漂移，同时在推送预检存在冲突时显示告警提示。
+  **Local-source plugin tarballs are now byte-deterministic across devices, and the push preview dialog surfaces unresolved conflicts**: normalizes `.tgz` metadata and entry order for local plugins to prevent sync hash drift, and displays a warning banner in push previews when conflicts exist.
+
 ## [0.19.1] - 2026-12-27
 
 > **离线归档插件数据过滤对齐**：使离线备份归档与运行时导出一致地遵守插件数据目录的排除、白名单、缓存、跳过、资源分区与父子扣除规则。
