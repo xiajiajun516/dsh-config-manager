@@ -30,6 +30,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **离线备份生成的插件数据归档现在可以直接通过宿主导入恢复**：修复离线备份对 DSH 主目录插件数据的归档路径格式与宿主恢复校验不一致的问题，同时补齐离线收集对内置插件数据来源与预留目录的覆盖（`flizzywine/dsh-tavern#2320`）。
+  **Offline backup archives containing plugin data can now be restored directly through the host importer**: fixes the archive path format mismatch for DSH-home plugin data between offline backup and host restore, and aligns offline collection with built-in plugin data sources and reserved plugin directories (`flizzywine/dsh-tavern#2320`).
 - **同步冲突选择「本机为准」不再因分区哈希漂移或本机更新而反复重开**：同步配置现在会稳定忽略宿主运行时元数据，且「本机为准」在远端未变时允许以最新本机内容推送收敛。
   **Sync conflict "Keep Local" resolutions no longer reopen repeatedly on section hash drift or local updates**: configuration hashing now ignores volatile host runtime metadata, and "Keep Local" converges with the latest local state whenever the remote side has not changed.
 - **本地源插件打包字节跨设备一致，且推送预检弹窗现在会提示未决冲突**：为本地插件的 `.tgz` 归档规范化元数据与条目顺序以消除同步哈希漂移，同时在推送预检存在冲突时显示告警提示。

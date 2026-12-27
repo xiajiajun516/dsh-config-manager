@@ -640,7 +640,7 @@ test('V2-09 导出/导入双侧：禁认领与敏感文件在 v2 dshHome 与 v1 
 
 /* ================================ ⑥ 离线归档、doctor、Schema ================================ */
 
-test('V2-10 离线归档：v2 dshHome 区域产出 plugin-data/dshHome/...，禁认领与敏感文件不收，includeItems 用 @$ 键', async () => {
+test('V2-10 离线归档：v2 dshHome 区域产出 plugin-data/@$/...，禁认领与敏感文件不收，includeItems 用 @$ 键', async () => {
   await withTmp(async (tmp) => {
     const osHome = path.join(tmp, 'os-home');
     const dshHome = path.join(tmp, 'dsh-home');
@@ -670,7 +670,7 @@ test('V2-10 离线归档：v2 dshHome 区域产出 plugin-data/dshHome/...，禁
     await fs.writeFile(path.join(dshHome, 'storages', 'schedule.json'), '{}', 'utf8');
 
     const out = await collectBackupEntries(dshHome, ['pluginData'], { profile: 'web', osHomeDir: osHome });
-    assert.deepEqual(out.entries.map((e) => e.name), ['plugin-data/dshHome/dsh-pet/config.json']);
+    assert.deepEqual(out.entries.map((e) => e.name), ['plugin-data/@$/dsh-pet/config.json']);
     assert.ok(out.warnings.some((w) => w.includes('profiles') || w.includes('storages')), '被忽略的禁认领声明必须留告警');
     assert.equal(out.included.includes('pluginData'), true);
 
@@ -679,7 +679,7 @@ test('V2-10 离线归档：v2 dshHome 区域产出 plugin-data/dshHome/...，禁
       osHomeDir: osHome,
       includeItems: ['pluginData:@$dsh-pet'],
     });
-    assert.deepEqual(narrowed.entries.map((e) => e.name), ['plugin-data/dshHome/dsh-pet/config.json']);
+    assert.deepEqual(narrowed.entries.map((e) => e.name), ['plugin-data/@$/dsh-pet/config.json']);
     const miss = await collectBackupEntries(dshHome, ['pluginData'], {
       profile: 'web',
       osHomeDir: osHome,
