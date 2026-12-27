@@ -229,3 +229,66 @@ test('issue #76：离线备份跳过 skills 下的 node_modules，并在 warning
     await fs.rm(home, { recursive: true, force: true });
   }
 });
+
+test('离线 pluginData 遵守 dsh.dataDirs 的 exclude / cache / backup:skip / assets 分区与父子扣除', async () => {
+  const os = await import('node:os');
+  const { collectBackupEntries } = await import('./backup-plan.ts');
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'dcm-bp-pdata-'));
+  try {
+    const profileDir = path.join(home, 'profiles', 'web');
+    const pkgDir = path.join(profileDir, 'node_modules', 'dsh-tavern-synth');
+    await fs.mkdir(pkgDir, { recursive: true });
+    await fs.writeFile(path.join(profileDir, 'package.json'), JSON.stringify({
+      dependencies: { 'dsh-tavern-synth': '1.0.0' },
+    }));
+    await fs.writeFile(path.join(pkgDir, 'package.json'), JSON.stringify({
+      name: 'dsh-tavern-synth',
+      version: '1.0.0',
+      dsh: {
+        dataDirsVersion: 2,
+        dataDirs: [
+          {
+            id: 'tavern-main',
+            root: 'dshHome',
+            path: 'profile-data/tavern',
+            role: 'config',
+            exclude: ['logs', '*.tmp*', 'custom-secret.json'],
+            children: [
+              { id: 'tavern-cache', path: 'cache', role: 'cache' },
+              { id: 'tavern-skip', path: 'skipped', backup: 'skip' },
+              { id: 'tavern-media', path: 'media', role: 'assets' },
+            ],
+          },
+          {
+            id: 'tavern-standalone-cache',
+            root: 'dshHome',
+            path: 'tavern-standalone-cache',
+            role: 'cache',
+          },
+        ],
+      },
+    }));
+
+    const dataRoot = path.join(home, 'profile-data', 'tavern');
+    await fs.mkdir(path.join(dataRoot, 'logs'), { recursive: true });
+    await fs.mkdir(path.join(dataRoot, 'cache'), { recursive: true });
+    await fs.mkdir(path.join(dataRoot, 'skipped'), { recursive: true });
+    await fs.mkdir(path.join(dataRoot, 'media'), { recursive: true });
+    await fs.mkdir(path.join(home, 'tavern-standalone-cache'), { recursive: true });
+
+    await fs.writeFile(path.join(dataRoot, 'config.json'), '{"ok":true}');
+    await fs.writeFile(path.join(dataRoot, 'logs', 'app.log'), 'log');
+    await fs.writeFile(path.join(dataRoot, 'state.tmp-1'), 'tmp');
+    await fs.writeFile(path.join(dataRoot, 'custom-secret.json'), '{"k":"v"}');
+    await fs.writeFile(path.join(dataRoot, 'cache', 'thumb.bin'), 'cache');
+    await fs.writeFile(path.join(dataRoot, 'skipped', 'junk.txt'), 'skip');
+    await fs.writeFile(path.join(dataRoot, 'media', 'card.png'), 'png');
+    await fs.writeFile(path.join(home, 'tavern-standalone-cache', 'x.bin'), 'cache2');
+
+    const plan = await collectBackupEntries(home, ['pluginData'], { profile: 'web' });
+    const names = plan.entries.map((e) => e.name);
+    assert.deepEqual(names, ['plugin-data/dshHome/profile-data/tavern/config.json']);
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});

@@ -28,6 +28,17 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-27
+
+> **离线归档插件数据过滤对齐**：使离线备份归档与运行时导出一致地遵守插件数据目录的排除、白名单、缓存、跳过、资源分区与父子扣除规则。
+>
+> **Theme**: Offline backup plugin-data filtering parity — aligns offline backup archiving with runtime export for plugin data exclusions, allowlists, caches, skipped areas, asset routing, and parent-child deductions.
+
+### 🐛 修复 · Fixed
+
+- **离线备份归档现在与运行时导出一致地过滤插件数据目录**：离线收集插件数据时会自动跳过缓存与标记跳过的区域，正确区分资源分区，并按插件声明的排除规则、白名单与父子扣除过滤文件。
+  **Offline backup archiving now filters plugin data directories consistently with runtime export**: offline collection skips cache and skipped areas, routes asset areas separately, and applies declared exclude/include rules and parent-child deductions.
+
 ## [0.19.0] - 2026-12-27
 
 > **支持 `dsh.dataDirs` v3 协议**：新增从插件自身宿主设置读取自定义目录、SQLite WAL 数据库在线一致性快照与恢复清理，并同步上游 `dsh-data-dirs@1.2.0` 规范与一致性向量。

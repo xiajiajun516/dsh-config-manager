@@ -2,7 +2,7 @@
 
 > **Language**: [中文](./plugin-data-declaration.md) | **English**
 >
-> **Applicable plugin version**: `dsh-config-manager@0.19.0` (supports wire protocol versions `dsh.dataDirsVersion = 1`, `2`, and `3`)
+> **Applicable plugin version**: `dsh-config-manager@0.19.1` (supports wire protocol versions `dsh.dataDirsVersion = 1`, `2`, and `3`)
 >
 > **This page is a permanent redirect and reference consumer note.** The canonical source of truth for the public `dsh.dataDirs` protocol now lives in:
 >

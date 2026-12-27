@@ -50,7 +50,18 @@ import { listRecursiveFollowingLinks } from '../utils/recursive-walk.ts';
 import type { ListRecursiveOptions, SkippedLink } from '../utils/recursive-walk.ts';
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
 import { normalizePath, isPathSafe, isReservedInternalRel, isSensitiveHomeRel } from '../utils/paths.ts';
-import { areaKey, dshHomePrefixInOsHome, isForbiddenDshHomeClaim } from './plugin-data-registry.ts';
+import {
+  areaKey,
+  areasForSection,
+  cacheHolesOf,
+  dshHomePrefixInOsHome,
+  isExcludedRel,
+  isForbiddenDshHomeClaim,
+  isIncludedByDeclaration,
+  isUnderCacheHole,
+  type PluginDataArea,
+  type PluginDataCacheHole,
+} from './plugin-data-registry.ts';
 import { SECTION_FILE_PREFIXES, SECTION_IDS, requireSectionMeta } from '../schema/config.ts';
 import type { FileSectionExclusionReason, SectionId } from '../schema/types.ts';
 import {
@@ -380,6 +391,7 @@ interface PluginDataAreaTarget {
   readonly root: 'osHome' | 'dshHome';
   readonly relPath: string;
   readonly base: string;
+  readonly area: PluginDataArea;
 }
 
 /**
@@ -394,7 +406,7 @@ async function resolvePluginDataAreas(
   homeDir: string,
   options: CollectBackupOptions,
   warnings: string[],
-): Promise<{ areas: PluginDataAreaTarget[]; excluded: number }> {
+): Promise<{ areas: PluginDataAreaTarget[]; holes: readonly PluginDataCacheHole[]; excluded: number }> {
   const read = (rel: string): Promise<Uint8Array> =>
     fs.readFile(path.join(homeDir, ...normalizePath(rel).split('/')));
   const scan = await scanDeclaredDataSourcesVia(read, options.profile);
@@ -405,40 +417,39 @@ async function resolvePluginDataAreas(
   const osHome = options.osHomeDir ?? homedir();
   const prefix = dshHomePrefixInOsHome(osHome, homeDir);
   const areas: PluginDataAreaTarget[] = [];
+  const holes = cacheHolesOf(scan.sources);
   let excluded = 0;
-  for (const src of scan.sources) {
-    for (const area of src.areas) {
-      const key = areaKey(area.root, area.relPath);
-      if (want !== null && (key === null || !want.has('pluginData:' + key))) continue;
-      if (area.root === 'absolute') {
-        warnings.push(engineMsg('core.backupPlan.pluginDataAbsoluteSkipped', { path: area.relPath }));
-        excluded += 1;
-        continue;
-      }
-      // 禁认领闸门（与 GUI 导出同口径）：dshHome 声明、以及 osHome 声明经本机前缀映射后
-      // 落进 $DSH_HOME 控制面/噪声入口的，离线也不收录并留告警。
-      if (isForbiddenDshHomeClaim(area.root, area.relPath, prefix)) {
-        warnings.push(engineMsg('core.backupPlan.pluginDataDropped', {
-          packageName: src.packages[0] ?? src.id,
-          path: area.relPath,
-          reason: 'reserved-dsh-path',
-        }));
-        excluded += 1;
-        continue;
-      }
-      const overridden = (area.envOverrides ?? []).some((name) => {
-        const v = process.env[name];
-        return v !== undefined && v !== '';
-      });
-      if (overridden) {
-        warnings.push(engineMsg('core.backupPlan.pluginDataEnvOverridden', { path: area.relPath }));
-        excluded += 1;
-        continue;
-      }
-      areas.push({ root: area.root, relPath: area.relPath, base: area.root === 'dshHome' ? homeDir : osHome });
+  for (const { source: src, area } of areasForSection(scan.sources, 'pluginData')) {
+    const key = areaKey(area.root, area.relPath);
+    if (want !== null && (key === null || !want.has('pluginData:' + key))) continue;
+    if (area.root === 'absolute') {
+      warnings.push(engineMsg('core.backupPlan.pluginDataAbsoluteSkipped', { path: area.relPath }));
+      excluded += 1;
+      continue;
     }
+    // 禁认领闸门（与 GUI 导出同口径）：dshHome 声明、以及 osHome 声明经本机前缀映射后
+    // 落进 $DSH_HOME 控制面/噪声入口的，离线也不收录并留告警。
+    if (isForbiddenDshHomeClaim(area.root, area.relPath, prefix)) {
+      warnings.push(engineMsg('core.backupPlan.pluginDataDropped', {
+        packageName: src.packages[0] ?? src.id,
+        path: area.relPath,
+        reason: 'reserved-dsh-path',
+      }));
+      excluded += 1;
+      continue;
+    }
+    const overridden = (area.envOverrides ?? []).some((name) => {
+      const v = process.env[name];
+      return v !== undefined && v !== '';
+    });
+    if (overridden) {
+      warnings.push(engineMsg('core.backupPlan.pluginDataEnvOverridden', { path: area.relPath }));
+      excluded += 1;
+      continue;
+    }
+    areas.push({ root: area.root, relPath: area.relPath, base: area.root === 'dshHome' ? homeDir : osHome, area });
   }
-  return { areas, excluded };
+  return { areas, holes, excluded };
 }
 
 /**
@@ -541,7 +552,13 @@ export async function collectBackupEntries(
         );
         for (const baseRel of rels) {
           const norm = normalizePath(baseRel);
-          if (isReservedInternalRel(norm) || isSensitivePluginFile(norm)) {
+          if (
+            isExcludedRel(area.area, norm)
+            || !isIncludedByDeclaration(area.area, norm)
+            || isUnderCacheHole(area.root, norm, resolved.holes)
+            || isReservedInternalRel(norm)
+            || isSensitivePluginFile(norm)
+          ) {
             excluded += 1;
             continue;
           }
