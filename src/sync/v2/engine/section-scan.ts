@@ -168,7 +168,27 @@ function canonicalizeJsonValue(value: unknown): unknown {
  * 覆盖两个分区组：`namespaces[*]`（settings / ui）与 `providers[*]`（providers）。两边的
  * `validate()` 都按同一口径放宽为「`revision` 缺省合法、存在则必须是数字」。
  */
-function stripVolatileRecordField(record: unknown): unknown {
+function compareDeterministicStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function stringField(record: unknown, key: string): string {
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return ''
+  const val = (record as Record<string, unknown>)[key]
+  return typeof val === 'string' ? val : ''
+}
+
+function sortRecordsBy(list: readonly unknown[], keyOf: (item: unknown) => string): unknown[] {
+  return [...list].sort((a, b) => compareDeterministicStrings(keyOf(a), keyOf(b)))
+}
+
+function sortStringArrayField(record: Record<string, unknown>, key: string): Record<string, unknown> {
+  const arr = record[key]
+  if (!Array.isArray(arr) || !arr.every((entry) => typeof entry === 'string')) return record
+  return { ...record, [key]: [...arr].sort(compareDeterministicStrings) }
+}
+
+function stripVolatileRecordField(record: unknown, groupKey: 'namespaces' | 'providers'): unknown {
   if (record === null || typeof record !== 'object' || Array.isArray(record)) return record
   const source = record as Record<string, unknown>
   let out: Record<string, unknown> | null = null
@@ -183,14 +203,26 @@ function stripVolatileRecordField(record: unknown): unknown {
     out = { ...(out ?? source) }
     delete out.secrets
   }
+  // issue #247：`applies`（宿主运行时作用域观测数组）随插件加载状态变化，不进身份字节。
+  if (Array.isArray(source.applies) && source.applies.every((entry) => typeof entry === 'string')) {
+    out = { ...(out ?? source) }
+    delete out.applies
+  }
+  // issue #247：`namespaces[*].base` 是 schema 默认值（代码版本元数据，导出侧已把 undefined value
+  // 归一为 base ?? {}，导入侧只写 value），不进身份字节，避免跨版本/插件升级触发假差异。
+  if (groupKey === 'namespaces' && 'base' in source) {
+    out = { ...(out ?? source) }
+    delete out.base
+  }
   return out ?? record
 }
 
 /**
- * 身份投影：只作用于 settings/ui 的 `namespaces[*]` 与 providers 的 `providers[*]` 记录。
- *
- * 绝不递归进 `value` / `raw`：用户配置里同名的 `revision`、`secrets` 键是**真实内容**，
- * 按名字全局清洗会把用户数据改掉（这类「为了对齐哈希而改内容」比漂移更严重）。
+ * 身份投影：
+ * 1. 对 settings/ui 的 `namespaces[*]` 与 providers 的 `providers[*]` 剥离宿主易变观测字段
+ *    （绝不递归进 `value` / `raw`：用户配置里的同名键是真实内容）；
+ * 2. 对 plugins / workspaces / mcp / prompts / credentialsStatus 等语义无序数组按主键确定性排序，
+ *    消除宿主枚举顺序抖动造成的哈希漂移。
  */
 function projectJsonIdentity(value: unknown): unknown {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
@@ -202,9 +234,70 @@ function projectJsonIdentity(value: unknown): unknown {
     out ??= { ...source }
     out[groupKey] = Object.fromEntries(
       Object.entries(group as Record<string, unknown>)
-        .map(([name, record]) => [name, stripVolatileRecordField(record)]),
+        .map(([name, record]) => [name, stripVolatileRecordField(record, groupKey)]),
     )
   }
+
+  // plugins 分区：按包名 / 补丁行主键排序，消除 listInstalled() 等枚举顺序抖动
+  if (Array.isArray(source.plugins) && Array.isArray(source.patch)) {
+    out ??= { ...source }
+    out.plugins = sortRecordsBy(
+      source.plugins.map((entry) =>
+        entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+          ? sortStringArrayField(entry as Record<string, unknown>, 'inBundles')
+          : entry),
+      (entry) => stringField(entry, 'name'),
+    )
+    out.patch = sortRecordsBy(
+      source.patch.map((entry) =>
+        entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+          ? sortStringArrayField(entry as Record<string, unknown>, 'redactedPaths')
+          : entry),
+      (entry) => `${stringField(entry, 'file')}\0${stringField(entry, 'lineId')}`,
+    )
+    if (Array.isArray(source.patchFiles)) {
+      out.patchFiles = sortRecordsBy(source.patchFiles, (entry) => stringField(entry, 'relativePath'))
+    }
+    if (Array.isArray(source.localTarballs)) {
+      out.localTarballs = sortRecordsBy(
+        source.localTarballs,
+        (entry) => `${stringField(entry, 'packageName')}\0${stringField(entry, 'relativePath')}`,
+      )
+    }
+  }
+
+  // workspaces 分区：按工作区 id 及会话 id 集合排序
+  if (Array.isArray(source.workspaces)) {
+    out ??= { ...source }
+    out.workspaces = sortRecordsBy(
+      source.workspaces.map((entry) =>
+        entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+          ? sortStringArrayField(entry as Record<string, unknown>, 'sessionIds')
+          : entry),
+      (entry) => stringField(entry, 'id'),
+    )
+    if (Array.isArray(source.archivedSessionIds) && source.archivedSessionIds.every((x) => typeof x === 'string')) {
+      out.archivedSessionIds = [...(source.archivedSessionIds as string[])].sort(compareDeterministicStrings)
+    }
+    if (Array.isArray(source.pinnedSessionIds) && source.pinnedSessionIds.every((x) => typeof x === 'string')) {
+      out.pinnedSessionIds = [...(source.pinnedSessionIds as string[])].sort(compareDeterministicStrings)
+    }
+  }
+
+  // mcp / prompts / credentialsStatus 分区：按主键排序
+  if (Array.isArray(source.servers)) {
+    out ??= { ...source }
+    out.servers = sortRecordsBy(source.servers, (entry) => stringField(entry, 'serverName'))
+  }
+  if (Array.isArray(source.prompts)) {
+    out ??= { ...source }
+    out.prompts = sortRecordsBy(source.prompts, (entry) => stringField(entry, 'id'))
+  }
+  if (Array.isArray(source.credentials)) {
+    out ??= { ...source }
+    out.credentials = sortRecordsBy(source.credentials, (entry) => stringField(entry, 'ref'))
+  }
+
   return out ?? value
 }
 

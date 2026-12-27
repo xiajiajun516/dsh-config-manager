@@ -977,6 +977,10 @@ export function pushPreviewView(
   });
   // 变更数按渲染行算：与「行上那个徽章」同一份数据（沿用行已在上面被钉成 changed:false）
   const changedCount = rows.filter((row) => row.changed).length;
+  const conflictHint = typeof preview.conflictCount === 'number' && preview.conflictCount > 0
+    ? t('sync.pushPreviewConflicts', { n: String(preview.conflictCount) })
+    : '';
+  const hint = [preview.message ?? '', conflictHint].filter((part) => part !== '').join('\n');
   return {
     ok: true,
     rows,
@@ -985,7 +989,7 @@ export function pushPreviewView(
     heldReason: null,
     encryptedHint: preview.encrypted ? t('sync.pushPreviewEncrypted') : '',
     credentialsHint: preview.credentialsIncluded ? t('sync.pushPreviewCredentials') : '',
-    hint: preview.message ?? '',
+    hint,
     remoteDropHint: pushDroppedRemoteHint(preview.droppedRemoteSections, syncText, sectionName),
     sizeWarn: pushSizeWarnings(rows, t),
     headline: t('sync.pushPreviewHeadline', {

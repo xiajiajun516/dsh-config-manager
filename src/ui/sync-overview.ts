@@ -248,6 +248,7 @@ export interface V2PushPreviewSection {
   readonly section: SectionId
   readonly count: number
   readonly changed: boolean
+  readonly conflicts?: number
 }
 
 /** Sync v2 推送预览结果（与 `SyncPushPreviewView` 兼容，供 `PushPreviewCard` 直接渲染）。 */
@@ -256,6 +257,7 @@ export interface V2PushPreview {
   readonly sections: V2PushPreviewSection[]
   readonly encrypted: boolean
   readonly credentialsIncluded: boolean
+  readonly conflictCount?: number
 }
 
 /**
@@ -263,6 +265,7 @@ export interface V2PushPreview {
  *
  * 与顶部「同步概览」严格同源：
  *  - `local-only` 对象归入对应分区并标 `changed: true`（`count` = 本分区待推数）；
+ *  - `conflict` 对象计入 `conflicts` 与总 `conflictCount`，避免全冲突时弹窗只显示「0 个有变化」；
  *  - 无待推对象的分区标 `changed: false`（`count` = 本分区两侧一致数 `both`）；
  *  - 不填 `remoteSnapshotCount`（v2 不以 v1 快照份数为口径，避免弹窗继续显示「远端现有快照：N 份」）。
  */
@@ -273,22 +276,29 @@ export function v2PushPreviewFromDiff(
 ): V2PushPreview {
   const localOnlyBySection = new Map<SectionId, number>()
   const bothBySection = new Map<SectionId, number>()
+  const conflictBySection = new Map<SectionId, number>()
+  let totalConflicts = 0
   for (const entry of diff.entries) {
+    if (entry.class === 'conflict') totalConflicts += 1
     const sec = inferSectionOfDiffPath(entry.path, selectedSections)
     if (sec === null) continue
     if (entry.class === 'local-only' || entry.class === 'new') {
       localOnlyBySection.set(sec, (localOnlyBySection.get(sec) ?? 0) + 1)
     } else if (entry.class === 'both') {
       bothBySection.set(sec, (bothBySection.get(sec) ?? 0) + 1)
+    } else if (entry.class === 'conflict') {
+      conflictBySection.set(sec, (conflictBySection.get(sec) ?? 0) + 1)
     }
   }
   const sections: V2PushPreviewSection[] = selectedSections.map((section) => {
     const pending = localOnlyBySection.get(section) ?? 0
     const synced = bothBySection.get(section) ?? 0
+    const conflicts = conflictBySection.get(section) ?? 0
     return {
       section,
       count: pending > 0 ? pending : synced,
       changed: pending > 0,
+      ...(conflicts > 0 ? { conflicts } : {}),
     }
   })
   return {
@@ -297,5 +307,6 @@ export function v2PushPreviewFromDiff(
     encrypted: options.encrypted,
     // Sync v2 不搬运凭据（issue #226）：预览按引擎实际能力恒定 false，不再跟随通道开关。
     credentialsIncluded: false,
+    ...(totalConflicts > 0 ? { conflictCount: totalConflicts } : {}),
   }
 }

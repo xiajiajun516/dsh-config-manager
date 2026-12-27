@@ -17,6 +17,7 @@ import {
   safeTarballFileNameFor,
   parsePackOutput,
   packLocalPlugins,
+  normalizeDeterministicTgz,
   isBareLocalPath,
   LOCAL_PLUGIN_DIR,
   MAX_LOCAL_TARBALL_BYTES,
@@ -587,4 +588,67 @@ test('issue #222 packLocalPlugins: 脱敏输出推导的真实文件仍不存在
   assert.equal(res.warnings.length, 1);
   assert.ok(res.warnings[0]!.includes(UUID_PKG), '告警须点名插件，实际: ' + String(res.warnings[0]));
   assert.deepEqual(reads, [path.join(packDir, UUID_REAL)], '只尝试推导出的真实文件名，不扫描/回退 *** 路径');
+});
+
+import { gunzipSync, gzipSync } from 'node:zlib';
+
+function makeSyntheticTarEntry(opts: {
+  name: string;
+  body: string;
+  mtimeOctal: string;
+  uidOctal: string;
+  uname: string;
+}): Buffer {
+  const header = Buffer.alloc(512, 0);
+  header.write(opts.name, 0, 'utf8');
+  header.write('0000644\0', 100, 'ascii');
+  header.write(opts.uidOctal, 108, 'ascii');
+  header.write(opts.uidOctal, 116, 'ascii');
+  const bodyBuf = Buffer.from(opts.body, 'utf8');
+  header.write(`${bodyBuf.length.toString(8).padStart(11, '0')}\0`, 124, 'ascii');
+  header.write(opts.mtimeOctal, 136, 'ascii');
+  header.fill(0x20, 148, 156);
+  header.write('0', 156, 'ascii');
+  header.write('ustar\0', 257, 'ascii');
+  header.write('00', 263, 'ascii');
+  header.write(opts.uname, 265, 'utf8');
+  let sum = 0;
+  for (let i = 0; i < 512; i += 1) sum += header[i]!;
+  header.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
+  const paddedLen = Math.ceil(bodyBuf.length / 512) * 512;
+  const dataBlock = Buffer.alloc(paddedLen, 0);
+  bodyBuf.copy(dataBlock);
+  return Buffer.concat([header, dataBlock]);
+}
+
+test('normalizeDeterministicTgz: 消除 mtime / uid / uname / gzip OS / 条目顺序差异，产物仍可解压校验', () => {
+  const tarA = Buffer.concat([
+    makeSyntheticTarEntry({ name: 'package/b.js', body: 'console.log(2)', mtimeOctal: '14500000001\0', uidOctal: '0001000\0', uname: 'alice' }),
+    makeSyntheticTarEntry({ name: 'package/a.js', body: 'console.log(1)', mtimeOctal: '14500000002\0', uidOctal: '0001000\0', uname: 'alice' }),
+    Buffer.alloc(1024, 0),
+  ]);
+  const tarB = Buffer.concat([
+    makeSyntheticTarEntry({ name: 'package/a.js', body: 'console.log(1)', mtimeOctal: '14600000099\0', uidOctal: '0000501\0', uname: 'bob' }),
+    makeSyntheticTarEntry({ name: 'package/b.js', body: 'console.log(2)', mtimeOctal: '14600000088\0', uidOctal: '0000501\0', uname: 'bob' }),
+    Buffer.alloc(1024, 0),
+  ]);
+  const gzA = gzipSync(tarA);
+  gzA[4] = 0x11;
+  gzA[9] = 0x00; // Windows/FAT
+  const gzB = gzipSync(tarB);
+  gzB[4] = 0x22;
+  gzB[9] = 0x03; // Unix
+
+  const normA = normalizeDeterministicTgz(gzA);
+  const normB = normalizeDeterministicTgz(gzB);
+  assert.deepEqual(normA, normB, '相同文件内容在不同打包元数据与条目顺序下必须产出完全一致的字节');
+  assert.equal(normA[4], 0);
+  assert.equal(normA[9], 3);
+
+  const unpacked = gunzipSync(normA);
+  assert.ok(unpacked.toString('utf8').includes('package/a.js'));
+  assert.ok(unpacked.toString('utf8').includes('console.log(1)'));
+
+  const mockBytes = new Uint8Array([1, 2, 3, 4]);
+  assert.deepEqual(normalizeDeterministicTgz(mockBytes), mockBytes, '非 tgz 字节流原样返回');
 });
