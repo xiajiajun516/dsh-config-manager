@@ -18,12 +18,6 @@ import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
 import type { ManifestV2, ObjectEntry, ProviderCapability } from '../contracts.ts';
 import { assertObjectPath, validateManifestV2 } from '../model/manifest.ts';
 import type { SectionId } from '../../../schema/types.ts';
-import type {
-  ManifestSourceResult,
-  MigratedSnapshotFacts,
-  RescanRequirement,
-  SnapshotSectionFact,
-} from './types.ts';
 import type { HomeBaseResolution } from './home-base.ts';
 
 /** v2 清单生成用到的通道能力：读一份对象清单至少要能 list + read。 */
@@ -88,21 +82,6 @@ export function buildMigratedManifest(input: MigratedManifestInput): ManifestV2 
   return validateManifestV2(candidate);
 }
 
-/** 挑选「最可信的那一份」快照：最新的、明文可读的（加密快照的字节可能仍含脱敏语义，不用）。 */
-function pickSourceSnapshot(
-  snapshots: readonly MigratedSnapshotFacts[],
-): MigratedSnapshotFacts | null {
-  const usable = snapshots
-    .filter((snapshot) => snapshot.status === 'ok' && !snapshot.encrypted && snapshot.id !== null)
-    .sort((left, right) => {
-      const a = left.createdAt ?? '';
-      const b = right.createdAt ?? '';
-      if (a === b) return 0;
-      return a < b ? 1 : -1;
-    });
-  return usable[0] ?? null;
-}
-
 export interface ManifestSourceOptions {
   readonly groupId: string;
   readonly deviceId: string;
@@ -114,151 +93,4 @@ export interface ManifestSourceOptions {
    * `null` = 是文件类分区但基准未知。
    */
   readonly homeBaseOf: (section: SectionId) => HomeBaseResolution;
-}
-
-/** 一个分区的对象条目生成结论（供 `rescanRequired` 记账）。 */
-type SectionObjects =
-  | { readonly kind: 'ok'; readonly objects: readonly ObjectEntry[]; readonly sectionHash: string }
-  | { readonly kind: 'skip'; readonly reason: RescanRequirement };
-
-function objectsOfSection(
-  snapshot: MigratedSnapshotFacts,
-  fact: SnapshotSectionFact,
-  homeBase: string,
-): SectionObjects {
-  const section = fact.section;
-  if (fact.redactedPaths.length > 0 || fact.excludedPaths.length > 0) {
-    return {
-      kind: 'skip',
-      reason: {
-        section,
-        reason: 'redaction-may-alter-bytes',
-        detail: `snapshot records ${fact.redactedPaths.length} redacted / ${fact.excludedPaths.length} excluded paths for this section: `
-          + 'bytes are no longer local originals, so they cannot back a v2 baseline',
-      },
-    };
-  }
-  const declaredHash = asContentHash(fact.declaredHash);
-  if (declaredHash === null) {
-    return {
-      kind: 'skip',
-      reason: {
-        section,
-        reason: 'no-object-level-hash',
-        detail: 'snapshot declares no hash for this section: v2 cannot trust a section hash',
-      },
-    };
-  }
-  const files = snapshot.files.filter((file) => file.section === section);
-  if (files.length === 0) {
-    return {
-      kind: 'skip',
-      reason: {
-        section,
-        reason: 'no-object-level-hash',
-        detail: 'section has no file entries in the snapshot (empty sections yield no objects, never an empty set that overrides the local tree)',
-      },
-    };
-  }
-  const objects: ObjectEntry[] = [];
-  for (const file of files) {
-    const hash = asContentHash(file.contentHash);
-    if (hash === null) {
-      return {
-        kind: 'skip',
-        reason: {
-          section,
-          reason: 'no-object-level-hash',
-          detail: `file ${file.relativePath} has no trusted content hash`,
-        },
-      };
-    }
-    objects.push({
-      path: joinObjectPath(homeBase, file.relativePath),
-      hash,
-      size: file.sizeBytes ?? 0,
-      kind: 'file',
-    });
-  }
-  return { kind: 'ok', objects, sectionHash: declaredHash };
-}
-
-/**
- * 由快照事实生成 v2 清单。
- *
- * 返回 `manifest: null` 的三种情形都会给出 `skipped` 原因：没有可用快照、没有调用方基准、
- * 或一个对象都没能产出（空清单会声称「本机没有内容」，那是假的）。
- */
-export function planManifestFromSnapshots(
-  snapshots: readonly MigratedSnapshotFacts[],
-  opts: ManifestSourceOptions,
-): ManifestSourceResult {
-  const skipped: RescanRequirement[] = [];
-  const source = pickSourceSnapshot(snapshots);
-  if (source === null) {
-    const locked = snapshots.some((snapshot) => snapshot.status === 'locked');
-    skipped.push({
-      section: null,
-      reason: locked ? 'encrypted-without-password' : 'snapshot-missing',
-      detail: locked
-        ? 'the only snapshot is encrypted and no password was supplied: section contents unreadable'
-        : 'no readable plaintext snapshot (migration never reads the remote, and never reads the derived latest/ view)',
-    });
-    return { manifest: null, objects: [], skipped, sourceSnapshotId: null };
-  }
-
-  const objects: ObjectEntry[] = [];
-  const sections: Record<string, { hash: string; objectCount: number; encrypted: boolean }> = {};
-  for (const fact of source.sectionFacts) {
-    const homeBase = opts.homeBaseOf(fact.section);
-    if (homeBase === undefined) {
-      // v1 里不是文件类分区（JSON / 无载荷）：v2 没有对象形态，绝不用 v1 分区 hash 折算 objectCount
-      skipped.push({
-        section: fact.section,
-        reason: 'no-object-level-hash',
-        detail: 'not a file section in v1: v2 has no object form, rescan required',
-      });
-      continue;
-    }
-    if (homeBase === null) {
-      skipped.push({
-        section: fact.section,
-        reason: 'home-base-unknown',
-        detail: 'file section without a resolved home base: object paths cannot be derived safely',
-      });
-      continue;
-    }
-    const built = objectsOfSection(source, fact, homeBase);
-    if (built.kind === 'skip') {
-      skipped.push(built.reason);
-      continue;
-    }
-    for (const entry of built.objects) objects.push(entry);
-    sections[fact.section] = {
-      hash: built.sectionHash,
-      objectCount: built.objects.length,
-      encrypted: false,
-    };
-  }
-
-  if (objects.length === 0) {
-    if (skipped.length === 0) {
-      skipped.push({
-        section: null,
-        reason: 'no-object-level-hash',
-        detail: 'snapshot carries no file sections; a v2 manifest would degenerate to an empty inventory (not generated)',
-      });
-    }
-    return { manifest: null, objects: [], skipped, sourceSnapshotId: source.id };
-  }
-
-  const manifest = buildMigratedManifest({
-    groupId: opts.groupId,
-    deviceId: opts.deviceId,
-    providerId: opts.providerId,
-    createdAt: opts.createdAt,
-    objects,
-    sections,
-  });
-  return { manifest, objects, skipped, sourceSnapshotId: source.id };
 }

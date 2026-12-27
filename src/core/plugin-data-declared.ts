@@ -48,26 +48,6 @@ export function declaredProfileName(profile: string | undefined): string {
 export type DeclaredReadPort = (relPath: string) => Promise<Uint8Array>
 
 /** 扫描本机已安装插件自述的数据目录声明（零副作用；读不到的一律跳过）。 */
-/**
- * 读本 profile 的 `dependencies` 键（C 的包白名单）。
- *
- * 与 `scanDeclaredDataSources` 同一份读取口径：只读本 profile 装的 manifest、读不到就是空；
- * 上限与声明扫描同一个 `maxPackages`（异常 manifest 不放大读取成本）。
- */
-export async function readProfileDependencies(
-  ctx: HostContext,
-  maxPackages: number = MAX_DECLARED_PACKAGES,
-): Promise<string[]> {
-  return (await readProfileDependenciesVia((rel) => ctx.fs.readFile(rel), ctx.profile, maxPackages)).deps
-}
-
-/** 读本 profile 的 `dependencies` 键并返回是否超限截断（AUD-15：绝不静默截断）。 */
-export async function readProfileDependenciesDetailed(
-  ctx: HostContext,
-  maxPackages: number = MAX_DECLARED_PACKAGES,
-): Promise<{ readonly deps: string[]; readonly truncated: number }> {
-  return readProfileDependenciesVia((rel) => ctx.fs.readFile(rel), ctx.profile, maxPackages)
-}
 
 /** 端口版：`readProfileDependenciesDetailed` 的唯一实现（GUI 与离线 CLI 共用）。 */
 export async function readProfileDependenciesVia(

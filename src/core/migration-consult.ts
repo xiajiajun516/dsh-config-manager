@@ -171,7 +171,6 @@ export const DEFAULT_DIMENSION_WEIGHTS: Record<ConsultDimensionId, number> = {
 };
 
 /** 维度 verdict 阈值：score>=90 → healthy；60<=score<90 → needs-attention；score<60 → critical */
-export const HEALTHY_THRESHOLD = 90;
 export const CRITICAL_THRESHOLD = 60;
 
 /**

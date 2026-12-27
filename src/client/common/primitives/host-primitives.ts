@@ -136,6 +136,3 @@ export function hostUserTextProjector(): DshUserTextProjector | null {
 }
 
 /** 诊断 / 单测用：清掉缓存（生产路径不需要 —— 缓存就是为了「只试一次」）。 */
-export function resetHostPrimitivesCache(): void {
-  cached = undefined
-}

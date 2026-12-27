@@ -14,7 +14,6 @@
  */
 import type {
   ContentHash,
-  ProviderCapability,
   RemoteObjectRef,
   SyncProvider,
 } from '../contracts.ts';
@@ -25,7 +24,6 @@ import {
   isProviderConflict,
   isUnsupportedCapability,
   providerConflict,
-  unsupportedCapability,
 } from './errors.ts';
 
 /** 期望的远端当前状态：要么是某个确定内容，要么「必须不存在」。 */
@@ -481,11 +479,6 @@ export async function removeGuarded(
  * 与 `resolveMirrorWriteStrategy` 的区别：这里把「声明了但服务端不给版本令牌」也算进去，
  * 用于 UI 预先提示，而不是等到写的时候才发现降级。
  */
-export function conditionalWriteSupported(provider: SyncProvider): boolean {
-  if (!provider.capabilities.has('conditional-write')) return false;
-  if (!provider.capabilities.has('object-version')) return false;
-  return true;
-}
 
 /**
  * 明确拒绝「引用未声明能力」的辅助：给协调层在调用前自检用。
@@ -493,14 +486,6 @@ export function conditionalWriteSupported(provider: SyncProvider): boolean {
  * 存在的理由：`assertCapability` 是方法内部的兜底；协调层若能在调度阶段就判掉，
  * 就不必等到网络往返之后才失败。
  */
-export function requireCapability(
-  provider: SyncProvider,
-  capability: ProviderCapability,
-): void {
-  if (!provider.capabilities.has(capability)) {
-    throw unsupportedCapability(provider.id, capability);
-  }
-}
 
 /** 判定错误是否为「该能力未实现」（转给 UI 用中性提示）。 */
 export { isUnsupportedCapability };

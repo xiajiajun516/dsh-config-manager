@@ -15,7 +15,6 @@ import {
   resetBlockedTextKey,
   resetCanClose,
   resetCanConfirm,
-  type SyncBaselineResetDialog,
   type SyncBaselineResetEvent,
   type SyncBaselineResetState,
 } from '../../../ui/sync-namespace/reset-flow.ts'
@@ -27,7 +26,6 @@ import {
 } from '../../../ui/sync-namespace/model.ts'
 import type { SyncApi } from '../sync-api.ts'
 
-export type SyncBaselineResetDialogState = SyncBaselineResetDialog
 
 export interface SyncBaselineResetFocusTargets {
   to: HTMLElement | null

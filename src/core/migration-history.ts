@@ -378,10 +378,6 @@ export function isHistoryBasename(name: string): boolean {
 }
 
 /** 文件名安全：仅 basename（不含目录分隔符/穿越）。 */
-export function isSafeHistoryFilename(name: string): boolean {
-  if (name === '' || name.includes('/') || name.includes('\\') || name.includes('\0')) return false;
-  return name !== '.' && name !== '..';
-}
 
 /**
  * 生成排序文件名（Windows-safe 定宽时间戳 + 随机后缀 + kind 标记）。

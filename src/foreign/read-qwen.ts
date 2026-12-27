@@ -35,8 +35,8 @@ import { joinFor, normalizePlatform } from './platform-paths.ts';
 import { irBump, irEarlier, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock, parseJsonlObjects } from './session-ir.ts';
 import type { IrBlock, IrParseStats, IrTimeMs } from './session-ir.ts';
 import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, statOrNull, stemOf } from './session-read.ts';
-import { GENERIC_TRANSCRIPT_SHAPE, firstUserText, flattenText } from './session-source.ts';
-import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord, TranscriptShape } from './session-source.ts';
+import { firstUserText, flattenText } from './session-source.ts';
+import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
 import type { ForeignSkip } from './types.ts';
 
 /** 相对用户 home 的位置标签前缀（回给 GUI/CLI 的**只允许路径**） */
@@ -56,11 +56,6 @@ export function qwenProjectsDir(opts: RootProbeOptions): string {
  * 通用 JSONL 兜底形态（历史实现；本来源自 2026-10-06 起改用下面的专用解析器
  * `parseQwenJsonl`，**不再据此解析**——保留导出仅为不破坏既有公开面）。
  */
-export const QWEN_SHAPE: TranscriptShape = {
-  ...GENERIC_TRANSCRIPT_SHAPE,
-  cwdKeys: ['cwd', 'workdir', 'working_directory', 'workingDir', 'directory', 'projectPath', 'project_path', 'workspacePath', 'workspace_path'],
-  titleKeys: ['title', 'summary', 'sessionTitle'],
-};
 
 /** 一条已解析的 Qwen 会话 */
 export interface QwenSessionFile {

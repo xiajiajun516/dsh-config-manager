@@ -12,37 +12,34 @@
  */
 export {
   DshProfileManager, DshProfileError,
-  PROFILES_DIR, PROFILE_PATCH_FILENAME,
   type DshProfileManagerOptions,
 } from './dsh-profile-manager.ts';
 
 export {
   DshProfileLauncher, defaultResolveCli, buildLaunchArgs, parseLaunchUrl, pickFreePortCandidates, logTail,
-  parseLaunches, serializeLaunches, LAUNCHES_FILENAME,
-  type DshProfileLauncherOptions, type DshProfileLauncherDeps, type DshCliCommand, type DshProfileLaunchInput,
+  parseLaunches, serializeLaunches,
+  type DshProfileLauncherOptions, type DshProfileLauncherDeps, type DshCliCommand,
   type DshProfileStopResult,
 } from './dsh-profile-launcher.ts';
 
 export {
   DshProfileRuntimeRegistry, parseRuntimeRecord, runtimeRecordLive,
-  RUNTIME_DIR_NAME, RUNTIME_SCHEMA_VERSION, RUNTIME_REFRESH_MS, RUNTIME_STALE_MS,
-  type DshProfileRuntimeRecord, type DshProfileRuntimeOptions,
+  RUNTIME_REFRESH_MS, RUNTIME_STALE_MS,
+  type DshProfileRuntimeRecord,
 } from './dsh-profile-runtime.ts';
 
 export {
-  PROFILE_STOP_GRACE_MS, PROFILE_STOP_GRACE_MS_WINDOWS, stopPid, resolveProcessControl, defaultStopGraceMs,
-  type StopPidOutcome, type ProcessControlDeps, type ResolvedProcessControl,
+  stopPid, resolveProcessControl,
 } from './process-control.ts';
 
 export {
   DSH_PROFILE_TEMPLATES, RESERVED_PROFILE_NAMES, PROFILE_COPY_MARKER_FILENAME,
   classifyShape, checkProfileName, isLaunchableShape,
-  type DshProfileMeta, type DshProfileDetail,
-  type DshProfileTemplate, type DshProfileShape, type DshProfilePatchReload,
-  type DshProfileIssue, type DshProfileErrorCode, type DshProfilesSnapshot,
-  DSH_PROFILE_LAUNCH_TIMEOUT_MS,
-  type DshProfileLaunchRecord, type DshProfileLaunchResult, type DshProfileLaunchWarning,
-  type DshProfileRunningView, type DshProfileStopOutcome,
+  type DshProfileMeta,
+  type DshProfileTemplate,
+  type DshProfilesSnapshot,
+  type DshProfileLaunchRecord, type DshProfileLaunchResult,
+  type DshProfileRunningView,
   type DshProfileCopyWarning, type DshProfileCopyResult,
   type DshProfileCopyMarker, type DshProfileIncompleteCopy,
 } from './dsh-profile-shared.ts';

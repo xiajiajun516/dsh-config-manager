@@ -85,9 +85,6 @@ export interface IrUsage {
   readonly reasoningTokens: number;
 }
 
-export const IR_ZERO_USAGE: IrUsage = {
-  inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, reasoningTokens: 0,
-};
 
 /* ---------------- 消息（原样透传的源侧数据） ---------------- */
 

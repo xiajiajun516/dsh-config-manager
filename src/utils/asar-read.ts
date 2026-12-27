@@ -47,7 +47,6 @@
  * 零 DSH 依赖（仅 node:fs / node:path / node:crypto / node:os），CLI 离线引擎可复用。
  */
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -601,6 +600,3 @@ export function extractedEntryPath(dir: string, resolveFrom: string, rel: string
 }
 
 /** 缓存根是否已经存在（诊断/测试用；不做写入）。 */
-export function asarCacheDirExists(cacheDir: string): boolean {
-  return existsSync(cacheDir);
-}

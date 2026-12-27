@@ -176,9 +176,6 @@ export class SyncV2EngineError extends Error {
   }
 }
 
-export function isSyncV2EngineError(error: unknown): error is SyncV2EngineError {
-  return error instanceof SyncV2EngineError;
-}
 
 // ─────────────────────────────────────────────────────────────
 // 注入面：每个源只暴露端点真正需要的那几个方法
@@ -279,9 +276,6 @@ export class SyncV2ObservationError extends Error {
   }
 }
 
-export function isSyncV2ObservationError(error: unknown): error is SyncV2ObservationError {
-  return error instanceof SyncV2ObservationError;
-}
 
 /**
  * 有界 TTL + LRU 观测句柄表。

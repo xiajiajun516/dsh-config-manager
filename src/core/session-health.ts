@@ -357,9 +357,6 @@ export function analyzeSessionHealth(
 }
 
 /** 会话目录名 → 裸会话键（`session-<uuid>` 与裸 `<uuid>` 归一）。 */
-export function bareSessionKey(sessionId: string): string {
-  return sessionIdKey(sessionId);
-}
 
 /** 一条会话是否「需要人工介入」（非 ok）。 */
 export function sessionHealthNeedsAttention(row: SessionHealthRow): boolean {

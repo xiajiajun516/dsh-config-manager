@@ -504,9 +504,6 @@ export async function mergeFileSet(
 }
 
 /** 从 outcomes 里取某条路径的裁决（诊断/测试用）。 */
-export function outcomeFor(result: MergeSetResult, path: ObjectPath): MergeFileOutcome | undefined {
-  return result.outcomes.find((entry) => entry.path === path);
-}
 
 /** 冲突的契约原因（便于上层只关心 reason）。 */
 export function conflictReasonOf(entry: MergeFileOutcome): MergeConflictReason | undefined {

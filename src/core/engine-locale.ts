@@ -125,9 +125,6 @@ export function registerMessageCatalog(catalog: MessageCatalog): void {
 }
 
 /** 已注册的追加目录（只读快照，诊断用）。 */
-export function registeredMessageCatalogs(): readonly MessageCatalog[] {
-  return registry;
-}
 
 /** 清空追加目录（测试 / 装配隔离用）。 */
 export function resetMessageCatalogs(): void {

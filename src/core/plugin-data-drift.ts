@@ -48,7 +48,6 @@ export interface DeclarationDrift {
 
 /** 台账上限：与声明扫描上限对齐（MAX_DECLARED_PACKAGES=300 / MAX_DECLARED_AREAS_PER_PACKAGE=100） */
 export const LEDGER_MAX_PACKAGES = 300;
-export const LEDGER_MAX_AREAS = 100;
 
 export const EMPTY_LEDGER: DeclarationLedger = { version: 1, packages: {} };
 

@@ -394,9 +394,6 @@ export function sessionHealthRows(response: SessionHealthResponse | null): Sessi
 }
 
 /** 这一档严重级是否需要处理（ok = 不需要；与 healthNeedAttention 同口径）。 */
-export function sessionSeverityNeedsAttention(severity: SessionHealthSeverity): boolean {
-  return needsAttention(severity)
-}
 
 /** 摘要展示模型。 */
 export interface SessionHealthSummaryView {

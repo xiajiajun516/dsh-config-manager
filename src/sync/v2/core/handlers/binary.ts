@@ -149,6 +149,3 @@ export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /** 诊断用：本该走到 binary 却拿到了未定义内容时的说明（引擎级守卫的断言锚点）。 */
-export function binaryPreconditionHint(path: ObjectPath): string {
-  return `${path} reached the binary handler without the required base/local/remote entry`;
-}

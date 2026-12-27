@@ -229,34 +229,5 @@ export interface MarketBrowseResponse {
 }
 
 /** POST /market/prepare 请求体：由上传 zip + 用户填写元数据生成市场条目包（发布向导） */
-export interface MarketPreparePayload {
-  /** 受控临时区中的配置 zip 路径（upload 端点返回；必须引用 staged upload） */
-  zipPath: string;
-  itemId: string;
-  name: string;
-  version?: string;
-  description?: string;
-  author?: string;
-  /** 作者托管仓库 URL（可选；非空须过 validateRepoUrl） */
-  repoUrl?: string;
-  categories?: string[];
-  /** 发布模式：'migrate'（缺省，迁移全带）| 'share'（分享：自动排除敏感分区 + 强制隐私拦截） */
-  mode?: MarketPublishMode;
-}
 
 /** POST /market/prepare 响应：条目包生成结果（manifest 文本 + 校验摘要） */
-export interface MarketPrepareResponse {
-  ok: boolean;
-  // routes-F4：原 `dir` 字段已删除。发布中间目录（tmpDir/publish-<id>-*）在**打包成 zipPath 之后即被删除**
-  // （防 publish-* 在 tmpDir 无限累积），回传一个已不存在的路径等于契约说谎；该字段全仓零消费者。
-  /** 发布目录打包 zip 路径（受控临时区，供 /download 端点下载；懒 GC 清理） */
-  zipPath: string;
-  /** items/<id>/manifest.json 内容（pretty JSON，可直接复制/写入） */
-  manifestText: string;
-  /** config.zip 的 SHA-256（与 manifest.checksums.zip 一致） */
-  sha256: string;
-  /** zip 内启用的分区（与 manifest.sections 一致） */
-  sections: SectionId[];
-  /** 供应链警示（恒生成：发布即公开、未经审核） */
-  warnings: string[];
-}

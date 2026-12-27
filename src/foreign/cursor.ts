@@ -120,9 +120,6 @@ const SCOPE_RANK: Readonly<Record<CursorScope, number>> = { user: 0, project: 1 
 const MCP_CONTAINER_KEY = 'mcpServers';
 
 /** 作用域标签：只用于报告与注释头（绝不含绝对路径 —— 那是机器身份） */
-export function cursorScopeLabel(scope: CursorScope): string {
-  return scope === 'user' ? '~/.cursor' : 'project/.cursor';
-}
 
 /** 合并 MCP 条目：用户级打底，项目级同名覆盖**在原位置**且值取项目级（不产生重复 serverName） */
 export function mergeMcpEntries(

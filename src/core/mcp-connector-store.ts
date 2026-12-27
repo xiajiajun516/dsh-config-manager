@@ -415,12 +415,6 @@ export async function readConnectorStore(
   return parseConnectorStore(text);
 }
 
-/** 连接身份：优先 key，其次 (connectorId, serverName) */
-export function connectorIdentity(entry: { key?: string; connectorId?: string; serverName: string }): string {
-  if (typeof entry.key === 'string' && entry.key !== '') return `key:${entry.key}`;
-  return `name:${entry.connectorId ?? ''}/${entry.serverName}`;
-}
-
 /**
  * 在目标连接里找同一身份的记录：**只认 (connectorId, serverName)**。
  *

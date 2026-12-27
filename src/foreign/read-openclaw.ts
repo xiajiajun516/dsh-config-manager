@@ -43,7 +43,7 @@ import {
   stemOf,
   walkFiles,
 } from './session-read.ts';
-import { firstUserText, GENERIC_TRANSCRIPT_SHAPE } from './session-source.ts';
+import { firstUserText } from './session-source.ts';
 import {
   irBump,
   irEarlier,
@@ -59,7 +59,6 @@ import type {
   RootProbeOptions,
   SessionReadOutcome,
   TranscriptRecord,
-  TranscriptShape,
 } from './session-source.ts';
 import type { ForeignSkip } from './types.ts';
 
@@ -88,11 +87,6 @@ export function openclawAgentsDir(opts: RootProbeOptions): string {
 /**
  * 通用 JSONL 形态（**遗留**：OpenClaw 已改走专用事件流解析，本常量只为保留既有公开导出名）。
  */
-export const OPENCLAW_SHAPE: TranscriptShape = {
-  ...GENERIC_TRANSCRIPT_SHAPE,
-  cwdKeys: ['cwd', 'workdir', 'working_directory', 'workingDir', 'directory', 'projectPath', 'project_path', 'workspacePath', 'workspace_path'],
-  titleKeys: ['title', 'summary', 'sessionTitle'],
-};
 
 /** 一条已解析的 OpenClaw 会话（`title` 有值时已回填进 `parsed`） */
 export interface OpenclawSessionFile {

@@ -101,7 +101,6 @@ import type {
 } from '../../plugin-removal-apply.ts'
 import type { SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/plugin-policy.ts'
 import type { SyncV2HostDiffOptions } from './host-diff.ts'
-import type { LocalBaselineAdvanceInput, RemoteManifestBuildInput } from './landed-baseline.ts'
 import { deriveRemoteMutationSet } from './remote-mutation.ts'
 import { hasLocalBaselineChange, projectSectionDigest } from './landed-baseline.ts'
 
@@ -181,10 +180,6 @@ export interface SyncV2RuntimeIntent {
  * 本体在 `landed-baseline.ts`；在 BUG-02/05/07 把 `computeNextBaseline` 拆掉之前，
  * 本接口只声明形状，不接线。
  */
-export interface SyncV2CommitShape {
-  readonly baselineAdvance: LocalBaselineAdvanceInput
-  readonly manifestBuild: RemoteManifestBuildInput
-}
 
 export interface SyncV2Runtime {
   readonly engine: SyncV2Engine

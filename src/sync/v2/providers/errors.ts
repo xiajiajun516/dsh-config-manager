@@ -99,14 +99,8 @@ export function objectListCorrupt(
 }
 
 /** 是否为「对象索引不存在」。 */
-export function isObjectListMissing(err: unknown): boolean {
-  return isSyncTransportError(err) && err.code === OBJECT_LIST_MISSING_CODE;
-}
 
 /** 是否为「对象索引损坏」。 */
-export function isObjectListCorrupt(err: unknown): boolean {
-  return isSyncTransportError(err) && err.code === OBJECT_LIST_CORRUPT_CODE;
-}
 
 /** 是否为「条件写 / 条件删冲突」。 */
 export function isProviderConflict(err: unknown): boolean {
@@ -147,25 +141,8 @@ export function isContentConflict(err: unknown): boolean {
 }
 
 /** 构造「通道无对象级版本，条件操作无法执行」错误。 */
-export function versionUnavailable(providerId: string, key: string): SyncTransportError {
-  return new SyncTransportError(
-    `provider ${providerId} no object-level version: cannot run a conditional operation on ${key}`,
-    { kind: 'protocol', retryable: false, code: PROVIDER_VERSION_UNAVAILABLE_CODE },
-  );
-}
 
 /** 构造端到端复核失败。 */
-export function integrityMismatch(
-  providerId: string,
-  key: string,
-  expected: string,
-  actual: string,
-): SyncTransportError {
-  return new SyncTransportError(
-    `provider ${providerId} end-to-end verify mismatch: ${key} expected ${expected} actual ${actual}`,
-    { kind: 'conflict', retryable: false, code: INTEGRITY_MISMATCH_CODE },
-  );
-}
 
 /**
  * 把任意错误归一到 `ProviderFailure`。

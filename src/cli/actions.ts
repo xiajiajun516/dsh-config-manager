@@ -1228,10 +1228,6 @@ export async function exportOfflineBackup(
 }
 
 /** 离线默认可导出的分区（页面渲染勾选项）。 */
-export async function defaultExportSections(): Promise<string[]> {
-  const { DEFAULT_BACKUP_SECTIONS } = await import('../core/backup-plan.ts')
-  return [...DEFAULT_BACKUP_SECTIONS]
-}
 
 /* ------------------------------------------------------------ 重装 DSH（阶段 4d，高危） */
 

@@ -58,4 +58,3 @@ export function createKilocodeSource(): ForeignSource {
 }
 
 /** 模块级单例（无状态；每个进程一份即可，注册表按引用装配） */
-export const kilocodeSource: ForeignSource = createKilocodeSource();

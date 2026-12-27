@@ -98,12 +98,12 @@ export type { NamespaceProvider } from './settings.ts';
 export type { CredentialRefsProvider } from './credentials.ts';
 
 export { SettingsAdapter } from './settings.ts';
-export { UiAdapter, isUiNamespace, KNOWN_UI_NAMESPACE_PREFIXES, uiMigrationNotes } from './ui.ts';
-export { ProvidersAdapter, DEFAULT_PROVIDER_NAMESPACES, type ProviderExportEntry, type ProviderExportSection } from './providers.ts';
+export { UiAdapter, isUiNamespace, uiMigrationNotes } from './ui.ts';
+export { ProvidersAdapter } from './providers.ts';
 export { PluginsAdapter, USER_PATCH_FILE } from './plugins.ts';
 export type { LocalPluginPackHook } from './plugins.ts';
-export { McpAdapter, extractMcpServers, buildMcpPatchLine, type McpExportEntry, type McpExportSection } from './mcp.ts';
-export { PromptsAdapter, extractPrompts, mergePromptIntoLine, buildPromptLine, type PromptExportEntry, type PromptsExportSection } from './prompts.ts';
+export { McpAdapter, extractMcpServers, buildMcpPatchLine, type McpExportSection } from './mcp.ts';
+export { PromptsAdapter, extractPrompts, mergePromptIntoLine, type PromptsExportSection } from './prompts.ts';
 export { SkillsAdapter } from './skills.ts';
 export { SharedAgentsAdapter, isAllowedSharedAgentsRel } from './shared-agents/index.ts';
 export { AgentPresetsAdapter } from './agent-presets.ts';
@@ -114,7 +114,7 @@ export { PluginFilesAdapter, DEFAULT_PLUGIN_FILE_WHITELIST } from './plugin-file
 export { SessionsAdapter } from './sessions.ts';
 export { AttachmentsAdapter } from './attachments.ts';
 export { SelfAdapter, SELF_CONFIG_FILES } from './self.ts';
-export { PluginDataAdapter, type PluginDataAdapterOptions, type PluginDataEntry } from './plugin-data.ts';
+export { PluginDataAdapter, type PluginDataEntry } from './plugin-data.ts';
 export { FileCollectionAdapter } from './file-collection.ts';
 /* JSON 分区共享校验骨架（本导出是其接入点）。收敛轨迹：
  *  · t31 抽出骨架，settings / ui / providers / plugins / mcp / prompts / credentials /
@@ -126,4 +126,4 @@ export { FileCollectionAdapter } from './file-collection.ts';
  * 现状：**9 个分区全部走共享骨架**（settings / ui / providers / plugins / mcp / prompts /
  * credentialsStatus / pluginFiles / workspaces），文件类基类（skills / agentPresets /
  * agentInstructions / sessions / self）同样走它 —— src/adapters 下不再有任何手写 validate 样板。 */
-export { validateJsonSection, type SectionIssues } from './json-section.ts';
+export { validateJsonSection } from './json-section.ts';

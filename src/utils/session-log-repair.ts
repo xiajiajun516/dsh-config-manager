@@ -775,10 +775,3 @@ export async function rollbackSessionLogFile(absPath: string, backupPath: string
 }
 
 /** 读一份日志的字节（只读；供 CLI 的 doctor 汇总用）。 */
-export async function readSessionLogBytes(absPath: string): Promise<Buffer | null> {
-  try {
-    return await fs.readFile(absPath);
-  } catch {
-    return null;
-  }
-}
