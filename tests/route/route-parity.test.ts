@@ -217,13 +217,16 @@ function parseApiPaths(source: string): Map<string, string> {
  * 阶段 2 的解析口径：\`endpoint({ ... }\` 的 spec 内联对象（无嵌套花括号）+ 可能的 API 常量路径。
  */
 function declaredRoutes(): string[] {
-  const sources: string[] = [fs.readFileSync(path.join(root, 'src/index.ts'), 'utf8')];
+  const sources: string[] = [
+    fs.readFileSync(path.join(root, 'src/index.ts'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/host/config.ts'), 'utf8'),
+  ];
   const routesDir = path.join(root, 'src/routes');
   for (const entry of fs.readdirSync(routesDir).sort()) {
     if (!entry.endsWith('.ts') || entry.endsWith('.test.ts')) continue;
     sources.push(fs.readFileSync(path.join(routesDir, entry), 'utf8'));
   }
-  const apiPaths = parseApiPaths(sources[0] as string);
+  const apiPaths = parseApiPaths(`${sources[0]}\n${sources[1]}`);
   const rows: string[] = [];
   // 说明：不做整体注释剥离（本仓库的 stripJsComments 会把字符串内容一起清掉，见 bundle-selfcontained 的教训）。
   // 改为按**结构**判别声明：spec 必须含带值的 path（字面量或 API 键）与 methods 数组 —— kit.ts 文档注释里的

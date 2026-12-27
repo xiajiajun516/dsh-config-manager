@@ -64,12 +64,13 @@ test('D4 计数缺省为 0（不产出 undefined 显示）', () => {
 });
 
 test('D5 宿主 /status 必须真的挂上诊断位（源码级守卫，防接线丢失）', async () => {
-  const src = await fs.readFile(path.resolve(here, '../../src/index.ts'), 'utf8');
-  assert.ok(src.includes('readPluginDiagnostics'), '/status 应调用 readPluginDiagnostics');
-  assert.ok(src.includes('...pluginDiag'), '诊断字段应展开进 /status 响应体');
+  const indexSrc = await fs.readFile(path.resolve(here, '../../src/index.ts'), 'utf8');
+  const diagSrc = await fs.readFile(path.resolve(here, '../../src/host/diagnostics.ts'), 'utf8');
+  assert.ok(indexSrc.includes('readPluginDiagnostics'), '/status 应调用 readPluginDiagnostics');
+  assert.ok(indexSrc.includes('...pluginDiag'), '诊断字段应展开进 /status 响应体');
   for (const field of ['homeDir', 'profile', 'profileManifestReadable', 'installedPluginCount', 'installedPluginNames', 'bundles']) {
-    assert.ok(src.includes(field), `诊断字段缺失: ${field}`);
+    assert.ok(diagSrc.includes(field), `诊断字段缺失: ${field}`);
   }
   // best-effort：读失败不得拖垮 /status（有 try/catch 降级）
-  assert.match(src, /plugin diagnostics unavailable/, '诊断失败应降级为日志而非抛出');
+  assert.match(diagSrc, /plugin diagnostics unavailable/, '诊断失败应降级为日志而非抛出');
 });
