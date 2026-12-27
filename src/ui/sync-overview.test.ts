@@ -165,11 +165,29 @@ test('P1 v2PushPreviewFromDiff：与顶部概览同源，正确归类待推与�
   assert.equal(preview.ok, true)
   assert.equal('remoteSnapshotCount' in preview, false, 'v2 预览不伪造 v1 快照份数')
   assert.equal(preview.credentialsIncluded, false, 'v2 推送不搬运凭据，预览不得显示「含凭据」')
+  assert.equal(preview.conflictCount, 1)
   assert.deepEqual(preview.sections, [
     { section: 'settings', count: 1, changed: false },
     { section: 'skills', count: 2, changed: true },
     { section: 'agentInstructions', count: 1, changed: true },
     { section: 'prompts', count: 0, changed: false },
+  ])
+})
+
+test('P1 v2PushPreviewFromDiff：存在冲突时记录分区冲突数与总冲突数', () => {
+  const diff: SyncV2DiffView = {
+    total: 2,
+    byClass: { 'local-only': 0, 'remote-only': 0, both: 0, new: 0, conflict: 2, unknown: 0 },
+    entries: [
+      { path: 'config/settings.json', class: 'conflict' },
+      { path: 'plugins/plugins.json', class: 'conflict' },
+    ],
+  }
+  const preview = v2PushPreviewFromDiff(diff, ['settings', 'plugins'], { encrypted: false })
+  assert.equal(preview.conflictCount, 2)
+  assert.deepEqual(preview.sections, [
+    { section: 'settings', count: 0, changed: false, conflicts: 1 },
+    { section: 'plugins', count: 0, changed: false, conflicts: 1 },
   ])
 })
 test('A-06 fresh clean 抑制旧自动同步失败：页面横幅与 failed 标题都不显示；busy 仍优先', () => {

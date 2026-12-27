@@ -200,6 +200,7 @@ export const uiZh = {
   'sync.pushUnlandedDropped': '本轮未推送：未落地分区在远端已有新版本，上传会抹掉远端那份（未改动远端与基线；重新合并至干净落地后再推）',
   'sync.conflictUnresolved': '冲突项 {id} 必须先选择解决方式（保留当前 / 使用导入）',
   'sync.pushPreviewHeadline': '将推送 {total} 个分区（{changed} 个有变化）',
+  'sync.pushPreviewConflicts': '检测到 {n} 项冲突：未裁决项不会覆盖远端，已裁决项将按裁决结果处理。',
   'sync.pushPreviewEncrypted': '加密快照：载荷将整体加密，各分区相对基线的变化不可比对。',
   'sync.pushPreviewCredentials': '本次推送包含真实凭据值（已随载荷整体加密；远端只见密文）。',
   // 体积可见告警（与 T4 的导出侧 export.attachmentsLarge* 同阈值、同「只告警不阻断」口径，
@@ -895,6 +896,7 @@ export const uiEn: Record<UiTextKey, string> = {
   'sync.pushUnlandedDropped': 'Nothing pushed this run: the sections that did not land already have a newer version on the remote, so uploading would erase it (remote and baseline untouched; re-merge until they land cleanly, then push)',
   'sync.conflictUnresolved': 'Conflict item {id} must be resolved first (keep current / use imported)',
   'sync.pushPreviewHeadline': 'Will push {total} {total, plural, section|sections} ({changed} changed)',
+  'sync.pushPreviewConflicts': 'Detected {n} {n, plural, conflict|conflicts}: unresolved items will not overwrite remote; resolved items will apply per resolution.',
   'sync.pushPreviewEncrypted': 'Encrypted snapshot: the payload is encrypted as a whole; per-section changes vs the baseline cannot be compared.',
   'sync.pushPreviewCredentials': 'This push includes real credential values (encrypted with the payload; the remote only ever sees ciphertext).',
   'sync.pushPreviewSizeUnit': 'Section {section} previews at {size}, over the {limit} per-section visibility threshold.',

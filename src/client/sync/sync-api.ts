@@ -144,6 +144,7 @@ export type SyncTransportType = HostSyncTransportType;
  */
 export type SyncPushPreviewView = Omit<SyncPushPreview, 'remoteSnapshotCount' | 'sections'> & {
   remoteSnapshotCount?: number;
+  conflictCount?: number;
   sections: SyncPushPreviewSectionView[];
 };
 

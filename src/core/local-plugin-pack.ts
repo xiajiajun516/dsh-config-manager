@@ -22,6 +22,7 @@
  *  - 单个插件打包失败**不中断导出**，只记 warning（与「单分区失败不拖垮整体」同语义）。
  */
 import path from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { engineMsg } from './messages-core.ts';
 
 /* ---------------- 常量 ---------------- */
@@ -423,7 +424,8 @@ export async function packLocalPlugins(
       }
 
       const tgzPath = path.join(opts.packDir, filename);
-      const data = await opts.readFile(tgzPath);
+      const rawData = await opts.readFile(tgzPath);
+      const data = normalizeDeterministicTgz(rawData);
       if (data.byteLength > maxBytes) {
         warnings.push(
           engineMsg('core.localPluginPack.tarballTooLarge', { name: plugin.name, size: data.byteLength, max: maxBytes }),
@@ -458,6 +460,110 @@ export async function packLocalPlugins(
 
 function reasonOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+const TAR_BLOCK_SIZE = 512;
+
+function readTarString(buf: Buffer, start: number, end: number): string {
+  const zero = buf.indexOf(0, start);
+  const limit = zero !== -1 && zero < end ? zero : end;
+  return buf.toString('utf8', start, limit);
+}
+
+function parseTarOctal(buf: Buffer, start: number, end: number): number | null {
+  if ((buf[start] ?? 0) & 0x80) return null;
+  const text = readTarString(buf, start, end).trim();
+  if (text === '') return 0;
+  if (!/^[0-7]+$/.test(text)) return null;
+  return Number.parseInt(text, 8);
+}
+
+function tarHeaderChecksum(header: Buffer): number {
+  let sum = 0;
+  for (let i = 0; i < TAR_BLOCK_SIZE; i += 1) {
+    sum += i >= 148 && i < 156 ? 0x20 : (header[i] ?? 0);
+  }
+  return sum;
+}
+
+/**
+ * 将 `npm pack` 产出的 `.tgz` 规范化为确定性字节流：
+ * - tar 条目归零 `uid`/`gid`/`mtime`/`uname`/`gname` 并重算校验和，按路径名确定性排序；
+ * - gzip 头部归零 `MTIME` 并固定 `OS=3`（Unix）。
+ * 非标准或 mock 字节流（非 gzip / 非 ustar）原样返回，不抛错。
+ */
+export function normalizeDeterministicTgz(data: Uint8Array): Uint8Array {
+  try {
+    const tar = gunzipSync(data);
+    if (tar.length === 0 || tar.length % TAR_BLOCK_SIZE !== 0) return data;
+
+    const entries: Array<{ readonly sortKey: string; readonly chunk: Buffer }> = [];
+    const pendingMeta: Buffer[] = [];
+    let offset = 0;
+
+    while (offset + TAR_BLOCK_SIZE <= tar.length) {
+      const header = tar.subarray(offset, offset + TAR_BLOCK_SIZE);
+      let allZero = true;
+      for (let i = 0; i < TAR_BLOCK_SIZE; i += 1) {
+        if (header[i] !== 0) {
+          allZero = false;
+          break;
+        }
+      }
+      if (allZero) break;
+
+      const storedSum = parseTarOctal(header, 148, 156);
+      if (storedSum === null || storedSum !== tarHeaderChecksum(header)) return data;
+
+      const size = parseTarOctal(header, 124, 136);
+      if (size === null) return data;
+
+      const paddedDataBytes = Math.ceil(size / TAR_BLOCK_SIZE) * TAR_BLOCK_SIZE;
+      if (offset + TAR_BLOCK_SIZE + paddedDataBytes > tar.length) return data;
+
+      const normalizedHeader = Buffer.from(header);
+      normalizedHeader.write('0000000\0', 108, 'ascii'); // uid
+      normalizedHeader.write('0000000\0', 116, 'ascii'); // gid
+      normalizedHeader.write('00000000000\0', 136, 'ascii'); // mtime
+      normalizedHeader.fill(0, 265, 297); // uname
+      normalizedHeader.fill(0, 297, 329); // gname
+      const nextSum = tarHeaderChecksum(normalizedHeader);
+      normalizedHeader.write(`${nextSum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
+
+      const dataSlice = tar.subarray(offset + TAR_BLOCK_SIZE, offset + TAR_BLOCK_SIZE + paddedDataBytes);
+      const block = Buffer.concat([normalizedHeader, dataSlice]);
+      offset += TAR_BLOCK_SIZE + paddedDataBytes;
+
+      const typeflag = String.fromCharCode(header[156] ?? 0);
+      if (typeflag === 'x' || typeflag === 'L' || typeflag === 'K') {
+        pendingMeta.push(block);
+        continue;
+      }
+
+      const name = readTarString(header, 0, 100);
+      const prefix = readTarString(header, 345, 500);
+      const sortKey = prefix !== '' ? `${prefix}/${name}` : name;
+      const chunk = pendingMeta.length > 0 ? Buffer.concat([...pendingMeta, block]) : block;
+      pendingMeta.length = 0;
+      entries.push({ sortKey, chunk });
+    }
+
+    if (entries.length === 0 || pendingMeta.length > 0) return data;
+    entries.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
+
+    const normalizedTar = Buffer.concat([...entries.map((e) => e.chunk), Buffer.alloc(TAR_BLOCK_SIZE * 2)]);
+    const gz = gzipSync(normalizedTar, { level: 6 });
+    if (gz.length >= 10) {
+      gz[4] = 0;
+      gz[5] = 0;
+      gz[6] = 0;
+      gz[7] = 0;
+      gz[9] = 3;
+    }
+    return new Uint8Array(gz);
+  } catch {
+    return data;
+  }
 }
 
 function firstLine(s: string): string {
