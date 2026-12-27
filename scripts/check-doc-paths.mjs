@@ -37,7 +37,7 @@ const DOC_FILES = ['docs/index.md', 'docs/overview.md']
 // 归档（docs/archive）与证据库（docs/evidence）故意不校验内部路径：
 // 它们记录「当时的代码形状」，引用后来被删/改名的文件是职责（与 CHANGELOG 同性质）。
 // 这两区照旧**要**满足索引两跳（见文末）。
-const NOPATH_DIRS = ['docs/archive', 'docs/evidence']
+const NOPATH_DIRS = ['docs/evidence']
 const PATH_ROOTS = ['src/', 'tests/', 'scripts/', 'docs/', 'locale/', '.github/', '.dsh/']
 // 代码类引用（组件/测试/样式）允许写成相对某源码目录的简写；
 // 其余扩展名必须带仓库根前缀，避免把 bundle 内产物路径（config/settings.json）误判为仓库文件。

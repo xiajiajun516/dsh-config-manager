@@ -1,5 +1,7 @@
 # dsh-Go 原生插件（配置管家）— 侦察结论与取舍
 
+> 定位：规则与事故的实测证据存档 ｜ 真源：对应复现脚本与单测 ｜ 最后核对：2026-12-27
+>
 > 载体：`integrations/dsh-go/config-manager/`（包名 `local-dsh-config-manager-go`）。
 > 基线：dsh-Go **v1.0.16**（2026-11-13，tag `v1.0.16` = `ddaff42`）。协议 v1（清单 `v:1`），视图 v2 组件在 1.0.16 已可用。
 > 所有行号对 .tmp/dsh-go 的 v1.0.16 或本仓库当前提交负责；协议侧引用在 `docs/plugins/*.md` 与 `runtime/bridge/dsh-go-bridge/lib/native/limits.js`。

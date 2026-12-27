@@ -1,5 +1,7 @@
 # `dsh.dataDirs` 协议（已外迁至独立仓库）
 
+> 定位：对外数据格式与协议契约 ｜ 真源：src/schema/ 与 tests/conformance/ ｜ 最后核对：2026-12-27
+>
 > **语言 / Language**：中文 | [English](./plugin-data-declaration.en.md)
 >
 > **适用插件版本**：`dsh-config-manager@0.19.3`（支持协议版本 `dsh.dataDirsVersion = 1`、`2` 与 `3`）

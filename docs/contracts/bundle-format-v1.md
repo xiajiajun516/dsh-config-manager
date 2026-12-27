@@ -1,5 +1,7 @@
 # DSH Config Manager 配置 Bundle 格式规格（Bundle Format v1）
 
+> 定位：对外数据格式与协议契约 ｜ 真源：src/schema/ 与 tests/conformance/ ｜ 最后核对：2026-12-27
+>
 > **本文件回答一个问题：第三方在不阅读本仓库源码的前提下，能否实现一个兼容的 exporter / importer。**
 >
 > 读者对象：任何要读写 `.zip` 配置 bundle 的第三方实现者。

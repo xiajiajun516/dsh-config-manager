@@ -1,5 +1,7 @@
 # 备份 / 恢复 / 回滚点：硬判据
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+>
 > 由 `AGENTS.md` 同节**逐字迁出**（2026-12-08，为腾 AGENTS.md 字节预算）；判据语义与证据指针随条原样保留，未改一字。
 > 改规则 = 改这里；改完同步 `AGENTS.md` 那行的条数 + `docs/architecture/README.md` 与 `docs/index.md` 索引。
 > 分工：当前实现的形状（怎么改、边界在哪）→ `docs/architecture/recovery.md`；真机证据与量化数据 → `docs/evidence/recovery-console.md`。

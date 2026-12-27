@@ -1,0 +1,22 @@
+# 任务清单 — 第一性原理治理：事实只住一处
+
+- [x] T1 `docs/architecture/core.md` 去漂移事实 + 新增「功能垂线」表；验证：AC1 的 `Select-String` 无命中，`node scripts/check-doc-paths.mjs` 通过
+  - 接口：Consumes 无；Produces `core.md`「功能垂线」小节（5 条流 × client 入口 / route 组 / 引擎 / 验证命令）
+  - 阻塞：无
+  - 步骤：基线检查（记录当前漂移项清单）→ 修改（版本 / 行号 / 条数 / 行数 → 真源指针；§6 改指向 `tests/file-size-ratchet.test.ts`）→ 复验（`npm run check:docs`）
+- [x] T2 活架构文档 `file:line` 棘轮：在现有守卫脚本内加规则 + 测试，并把 `docs/architecture/**` 的行号引用替换为符号名降到基线以下；验证：AC3
+  - 接口：Consumes T1 后的 `core.md`；Produces 棘轮规则与基线常量（写在守卫脚本内，带注释说明只降不升）
+  - 阻塞：T1
+  - 步骤：写失败测试（活文档含 `a.ts:12` → 报错；`http://h:8080` 与 evidence 目录不报错）→ 跑失败 → 最小实现 → 跑通过 → 逐文件替换行号（每处 grep 确认符号存在）→ 下调基线 → 提交
+- [x] T3 `tests/file-size-ratchet.test.ts` 上限收紧到实测值；验证：AC4（临时给任一登记文件加一行，测试红；还原后绿）
+  - 接口：Consumes 无；Produces 新上限常量
+  - 阻塞：无
+  - 步骤：写失败测试（先把一项上限改成实测-1 确认会红）→ 跑失败 → 全部上限改为实测值 → 跑通过 → 提交
+- [x] T4 归档 `done` 计划到 `docs/plans/archive/`，同步改活文档 22 处引用；验证：AC5
+  - 接口：Consumes `node scripts/check-plans.mjs --list` 输出；Produces 归档后的目录与更新后的引用
+  - 阻塞：无
+  - 步骤：基线检查（读 `scripts/check-plans.mjs` 确认是否扫描 `archive/`；列出待归档清单）→ 修改（`git mv` + 顶部加 `> 归档于 2026-12-27；状态：done`；改引用）→ 复验（`check-plans` + `check-doc-paths`）
+- [x] T5 收尾：`architecture-guardrails.md` §8 登记新守卫一行、`CHANGELOG.md` 条目、全量验证、写 `walkthrough.md`；验证：AC2、AC6
+  - 接口：Consumes T1–T4 产出；Produces `walkthrough.md`（AC 逐条判定）
+  - 阻塞：T1, T2, T3, T4
+  - 步骤：基线检查 → 修改 → 复验（`npm run check:all`、`npm test`、`git diff --stat main`）

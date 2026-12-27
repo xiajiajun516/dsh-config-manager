@@ -1,5 +1,7 @@
 # Domain Docs
 
+> 定位：Agent 协作流程与领域词表 ｜ 真源：AGENTS.md 与 .dsh/skills/ ｜ 最后核对：2026-12-27
+
 本仓库的领域文档布局是 **single-context**：一个仓库共用一份根目录的 `GLOSSARY.md`，架构决定写进 `docs/architecture/` 对应小节的取舍段（裁决口径 → `core.md` §7）。本目录（`docs/agents/`）是技能读的配置：`issue-tracker.md`、`triage-labels.md`、`domain.md`。
 
 > skill 默认把 ADR 放在 docs/adr/；本仓库**不设 ADR 目录**（2026-12-02 退役）：决策结论进 `AGENTS.md` 对应域的判据行，背景与取舍进 `docs/architecture/core.md` §7 与各域文档，证据进 `docs/evidence/`。skill 要求写 ADR 时按这三处落位，不新建目录。

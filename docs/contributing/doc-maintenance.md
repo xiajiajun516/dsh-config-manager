@@ -1,5 +1,7 @@
 # 文档维护规则（doc-maintenance）
 
+> 定位：文档维护、版本与协作规范 ｜ 真源：scripts/ 与 .github/ ｜ 最后核对：2026-12-27
+
 判定「这次改动要不要写文档、写到哪」的唯一出处。写法上只做**能当场判定的判据**，
 不追求覆盖率与形式完整；文档的价值是让下一个改这块的人（含 AI）少读错东西。
 
@@ -20,6 +22,7 @@
 - 一条事实只写一处，另一处写指针（重复 = 两处都会漂移）。
 - 未验证的架构/接口/数据格式写「待确认」，不写推测。
 - 计划不能写成已实现。
+- 活文档统一格式与模板见 `docs/_template/doc.md`（顶部元信息行 `> 定位：… ｜ 真源：… ｜ 最后核对：…` + 四节结构：`边界与职责` / `核心机制与规则` / `取舍与已知限制` / `验证锚点`）。
 
 ## 2. 载体与唯一归属
 
@@ -35,7 +38,7 @@
 | 客户端装配、页面、状态、i18n、原语清单 | `docs/architecture/client-ui.md` | `DEVELOPERS.md` |
 | 对外契约（第三方能照着实现） | `docs/contracts/` | 域文档（改写链接指向 spec） |
 | 一次性取舍的「为什么」 | `docs/architecture/<域>.md` 的取舍段（口径 → `core.md` §7） | `docs/evidence/`（那里是可复用经验与证据） |
-| 有明确起止的实施计划、任务清单与交付记录 | `docs/plans/<YYYY-MM-DD>-<slug>/`（`implementation_plan.md` / `task.md` / `walkthrough.md`） | 域文档、`docs/archive/`（那里只收失效历史） |
+| 有明确起止的实施计划、任务清单与交付记录 | `docs/plans/<YYYY-MM-DD>-<slug>/`（`implementation_plan.md` / `task.md` / `walkthrough.md`） | 域文档 |
 | 真机事故、量化数据、复现脚本 | `docs/evidence/<域>.md` | `AGENTS.md`（只留一行判据 + 指针） |
 | 已知债、硬限制 | `docs/known-issues/tech-debt.md`、`known-limits.md` | 域文档（域文档指过来） |
 | 用户可见的功能/行为/修复 | `CHANGELOG.md` 的 `## [Unreleased]` | 域文档（域文档写行为，不写「本次更新」） |
@@ -140,10 +143,10 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 
 ### 7.1 能自动化的（当前清单）
 
-- **路径存在性**：`node scripts/check-doc-paths.mjs`（反引号路径与相对链接；不含 docs/archive/、docs/evidence/ 与 known-gaps 台账等历史区）。
+- **路径存在性**：`node scripts/check-doc-paths.mjs`（反引号路径与相对链接；不含 docs/evidence/ 与 known-gaps 台账等历史区）。
 - **计划工作区**：`node scripts/check-plans.mjs`（目录命名、新计划必填件、task 勾完后的 walkthrough、模板完整性）。
 - **项目 skill**：`node scripts/check-skills.mjs`（frontmatter、name 与目录名一致、description 与正文非空、必须在 `docs/agents/workflow.md` §4 登记；覆盖 `.dsh/skills/*`）。
-- **索引可达性（两跳）**：同一个脚本的 `[doc-index]` 段——① 七个分区各自的 `README.md` 必须在 `docs/index.md` 的表格行/列表项出现；② 分区内每份 md 的裸文件名必须在所属分区 `README.md` 出现（`docs/archive/` 免第二跳，`docs/overview.md` 由 `index.md` 直连）。
+- **索引可达性（两跳）**：同一个脚本的 `[doc-index]` 段——① 七个分区各自的 `README.md` 必须在 `docs/index.md` 的表格行/列表项出现；② 分区内每份 md 的裸文件名必须在所属分区 `README.md` 出现（`docs/overview.md` 由 `index.md` 直连）。
 - **版本声明一致性**：`node scripts/check-doc-versions.mjs`（三处版本号 + 活文档里标注适用版本的句子）。
 - **体例**：`npm run docs:lint`（`markdownlint-cli2`，规则与豁免理由 → `docs/contributing/doc-quality.md`）。
 - **外链可达性**：`npm run docs:links`（`markdown-link-check`；网络抖动会让 PR 变红，故不进 CI 默认步骤，发版前跑）。
@@ -190,7 +193,7 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 |---|---|---|
 | MERGE | 两份讲同一事实，或一份是子集 | 并入唯一落点 → 旧路径登记「旧名 → 新址」→ 删旧文件 → 修所有入链 |
 | MOVE | 内容有效但放错分区 | 移动 → 更新分区 README 与 `docs/index.md` → 修入链 |
-| ARCHIVE | 有追溯价值但不再是活事实 | 移入 `docs/archive/`，正文不改写，只在顶部加注记 |
+| ARCHIVE | 有追溯价值但不再是活事实 | 先把仍有效的结论抽进活文档，再删除文件并通过 git 历史回溯 |
 | DELETE | 内容为假 / 纯临时且无追溯价值 | 过下面四问再删 |
 
 删除前四问（答不上来就不删）：
@@ -200,12 +203,12 @@ rg -n "<改动的符号名|路由|错误码>" docs AGENTS.md DEVELOPERS.md DESIG
 3. 含不可替代的技术决策或证据吗？含 → 先抽到活文档或 `docs/evidence/`。
 4. 属于发布 / 法律必需文件（`LICENSE`、`SECURITY.md` 等）吗？是 → 不许删。
 
-删除要在 commit message 写明内容去了哪里，不要静默消失；历史文档（`docs/archive/`、`docs/plans/archive/`）不参与本流程。
+删除要在 commit message 写明内容去了哪里，不要静默消失。
 
 ## 8. 明确不做
 
-- 不按固定模板重建 `docs/` 目录结构；目录服务于检索，不服务于整齐。
-- **不在分区之外新建自由目录**：`docs/` 下只允许 `docs/index.md`、`docs/overview.md`、七个分区目录，以及计划工作区 `docs/plans/` 与审计快照 `docs/audits/`。临时方案、竞品研究、过期设计稿一律进 `docs/archive/`（`YYYY-MM-DD-主题.md`）——游离目录既进不了两跳索引，也不受任何守卫覆盖，就是文档漂移的主源（2026-12-02 一次清掉 `reviews`/`research`/`proposals`/`design` 四个；`docs/plans/` 于 2026-12-15 重启并有自己的守卫）。
+- 不按“每个源码文件写一份 md”重建 `docs/`；统一活文档格式请按 `docs/_template/doc.md` 执行。
+- **不在分区之外新建自由目录**：`docs/` 下只允许 `docs/index.md`、`docs/overview.md`、七个分区目录、`docs/_template/`，以及计划工作区 `docs/plans/` 与审计快照 `docs/audits/`。不再在工作树保留归档目录，过期稿件从 git 历史取回（2026-12-02 已清掉 `reviews`/`research`/`proposals`/`design`；2026-12-27 移除归档存档）。
 - 不为每个源文件生成索引或说明（源码索引会立刻腐烂）。
 - 不引入文档生成器、frontmatter 校验、覆盖率指标等新系统（linter 不算：`markdownlint` 只判体例，不产出内容）。
 - 不把 `CHANGELOG.md` 当架构说明，不把 `docs/evidence/` 当规则清单。

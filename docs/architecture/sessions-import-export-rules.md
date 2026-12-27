@@ -1,5 +1,7 @@
 # 会话 / 导入导出 / 外部来源：硬判据
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+>
 > 由 `AGENTS.md` 迁出（2026-12-11），判据语义与证据指针原样保留。
 > 改规则 = 改这里；实现形状 → `docs/architecture/backup-restore.md`、`docs/architecture/foreign-import.md`；实测证据 → `docs/evidence/sessions-import-export.md`。
 

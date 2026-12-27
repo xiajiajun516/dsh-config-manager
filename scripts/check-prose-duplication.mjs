@@ -139,7 +139,49 @@ export function checkProseDuplication(root = ROOT, targets = PROSE_TARGETS) {
     }
   }
   errors.push(...checkSectionRefs(root));
+  errors.push(...checkArchLineRefs(root).errors);
   return { errors, scanned };
+}
+
+/** 活架构文档中 `file:line` 引用总数上限（棘轮只许下调，不许上调）。 */
+export const MAX_ARCH_LINE_REFS = 300;
+const ARCH_LINE_REF_RE = /\b[A-Za-z0-9_./-]+\.(?:ts|tsx|mjs|cjs):\d+(?:[-–]\d+)?\b/g;
+
+/**
+ * 活架构文档（`docs/architecture/**`、`DEVELOPERS.md`、`DESIGN.md`、`AGENTS.md`）
+ * 禁止新增 `file:line` 引用（行号只在写下那一刻准，应改用 `file` + 符号名）。
+ */
+export function checkArchLineRefs(root = ROOT, ceiling = MAX_ARCH_LINE_REFS) {
+  const targets = [];
+  const archDir = join(root, 'docs/architecture');
+  if (existsSync(archDir)) {
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (e.name.startsWith('.')) continue;
+        const abs = join(dir, e.name);
+        if (e.isDirectory()) walk(abs);
+        else if (e.name.endsWith('.md')) targets.push(abs);
+      }
+    };
+    walk(archDir);
+  }
+  for (const name of ['DEVELOPERS.md', 'DESIGN.md', 'AGENTS.md']) {
+    const abs = join(root, name);
+    if (existsSync(abs)) targets.push(abs);
+  }
+  let count = 0;
+  for (const abs of targets) {
+    const text = readFileSync(abs, 'utf8');
+    const matches = text.match(ARCH_LINE_REF_RE);
+    if (matches) count += matches.length;
+  }
+  const errors = [];
+  if (count > ceiling) {
+    errors.push(
+      `活架构文档 file:line 引用数为 ${count}，超过棘轮上限 ${ceiling}：请改用「文件路径 + 符号名」并下调 MAX_ARCH_LINE_REFS（scripts/check-prose-duplication.mjs）`,
+    );
+  }
+  return { count, errors };
 }
 
 /**

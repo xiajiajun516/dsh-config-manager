@@ -1,5 +1,7 @@
 # Headless 消费本插件引擎 / Headless Consumption of the Engine
 
+> 定位：对外数据格式与协议契约 ｜ 真源：src/schema/ 与 tests/conformance/ ｜ 最后核对：2026-12-27
+>
 > 面向想复用 `dsh-config-manager` **引擎**（而不是它的 GUI）的消费者，例如 DSH CLI、
 > CI 任务、迁移脚本、其他插件。
 >

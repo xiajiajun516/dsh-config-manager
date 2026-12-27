@@ -1,5 +1,7 @@
 # dsh-config-market 官方配置市场仓库 · 搭建规格书
 
+> 定位：对外数据格式与协议契约 ｜ 真源：src/schema/ 与 tests/conformance/ ｜ 最后核对：2026-12-27
+>
 > **本文件是给第三方市场仓库作者的对外契约**：照本规格搭出的仓库必须能被 dsh-config-manager 直接消费，无需读插件源码。
 > 上游唯一事实来源 = 插件 `src/market/`（`types.ts` / `index-parser.ts` / `security.ts` / `reader.ts` / `builtin.ts`），与本文件冲突时以代码为准。
 > 设计过程与背景推演不在这里（原《市场仓库搭建指南》设计稿已随迁移并入本文件）。

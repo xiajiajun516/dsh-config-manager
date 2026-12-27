@@ -1,5 +1,7 @@
 # 离线救急台的设计系统（自研阶梯色板 + Carbon/Raycast 保留规范，2026-11）
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+
 `dcm web`（离线救急台）是唯一不挂在 DSH GUI 内的界面：服务端直出 HTML、内联脚本、零外链、零构建，
 样式全部内联在 `src/cli/web/page.ts` 的 `STYLE` 常量里，CSP 是 `default-src 'none'`（内联脚本按 `sha256` 放行）。
 因此它**不消费 `--dsw-*` token、也不进 CSS Modules**（见 `DESIGN.md` §14 救急台条目）。

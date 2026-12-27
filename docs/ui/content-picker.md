@@ -1,5 +1,7 @@
 # ContentPicker（条目级内容选择器与插件树）
 
+> 定位：UI 组件、交互模式与文案约束 ｜ 真源：src/client/ 与 DESIGN.md ｜ 最后核对：2026-12-27
+>
 > 全局设计系统与组件名册见仓库根 `DESIGN.md`。本文件收录 `common/data/ContentPicker.tsx` 与 `src/ui/selection-model.ts` 的展示与交互契约。
 
 ## 结构与交互细则

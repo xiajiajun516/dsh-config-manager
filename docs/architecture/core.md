@@ -1,5 +1,7 @@
 # 架构地图（dsh-config-manager）
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+
 本文件回答：**这个仓库由哪些层组成、依赖朝哪个方向、一条典型请求/任务如何穿过它们、哪些结构性事实会绊住改动**。
 不回答：某个模块的业务细节（→ 同目录的 `backup-restore.md` / `sync.md` / `recovery.md` / `foreign-import.md`）、UI 视觉决策（→ `DESIGN.md`）、对外数据契约（→ `docs/contracts/`）、
 单条规则的证据（→ `docs/evidence/`）、架构裁决口径与历史取舍（→ 本文 §9）。
@@ -15,8 +17,8 @@
 | host（插件宿主侧） | `src/index.ts` | Node / Cordis | 注册插件、装配依赖、声明 HTTP 路由（清单与计数唯一事实源：`tests/route/route-parity.test.ts`）、跑引擎 |
 | web（浏览器侧） | `src/client/index.ts` | 浏览器沙箱 | 注册 locale 字典与 `settings.section` 面板，经 HTTP 调 host |
 
-- host 侧 Cordis 插件名 `config-manager`（`src/index.ts:177` 的 `export const name`），`inject` 声明为 `['settings','credentials']`；可选服务一律 `ctx.get()` 惰取。
-- `src/index.ts:183` 的 `export const PLUGIN_VERSION`（当前 `'0.1.85'`）；它与 `package.json`、`package-lock.json` 两处由 `tests/packaging-contract.test.ts` 的 `V-1` 钉住。
+- host 侧 Cordis 插件名 `config-manager`（`src/index.ts` 的 `export const name`），`inject` 声明为 `['settings','credentials']`；可选服务一律 `ctx.get()` 惰取。
+- `src/index.ts` 的 `export const PLUGIN_VERSION` 与 `package.json`、`package-lock.json` 的版本一致由 `tests/packaging-contract.test.ts` 的 `V-1` 钉住。
 - 打包产物：`main=./lib/index.js`、`bin dcm/dsh-config-manager=./lib/cli/index.js`，外加 client bundle；`lib/` `dist/` 均不入库。
 
 ## 2. 分层与依赖方向（一部分有守卫）
@@ -33,21 +35,20 @@ schema/ ──► 无运行时依赖（纯类型 + 常量）
 
 其中一部分是**可执行断言**、其余靠评审：`.dependency-cruiser.cjs` 扫描依赖图，禁止 `core` 依赖 React/client、
 `migrations` 依赖 `core`、`ui` 依赖 react、`client` 依赖 node 内置模块（规则 `client-no-node`）。
-`@deepseek-ai/*` 不止限 `src/index.ts` 与 `src/client/`：`routes/route-support.ts → @deepseek-ai/dsh-credentials` 显式放行（`:105-107`），
-另有 `KNOWN_VIOLATIONS` 白名单 5 条（`:126-132`：`core/model-tools.ts` → `@deepseek-ai/cordis`、`@deepseek-ai/dsh-tools`、`../sync/sync-engine.ts`、
-`../sync/sync-config.ts`；`market/view.ts` → `../ui/i18n.ts`），新增放行必须写进表里并写理由。
+`@deepseek-ai/*` 不止限 `src/index.ts` 与 `src/client/`：`routes/route-support.ts` → `@deepseek-ai/dsh-credentials` 在 `config/dependency-cruiser.cjs` 显式放行，
+另有 `KNOWN_VIOLATIONS` 白名单（`core/model-tools.ts` → `@deepseek-ai/cordis`、`@deepseek-ai/dsh-tools`、`../sync/sync-engine.ts`、
+`../sync/sync-config.ts`；`market/view.ts` → `../ui/i18n.ts`），新增放行必须写进规则里并写理由。
 `client/` 对 `ui/`、`core/` 的值 import **没有**自动拦截，靠评审守住「业务逻辑在 `src/ui/`」这条线。
 改分层前先跑 `npm run arch:check`；想放宽分层必须同时改 `.dependency-cruiser.cjs` 的对应规则，并把理由与代价写进 §9。
 
 ## 3. 路由层：一个入口、三道统一护栏
 
-- 路由源分两处：`src/index.ts` 保留 **7** 条（被窗口/生命周期守卫钉住），`src/routes/*.ts` 拆出 **77** 条；合计 **84**。
-  计数由 `tests/route/route-fence.test.ts` 与 `tests/route/route-parity.test.ts` 双向钉住（后者逐条比对快照，少一条/改方法都会红）。
+- 路由源分两处：`src/index.ts` 保留窗口/生命周期守卫钉住的核心路由，`src/routes/*.ts` 按域拆出其余路由；全量路由清单与分布由 `tests/route/route-fence.test.ts` 与 `tests/route/route-parity.test.ts` 双向钉住（后者逐条比对快照，少一条/改方法都会红）。
 - 装配：`src/routes/index.ts` 的 `buildRoutes(env)` 聚合各域组文件（一个域一个文件；组文件清单即 `src/routes/` 下声明 `endpoint()` 的模块）；依赖经 `makeRouteEnv()` 显式传入（类型从实现推断，见 `src/routes/context.ts`）。
 - **唯一声明入口 `src/routes/kit.ts`**：`endpoint({path,methods}, handler)` 在注册点统一包装 ① 访问面围栏（回环直接放行；其余委托宿主信任面，被拒 → 401/403 + 机器码，宿主信任校验服务暂不可用 → 503 + `host-trust-unavailable`，见 `src/routes/request-trust.ts`）
   ② 方法白名单（→ 405）③ 顶层 try/catch（→ 统一 JSON 错误，`writeRouteError`）。`registerRoutes()` 对未经 kit 的裸路由直接抛错。
 - **认证边界就是这道围栏**：回环请求不做凭据校验；回环之外的 Host/bind 地址、Origin 同源与 dsh web 会话 cookie 全部交给宿主 `connection.admit`（DSH 0.3.0+，优先；`{peer}` 放行 / `{rejection:401|403|503}` 拒绝）；旧宿主回退 `connection.requestRejection`；两者都没有（老宿主 / 独立 CLI）退回严格回环。401=`browser-session`、403=`untrusted-authority` 是访问方式码；503 + `host-trust-unavailable` 是宿主校验服务暂不可用（可重试，不属于访问方式错误）。DSH 的 cookie 拒绝只挂在 `kind:'prefix', path:'/api'` 的 RPC 承载路由上，而 exact 表先命中
-  ⇒ 本机任意非浏览器进程无 token 即可调用全部 84 条。经代理/隧道暴露时必须在这里补认证。
+  ⇒ 本机任意非浏览器进程无 token 即可调用全部宿主路由。经代理/隧道暴露时必须在这里补认证。
 - 请求体上限 4 MiB（`readJsonBody`），上传类走独立流式写盘。
 
 ## 4. 领域模块与职责边界
@@ -86,17 +87,24 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
 
 `/analyze`、`/plan`、`/execute` 三处对未解锁容器一律 400 `encrypted-container`（同一常量、同一文案键）。
 
+### 5.1 功能垂线（10 秒定位入口、引擎与最小验证）
+
+| 业务域 | Client 入口 | Route 组 | 核心引擎 / 适配器 | 最小验证命令 |
+|---|---|---|---|---|
+| 备份导出 | `src/client/export/ExportView.tsx` | `src/routes/backup.ts` | `src/core/exporter.ts` | `node --test src/core/backup.test.ts` |
+| 导入应用 | `src/client/import/ImportWizardView.tsx` | `src/routes/import.ts` | `src/core/analyzer.ts`、`src/core/import-planning.ts` | `node --test src/core/analyzer-integrity.test.ts` |
+| 恢复 | `src/client/recovery/RecoveryPanel.tsx` | `src/routes/recovery.ts` | `src/core/restore.ts`、`src/core/restore-wal.ts` | `node --test src/routes/recovery.test.ts` |
+| 同步 | `src/client/sync/SyncPanel.tsx` | `src/routes/sync-v2.ts`、`src/routes/sync.ts` | `src/sync/sync-engine.ts`、`src/sync/v2/engine/executor.ts` | `node --test src/routes/sync-v2.test.ts` |
+| 对话回退 | `src/client/chat/RollbackReviewDialog.tsx`、`src/client/recovery/RecoveryPanel.tsx` | `src/routes/recovery.ts` | `src/core/rollback-point.ts`、`src/core/rollback-ledger.ts` | `node --test src/core/rollback-point.test.ts` |
+
 ## 6. 结构性事实（改动的成本来源）
 
 1. **入口与路由组之间只走单向依赖**（环已拆）：共享工具（凭据 ref、restore/plan 装配、autosync 视图、超时与写文件助手）在
    `src/routes/route-support.ts`，9 个组文件（consult/import/market/me/prefs/profiles/recovery/snapshots/sync）只依赖它 + `src/routes/kit.ts`；
-   `src/index.ts` 单向 import `buildRoutes()`，经 `makeRouteEnv()` 注入 `pluginVersion`/`starPromptRepoUrl`。加字段要同步改 `src/index.ts:2179` 的
+   `src/index.ts` 单向 import `buildRoutes()`，经 `makeRouteEnv()` 注入 `pluginVersion`/`starPromptRepoUrl`。加字段要同步改 `src/index.ts` 的
    `RouteEnvInferred`（手写字面类型）。**新增共享工具就放 route-support，别让组文件回指组合根**；守卫 `tests/route/route-support-cycle.test.ts`，
    修复史与验证方式 → `docs/known-issues/tech-debt.md` #1。
-2. **巨型文件**（行数为 2026-11-21 实测）：`src/core/rollback-point.ts` 5980、`src/index.ts` 3811（原 5003，已依次下沉 route-support /
-   `src/core/host-workspace-facade.ts`（`DshWorkspaceFacade`）、`src/core/host-session-shapes.ts`、`src/core/host-service.ts`）、
-   `src/sync/sync-engine.ts` 2199、`src/client/run-store.ts` 2143（落盘脱敏下沉 `src/client/run-store-redact.ts`）、
-   `src/core/analyzer.ts` 1440（导入计划纯函数外提到 `src/core/import-planning.ts`，分析期会话体检外提到 `src/core/session-analyze.ts`）。体量让「改一处要读多少」和 merge 冲突成本线性上升；
+2. **巨型文件**：当前受控巨型文件清单与实测上限以 `tests/file-size-ratchet.test.ts`（`CEILINGS` 与 `DEMOTED`）为唯一真源（含 `src/core/rollback-point.ts`、`src/index.ts`、`src/sync/sync-engine.ts`、`src/client/run-store.ts` 等；另有超过 1400 行的新大文件如 `src/adapters/plugin-data.ts`、`src/core/plugin-data-registry.ts` 待后续纳入并拆解）。体量让「改一处要读多少」和 merge 冲突成本线性上升；
    拆分前必须先有对应回归测试，`tests/file-size-ratchet.test.ts` 只许下调上限（上调要在文件头写理由并同步 tech-debt）。
 3. **耦合中枢**（入度最高的模块，改动影响面最大）：`src/schema/types.ts`、`src/core/types.ts`、`src/client/client-types.ts`、`src/security/redaction.ts`、
    `src/foreign/types.ts`、`src/client/common/primitives/ui.tsx`、`src/utils/guards.ts`、`src/ui/i18n.ts`。改这些文件的代价不在实现，而在**必须全仓验证**。

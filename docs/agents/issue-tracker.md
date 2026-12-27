@@ -1,5 +1,7 @@
 # Issue tracker: GitHub
 
+> 定位：Agent 协作流程与领域词表 ｜ 真源：AGENTS.md 与 .dsh/skills/ ｜ 最后核对：2026-12-27
+
 本仓库的 issue 与 spec 都放在 GitHub Issues：`xiajiajun516/dsh-config-manager`。所有操作走 `gh` CLI（仓库内执行，`gh` 自动推断 repo；本机 2.96，原生子 issue 与原生依赖都可用，不再写老版本回落）。
 
 ## Conventions

@@ -1,5 +1,7 @@
 # 架构护栏（dependency-cruiser + knip）
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+>
 > 本文是架构约束的**证据与机制**载体。硬判据只有一行在 `AGENTS.md`「架构与代码基线」节，指向本文。
 > 规则与代码冲突时以代码为准，并当轮改本文件与那行判据。
 
@@ -84,7 +86,7 @@ npm run check:architecture   # 两者串起来
 | 守卫 | 守什么 | 入口 |
 |---|---|---|
 | `scripts/repo-shape.mjs` | 根目录条目、运行时依赖白名单、测试零依赖（`node:test`） | `npm run check:shape` |
-| `scripts/check-prose-duplication.mjs` | 禁止把已被机制钉住的结论写回指令文档 | `npm run check:prose` |
+| `scripts/check-prose-duplication.mjs` | 禁止把已被机制钉住的结论写回指令文档；活架构文档 `file:line` 棘轮（`checkArchLineRefs`） | `npm run check:prose` |
 | `scripts/audit-agent-context.mjs` | 盘点文本字节/token，生成结果须与磁盘一致 | `npm run audit:context` |
 
 口径：**能写成机制的约束不写成文字**；文字只留机制抓不住的判断。这三条都进 `check:all`，红了就是「你正在加第二条真相」。

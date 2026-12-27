@@ -1,5 +1,7 @@
 # Sync 2.0 界面审计（WS-0b · 只读）
 
+> 定位：规则与事故的实测证据存档 ｜ 真源：对应复现脚本与单测 ｜ 最后核对：2026-12-27
+>
 > 作用域：`src/client/sync/**`（29 个实现文件 + 测试）、`src/client/common/**`（同步用到的原语）、`src/ui/` 中同步相关纯函数、`src/routes/sync.ts` 的 25 条端点、`DESIGN.md`、`src/client/config-manager.module.css` 中同步相关类。本文件是本次审计**唯一写入**的产物。
 > 方法：`code-investigation` 口径 —— grep 定位 + 定点读，未整读任何 >400 行文件；未运行 `npm test` / `npm run build`；未改任何源码；未动 git 索引/历史（含未执行 `git-checkpoint`）。
 > 证据口径：每条结论带 `路径:行号`，行号 = 本次审计读取的工作副本行号（工作区有他人在飞改动，若后续重排需按符号名复核）。

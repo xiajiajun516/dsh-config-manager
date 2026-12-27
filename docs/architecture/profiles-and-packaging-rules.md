@@ -1,5 +1,7 @@
 # Profile / 插件数据 / 打包与发版：硬判据
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+>
 > 由 `AGENTS.md` 迁出（2026-12-11），判据语义与证据指针原样保留。
 > 改规则 = 改这里；实测证据 → `docs/evidence/profiles-and-instances.md`、`docs/evidence/git-and-release.md`、`docs/evidence/dsh-go-native-plugin.md`；发版流程 → `DEVELOPERS.md`、`docs/contributing/versioning.md`。
 

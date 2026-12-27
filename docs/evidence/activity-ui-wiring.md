@@ -1,5 +1,7 @@
 # 活动记录接线台账（2026-12-08）
 
+> 定位：规则与事故的实测证据存档 ｜ 真源：对应复现脚本与单测 ｜ 最后核对：2026-12-27
+>
 > **2026-12-12 复核**：本页是 2026-12-08 快照，其中部分条目已被后续 UI 重建修掉。**仍存在**的缺口与**已修**清单在 `docs/known-issues/known-gaps.md` 的 G-46–G-52 与复核说明。
 >
 > 作用域：`src/client/common/RunsCenter.tsx`（正文）+ `src/client/common/runs-center-view.ts`（时序纯函数）+ `src/ui/runs-view.ts`（渲染模型）+ 壳层装配（`src/client/ConfigManagerSection.tsx` 的 `activeTask.kind === 'runs'` 分支）+ 它消费的 4 个端点（`GET /runs`、`POST /runs/cancel`、`POST /runs/cancel/decision`、`POST /execute/skip`）+ 1 个跨域读取（`POST /recovery/lock/recover`）。
