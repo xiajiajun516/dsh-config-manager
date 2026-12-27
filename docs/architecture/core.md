@@ -104,7 +104,7 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
    `src/index.ts` 单向 import `buildRoutes()`，经 `makeRouteEnv()` 注入 `pluginVersion`/`starPromptRepoUrl`。加字段要同步改 `src/index.ts` 的
    `RouteEnvInferred`（手写字面类型）。**新增共享工具就放 route-support，别让组文件回指组合根**；守卫 `tests/route/route-support-cycle.test.ts`，
    修复史与验证方式 → `docs/known-issues/tech-debt.md` #1。
-2. **巨型文件**：当前受控巨型文件清单与实测上限以 `tests/file-size-ratchet.test.ts`（`CEILINGS` 与 `DEMOTED`）为唯一真源（含 `src/core/rollback-point.ts`、`src/sync/sync-engine.ts`、`src/client/run-store.ts` 等；`src/adapters/plugin-data.ts`、`src/core/plugin-data-registry.ts` 与 `src/index.ts` 已拆入子目录并纳入 `DEMOTED` 防回涨）。体量让「改一处要读多少」和 merge 冲突成本线性上升；
+2. **巨型文件**：当前受控巨型文件清单与实测上限以 `tests/file-size-ratchet.test.ts`（`CEILINGS` 与 `DEMOTED`）为唯一真源（含 `src/core/rollback-point.ts`、`src/sync/sync-engine.ts` 等；`src/adapters/plugin-data.ts`、`src/core/plugin-data-registry.ts`、`src/index.ts` 与 `src/client/run-store.ts` 已拆入子目录并纳入 `DEMOTED` 防回涨）。体量让「改一处要读多少」和 merge 冲突成本线性上升；
    拆分前必须先有对应回归测试，`tests/file-size-ratchet.test.ts` 只许下调上限（上调要在文件头写理由并同步 tech-debt）。
 3. **耦合中枢**（入度最高的模块，改动影响面最大）：`src/schema/types.ts`、`src/core/types.ts`、`src/client/client-types.ts`、`src/security/redaction.ts`、
    `src/foreign/types.ts`、`src/client/common/primitives/ui.tsx`、`src/utils/guards.ts`、`src/ui/i18n.ts`。改这些文件的代价不在实现，而在**必须全仓验证**。
