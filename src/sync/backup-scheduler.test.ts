@@ -759,48 +759,56 @@ test('issue #31：活锁占用定时备份 → 日志仍是「另一项任务进
 
 /** M1 源码守卫：index.ts 把**同一个** scanner 实例注入三条导出路径，且只构造一次（防档位漂移） */
 test('M1 源码守卫：index.ts 给 BackupScheduler 注入与 makeRoutes/registerModelTools 同一个 scanner 实例', async () => {
-  const source = (await fs.readFile(new URL('../index.ts', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const indexSource = (await fs.readFile(new URL('../index.ts', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const assemblySource = (await fs.readFile(new URL('../host/runtime-assembly.ts', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   // 归一化行尾后再解析：本仓库 Windows 工作区（core.autocrlf=true）是 CRLF，
   // 而 CI（Linux）检出是 LF。守卫按文本解析源码，若把行尾写死成 \r\n，
   // 它就只在 Windows 通过、在 CI 必然红灯——这类「只在开发机有效的守卫」比没有守卫更糟。
 
   // 1) 单一实例来源：createConfiguredSecretScanner 在 index.ts 里只构造一次
   const ctorCall = 'createConfiguredSecretScanner(config?.personalPatterns)';
-  const ctorCount = source.split(ctorCall).length - 1;
+  const ctorCount = indexSource.split(ctorCall).length - 1;
   assert.equal(ctorCount, 1, `scanner 必须只构造一次（单一实例来源），实际 ${ctorCount} 次`);
 
   // 2) 捕获该实例的标识符
-  const decl = source.match(/const ([A-Za-z_$][\w$]*) = createConfiguredSecretScanner\(/);
+  const decl = indexSource.match(/const ([A-Za-z_$][\w$]*) = createConfiguredSecretScanner\(/);
   assert.ok(decl !== null, '应能找到 scanner 实例构造（const <name> = createConfiguredSecretScanner(...)）');
   const name = decl[1]!;
 
-  // 3) TDZ 守卫：声明必须早于 BackupScheduler 构造（对象字面量中的 scanner 为即时求值）
-  const declIndex = source.indexOf(`const ${name} = createConfiguredSecretScanner(`);
-  const schedulerStart = source.indexOf('new BackupScheduler({');
-  assert.ok(schedulerStart > 0, '应能找到 new BackupScheduler({');
+  // 3) TDZ 守卫：声明必须早于 createHostBackupScheduler 调用（对象字面量中的 scanner 为即时求值）
+  const declIndex = indexSource.indexOf(`const ${name} = createConfiguredSecretScanner(`);
+  const hostSchedulerCall = indexSource.indexOf('createHostBackupScheduler({');
+  assert.ok(hostSchedulerCall > 0, '应能找到 createHostBackupScheduler({');
   assert.ok(
-    declIndex > 0 && declIndex < schedulerStart,
-    `scanner 声明必须早于 BackupScheduler 构造（否则 TDZ ReferenceError），decl=${declIndex} ctor=${schedulerStart}`,
+    declIndex > 0 && declIndex < hostSchedulerCall,
+    `scanner 声明必须早于 BackupScheduler 装配（否则 TDZ ReferenceError），decl=${declIndex} ctor=${hostSchedulerCall}`,
+  );
+  const hostSchedulerBody = indexSource.slice(hostSchedulerCall, indexSource.indexOf('\n  })', hostSchedulerCall));
+  assert.ok(
+    hostSchedulerBody.includes(`scanner: ${name},`),
+    `createHostBackupScheduler 必须注入同一个 scanner 实例（scanner: ${name},）`,
   );
 
-  // 4) 定时备份实参含同一实例
-  const schedulerEnd = source.indexOf('\n  })', schedulerStart);
+  // 4) 定时备份装配体把入参 scanner 原样传给 new BackupScheduler
+  const schedulerStart = assemblySource.indexOf('new BackupScheduler({');
+  assert.ok(schedulerStart > 0, '应能在 host/runtime-assembly.ts 找到 new BackupScheduler({');
+  const schedulerEnd = assemblySource.indexOf('\n  })', schedulerStart);
   assert.ok(schedulerEnd > schedulerStart, '应能找到 BackupScheduler 调用结尾');
-  const schedulerBody = source.slice(schedulerStart, schedulerEnd);
+  const schedulerBody = assemblySource.slice(schedulerStart, schedulerEnd);
   assert.ok(
-    schedulerBody.includes(`scanner: ${name},`),
-    `BackupScheduler 必须注入同一个 scanner 实例（scanner: ${name},）`,
+    schedulerBody.includes('scanner,'),
+    'BackupScheduler 必须注入同一个 scanner 实例（scanner,）',
   );
 
   // 5) 另两条路径仍用同一标识符（三路一致，防将来各造实例）
-  const routesStart = source.indexOf('makeRoutes({');
-  const routesBody = source.slice(routesStart, source.indexOf('\n  })', routesStart));
+  const routesStart = indexSource.indexOf('makeRoutes({');
+  const routesBody = indexSource.slice(routesStart, indexSource.indexOf('\n  })', routesStart));
   assert.ok(routesBody.includes(`scanner: ${name},`), `makeRoutes 必须注入同一 scanner（scanner: ${name},）`);
   // 装配已下沉：index.ts 的 agentToolDeps 取 RoutesDeps 的同一实例，
   // routes/model-tools-deps.ts 再把它交给 ModelToolsDeps.scanner。
-  const toolsStart = source.indexOf('agentToolDeps: createAgentToolDeps({');
+  const toolsStart = indexSource.indexOf('agentToolDeps: createAgentToolDeps({');
   assert.ok(toolsStart > 0, '应能找到 agentToolDeps 装配');
-  const toolsBody = source.slice(toolsStart, source.indexOf('\n    }),', toolsStart));
+  const toolsBody = indexSource.slice(toolsStart, indexSource.indexOf('\n    }),', toolsStart));
   assert.ok(toolsBody.includes('scanner: deps.scanner'), 'agentToolDeps 必须注入同一 scanner（scanner: deps.scanner）');
   const wiring = (await fs.readFile(new URL('../routes/model-tools-deps.ts', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   assert.ok(wiring.includes('scanner: input.scanner'), 'model-tools-deps.ts 必须把 input.scanner 交给 ModelToolsDeps（注入了却没接上会静默退回默认扫描器）');

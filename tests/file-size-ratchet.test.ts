@@ -33,7 +33,9 @@ const CEILINGS: Record<string, number> = {
   // 是真缺陷（@$/… 的 ref 原先会读到系统 home 下同名路径、快照等于没备）的修复本体，不是新功能。
   // 降回 1400 的拆解口径：`fileTargetFor` / `fileFp` 可整体下沉到 core/file-target.ts（留后续票）。
   // 2026-12-27 收紧上限至当前实测值（5980 → 5707），消除回涨余量。
-  'src/core/rollback-point.ts': 5707,
+  // 2026-12-27 拆出 7 个单向子模块（rollback-{undo-stager,auto-tracker,lineage,retention,capture,preview,rewind}.ts），
+  // 上限下调至 1909 行（-3798 行 / -66.5%），所有子模块均 < 1400 行。
+  'src/core/rollback-point.ts': 1909,
   // 4389 → 4135（2026-11-04）：调度/心跳/缓存清理下沉到 src/core/host-schedulers/，
   // parseSyncBody 家族下沉 route-support.ts；理由与残留见 tech-debt #23。
   // 4135 → 4128（2026-11-07）：环境锁装配（含失败留痕回调）下沉到 core/env-lock-lifecycle.ts 的
@@ -54,8 +56,7 @@ const CEILINGS: Record<string, number> = {
   // 搬到 src/adapters/host/session-store-facade.ts，宿主依赖收成 `ServiceGetter` 结构端口。
   // 2854 → 2669（2026-12-13，下行拆分 S3）：`DshPatchFileFacade`（162 行，patch 两层读写 + 生效链缓存）
   // 搬到 src/adapters/host/patch-file-facade.ts；patch 方言接线守卫随之改指该文件（判据不变）。
-  // 2026-12-27 收紧上限至当前实测值（2669 → 2668）。
-  'src/index.ts': 2668,
+  // src/index.ts 已拆入 src/host/（2026-12-27，2668 → 1385 行），移入下方 DEMOTED 防止长回。
   // 2213 → 2209（2026-11-14，同步缺陷 P2）：待裁决的纯状态写入下沉到 src/sync/pending-merge.ts，
   // 引擎只留 3 行委托（recordPendingMerge / pendingMergeFor / writeMergeBaseline）。
   // 2209 → 2237（2026-11-25，issue #155 / D-4）：未落地分区不得回推 —— 纯逻辑全部下沉到
@@ -135,6 +136,9 @@ function lineCount(path: string): number {
 const DEMOTED: Record<string, number> = {
   'src/cli/actions.ts': 1400,     // 2026-11-13 审计修复：1610 → 1357
   'src/client/sync/SyncPanel.tsx': 1400, // 2026-12-11 前端拆分：1426 → 125
+  'src/core/plugin-data-registry.ts': 1400, // 2026-12-27 拆入 src/core/plugin-data/：2499 → 5
+  'src/adapters/plugin-data.ts': 1400, // 2026-12-27 拆入 src/adapters/plugin-data/：2617 → 767
+  'src/index.ts': 1400, // 2026-12-27 拆入 src/host/：2668 → 1385
   'src/client/run-store.ts': 1400, // 2026-12-27 拆入 src/client/run-store/：2143 → 608
 };
 

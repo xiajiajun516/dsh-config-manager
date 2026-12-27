@@ -181,10 +181,12 @@ test('C6：readAllSyncSelectionsSync 与异步读取逐字段一致（v2 / v1 / 
 });
 
 test('C6 接线守卫：apply() 必须同步种入 selectionCache（异步 fire-and-forget 会留启动窗口）', async () => {
-  const src = await fs.readFile(path.join(import.meta.dirname, '..', 'index.ts'), 'utf8');
-  assert.match(src, /const seededSelections = readAllSyncSelectionsSync\(syncDir\)/, 'apply() 必须同步读取分区选择');
-  assert.match(src, /for \(const channel of SYNC_CHANNELS\) selectionCache\[channel\] = seededSelections\[channel\]/, '同步结果必须种进全部通道');
-  assert.doesNotMatch(src, /void readAllSyncSelections\(syncDir\)\.then\(/, '不得再用 fire-and-forget 异步种入（窗口内引擎会兜底 defaultSyncSelection）');
+  const indexSrc = await fs.readFile(path.join(import.meta.dirname, '..', 'index.ts'), 'utf8');
+  const cacheSrc = await fs.readFile(path.join(import.meta.dirname, '..', 'host', 'sync-selection-cache.ts'), 'utf8');
+  assert.match(indexSrc, /createSyncSelectionCache\(syncDir,/, 'apply() 必须同步装配 selectionCache');
+  assert.match(cacheSrc, /const seededSelections = readAllSyncSelectionsSync\(syncDir\)/, 'createSyncSelectionCache 必须同步读取分区选择');
+  assert.match(cacheSrc, /for \(const channel of SYNC_CHANNELS\) selectionCache\[channel\] = seededSelections\[channel\]/, '同步结果必须种进全部通道');
+  assert.doesNotMatch(`${indexSrc}\n${cacheSrc}`, /void readAllSyncSelections\(syncDir\)\.then\(/, '不得再用 fire-and-forget 异步种入（窗口内引擎会兜底 defaultSyncSelection）');
 });
 
 test('C6 守卫：路由组只能在请求处理函数内构造同步引擎（装配期构造会冻结分区选择）', async () => {
