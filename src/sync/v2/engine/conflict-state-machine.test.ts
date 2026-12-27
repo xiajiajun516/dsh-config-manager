@@ -488,7 +488,7 @@ test('S-01 delete：下一轮两侧都不存在，manifest 落墓碑、baseline 
   }
 })
 
-test('S-24/H4：检测后本机被改/删除，resolve 旧 planId 拒绝（409 语义），记录不被静默清除', async () => {
+test('S-24/H4：检测后本机被改/删除，use-remote 与删除分支的 resolve 旧 planId 拒绝（409 语义）；keep-local 允许非空更新', async () => {
   for (const mutation of ['modified', 'deleted'] as const) {
     const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
     try {
@@ -499,11 +499,8 @@ test('S-24/H4：检测后本机被改/删除，resolve 旧 planId 拒绝（409 �
       const before = await factsOf(s.device, s.remote)
       const conflictBeforeBytes = await readFile(join(s.dir, 'v2', 'conflicts.json'), 'utf8')
       await assert.rejects(
-        () => s.resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId }),
-        (err: unknown) => {
-          const code = (err as { code?: unknown }).code
-          return code === 'conflict-plan-changed'
-        },
+        () => s.resolver.resolve({ path: PATH, choice: 'use-remote', planId: item!.planId }),
+        (err: unknown) => (err as { code?: unknown }).code === 'conflict-plan-changed',
       )
       assert.deepEqual(await factsOf(s.device, s.remote), before, '拒绝路径无额外写入')
       assert.equal(await readFile(join(s.dir, 'v2', 'conflicts.json'), 'utf8'), conflictBeforeBytes)
@@ -515,15 +512,40 @@ test('S-24/H4：检测后本机被改/删除，resolve 旧 planId 拒绝（409 �
       await rm(s.dir, { recursive: true, force: true })
     }
   }
+
+  // keep-local：本机被删除（存在性反转）仍拒绝；本机仍非空（L -> L2）且远端未变时允许刷新并写入 pending
+  const sDel = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+  try {
+    const [item] = await sDel.resolver.list()
+    sDel.device.store.delete(PATH)
+    await assert.rejects(
+      () => sDel.resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId }),
+      (err: unknown) => (err as { code?: unknown }).code === 'conflict-plan-changed',
+    )
+  } finally {
+    await rm(sDel.dir, { recursive: true, force: true })
+  }
+
+  const sMod = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+  try {
+    const [item] = await sMod.resolver.list()
+    sMod.device.store.set(PATH, enc('local-L2'))
+    const res = await sMod.resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId })
+    assert.equal(res.state, 'pending')
+    const stored = await sMod.conflictStore.get(PATH)
+    assert.equal(stored?.intent?.recordedTriple.local?.hash, hashBytes(enc('local-L2')))
+  } finally {
+    await rm(sMod.dir, { recursive: true, force: true })
+  }
 })
 
-test('S-24/场景 C：pending 后本机再次变化 → superseded 重开 open，不覆盖用户新文件/远端（keep-local/use-remote）', async () => {
-  for (const choice of ['keep-local', 'use-remote'] as const) {
+test('S-24/场景 C：pending 后本机再次变化 → use-remote 重开 open 不覆盖新文件；keep-local（远端未变）以最新本机 L2 推送收敛', async () => {
+  // 1) use-remote：本机变化必须重开，绝不拿旧 R 覆盖用户新编辑 L2
+  {
     const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
     try {
       const [item] = await s.resolver.list()
-      await s.resolver.resolve({ path: PATH, choice, planId: item!.planId })
-      // 裁决后本机再次被外部编辑器（无锁）修改：use-remote 也不得把旧 R 覆盖上去
+      await s.resolver.resolve({ path: PATH, choice: 'use-remote', planId: item!.planId })
       s.device.store.set(PATH, enc('local-L2'))
       const before = await factsOf(s.device, s.remote)
       const objectWritesBefore = s.remote.store.get('skills/a.md')
@@ -532,20 +554,40 @@ test('S-24/场景 C：pending 后本机再次变化 → superseded 重开 open�
 
       await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
       const report = await s.runtime.runOnce()
-      assert.notEqual(report.succeeded, 1, `${choice}: 受保护侧变化不得判成功`)
-      assert.deepEqual(await factsOf(s.device, s.remote), before, `${choice}: 不得覆盖本机新文件或远端`)
+      assert.notEqual(report.succeeded, 1, 'use-remote: 受保护侧变化不得判成功')
+      assert.deepEqual(await factsOf(s.device, s.remote), before, 'use-remote: 不得覆盖本机新文件或远端')
       assert.deepEqual(s.remote.store.get('skills/a.md'), objectWritesBefore)
-      assert.equal(s.device.writeCalls.get(PATH) ?? 0, localWritesBefore, `${choice}: 不得写本机对象`)
+      assert.equal(s.device.writeCalls.get(PATH) ?? 0, localWritesBefore, 'use-remote: 不得写本机对象')
       const baselineAfter = await createBaselineStore({ syncDir: s.dir, origin: TEST_ORIGIN }).read('default')
-      assert.deepEqual(baselineAfter, baselineBefore, `${choice}: 失败轮不推进基线`)
+      assert.deepEqual(baselineAfter, baselineBefore, 'use-remote: 失败轮不推进基线')
 
       const reopened = await s.conflictStore.get(PATH)
-      assert.equal(reopened?.state, 'open', `${choice}: 冲突必须以 open 重开`)
-      assert.equal(reopened?.intent, undefined, `${choice}: 旧 intent 不被继承`)
-      assert.equal(reopened?.superseded?.choice, choice)
+      assert.equal(reopened?.state, 'open', 'use-remote: 冲突必须以 open 重开')
+      assert.equal(reopened?.intent, undefined, 'use-remote: 旧 intent 不被继承')
+      assert.equal(reopened?.superseded?.choice, 'use-remote')
       assert.equal(reopened?.superseded?.cause, 'state-changed')
       assert.equal(reopened?.local?.hash, hashBytes(enc('local-L2')))
       assert.equal(reopened?.remote?.hash, hashBytes(enc('remote-R')))
+    } finally {
+      await rm(s.dir, { recursive: true, force: true })
+    }
+  }
+
+  // 2) keep-local（issue #247）：远端未变且本机仍非空（L -> L2）→ 以当前本机 L2 推送远端并收敛
+  {
+    const s = await seedConflictScenario({ ancestor: 'base', local: 'local-L', remoteHash: 'remote-R' })
+    try {
+      const [item] = await s.resolver.list()
+      await s.resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId })
+      s.device.store.set(PATH, enc('local-L2'))
+
+      await s.runtime.enqueue({ sections: ['skills'], direction: 'bidirectional' })
+      const report = await s.runtime.runOnce()
+      assert.equal(report.succeeded, 1, 'keep-local: 远端未变时应以当前本机 L2 成功收敛')
+      assert.equal(new TextDecoder().decode(s.remote.store.get('skills/a.md')), 'local-L2')
+      assert.equal(await s.conflictStore.get(PATH), null, 'keep-local: 收敛后清除冲突记录')
+      const baselineAfter = await createBaselineStore({ syncDir: s.dir, origin: TEST_ORIGIN }).read('default')
+      assert.equal(baselineAfter?.objects[PATH]?.hash, hashBytes(enc('local-L2')))
     } finally {
       await rm(s.dir, { recursive: true, force: true })
     }

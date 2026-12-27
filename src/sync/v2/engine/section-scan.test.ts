@@ -513,3 +513,86 @@ test('BUG-12：encrypted 透传到 manifest.sections[id].encrypted 与执行器�
   const plainSurface = makeSectionSurfaceOf({ adapters: [adapter], host: HOST })('skills')
   assert.equal(plainSurface?.encrypted, false)
 })
+
+test('issue #247：settings/ui 剥离 applies 与 base 等观测/schema 元数据，且不误伤 value 内部同名键', async () => {
+  const bytesA = canonicalJsonBytes({
+    version: 1,
+    namespaces: {
+      general: {
+        value: { theme: 'dark', applies: { custom: true }, base: 'user-value' },
+        base: { theme: 'light' },
+        revision: 1,
+        applies: ['plugin-a', 'plugin-b'],
+        secrets: [{ path: ['token'], set: false }],
+      },
+    },
+  })
+  const bytesB = canonicalJsonBytes({
+    version: 1,
+    namespaces: {
+      general: {
+        value: { theme: 'dark', applies: { custom: true }, base: 'user-value' },
+        base: { theme: 'system', extraDefault: 1 },
+        revision: 99,
+        applies: ['plugin-c'],
+        secrets: [{ path: ['token'], set: true }],
+      },
+    },
+  })
+  assert.deepEqual(bytesA, bytesB, 'applies/base 变化不得引起身份字节漂移')
+  const parsed = JSON.parse(new TextDecoder().decode(bytesA)) as {
+    namespaces: Record<string, Record<string, unknown>>
+  }
+  const ns = parsed.namespaces['general']!
+  assert.equal('applies' in ns, false)
+  assert.equal('base' in ns, false)
+  assert.deepEqual((ns['value'] as Record<string, unknown>)['applies'], { custom: true })
+  assert.equal((ns['value'] as Record<string, unknown>)['base'], 'user-value')
+
+  const validation = await new SettingsAdapter(['general']).validate(parsed as unknown as SettingsSection)
+  assert.deepEqual(validation.issues, [], '剥离 applies/base 后仍须通过 settings.validate')
+})
+
+test('issue #247：plugins / workspaces 等无序数组在身份投影层按主键排序，消除枚举顺序漂移', () => {
+  const pluginsA = canonicalJsonBytes({
+    version: 1,
+    plugins: [
+      { name: 'b-plugin', version: '1.0.0', isBundle: false, inBundles: ['z', 'a'], enabled: true },
+      { name: 'a-plugin', version: '2.0.0', isBundle: false, inBundles: [], enabled: true },
+    ],
+    patch: [
+      { file: 'cordis.patch.yml', lineId: 'l2', raw: { b: 2 } },
+      { file: 'cordis.patch.yml', lineId: 'l1', raw: { a: 1 } },
+    ],
+  })
+  const pluginsB = canonicalJsonBytes({
+    version: 1,
+    plugins: [
+      { name: 'a-plugin', version: '2.0.0', isBundle: false, inBundles: [], enabled: true },
+      { name: 'b-plugin', version: '1.0.0', isBundle: false, inBundles: ['a', 'z'], enabled: true },
+    ],
+    patch: [
+      { file: 'cordis.patch.yml', lineId: 'l1', raw: { a: 1 } },
+      { file: 'cordis.patch.yml', lineId: 'l2', raw: { b: 2 } },
+    ],
+  })
+  assert.deepEqual(pluginsA, pluginsB, 'plugins / patch / inBundles 顺序抖动不得改变身份字节')
+
+  const wsA = canonicalJsonBytes({
+    version: 1,
+    workspaces: [
+      { id: 'ws-2', path: '/b', sessionIds: ['s2', 's1'] },
+      { id: 'ws-1', path: '/a', sessionIds: ['s3'] },
+    ],
+    archivedSessionIds: ['s2', 's1'],
+  })
+  const wsB = canonicalJsonBytes({
+    version: 1,
+    workspaces: [
+      { id: 'ws-1', path: '/a', sessionIds: ['s3'] },
+      { id: 'ws-2', path: '/b', sessionIds: ['s1', 's2'] },
+    ],
+    archivedSessionIds: ['s1', 's2'],
+  })
+  assert.deepEqual(wsA, wsB, 'workspaces / sessionIds / archivedSessionIds 顺序抖动不得改变身份字节')
+})

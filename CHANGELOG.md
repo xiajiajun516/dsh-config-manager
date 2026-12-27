@@ -30,6 +30,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **同步冲突选择「本机为准」不再因分区哈希漂移或本机更新而反复重开**：同步配置现在会稳定忽略宿主运行时元数据，且「本机为准」在远端未变时允许以最新本机内容推送收敛。
+  **Sync conflict "Keep Local" resolutions no longer reopen repeatedly on section hash drift or local updates**: configuration hashing now ignores volatile host runtime metadata, and "Keep Local" converges with the latest local state whenever the remote side has not changed.
 - **本地源插件打包字节跨设备一致，且推送预检弹窗现在会提示未决冲突**：为本地插件的 `.tgz` 归档规范化元数据与条目顺序以消除同步哈希漂移，同时在推送预检存在冲突时显示告警提示。
   **Local-source plugin tarballs are now byte-deterministic across devices, and the push preview dialog surfaces unresolved conflicts**: normalizes `.tgz` metadata and entry order for local plugins to prevent sync hash drift, and displays a warning banner in push previews when conflicts exist.
 

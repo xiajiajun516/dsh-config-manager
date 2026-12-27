@@ -183,7 +183,7 @@ test('resolve 只写 durable intent 并返回 state:pending；不产生任何用
   }
 });
 
-test('resolve 写门内复核 LocalObjectIndex 当前事实：本机被改/删除 → 409 conflict-plan-changed', async () => {
+test('resolve 写门内复核 LocalObjectIndex 当前事实：use-remote 本机被改/删除 → 409；keep-local 非空更新允许，删除仍拒', async () => {
   for (const current of [foundLocal(H_REMOTE_NEW), notFoundLocal()] as const) {
     const dir = await mkdtemp(join(tmpdir(), 'dcm-conflict-s24-'));
     try {
@@ -194,7 +194,7 @@ test('resolve 写门内复核 LocalObjectIndex 当前事实：本机被改/删�
       });
       const [item] = await resolver.list();
       await assert.rejects(
-        () => resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId }),
+        () => resolver.resolve({ path: PATH, choice: 'use-remote', planId: item!.planId }),
         (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-plan-changed',
       );
       const after = await store.get(PATH);
@@ -203,6 +203,39 @@ test('resolve 写门内复核 LocalObjectIndex 当前事实：本机被改/删�
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  }
+
+  // keep-local：本机删除仍拒；本机仍非空时允许写入 pending 并更新 recordedTriple.local
+  const dirDel = await mkdtemp(join(tmpdir(), 'dcm-conflict-s24-kl-del-'));
+  try {
+    const store = await seedConflict(dirDel);
+    const resolver = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(notFoundLocal()),
+    });
+    const [item] = await resolver.list();
+    await assert.rejects(
+      () => resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId }),
+      (err: unknown) => err instanceof SyncV2ConflictResolveError && err.code === 'conflict-plan-changed',
+    );
+  } finally {
+    await rm(dirDel, { recursive: true, force: true });
+  }
+
+  const dirMod = await mkdtemp(join(tmpdir(), 'dcm-conflict-s24-kl-mod-'));
+  try {
+    const store = await seedConflict(dirMod);
+    const resolver = createSyncV2ConflictResolver({
+      conflictStore: store,
+      localObjectIndex: localIndex(foundLocal(H_REMOTE_NEW)),
+    });
+    const [item] = await resolver.list();
+    const res = await resolver.resolve({ path: PATH, choice: 'keep-local', planId: item!.planId });
+    assert.equal(res.state, 'pending');
+    const after = await store.get(PATH);
+    assert.equal(after?.intent?.recordedTriple.local?.hash, H_REMOTE_NEW);
+  } finally {
+    await rm(dirMod, { recursive: true, force: true });
   }
 });
 
