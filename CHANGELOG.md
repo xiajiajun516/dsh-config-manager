@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🐛 修复 · Fixed
+
+- **同步冲突选择「本机为准」不再因分区哈希漂移或本机更新而反复重开**：同步配置现在会稳定忽略宿主运行时元数据，且「本机为准」在远端未变时允许以最新本机内容推送收敛。
+  **Sync conflict "Keep Local" resolutions no longer reopen repeatedly on section hash drift or local updates**: configuration hashing now ignores volatile host runtime metadata, and "Keep Local" converges with the latest local state whenever the remote side has not changed.
+
 ## [0.19.1] - 2026-12-27
 
 > **离线归档插件数据过滤对齐**：使离线备份归档与运行时导出一致地遵守插件数据目录的排除、白名单、缓存、跳过、资源分区与父子扣除规则。

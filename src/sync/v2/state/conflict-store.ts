@@ -590,6 +590,9 @@ function pendingTargetReached(
   const remote = evidence.remoteHash;
   const recordedLocal = intent.recordedTriple.local?.hash ?? null;
   const recordedRemote = intent.recordedTriple.remote?.hash ?? null;
+  if (intent.choice === 'keep-local' && recordedLocal !== null) {
+    return local !== null && remote !== null && local === remote && local !== recordedRemote;
+  }
   const target = conflictTargetHashOf(intent.choice, recordedLocal, recordedRemote);
   return local === target && remote === target;
 }

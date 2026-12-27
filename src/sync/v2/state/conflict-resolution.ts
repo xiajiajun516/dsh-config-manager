@@ -153,6 +153,44 @@ function observationHash(observation: ConflictLocalObservation, path: string): s
   );
 }
 
+function isLocalFactAcceptable(
+  choice: SyncV2ConflictResolutionChoice,
+  currentLocalHash: string | null,
+  recordedLocalHash: string | null,
+): boolean {
+  if (currentLocalHash === recordedLocalHash) return true;
+  // issue #247：keep-local 的权威方是本机；只要远端未变且本机仍是非空文件（未发生存在性反转），
+  // 允许本机内容更新（L -> L2），以当前本机最新态作为目标态。
+  return choice === 'keep-local' && recordedLocalHash !== null && currentLocalHash !== null;
+}
+
+function buildPendingIntent(
+  stored: StoredConflictRecordV2,
+  choice: SyncV2ConflictResolutionChoice,
+  planId: string,
+  currentLocalHash: string | null,
+  requestedAt: string,
+): ConflictResolutionIntent {
+  const localSide =
+    currentLocalHash === (stored.local?.hash ?? null)
+      ? stored.local
+      : currentLocalHash === null
+        ? undefined
+        : { hash: currentLocalHash as ContentHash, modifiedAt: stored.local?.modifiedAt ?? null };
+  return {
+    choice,
+    planId,
+    conflictId: stored.conflictId,
+    recordedTriple: {
+      reason: stored.reason,
+      ancestor: stored.ancestor,
+      local: localSide,
+      remote: stored.remote,
+    },
+    requestedAt,
+  };
+}
+
 function assertChoiceValid(
   record: StoredConflictRecordV2,
   choice: SyncV2ConflictResolutionChoice,
@@ -243,7 +281,7 @@ export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): 
         }
         const currentLocalHash = observationHash(observation, input.path);
         const recordedLocalHash = stored.local?.hash ?? null;
-        if (currentLocalHash !== recordedLocalHash) {
+        if (!isLocalFactAcceptable(input.choice, currentLocalHash, recordedLocalHash)) {
           throw new SyncV2ConflictResolveError(
             'conflict-plan-changed',
             `${input.path}: local object no longer matches the recorded conflict triple`,
@@ -279,18 +317,7 @@ export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): 
         }
 
         const requestedAt = new Date(now()).toISOString();
-        const intent: ConflictResolutionIntent = {
-          choice: input.choice,
-          planId: currentPlanId,
-          conflictId: stored.conflictId,
-          recordedTriple: {
-            reason: stored.reason,
-            ancestor: stored.ancestor,
-            local: stored.local,
-            remote: stored.remote,
-          },
-          requestedAt,
-        };
+        const intent = buildPendingIntent(stored, input.choice, currentPlanId, currentLocalHash, requestedAt);
         const result = await deps.conflictStore.setPending(input.path, intent, {
           planId: currentPlanId,
         });
@@ -409,7 +436,7 @@ export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): 
             failed.push({ path: item.path, reason: 'unavailable' });
             continue;
           }
-          if (currentLocalHash !== (stored.local?.hash ?? null)) {
+          if (!isLocalFactAcceptable(choice, currentLocalHash, stored.local?.hash ?? null)) {
             failed.push({ path: item.path, reason: 'plan-changed' });
             continue;
           }
@@ -425,18 +452,7 @@ export function createSyncV2ConflictResolver(deps: SyncV2ConflictResolverDeps): 
             path: item.path,
             choice,
             expected: { planId: currentPlanId },
-            intent: {
-              choice,
-              planId: currentPlanId,
-              conflictId: stored.conflictId,
-              recordedTriple: {
-                reason: stored.reason,
-                ancestor: stored.ancestor,
-                local: stored.local,
-                remote: stored.remote,
-              },
-              requestedAt,
-            },
+            intent: buildPendingIntent(stored, choice, currentPlanId, currentLocalHash, requestedAt),
           });
         }
 
