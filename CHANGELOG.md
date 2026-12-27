@@ -28,12 +28,18 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-27
+
+> **离线备份与宿主恢复对齐及同步可靠性修复**：修复离线备份对 DSH 主目录插件数据的归档编码并统一收集/装配事实源，同时修复同步「本机为准」重开、本地插件打包哈希漂移与推送冲突提示。
+>
+> **Theme**: Offline backup & host restore parity and sync reliability fixes — aligns offline plugin-data archive encoding and collection/assembly with the host importer, and fixes Sync "Keep Local" reopening, local plugin tarball determinism, and push conflict warnings.
+
 ### 🐛 修复 · Fixed
 
 - **离线备份生成的插件数据归档现在可以直接通过宿主导入恢复**：修复离线备份对 DSH 主目录插件数据的归档路径格式与宿主恢复校验不一致的问题，同时补齐离线收集对内置插件数据来源与预留目录的覆盖（`flizzywine/dsh-tavern#2320`）。
   **Offline backup archives containing plugin data can now be restored directly through the host importer**: fixes the archive path format mismatch for DSH-home plugin data between offline backup and host restore, and aligns offline collection with built-in plugin data sources and reserved plugin directories (`flizzywine/dsh-tavern#2320`).
-- **同步冲突选择「本机为准」不再因分区哈希漂移或本机更新而反复重开**：同步配置现在会稳定忽略宿主运行时元数据，且「本机为准」在远端未变时允许以最新本机内容推送收敛。
-  **Sync conflict "Keep Local" resolutions no longer reopen repeatedly on section hash drift or local updates**: configuration hashing now ignores volatile host runtime metadata, and "Keep Local" converges with the latest local state whenever the remote side has not changed.
+- **同步冲突选择「本机为准」不再因分区哈希漂移或本机更新而反复重开**：同步配置现在会稳定忽略宿主运行时元数据，且「本机为准」在远端未变时允许以最新本机内容推送收敛。（issue #247）
+  **Sync conflict "Keep Local" resolutions no longer reopen repeatedly on section hash drift or local updates**: configuration hashing now ignores volatile host runtime metadata, and "Keep Local" converges with the latest local state whenever the remote side has not changed. (issue #247)
 - **本地源插件打包字节跨设备一致，且推送预检弹窗现在会提示未决冲突**：为本地插件的 `.tgz` 归档规范化元数据与条目顺序以消除同步哈希漂移，同时在推送预检存在冲突时显示告警提示。
   **Local-source plugin tarballs are now byte-deterministic across devices, and the push preview dialog surfaces unresolved conflicts**: normalizes `.tgz` metadata and entry order for local plugins to prevent sync hash drift, and displays a warning banner in push previews when conflicts exist.
 
