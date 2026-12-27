@@ -223,19 +223,6 @@ npm install -g dsh-config-manager@latest --omit=peer
 
 > ⚠️ Please strip any API keys, tokens, or passwords from screenshots and logs before posting.
 
-## 🙏 Contributors
-
-| Contributor | PRs | Contribution |
-|---|---|---|
-| **lux-liang (Jialiang Liang)** | [#44](https://github.com/xiajiajun516/dsh-config-manager/pull/44) | Fixed issue #43 "Back up now" false-success bug; generic error fallback & localized `skipReason` |
-| **OMSociety** | [#66](https://github.com/xiajiajun516/dsh-config-manager/pull/66) | 36×36 frame-less `icon.svg` (issue #61) |
-| **iuuuuuuuu** | [#67](https://github.com/xiajiajun516/dsh-config-manager/pull/67), [#68](https://github.com/xiajiajun516/dsh-config-manager/pull/68), [#72](https://github.com/xiajiajun516/dsh-config-manager/pull/72) | Git sync repository picker; Overview preview performance; MCP / Skills backup fix (issue #71) |
-| **abworks-dev** | [#181](https://github.com/xiajiajun516/dsh-config-manager/pull/181) | DSH 0.3.0-rc.1 compatibility |
-| **FE-runner** | [#175](https://github.com/xiajiajun516/dsh-config-manager/pull/175), [#197](https://github.com/xiajiajun516/dsh-config-manager/pull/197) | Optional `sharedAgents` (`~/.agents`) sync section; Skills section no longer includes `~/.agents/skills` |
-| **chenglu4343** | [#243](https://github.com/xiajiajun516/dsh-config-manager/pull/243), [#244](https://github.com/xiajiajun516/dsh-config-manager/pull/244) | Skipped Warning plan items and added bundle-layer install anchor in Sync v2; normalized `undefined` settings namespace export to `base` |
-
-> Developers: see [docs/index.md](docs/index.md) and [DEVELOPERS.md](DEVELOPERS.md).
-
 ## ⭐ Star History
 
 <a href="https://github.com/xiajiajun516/dsh-config-manager/stargazers">
@@ -249,3 +236,17 @@ npm install -g dsh-config-manager@latest --omit=peer
 ---
 
 **Product principles**: never break existing config. Every import follows `Analyze → Preview → Backup → Apply → Validate → Rollback`; every secret follows `never export by default / never log / never expose`.
+
+## 🙏 Contributors
+
+Thanks to all contributors for their contributions to this project ❤️
+
+<a href="https://github.com/xiajiajun516/dsh-config-manager/graphs/contributors">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/contributors-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/contributors-light.svg" />
+    <img alt="Contributors" src="assets/contributors-dark.svg" width="816" />
+  </picture>
+</a>
+
+> Developers: see [docs/index.md](docs/index.md) and [DEVELOPERS.md](DEVELOPERS.md).

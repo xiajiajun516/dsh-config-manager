@@ -1,0 +1,51 @@
+# README 贡献者头像墙自动刷新：每天 15:23 UTC（北京时间 23:23）+ 手动触发
+#
+# 为什么存在：assets/contributors-dark.svg 与 assets/contributors-light.svg 由
+# scripts/contributors.mjs 从 GitHub 贡献者接口生成；静态文件不会自己变新，
+# 定时运行会在有新贡献者或头像变更时自动更新，无变化时输出逐字节不变，不会制造空提交。
+#
+# 权限：只申请 contents: write 用于提交图片，不碰 registry、不申请 OIDC。
+# actions 与 ci.yml / publish.yml / star-history.yml 固定到同一批 SHA。
+name: Contributors wall
+
+on:
+  schedule:
+    - cron: '23 15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: contributors
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Regenerate contributors wall
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/contributors.mjs
+
+      - name: Commit only if the data moved
+        run: |
+          if git diff --quiet -- assets/contributors-dark.svg assets/contributors-light.svg; then
+            echo "no contributor changes — nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/contributors-dark.svg assets/contributors-light.svg
+          git commit -m "chore(docs): refresh contributors wall"
+          git push

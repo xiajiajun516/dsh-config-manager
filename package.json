@@ -86,6 +86,7 @@
     "smoke": "node --test src/core/smoke.test.ts",
     "oss:check": "node scripts/oss-live-check.mjs",
     "readme:stars": "node scripts/star-history.mjs",
+    "readme:contributors": "node scripts/contributors.mjs",
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc -p config/tsconfig.tests.json --noEmit",
     "arch:check": "depcruise src --config config/dependency-cruiser.cjs",

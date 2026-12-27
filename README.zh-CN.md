@@ -223,19 +223,6 @@ npm install -g dsh-config-manager@latest --omit=peer
 
 > ⚠️ 提交前请抹掉截图和日志中的 API Key / Token / 密码。
 
-## 🙏 贡献者
-
-| 贡献者 | 相关 PR | 贡献内容 |
-|---|---|---|
-| **lux-liang (Jialiang Liang)** | [#44](https://github.com/xiajiajun516/dsh-config-manager/pull/44) | 修复 issue #43「立即备份」假报成功；空错误回退与 `skipReason` 本地化 |
-| **OMSociety** | [#66](https://github.com/xiajiajun516/dsh-config-manager/pull/66) | 36×36 无底框 `icon.svg`（issue #61） |
-| **iuuuuuuuu** | [#67](https://github.com/xiajiajun516/dsh-config-manager/pull/67)、[#68](https://github.com/xiajiajun516/dsh-config-manager/pull/68)、[#72](https://github.com/xiajiajun516/dsh-config-manager/pull/72) | Git 同步仓库选择器；总览预览性能优化；MCP / Skills 备份修复（issue #71） |
-| **abworks-dev** | [#181](https://github.com/xiajiajun516/dsh-config-manager/pull/181) | 适配 DSH 0.3.0-rc.1 |
-| **FE-runner** | [#175](https://github.com/xiajiajun516/dsh-config-manager/pull/175)、[#197](https://github.com/xiajiajun516/dsh-config-manager/pull/197) | 新增可选 `sharedAgents`（`~/.agents`）同步分区；技能分区不再收录 `~/.agents/skills` |
-| **chenglu4343** | [#243](https://github.com/xiajiajun516/dsh-config-manager/pull/243)、[#244](https://github.com/xiajiajun516/dsh-config-manager/pull/244) | 同步 2.0 跳过 Warning 计划项并补齐 bundle 层安装锚点；将 `undefined` 设置命名空间导出归一为 `base` |
-
-> 开发者指南见[文档总索引](docs/index.md)与 [DEVELOPERS.md](DEVELOPERS.md)。
-
 ## ⭐ 星标历史
 
 <a href="https://github.com/xiajiajun516/dsh-config-manager/stargazers">
@@ -249,3 +236,17 @@ npm install -g dsh-config-manager@latest --omit=peer
 ---
 
 **产品原则**：宁可少迁移一个配置，也不要破坏现有配置。任何导入遵循 `分析 → 预览 → 备份 → 修改 → 验证 → 回滚`；任何密钥遵循 `不默认导出 / 不记日志 / 不暴露`。
+
+## 🙏 贡献者
+
+感谢所有贡献者对本项目的贡献 💖
+
+<a href="https://github.com/xiajiajun516/dsh-config-manager/graphs/contributors">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/contributors-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/contributors-light.svg" />
+    <img alt="贡献者" src="assets/contributors-dark.svg" width="816" />
+  </picture>
+</a>
+
+> 开发者指南见[文档总索引](docs/index.md)与 [DEVELOPERS.md](DEVELOPERS.md)。
