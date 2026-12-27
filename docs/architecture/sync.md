@@ -1,5 +1,7 @@
 # 同步与档案（src/sync、src/profiles）
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+
 读者：要改同步通道、合并语义、自动同步、配置档案复制/启动的人。只写「代码现在是什么」，不写路线图。
 
 ## 1. 职责与边界
@@ -256,6 +258,6 @@ v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的�
 
 - **baseline 只对创建它的远端 origin 生效**：`dcm-sync-baseline-v2` 记录稳定 `origin = channel + 解析后远端位置指纹`（Git 规范化 repoUrl + 生效分支 + objectsRoot；WebDAV 解析后的 baseUrl；S3 endpoint/bucket/prefix；只存哈希，不含凭据），文件为 `<groupId>.<originHash>.json`；不同 origin 互不覆盖，切回原 origin 仍可读。runtime、host-diff/diff source、GC 使用当前 origin；旧 v1 baseline（无 origin）只识别为 unowned，不作为当前 origin 的 fallback；`collectBaselineKeepHashes` 扫描所有 origin 文件与 `archive/` 引用。
 - **unowned 与 R-01**：unowned + 远端无 v2 清单 → `/sync/v2/diff` 返回标准 failure `{available:false, reason:'baseline-unowned', detail:'origin-unknown'}`（不落 `state-unreadable`）；unowned + 远端有 v2 清单 → 不阻塞、按无 baseline 两方差异继续；同 origin 新 baseline 远端清单 missing 且 baseline 非空 → 仍 R-01 `state-unreadable` detail `remote-vanished`。
-- **namespace view 字段**：每个 view 新增 `initialized: boolean`（当前远端位置存在 v2 清单；unsupported/error 为 false）与 `baseline: 'matched'|'none'|'unowned'`（当前 origin 精确匹配：origin 文件存在→matched，否则旧 v1 文件存在→unowned，否则 none）。界面将 `unified + initialized:false` 显示为「统一 · 尚无 v2 数据」，仅 `unified + initialized:false + baseline:unowned` 提供「重新开始…」重置入口（T4 界面证据见 `docs/plans/2026-12-23-sync-baseline-origin/ui-evidence.md`）。
+- **namespace view 字段**：每个 view 新增 `initialized: boolean`（当前远端位置存在 v2 清单；unsupported/error 为 false）与 `baseline: 'matched'|'none'|'unowned'`（当前 origin 精确匹配：origin 文件存在→matched，否则旧 v1 文件存在→unowned，否则 none）。界面将 `unified + initialized:false` 显示为「统一 · 尚无 v2 数据」，仅 `unified + initialized:false + baseline:unowned` 提供「重新开始…」重置入口。
 - **显式重置**：`POST /sync/v2/namespace` 新增 `baseline-reset-preview`（只读，返回 `{channel,status:'ready'|'blocked',blockedReason?,planId?}`；blockedReason：`no-legacy-baseline`/`remote-has-v2`/`baseline-corrupt`；仅旧 unowned baseline 存在且远端无 v2 清单时 ready）与 `baseline-reset-apply`（写门 `sync-v2-baseline-reset`；门内重算 planId，绑定 channel + 当前 origin + 旧 baseline 文件哈希 + 远端无 v2 清单，不符/盘面变化 409 `invalid-request` detail `plan-changed`；成功把旧文件改名归档到 `v2/baseline/archive/`（不删除）、远端零写入，返回 `{channel,status:'reset',reset:true}` 并 `invalidateRuntime('baseline-reset')`）。
 - **测试锚点**：`tests/sync-v2-baseline-origin.test.ts`、`src/sync/v2/engine/baseline-store.test.ts`、`src/sync/v2/namespace/multi-channel.test.ts`、`src/routes/sync-v2.test.ts`。

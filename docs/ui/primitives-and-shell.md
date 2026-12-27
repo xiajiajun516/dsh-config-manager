@@ -1,5 +1,7 @@
 # 原语、第三方组件、通用数据展示与 Shell / Overlays
 
+> 定位：UI 组件、交互模式与文案约束 ｜ 真源：src/client/ 与 DESIGN.md ｜ 最后核对：2026-12-27
+>
 > 全局设计系统、token 表与组件名册见仓库根 `DESIGN.md`。本文件收录通用原语、`lucide-react` / `morphicons` 约束、表格/报告块与 Shell / 弹层细则。
 
 ## Primitives（common/primitives/ui.tsx）

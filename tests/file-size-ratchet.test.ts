@@ -32,7 +32,8 @@ const CEILINGS: Record<string, number> = {
   // `fileTargetFor` 改用新的 resolveFileTargetWithFs（含 import 展开成多行、一行 try 内的两次取值）；
   // 是真缺陷（@$/… 的 ref 原先会读到系统 home 下同名路径、快照等于没备）的修复本体，不是新功能。
   // 降回 1400 的拆解口径：`fileTargetFor` / `fileFp` 可整体下沉到 core/file-target.ts（留后续票）。
-  'src/core/rollback-point.ts': 5980,
+  // 2026-12-27 收紧上限至当前实测值（5980 → 5707），消除回涨余量。
+  'src/core/rollback-point.ts': 5707,
   // 4389 → 4135（2026-11-04）：调度/心跳/缓存清理下沉到 src/core/host-schedulers/，
   // parseSyncBody 家族下沉 route-support.ts；理由与残留见 tech-debt #23。
   // 4135 → 4128（2026-11-07）：环境锁装配（含失败留痕回调）下沉到 core/env-lock-lifecycle.ts 的
@@ -53,7 +54,8 @@ const CEILINGS: Record<string, number> = {
   // 搬到 src/adapters/host/session-store-facade.ts，宿主依赖收成 `ServiceGetter` 结构端口。
   // 2854 → 2669（2026-12-13，下行拆分 S3）：`DshPatchFileFacade`（162 行，patch 两层读写 + 生效链缓存）
   // 搬到 src/adapters/host/patch-file-facade.ts；patch 方言接线守卫随之改指该文件（判据不变）。
-  'src/index.ts': 2669,
+  // 2026-12-27 收紧上限至当前实测值（2669 → 2668）。
+  'src/index.ts': 2668,
   // 2213 → 2209（2026-11-14，同步缺陷 P2）：待裁决的纯状态写入下沉到 src/sync/pending-merge.ts，
   // 引擎只留 3 行委托（recordPendingMerge / pendingMergeFor / writeMergeBaseline）。
   // 2209 → 2237（2026-11-25，issue #155 / D-4）：未落地分区不得回推 —— 纯逻辑全部下沉到
@@ -62,7 +64,8 @@ const CEILINGS: Record<string, number> = {
   // 2233 → 2237（2026-11-28，需求 2 / 分区级部分落地）：相对 HEAD 只 +4 —— rollbackOnError 归一化 1 行、
   // settleApplyOutcome 接线（替掉原 settleLandedSections 调用）1 行、早返回条件带 settled.partial 与
   // unlandedSections 透出 1 行、失败分支守卫改用归一化值 1 行；判定/结算/报告字段全在 src/sync/partial-apply.ts。
-  'src/sync/sync-engine.ts': 2237,
+  // 2026-12-27 收紧上限至当前实测值（2237 → 2214）。
+  'src/sync/sync-engine.ts': 2214,
   // 2166 → 2221（2026-11-04）：恢复面板「写盘进行中」瞬态切片 + begin/endRecoveryWrite
   // （不落盘，PersistedRecoveryState 显式 Omit 'write'），是 tech-debt #7 的修法本体。
   // 2221 → 2226（2026-11-09，issue 131）：git 子目录前缀 gitSubdir 进 sync 切片 ——
@@ -77,7 +80,8 @@ const CEILINGS: Record<string, number> = {
   // + toPersistedState 白名单 1 行 + 旧载荷兜底 1 行（`!== false` ⇒ 缺字段回落 true，升级不改
   // 失败语义），**无新逻辑**；同轮已压缩本文件 5 行既有注释抵消一部分。拆解计划同 tech-debt #24
   // （sync 表单切片整体下沉），不另立条目。
-  'src/client/run-store.ts': 2149,
+  // 2026-12-27 收紧上限至当前实测值（2149 → 2143）。
+  'src/client/run-store.ts': 2143,
   // 1481 → 1440（2026-11-21，P1-P4）：分析期会话体检（格式探针 / 逐条比对 / 计划项标记）
   // 下沉到 src/core/session-analyze.ts，纯函数 + 显式入参。
   // 1440 → 1489（2026-11-26，P2 导入内存）：整包不驻留 + 超大条目落盘旁路。+49 行全部是本轮
@@ -111,7 +115,8 @@ const CEILINGS: Record<string, number> = {
   // 1460 → 1478（2026-11-13，审计 P11-5）：CLI reinstall 的 --wipe-config 以前绕过「DSH 未运行」这道门
   // （会删掉运行中实例的 profiles / sessions），修法 = 清空前过 checkWriteGates（1 处调用 + 5 行注释）；
   // 拆解计划见 tech-debt #25（runReinstall 整体外提后移出本表）。
-  'src/cli/index.ts': 1478,
+  // 2026-12-27 收紧上限至当前实测值（1478 → 1432）。
+  'src/cli/index.ts': 1432,
 };
 
 /** wc -l 口径：按换行计数，末行无换行不计。 */

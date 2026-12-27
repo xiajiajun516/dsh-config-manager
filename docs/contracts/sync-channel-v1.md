@@ -1,5 +1,7 @@
 # 同步通道快照格式 v1（sync-channel）
 
+> 定位：对外数据格式与协议契约 ｜ 真源：src/schema/ 与 tests/conformance/ ｜ 最后核对：2026-12-27
+>
 > 性质：**对外契约**（写给第三方实现者）。本文件描述 `/sync/*` 通道在**远端**存放快照的
 > 布局与载荷扩展；`bundle-format-v1.md` 描述的是导入/导出用的 ZIP 包，两者共用分区语义，
 > 但传输形态不同。改本文件描述的行为必须同时改 `src/sync/` 并重跑 `npm test`。
@@ -675,7 +677,7 @@ GUI 走 `:123` 的 `ctx.fs` 包装，离线 CLI 直接传 `node:fs/promises`。�
 4. **单包 64 MiB 硬上限**：超限**报码**，不静默截断、不静默跳过。
 5. **区域内容不做三方合并**：按区域**整块哈希**，冲突只能整区域取舍（保留本机 / 用远端），没有文件级裁决。
 
-落地后的实测与复跑记录进 `docs/evidence/plugin-data-sync.md`；在那之前不要把本节当成「已支持」引用。
+相关实现与测试见 `src/adapters/plugin-data.ts` 与 `src/core/plugin-data-registry.ts`。
 
 ## customData（自定义数据，issue #179）
 

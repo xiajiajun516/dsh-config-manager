@@ -1,5 +1,7 @@
 # 外部来源导入（foreign-import）
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+
 把**本机已装的其他 AI agent**（Claude Code、Codex、Cursor、Gemini、OpenCode…共 30 个来源）的配置与会话，
 翻译成**标准 bundle v1 ZIP**，之后完全复用既有导入管道。
 
@@ -13,7 +15,7 @@
 | | 内容 |
 |---|---|
 | 进来 | 外部 agent 的配置目录与会话日志（**只读**，绝不改动源目录） |
-| 出去 | 一个标准 bundle v1 ZIP（`src/foreign/bundle.ts` 的 `writeForeignBundle`）+ `manifest.foreign` 溯源块（`src/schema/manifest.ts:31`，只有来源标识与计数，**绝不含值**） |
+| 出去 | 一个标准 bundle v1 ZIP（`src/foreign/bundle.ts` 的 `writeForeignBundle`）+ `manifest.foreign` 溯源块（`src/schema/manifest.ts`，只有来源标识与计数，**绝不含值**） |
 | 不负责 | 写盘、快照、冲突判定、dry-run —— 全部由 `Importer`/`src/core/analyzer.ts` 负责；本层只到「包」为止 |
 | 不代表 | 「已支持 = 已验证」。每个来源的取证强度是必填字段（`measured` / `fixture` / `documented`），由 `src/foreign/truth-table.test.ts` 钉住 |
 
@@ -21,14 +23,14 @@
 
 | 入口 | 位置 | 说明 |
 |---|---|---|
-| `GET /foreign-sources` | `src/routes/foreign.ts:89` | 只读发现：没装的来源也列出来（`found=false`） |
-| `POST /foreign-import` | `src/routes/foreign.ts:101` | 翻译成 bundle 落受控临时目录，交给导入向导 |
-| `dcm import --from <来源> [--dry-run]` | `src/cli/import-source.ts` | CLI 侧同一条翻译路径；来源词表 `src/cli/help.ts:14` 必须与 `FOREIGN_SOURCE_IDS` 逐项一致 |
+| `GET /foreign-sources` | `src/routes/foreign.ts` | 只读发现：没装的来源也列出来（`found=false`） |
+| `POST /foreign-import` | `src/routes/foreign.ts` | 翻译成 bundle 落受控临时目录，交给导入向导 |
+| `dcm import --from <来源> [--dry-run]` | `src/cli/import-source.ts` | CLI 侧同一条翻译路径；来源词表 `src/cli/help.ts` 必须与 `FOREIGN_SOURCE_IDS` 逐项一致 |
 | 界面 | `src/client/import/ForeignImportView.tsx` | 导入向导里的一步；文案映射 `src/ui/foreign-view.ts` |
 
 三处都调 `foreignSourceContext()`（`src/routes/foreign-context.ts`）。**不要各写一份**：这里的 home 是**用户 home**，
 不是宿主 context 的 `homeDir`（后者是 `$DSH_HOME`）；历史上 GET 与 POST 分叉过一次，症状是「GET 说找到、POST 稳定回 400
-`nothing-to-import`」（`FOREIGN_IMPORT_EMPTY_CODE`，`src/routes/foreign-context.ts:89`）。
+`nothing-to-import`」（`FOREIGN_IMPORT_EMPTY_CODE`，`src/routes/foreign-context.ts`）。
 
 ## 3. 流水线（五段，各段只做一件事）
 
@@ -41,7 +43,7 @@
 
 | 段 | 文件族 | 纪律 |
 |---|---|---|
-| ① 读盘 | `read-<id>.ts` | 唯一允许 `node:fs` 的层；不跟随符号链接、单文件上限 8 MiB（`DEFAULT_MAX_FILE_BYTES`，`src/foreign/session-read.ts:31`）、一次走盘 ≤5000 文件（`DEFAULT_MAX_WALK_FILES`，`:37`）、读不到**绝不抛**、结果排序 |
+| ① 读盘 | `read-<id>.ts` | 唯一允许 `node:fs` 的层；不跟随符号链接、单文件上限 8 MiB（`DEFAULT_MAX_FILE_BYTES`，`src/foreign/session-read.ts`）、一次走盘 ≤5000 文件（`DEFAULT_MAX_WALK_FILES`）、读不到**绝不抛**、结果排序 |
 | ② 解析 | `<id>.ts` | 纯函数：源格式 → `TranscriptRecord[]`，不碰 fs、不拼 DSH 行 |
 | ③ 归一与合成 | `session-source.ts` | 24 个会话类来源**必须**经这里；同一 DSH 会话 id 只允许出现一次，且必须连 `workspaces` 一起产出 |
 | ④ IR | `session-ir.ts` | 纯函数、零 I/O，**不得** import 任何 `read-*`；工具块与文本块刻意不合并；时间戳只放行安全整数 |
@@ -110,6 +112,6 @@ assistant 的 `message.content` 必须含 `tool-call` 块；`tool/result` 块是
 
 - **30 个来源的路径真值表数据**：`src/foreign/truth-table.ts` 是唯一事实源（逐平台默认根、环境变量 `replace`/`append`、取证强度），
   由 `truth-table.test.ts` 与实现交叉核对；本文不抄表。
-- **冻结契约的历史版本**（单元 id 命名空间、冲突语义、机器码命名规范）：`docs/archive/2026-10-04-foreign-import-v1.md` §8 是设计存档
+- **历史设计存档**：原 `2026-10-04-foreign-import-v1` 设计稿已从工作树移除，需要时从 git 历史检索。
   （可能早于实现，判行为以代码 + 测试为准）。
 - **踩坑证据**：`docs/evidence/foreign-import.md`；规则判据在 `AGENTS.md` §📌「外部来源迁移」。

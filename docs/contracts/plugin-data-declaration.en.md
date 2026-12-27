@@ -1,5 +1,7 @@
 # `dsh.dataDirs` Protocol (Moved to Standalone Repository)
 
+> 定位：对外数据格式与协议契约 ｜ 真源：src/schema/ 与 tests/conformance/ ｜ 最后核对：2026-12-27
+>
 > **Language**: [中文](./plugin-data-declaration.md) | **English**
 >
 > **Applicable plugin version**: `dsh-config-manager@0.19.1` (supports wire protocol versions `dsh.dataDirsVersion = 1`, `2`, and `3`)

@@ -1,0 +1,22 @@
+# 任务清单 — 方案 A：文档激进瘦身与单一精简模板
+
+- [x] T1 新建 `docs/_template/doc.md` 模板并更新 `docs/contributing/doc-maintenance.md`；验证：AC1
+  - 接口：Consumes 无；Produces `docs/_template/doc.md`
+  - 阻塞：无
+  - 步骤：基线检查 → 写入模板与规范 → 复验
+- [x] T2 删除 `docs/plans/archive/2026-*` 与 `docs/archive/`，更新脚本、测试及活文档引用；验证：AC2（archive 部分）与 `doc-index-coverage.test.ts`
+  - 接口：Consumes T1；Produces 清理后的分区与脚本
+  - 阻塞：T1
+  - 步骤：先更新脚本与测试 → `git rm -r` 删除归档 → 清理引用 → 跑测试
+- [x] T3 删除 `docs/evidence/` 中 14 份零引用文件并更新 `docs/evidence/README.md`；验证：AC2（evidence 部分）与 `check-doc-paths`
+  - 接口：Consumes T2；Produces 精简后的 `docs/evidence/`
+  - 阻塞：T2
+  - 步骤：`git rm` 14 份文件 → 更新 `README.md` → 跑 `check-doc-paths`
+- [x] T4 为保留的活文档统一对齐顶部元信息行与标准四段骨架；验证：AC3
+  - 接口：Consumes `docs/_template/doc.md`；Produces 格式统一的活文档
+  - 阻塞：T1, T3
+  - 步骤：基线检查 → 批量/逐份对齐元信息头与章节 → 复验 `check:docs`
+- [x] T5 更新 `docs/audits/agent-context-inventory.generated.md`，跑 `npm run check:all`、`npm run typecheck:tests` 及核心测试，完成 `walkthrough.md`；验证：AC4
+  - 接口：Consumes T1–T4；Produces 最终 `walkthrough.md`（状态 `done`）
+  - 阻塞：T1, T2, T3, T4
+  - 步骤：重算清单 → 全量门禁与测试 → 写 `walkthrough.md`

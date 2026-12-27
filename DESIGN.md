@@ -2,7 +2,7 @@
 
 > **Single Source of Truth for UI / UX / Visual Style.**
 > 结构遵循 `google-labs-code/design.md` 的 8 段式规范（确定性 YAML Token + 精炼设计原则），同时保留本仓作为 **DSH 宿主内嵌插件** 的运行时 `--dsw-*` → `--cm-*` 三层单向依赖约束。
-> **按需查阅**：信息架构（IA）、文案脱敏闸门、布局行/动效实现细则及 32 条反模式完整判据见 [`docs/ui/ia-and-copy.md`](docs/ui/ia-and-copy.md)；模块级组件与页面细则见 [`docs/ui/`](docs/ui/README.md)；原生 token 取证与对比度核验见 [`docs/evidence/ui-design-system.md`](docs/evidence/ui-design-system.md)。
+> **按需查阅**：信息架构（IA）、文案脱敏闸门、布局行/动效实现细则及 32 条反模式完整判据见 [`docs/ui/ia-and-copy.md`](docs/ui/ia-and-copy.md)；模块级组件与页面细则见 [`docs/ui/`](docs/ui/README.md)。
 
 ---
 

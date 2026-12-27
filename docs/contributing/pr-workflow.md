@@ -1,5 +1,7 @@
 # PR 流程与正文写法（pr-workflow）
 
+> 定位：文档维护、版本与协作规范 ｜ 真源：scripts/ 与 .github/ ｜ 最后核对：2026-12-27
+
 本文件是 PR 规则与正文写法的唯一出处；正文骨架见 `.github/PULL_REQUEST_TEMPLATE.md`，可执行步骤见项目 skill `.dsh/skills/pr-submit/SKILL.md`。issue 与发版收尾见 `docs/agents/issue-tracker.md`、`.dsh/skills/issue-intake-response/SKILL.md`。
 
 ## 1 授权与边界

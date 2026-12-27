@@ -1,5 +1,7 @@
 # 宿主错误应答 → 客户端可判别形状（sync-v2-error-map）
 
+> 定位：对外数据格式与协议契约 ｜ 真源：src/schema/ 与 tests/conformance/ ｜ 最后核对：2026-12-27
+
 - 适用插件版本：`dsh-config-manager@0.19.3`（与 `package.json` 的 `version` 一致）
 
 本契约定义**一条失败应答该怎么被读懂**：输入是 HTTP 状态码 + 原始应答体（文本或对象）+ 可选传输层错误，输出是客户端可直接分流的稳定形状。

@@ -1,5 +1,7 @@
 # 文档质量门（四道自动判据）
 
+> 定位：文档维护、版本与协作规范 ｜ 真源：scripts/ 与 .github/ ｜ 最后核对：2026-12-27
+>
 > 本文是「文档质量」的**判据与豁免理由**载体。结构规范见 `docs/contributing/doc-maintenance.md`，索引见 `docs/index.md`。
 > 硬判据在 `AGENTS.md`「通用（任何改动）」节一行，指向本文。
 

@@ -1,5 +1,7 @@
 # 同步（`src/sync/`）：硬判据
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+>
 > 由 `AGENTS.md` 迁出（2026-12-11），判据语义与证据指针原样保留。
 > 改规则 = 改这里；实现形状与状态机 → `docs/architecture/sync.md`；对外协议 → `docs/contracts/sync-channel-v1.md`；实测证据 → `docs/evidence/sync-channel.md`。
 

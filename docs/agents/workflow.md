@@ -1,5 +1,7 @@
 # Agent 工作流与自更新协议（workflow）
 
+> 定位：Agent 协作流程与领域词表 ｜ 真源：AGENTS.md 与 .dsh/skills/ ｜ 最后核对：2026-12-27
+
 给 agent 与接手者的仓库级操作流程。硬判据以 `AGENTS.md` 为准，文档维护规则以 `docs/contributing/doc-maintenance.md` 为准，计划规则以 `docs/plans/README.md` 为准；本文件只管「按什么步骤做、规则 / 文档 / skill 怎么自更新」。
 
 ## 1 开发流程

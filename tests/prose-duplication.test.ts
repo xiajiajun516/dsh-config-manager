@@ -10,6 +10,7 @@ const mod = (await import(new URL('../scripts/check-prose-duplication.mjs', impo
   scanText: (rel: string, text: string, rules?: typeof mod.RULES) => string[];
   checkProseDuplication: () => { errors: string[]; scanned: string[] };
   checkSectionRefs: (root: string) => string[];
+  checkArchLineRefs: (root?: string, ceiling?: number) => { count: number; errors: string[] };
 };
 
 /** 临时仓库骨架：files 的 key 是仓库相对路径 */
@@ -92,4 +93,25 @@ test('章节指针守卫：指向真实小节不报（当前仓库零漂移）',
     (root) => mod.checkSectionRefs(root),
   );
   assert.deepEqual(errors, []);
+});
+
+test('架构行号棘轮：活架构文档含 file:line 超上限即红，http 端口与 evidence 不误伤', () => {
+  const fail = withFixture(
+    {
+      'docs/architecture/a.md': '见 `src/foo.ts:12` 和 `bar.mjs:99-102`。\n',
+    },
+    (root) => mod.checkArchLineRefs(root, 1),
+  );
+  assert.equal(fail.count, 2);
+  assert.equal(fail.errors.length, 1);
+
+  const ok = withFixture(
+    {
+      'docs/architecture/a.md': '访问 http://127.0.0.1:8080 ，版本 v1.2:3。\n',
+      'docs/evidence/b.md': '快照证据 `src/foo.ts:12`。\n',
+    },
+    (root) => mod.checkArchLineRefs(root, 0),
+  );
+  assert.equal(ok.count, 0);
+  assert.deepEqual(ok.errors, []);
 });

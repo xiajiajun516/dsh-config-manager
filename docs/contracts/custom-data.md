@@ -1,5 +1,7 @@
 # customData 分区与用户规则契约（多规则版）
 
+> 定位：对外数据格式与协议契约 ｜ 真源：src/schema/ 与 tests/conformance/ ｜ 最后核对：2026-12-27
+
 ## 规则文件
 
 - 位置：`$DSH_HOME/dsh-config-manager/custom-data.json`

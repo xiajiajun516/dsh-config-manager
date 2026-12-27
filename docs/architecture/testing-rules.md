@@ -1,5 +1,7 @@
 # 测试编写、池化运行与性能：硬判据
 
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+>
 > 写新增测试、改 `scripts/run-tests.mjs` 或排查测试耗时回归时必读。
 > 静态守卫见 `tests/test-speed-guard.test.ts`；运行器实现见 `scripts/run-tests.mjs`。
 
