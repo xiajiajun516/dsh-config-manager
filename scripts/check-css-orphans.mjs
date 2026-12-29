@@ -32,6 +32,7 @@ const CSS = join(ROOT, 'src/client/config-manager.module.css');
 const DESIGN = join(ROOT, 'DESIGN.md');
 const UI_DOCS_DIR = join(ROOT, 'docs/ui');
 const FAIL_MODE = process.argv.includes('--fail');
+const FAIL_UNDOCUMENTED = process.argv.includes('--fail-undocumented');
 const JSON_MODE = process.argv.includes('--json');
 
 if (!existsSync(CSS)) {
@@ -229,4 +230,16 @@ if (FAIL_MODE && (orphansAfterAllow.length || deadAllow.length || overLimit)) {
   );
   process.exit(1);
 }
-console.log('\n[css-orphans] 报告模式（不阻断）。加 --fail 可升为阻断。');
+if (FAIL_UNDOCUMENTED && (undocumented.length || deadAllow.length || overLimit)) {
+  console.error(
+    `\n[css-orphans] --fail-undocumented：可随时删孤儿 ${undocumented.length} 个`
+    + (deadAllow.length ? ` / 白名单死条目 ${deadAllow.length} 个` : '')
+    + (overLimit ? ` / 白名单 ${report.allowed.length} 条超过上限 ${ALLOW_LIMIT}` : ''),
+  );
+  process.exit(1);
+}
+if (FAIL_UNDOCUMENTED) {
+  console.log('\n[css-orphans] --fail-undocumented：OK（可随时删 0）。');
+} else {
+  console.log('\n[css-orphans] 报告模式（不阻断）。加 --fail 可升为阻断。');
+}

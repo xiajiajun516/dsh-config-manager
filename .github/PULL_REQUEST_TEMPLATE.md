@@ -23,4 +23,5 @@
 - [ ] Relevant checks/tests passed (see `.github/CONTRIBUTING.md`)
 - [ ] User-visible changes noted in `CHANGELOG.md` under `## [Unreleased]` (or N/A)
 - [ ] Documentation updated if needed (or N/A)
+- [ ] Replaced implementations removed old symbols, unused CSS classes, and stale `DESIGN.md` / `docs/ui/` descriptions in the same PR (or N/A) / 若为替换实现，旧符号、旧 CSS 类及对应文档描述已在同一 PR 中删除
 - [ ] No real secrets, tokens, or personal paths included
