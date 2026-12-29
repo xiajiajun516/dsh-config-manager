@@ -13,7 +13,7 @@ import {
   computeSyncStatus, DEFAULT_SYNC_SESSIONS_LIMIT, defaultChannelSyncState, effectiveAutosyncCycleMs, encryptAutosyncNoticeKey, formatDateTime,
   formatIntervalDuration, formatLastSync, autosyncFailureMessage, autosyncSkipDetail,
   githubPollMessage, initialSyncSections, isManualOnlySyncSection, kindLabel, manualSyncOnlySectionIds, normalizeSessionsLimit, privateRepoHint,
-  pullReportView, pushReportView, GIT_HOST_PRESETS, gitHostPresetById, gitHostPresetIdForUrl, isGitHubRepoUrl, presetById, presetIdForUrl, readStoredChannel, recommendedSyncSections,
+  pullReportView, pushReportView, GIT_HOST_PRESETS, gitHostPresetById, gitHostPresetIdForUrl, isGitHubRepoUrl, presetById, presetIdForUrl, readStoredChannel, recommendedSyncSections, supportsRepoPickerPreset,
   severityLabel, summarizePullChanges, syncSectionGroups, syncSectionOptions, WEBDAV_PRESETS, writeStoredChannel,
   autoApplyEffectiveIds, autoApplyHiddenPicked, autoApplyOptionState, autoApplyScopeSummary, autoApplySelectableIds, autoApplyVisibleOptions,
   unlandedReasonText, isAutosyncUnavailable, failureDetailSuffix,
@@ -498,6 +498,13 @@ test('sync-view: gitHostPresetIdForUrl / isGitHubRepoUrl 正确区分全部托�
     assert.equal(gitHostPresetIdForUrl(url), expectedId, `${url} 应识别为 ${expectedId}`)
     assert.equal(isGitHubRepoUrl(url), false, `${url} 绝不得误判为 GitHub`)
   }
+  assert.equal(supportsRepoPickerPreset('github'), true)
+  assert.equal(supportsRepoPickerPreset('gitcode'), true)
+  assert.equal(supportsRepoPickerPreset('gitee'), true)
+  assert.equal(supportsRepoPickerPreset('gitlab'), true)
+  assert.equal(supportsRepoPickerPreset('bitbucket'), false)
+  assert.equal(supportsRepoPickerPreset('cnb'), false)
+  assert.equal(supportsRepoPickerPreset('custom'), false)
 })
 
 /* ---------------------------------------------------------------- WebDAV 预设 */

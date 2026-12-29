@@ -30,6 +30,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
+- **「从我的仓库中选择」面板现已支持 GitCode、Gitee 与 GitLab 私有仓库**：抽离统一 `listPrivateRepos` / `createPrivateRepo` 适配器与通用仓库端点，已保存对应平台访问令牌时可直接列出并新建私有仓库（始终只列私有、只建私有），切换托管方时自动清空上一平台列表（`#261`）。
+  **"Pick one of my repositories" now supports GitCode, Gitee, and GitLab private repositories**: extracted a unified `listPrivateRepos` / `createPrivateRepo` adapter and generic repository endpoint so saved tokens can list and create private repositories directly (strictly private-only), automatically clearing stale lists when switching hosts (`#261`).
 - **Git 同步通道新增 GitCode、Gitee、GitLab、Bitbucket 与 CNB 默认托管方预设**：配置弹窗内可直接选择常见托管方查看地址示例与个人访问令牌指引（不自动保存含占位符的无效地址），并为 Bitbucket（`x-token-auth`）与 CNB（`cnb`）自动使用平台要求的 HTTP Basic 认证用户名（`#261`）。
   **Added built-in Git hosting presets for GitCode, Gitee, GitLab, Bitbucket, and CNB**: you can now select common hosts in the Git channel dialog for URL placeholders and personal access token guidance (without auto-saving placeholder URLs), with automatic HTTP Basic Auth usernames for Bitbucket (`x-token-auth`) and CNB (`cnb`) (`#261`).
 

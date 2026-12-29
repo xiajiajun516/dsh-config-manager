@@ -239,7 +239,7 @@ test('仓库列表在登录成功那一刻自动加载，不必用户先点开�
   assert.doesNotMatch(picker, /if \(repoUrl\.trim\(\) === ''\) return/, '旧的「地址为空就不加载」内联规则必须撤掉（登录成功也要能拉列表）')
   assert.match(picker, /signedIn: boolean \| null/, '选择器必须接收登录态')
   const dialog = readSource(fileURLToPath(new URL('./ChannelConfigDialog.tsx', import.meta.url)))
-  assert.match(dialog, /signedIn=\{githubSignedIn\}/, '弹窗必须把登录态传给仓库选择器（登录成功后翻 true ⇒ 自动加载）')
+  assert.match(dialog, /signedIn=\{showGitHubAuth \? githubSignedIn : \(statusInfo\?\.credentialConfigured === true\)\}/, '弹窗必须把登录态传给仓库选择器（GitHub 走 githubSignedIn，非 GitHub 走 credentialConfigured）')
 })
 
 test('静默自动保存必须有可见回执（四通道共用：输入防抖保存此前成功后完全静默）', () => {

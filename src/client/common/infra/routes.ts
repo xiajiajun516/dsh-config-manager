@@ -126,6 +126,7 @@ export const SYNC_API = {
   githubCancel: `${API_BASE}/sync/github/cancel`,
   githubValidate: `${API_BASE}/sync/github/validate`,
   githubRepositories: `${API_BASE}/sync/github/repositories`,
+  gitRepositories: `${API_BASE}/sync/git/repositories`,
   history: `${API_BASE}/sync/history`,
   snapshotsList: `${API_BASE}/sync/snapshots-list`,
   download: `${API_BASE}/sync/download`,
