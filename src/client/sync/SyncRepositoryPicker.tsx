@@ -43,6 +43,8 @@ export interface SyncRepositoryPickerProps {
    * 用户不必再点开下拉才知道列表出来了（2026-11-08 用户反馈）。
    */
   signedIn: boolean | null
+  /** 当前选中的 Git 托管方 id（缺省 github；非 github 时走通用 /sync/git/repositories 适配器端点） */
+  host?: string
   /** 表单繁忙（保存中 / 同步中）时禁用选择与新建 */
   busy: boolean
   /** 选中仓库（或新建成功）后把地址交回父组件 */
@@ -50,7 +52,7 @@ export interface SyncRepositoryPickerProps {
 }
 
 /** 打开下拉时才拉列表（Select 的 onOpen）—— 弹窗一打开就请求会白跑一次网络。 */
-export function SyncRepositoryPicker({ open, api, t, repoUrl, signedIn, busy, onPick }: SyncRepositoryPickerProps) {
+export function SyncRepositoryPicker({ open, api, t, repoUrl, signedIn, host = 'github', busy, onPick }: SyncRepositoryPickerProps) {
   const [repos, setRepos] = useState<RepoPickerRepo[]>([])
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -70,7 +72,9 @@ export function SyncRepositoryPicker({ open, api, t, repoUrl, signedIn, busy, on
     setLoading(true)
     setLoadError(null)
     try {
-      const res = await api.githubListRepositories()
+      const res = host === 'github'
+        ? await api.githubListRepositories()
+        : await api.gitListRepositories(host)
       setRepos(res.repos)
       setLoaded(true)
       if (announce) toast.ok(t('repoPicker.refreshed', { count: repoPickerRepos(res.repos).length }))
@@ -81,7 +85,19 @@ export function SyncRepositoryPicker({ open, api, t, repoUrl, signedIn, busy, on
     } finally {
       setLoading(false)
     }
-  }, [api, t])
+  }, [api, host, t])
+
+  // 切换托管方时清空上一个托管方的列表与错误态（绝不把 GitHub 的仓库显示在 GitCode 预设下）
+  const prevHostRef = useRef(host)
+  useEffect(() => {
+    if (prevHostRef.current === host) return
+    prevHostRef.current = host
+    setRepos([])
+    setLoaded(false)
+    setLoadError(null)
+    setCreateOpen(false)
+    setCreateError(null)
+  }, [host])
 
   // 关闭时收起新建表单（下次打开从「选择」开始，不留上一次的半截输入）
   useEffect(() => {
@@ -131,7 +147,9 @@ export function SyncRepositoryPicker({ open, api, t, repoUrl, signedIn, busy, on
     setCreateError(null)
     const body = repoCreateBody(name, description)
     try {
-      const res = await api.githubCreateRepository(body.name, body.description ?? '')
+      const res = host === 'github'
+        ? await api.githubCreateRepository(body.name, body.description ?? '')
+        : await api.gitCreateRepository(host, body.name, body.description ?? '')
       // 新仓库排到列表最前：它是用户此刻最可能要选的那一个
       setRepos((prev) => [res.repo, ...prev])
       setLoaded(true)

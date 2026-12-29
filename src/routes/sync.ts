@@ -49,7 +49,7 @@ import { shouldRunOnEnable, readAutosyncConfig, writeAutosyncConfig, clampRemote
 import { normalizeAutoApplySections } from '../sync/auto-apply-sections.ts'
 import { isValidExportFileName } from '../sync/backup-files.ts'
 import { DeviceFlowStore } from '../sync/github-auth.ts'
-import { createGitHubRepoAdapter } from '../sync/git/repo-adapter.ts'
+import { createGitHostRepoAdapter, createGitHubRepoAdapter, GitHostRepoError, parseSupportedGitRepoHost, resolveGitHostId } from '../sync/git/repo-adapter.ts'
 import { channelOf, clearSyncChannel, isWebDavConfig, listCloudConfiguredProviders, parseSyncChannel, readFullSyncConfig, writeSyncConfig, gistChannelView, s3ChannelView, cloudSecretRef, S3_COMPAT_PROVIDERS, GIST_PROVIDER } from '../sync/sync-config.ts'
 import type { CloudS3ChannelView, CloudGistChannelView, CloudSecretWriter, FullSyncConfig, SyncConfig, SyncConfigIssue, SyncTransportType } from '../sync/sync-config.ts'
 import { SyncEngine } from '../sync/sync-engine.ts'
@@ -826,6 +826,55 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
         writeJson(res, 200, { ok: true, repo })
       } catch (error) {
         const status = isGitHubAuthMissing(error) ? 401 : 500
+        writeJson(res, status, { error: redact(error instanceof Error ? error.message : String(error)) })
+      }
+    }),
+    // ------------------------------------------ sync/git/repositories
+    // 通用 Git 托管方仓库选择器（github / gitcode / gitee / gitlab）：
+    //   GET  /sync/git/repositories?host=<id> → 列出私有仓库（未传 host 时按已存 repoUrl 推断）；
+    //   POST /sync/git/repositories           → 创建私有仓库（body: { name, description?, host? }）。
+    // 安全不变量：所有适配器恒定只列私有、只建私有（客户端无法传入 private:false）。
+    endpoint({ path: '/api/dsh-config-manager/sync/git/repositories', methods: ['GET', 'POST'] }, async (req, res) => {
+      try {
+        const urlObj = new URL(req.url ?? '/', 'http://localhost')
+        const body = req.method === 'POST' ? await readJsonBody(req) : null
+        const rawHost = req.method === 'POST'
+          ? (body?.['host'] ?? urlObj.searchParams.get('host'))
+          : urlObj.searchParams.get('host')
+        let hostId = parseSupportedGitRepoHost(rawHost)
+        if (hostId === null && (rawHost === undefined || rawHost === null || String(rawHost).trim() === '')) {
+          const full = await readFullSyncConfig(syncDir).catch(() => null)
+          const repoUrl = full?.git?.repoUrl ?? ''
+          const resolved = resolveGitHostId(repoUrl)
+          if (resolved !== 'unsupported') hostId = resolved
+        }
+        if (hostId === null) {
+          writeJson(res, 400, { error: 'unsupported git repository host' })
+          return
+        }
+        const repoAdapter = createGitHostRepoAdapter(hostId, {
+          githubRest: meGitHubRest,
+          getToken: meTokenProvider,
+        })
+        if (req.method === 'GET') {
+          const repos = await repoAdapter.listPrivateRepos()
+          writeJson(res, 200, { ok: true, repos })
+          return
+        }
+        const name = typeof body?.['name'] === 'string' ? body['name'].trim() : ''
+        if (name === '') {
+          writeJson(res, 400, { error: 'name is required' })
+          return
+        }
+        const description = typeof body?.['description'] === 'string' ? body['description'].trim() : ''
+        const repo = await repoAdapter.createPrivateRepo(
+          name,
+          description !== '' ? { description } : undefined,
+        )
+        writeJson(res, 200, { ok: true, repo })
+      } catch (error) {
+        const isAuth = isGitHubAuthMissing(error) || (error instanceof GitHostRepoError && error.code === 'auth')
+        const status = isAuth ? 401 : (error instanceof GitHostRepoError && error.code === 'unsupported' ? 400 : 500)
         writeJson(res, status, { error: redact(error instanceof Error ? error.message : String(error)) })
       }
     }),

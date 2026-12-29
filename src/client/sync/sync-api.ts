@@ -2115,6 +2115,22 @@ export class SyncApi {  readonly t: UiT
     );
   }
 
+  /** 列出指定 Git 托管方下当前用户的私有仓库（github / gitcode / gitee / gitlab）。 */
+  async gitListRepositories(host: string): Promise<GithubRepositoriesResponse> {
+    const query = `?host=${encodeURIComponent(host)}`;
+    return getJson<GithubRepositoriesResponse>(`${SYNC_API.gitRepositories}${query}`, this.t, SYNC_OPTS);
+  }
+
+  /** 在指定 Git 托管方下创建私有仓库（宿主强制私有）。 */
+  async gitCreateRepository(host: string, name: string, description = ''): Promise<GithubCreateRepositoryResponse> {
+    return postJson<GithubCreateRepositoryResponse>(
+      SYNC_API.gitRepositories,
+      { ...repoCreateBody(name, description), host },
+      this.t,
+      SYNC_OPTS,
+    );
+  }
+
   /** 同步历史：列出本地祖先快照 + 自动同步执行记录（按 createdAt 倒序合并）。 */
   async history(): Promise<SyncHistoryResponse> {
     return getJson<SyncHistoryResponse>(SYNC_API.history, this.t, SYNC_OPTS);

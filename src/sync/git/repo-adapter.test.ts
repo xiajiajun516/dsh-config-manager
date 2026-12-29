@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import {
   createGitCodeRepoAdapter,
   createGiteeRepoAdapter,
+  createGitHostRepoAdapter,
   createGitHubRepoAdapter,
   createGitLabRepoAdapter,
   GitHostRepoError,
+  parseSupportedGitRepoHost,
   resolveGitHostId,
 } from './repo-adapter.ts';
 import type { GitHubRepoInfo, GitHubRepoSummary } from '../../market/github-repos.ts';
@@ -26,6 +28,13 @@ test('resolveGitHostId：精确匹配与子域匹配正确区分托管方', () =
   assert.equal(resolveGitHostId('https://bitbucket.org/ws/r.git'), 'unsupported');
   assert.equal(resolveGitHostId('https://git.example.com/u/r.git'), 'unsupported');
   assert.equal(resolveGitHostId('not a url'), 'unsupported');
+  assert.equal(parseSupportedGitRepoHost('GitCode'), 'gitcode');
+  assert.equal(parseSupportedGitRepoHost('bitbucket'), null);
+  const created = createGitHostRepoAdapter('gitlab', {
+    githubRest: { async listRepos() { return []; }, async createRepo() { throw new Error('unused'); } },
+    getToken: async () => 'tok',
+  });
+  assert.equal(created.hostId, 'gitlab');
 });
 
 test('createGitHubRepoAdapter：复用 GitHubAuthRest、过滤公开仓库并强制 private:true', async () => {

@@ -16,7 +16,7 @@ import type { SyncApi, SyncStatusResponse } from './sync-api.ts'
 import { SyncRepositoryPicker } from './SyncRepositoryPicker.tsx'
 import {
   cloudIssueKey, cloudSecretRefName, GIT_HOST_PRESETS, gitHostPresetById, gitHostPresetIdForUrl,
-  isGitHubRepoUrl, presetById, presetIdForUrl, privateRepoHint,
+  isGitHubRepoUrl, presetById, presetIdForUrl, privateRepoHint, supportsRepoPickerPreset,
   S3_PROVIDER_LABEL_KEY, SYNC_CHANNEL_LABEL_KEY, WEBDAV_PRESETS,
 } from './sync-view.ts'
 import { GIST_LARGE_SECTION_HINT_KEY } from './sync-view.ts'
@@ -104,6 +104,8 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
   const activeGitPreset = repoUrl.trim() === '' ? (gitPresetOverride ?? inferredGitPreset) : inferredGitPreset
   const activeGitPresetMeta = gitHostPresetById(activeGitPreset)
   const showGitHubAuth = isGitHubRepoUrl(repoUrl) && (repoUrl.trim() !== '' || activeGitPreset === 'github' || activeGitPreset === 'custom')
+  const showRepoPicker = showGitHubAuth || supportsRepoPickerPreset(activeGitPreset)
+  const repoPickerHost = showGitHubAuth ? 'github' : activeGitPreset
   const activeGitTokenHintKey = activeGitPresetMeta.tokenHintKey
   const activeGitPlaceholder = activeGitPresetMeta.placeholder
 
@@ -164,14 +166,15 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
               options={GIT_HOST_PRESETS.map((preset) => ({ value: preset.id, label: t(preset.labelKey) }))}
             />
           </div>
-          {/* 仓库选择器：仅 GitHub 托管方适用（手填地址仍保留在下方 —— ssh、本地路径、不在列表里的仓库都得能填） */}
-          {showGitHubAuth && (
+          {/* 仓库选择器：支持 GitHub / GitCode / Gitee / GitLab（Bitbucket / CNB 需额外 workspace，暂不渲染） */}
+          {showRepoPicker && (
             <SyncRepositoryPicker
               open={open}
               api={api}
               t={t}
               repoUrl={repoUrl}
-              signedIn={githubSignedIn}
+              host={repoPickerHost}
+              signedIn={showGitHubAuth ? githubSignedIn : (statusInfo?.credentialConfigured === true)}
               busy={busy}
               onPick={(cloneUrl) => { onFormChange({ repoUrl: cloneUrl }) }}
             />

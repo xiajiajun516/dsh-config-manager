@@ -593,6 +593,14 @@ export function gitHostPresetById(id: string): GitHostPreset {
   return GIT_HOST_PRESETS.find((p) => p.id === id) ?? GIT_HOST_PRESETS[0]!;
 }
 
+/** 支持「从我的仓库中选择」面板（listPrivateRepos / createPrivateRepo 适配器）的托管方预设 id。 */
+export const REPO_PICKER_HOST_IDS: ReadonlySet<string> = new Set(['github', 'gitcode', 'gitee', 'gitlab']);
+
+/** 该托管方预设 id 是否支持仓库选择/新建面板。 */
+export function supportsRepoPickerPreset(presetId: string): boolean {
+  return REPO_PICKER_HOST_IDS.has(presetId);
+}
+
 /** 从 repoUrl 反推主机名（仅 http(s) URL；非法或本地路径 → null）。 */
 function hostOfRepoUrl(url: string): string | null {
   const trimmed = url.trim();

@@ -163,6 +163,41 @@ export function resolveGitHostId(repoUrl: string): SupportedGitRepoHost | 'unsup
   return 'unsupported';
 }
 
+/** 校验并收窄托管方 id。 */
+export function parseSupportedGitRepoHost(value: unknown): SupportedGitRepoHost | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'github' || normalized === 'gitcode' || normalized === 'gitee' || normalized === 'gitlab') {
+    return normalized;
+  }
+  return null;
+}
+
+/** 按托管方 id 构造对应仓库适配器（集中工厂，路由无需写 switch 分支）。 */
+export function createGitHostRepoAdapter(
+  hostId: SupportedGitRepoHost,
+  deps: {
+    readonly githubRest: GitHubRepoRestLike;
+    readonly getToken: () => Promise<string>;
+    readonly fetcher?: typeof fetch;
+  },
+): GitHostRepoAdapter {
+  const restOpts: RestRepoAdapterOptions = {
+    getToken: deps.getToken,
+    ...(deps.fetcher === undefined ? {} : { fetcher: deps.fetcher }),
+  };
+  switch (hostId) {
+    case 'github':
+      return createGitHubRepoAdapter(deps.githubRest);
+    case 'gitcode':
+      return createGitCodeRepoAdapter(restOpts);
+    case 'gitee':
+      return createGiteeRepoAdapter(restOpts);
+    case 'gitlab':
+      return createGitLabRepoAdapter(restOpts);
+  }
+}
+
 /** GitHub 适配器：直接复用既有 `GitHubAuthRest`，零重复实现。 */
 export function createGitHubRepoAdapter(githubRest: GitHubRepoRestLike): GitHostRepoAdapter {
   return {
