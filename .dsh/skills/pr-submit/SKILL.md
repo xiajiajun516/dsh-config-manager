@@ -22,7 +22,7 @@ description: 在 dsh-config-manager 里用户明确要求提交、创建或更�
 5. **检测已有 PR**：`gh pr list --head <branch> --state open --json number,url --jq '.[0]'`；已有则走第 7 步更新，不重复创建。
 6. **推送**：`git push -u origin <branch>`；禁止 `--force` 或 `--force-with-lease`，推送失败停下报告。
 7. **创建或更新**：新建运行 `gh pr create --base <base> --head <branch> --title "<标题>" --body-file .tmp/pr-body.md`（用户明确要草稿才加 `--draft`）；已有 PR 运行 `gh pr edit <n> --title "<标题>" --body-file .tmp/pr-body.md`。多行正文只用 `--body-file`。
-8. **回读校验**：`gh pr view <n> --json number,url,title,body,baseRefName,headRefName,isDraft,state` 核对四段正文与标题；`gh pr diff <n> --name-only` 核对文件范围；`gh pr checks <n>` 查看 checks（需要等就用 `--watch`；预计超过 1 分钟按 `AGENTS.md` 放后台）。结果如实记 FAIL / pending，不写成 PASS。
+8. **回读校验**：`gh pr view <n> --json number,url,title,body,baseRefName,headRefName,isDraft,state` 核对四段正文与标题；`gh pr diff <n> --name-only` 核对文件范围；`gh pr checks <n>` 查看 checks（**macOS 不是 required gate，不等待**；只等 ubuntu / windows 等必需 checks；需要等就用 `--watch`，预计超过 1 分钟按 `AGENTS.md` 放后台）。结果如实记 FAIL / pending，不写成 PASS。
 9. **汇报**：PR URL、base ← head、标题、正文四段是否齐全、checks 状态、未验证项；不 merge、不关闭 issue、不 force push。
 
 ## 输出格式

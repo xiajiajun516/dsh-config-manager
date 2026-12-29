@@ -11,7 +11,7 @@
 | `sync.md` | 同步状态机、四传输能力差异、自动同步、sessions/optInSections、档案复制 |
 | `recovery.md` | 回滚点两态采集、台账与预算、删除集判据、回退 = fork + 归档、SAFE MODE、三道写入门 |
 | `recovery-rules.md` | 备份 / 恢复 / 回滚点域的 13 条硬判据（2026-12-08 从 `AGENTS.md` 逐字迁出，原样保留证据指针）；要改这些规则改这里，实现形状仍看 `recovery.md` |
-| `sync-rules.md` | 同步域（`src/sync/`）的 13 条硬判据（2026-12-11 从 `AGENTS.md` 迁出）；实现形状看 `sync.md`，协议看 `docs/contracts/sync-channel-v1.md` |
+| `sync-rules.md` | 同步域（`src/sync/`）的 16 条硬判据 + 目录出口（barrel）边界；实现形状看 `sync.md`，协议看 `docs/contracts/sync-channel-v1.md` |
 | `sessions-import-export-rules.md` | 会话 / 导入导出 / 外部来源 / `customData` 的 22 条硬判据（2026-12-11 从 `AGENTS.md` 迁出）；实现形状看 `backup-restore.md`、`foreign-import.md` |
 | `profiles-and-packaging-rules.md` | Profile / 插件数据 / 打包与发版的硬判据（2026-12-11 从 `AGENTS.md` 迁出）；发版流程看 `DEVELOPERS.md` 与 `docs/contributing/versioning.md` |
 | `client-ui-rules.md` | 客户端 / React / UI / 样式 / i18n 的硬判据（2026-12-11 从 `AGENTS.md` 迁出）；样式唯一权威仍看 `DESIGN.md` |

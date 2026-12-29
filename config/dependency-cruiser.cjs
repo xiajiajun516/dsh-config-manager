@@ -113,6 +113,37 @@ module.exports = {
       },
       to: { path: '^@deepseek-ai/' },
     },
+    {
+      name: 'outside-sync-uses-barrels',
+      severity: 'error',
+      comment:
+        'src/sync 之外的业务模块（client/ui 浏览器层除外）必须经目录 index.ts 引用 src/sync 内部实现，' +
+        '避免调用方绑定内部文件路径；src/sync 内部跨目录导入仍允许直连（barrel 聚合会成环，见 docs/architecture/sync-rules.md）。',
+      from: { path: '^src/', pathNot: '^src/(sync/|client/|ui/)' },
+      to: { path: '^src/sync/', pathNot: '^src/sync/.*index\\.ts$' },
+    },
+    {
+      name: 'browser-no-sync-barrels',
+      severity: 'error',
+      comment:
+        'src/client/** 与 src/ui/** 是浏览器运行时可达层：禁止 import 任何 src/sync barrel（根 barrel 聚合了服务端专用模块，' +
+        '会把 js-yaml 等带进 lib/client.js）；浏览器安全模块请直接 import 具体文件（见 browser-no-server-sync-modules 白名单）。',
+      from: { path: '^src/(client|ui)/' },
+      to: { path: '^src/sync/.*index\\.ts$' },
+    },
+    {
+      name: 'browser-no-server-sync-modules',
+      severity: 'error',
+      comment:
+        '浏览器层对 src/sync 的值导入只允许 4 个浏览器安全模块（view-types / contracts / baseline/staleness / retention-policy）；' +
+        '其余模块只允许 import type（类型导入编译期擦除，不进 bundle）。新增安全模块必须同步改白名单并说明理由。',
+      from: { path: '^src/(client|ui)/' },
+      to: {
+        path: '^src/sync/',
+        pathNot: '^src/sync/(view-types\\.ts|contracts\\.ts|baseline/staleness\\.ts|retention-policy\\.ts)$',
+        dependencyTypesNot: ['type-only'],
+      },
+    },
   ],
   options: {
     doNotFollow: { path: 'node_modules' },

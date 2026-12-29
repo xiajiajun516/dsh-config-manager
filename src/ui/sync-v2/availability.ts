@@ -120,4 +120,4 @@ export function isAvailable<R>(answer: SyncV2Result<R>): answer is SyncV2Availab
  * 引擎用来表达「这条记录不存在」的唯一方式 —— 定义在零依赖的
  * `src/sync/view-types.ts`（实现层不得 import 界面层），此处 re-export 保持既有导入名。
  */
-export { SyncV2NotFoundError } from '../../sync/index.ts'
+export { SyncV2NotFoundError } from '../../sync/view-types.ts'

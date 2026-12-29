@@ -7,7 +7,8 @@
  * 切开之后，这条守卫负责「不再长回去」。
  *
  * 三条判据（缺一条就会有人绕过去）：
- *   1. 单目录**平铺文件数**上限（缺省 40）：超了说明该按职责再切一刀
+ *   1. 单目录**平铺实现文件数**上限（缺省 40；目录出口 `index.ts`/`index.tsx` 不计入）：
+ *      超了说明该按职责再切一刀
  *   2. 有子目录的模块必须带 `index.ts`（或 `index.tsx`）：否则调用方要记住内部路径，
  *      重构内部时全仓 import 跟着动
  *   3. 已登记的超限目录（`LEGACY_FLAT`）**只许减不许增**：与 `file-size-ratchet` 同一模式，
@@ -28,6 +29,8 @@ const ROOT = 'src'
 const MAX_FLAT = 40
 /** 只数这些扩展名（避免把 fixtures / 二进制算进去） */
 const CODE_EXT = new Set(['.ts', '.tsx', '.css'])
+/** 目录出口（barrel）不计入平铺实现文件数 */
+const INDEX_BARRELS = new Set(['index.ts', 'index.tsx'])
 /** 不参与统计的目录（第三方 fixture、扫描快照等） */
 const SKIP_DIR = new Set(['node_modules', 'fixtures', '__fixtures__', 'dist', 'lib'])
 
@@ -44,19 +47,21 @@ const SKIP_DIR = new Set(['node_modules', 'fixtures', '__fixtures__', 'dist', 'l
 const LEGACY_FLAT = new Map([
   // 232 → 234（2026-12-21）：统一「占用与删除」页宿主侧删除接口新增
   // `disk-delete.ts` 与其单测 `disk-delete.test.ts`（`disk-usage.ts` 仅导出只读快照 helper）。
-  ['core', 234],
+  // 2026-12-29：平铺计数排除目录出口 index.ts，core 的登记值随之回到实现文件数 233。
+  ['core', 233],
   // v1，属禁区（`src/sync/*.ts` 不许改），只登记不切割。
   // 142 → 145（2026-12-13）：142 早已落后于现实——`0f60288d` 实测就是 144，
   // 只因 `check:docs` 先红、`check:all` 的 `&&` 链没跑到 check:layout，这 2 个漏账一直没暴露；
   // 本轮 SYNC-SCOPE-01 下沉新增 `sync-scope-status.ts` 再 +1。这次记账把漏账补齐。
-  // 81 → 82（2026-12-29）：补齐最小 barrel `index.ts`（外部调用方收口，无逻辑改动）。
-  ['sync', 82],
+  // 2026-12-29：平铺计数排除目录出口 index.ts；barrel 不计入实现文件数，登记值回到 81。
+  ['sync', 81],
   ['foreign', 122],
   ['ui', 121],
   // 76 → 78（2026-12-15）：合入同步迁移阻塞修复，新增 `use-sync-migration.ts` 与其接线测试。
   ['client/sync', 78],
   ['utils', 75],
-  ['adapters', 58],
+  // 2026-12-29：平铺计数排除目录出口 index.ts（58 → 57）。
+  ['adapters', 57],
   // `client/common` 已切割（2026-12-09，57 → primitives / feedback / data / infra 四子目录），
   // 平铺只剩 plan-text-redaction.test.ts 一个 —— 登记行随之删除（棘轮只许降）。
   // R1 收口（2026-12-13）：45 → 46，依据 F 块（BUG-06 / BUG-17）落地后的真实文件数
@@ -73,11 +78,10 @@ const LEGACY_FLAT = new Map([
   // 83 → 82（2026-12-29）：Batch C1 将脚本专用 `eol-conflict-repair.ts` 移至 `scripts/lib/`。
   // 82 → 80（2026-12-29）：Batch 5 扁平化 `sync/v2/engine` → `sync/engine`（含 Batch 1 清理后实测 80）。
   // 80 → 81（2026-12-29）：方案 A 迁入本地快照读源 `local-snapshot-reader.ts`。
-  // 81 → 82（2026-12-29）：补齐最小 barrel `index.ts`（外部调用方收口，无逻辑改动）。
-  ['sync/engine', 82],
-  // `sync/providers` 扁平化后实测 40（≤ MAX_FLAT 40），登记行已删除。
-  // 40 → 41（2026-12-29）：补齐最小 barrel `index.ts`（外部调用方收口，无逻辑改动）。
-  ['sync/providers', 41],
+  // 2026-12-29：平铺计数排除目录出口 index.ts；barrel 不计入实现文件数，登记值回到 81。
+  ['sync/engine', 81],
+  // `sync/providers` 扁平化后实测 40（≤ MAX_FLAT 40），登记行已删除；
+  // 2026-12-29 平铺计数排除 index.ts 后仍为 40。
 ])
 
 /**
@@ -90,7 +94,7 @@ const MISSING_INDEX_INFORMATIONAL = true
 
 const flatFilesOf = (dir) =>
   readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isFile() && CODE_EXT.has(extname(e.name)))
+    .filter((e) => e.isFile() && CODE_EXT.has(extname(e.name)) && !INDEX_BARRELS.has(e.name))
     .map((e) => e.name)
 
 const subdirsOf = (dir) =>

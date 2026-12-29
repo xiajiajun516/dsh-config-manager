@@ -18,7 +18,7 @@
  * 效果只是「恢复」按钮不出现，而不是凭空造一个「已暂停」。
  */
 
-import type { SyncTask } from '../../sync/index.ts';
+import type { SyncTask } from '../../sync/contracts.ts';
 
 /** 三个写动作（与 `POST /sync/v2/tasks` 的 `action` 一一对应）。 */
 export const SYNC_V2_TASK_ACTIONS = ['cancel', 'pause', 'resume'] as const;

@@ -12,8 +12,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const MAX_UNUSED_EXPORTS = 115;
+const MAX_UNUSED_EXPORTS = 114;
 const MAX_UNUSED_TYPES = 103;
+
+// config/knip.json 的 entry 显式包含 tests/**/*.ts 与 scripts/**/*.ts：
+// 它们经目录 index.ts 消费的符号必须计入「已使用」，否则 src/sync barrel 收口会产生假 unused 告警。
+// 不要把这两个 entry 当作冗余删掉（2026-12-29 起）。
 
 const knipBin = resolve(ROOT, 'node_modules/knip/bin/knip.js');
 let stdout = '';

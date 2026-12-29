@@ -8,13 +8,10 @@
 
 ## 本地验证
 
-- **构建与启动**：`npm run build`（编译服务端与客户端产物）、`npm run bundle`（仅 `tsdown`）、`npm run watch`（监听增量构建）、`npm run clean`（清理 `lib/`），插件由 DSH 宿主加载，CLI 入口为 `lib/cli/index.js`。
-- **单测与冒烟**：`npm test`（全量测试，须使用系统 `TEMP`）、`npm run smoke`（核心冒烟测试 `src/core/smoke.test.ts`）、`npm run oss:check`（OSS 实时检查）。
-- **类型检查**：`npm run typecheck`（源码 `tsc --noEmit`）、`npm run typecheck:tests`（测试集 `config/tsconfig.tests.json`）。
-- **全量门禁**：`npm run check:all`（串联 `check:shape`、`check:architecture`、`check:docs`、`check:css`、`check:layout`、`typecheck`），改动交付前须 0 违规。
-- **单项检查**：`npm run check:shape`、`npm run check:architecture`（含 `arch:check` 与 `arch:unused`）、`npm run check:css`、`npm run check:layout`、`npm run docs:links`。
-- **文档与上下文检查**：`npm run check:docs`（含 `docs:lint`、`check-doc-paths`、`check-plans`、`check-skills`、`check-changelog`、`check-doc-versions`、`check-agents-budget`、`check:prose`、`audit-agent-context --check`）及 `npm run audit:context`。
-- **客户端产物自检**：改动 `src/client/` 后须先跑 `npm run build`（构建期可用 `.tmp/buildtmp` 作为 `TEMP`），再跑 `node --test src/client/bundle-selfcontained.test.ts`。
+- **构建与测试**：`npm run build`、`npm test`、`npm run smoke`；完整开发命令见 `DEVELOPERS.md`。
+- **类型与全量门禁**：`npm run typecheck`、`npm run typecheck:tests`；交付前 `npm run check:all`（shape / architecture / docs / css / layout / typecheck）须 0 违规。
+- **单项检查**：`npm run check:architecture`（`arch:check` + `arch:unused`）、`npm run check:docs`、`npm run check:layout`、`npm run docs:links`。
+- **客户端产物**：改 `src/client/` 后先 `npm run build`，再跑 `node --test src/client/bundle-selfcontained.test.ts`。
 
 ## 文档路标
 
