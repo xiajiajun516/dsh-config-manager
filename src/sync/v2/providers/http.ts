@@ -11,11 +11,13 @@
  *   3. 大小写不敏感的响应头读取（ETag 在不同实现里大小写不一致）。
  */
 import { requestOnce } from '../../../utils/proxy.ts';
+import { errorMessage } from '../../../utils/guards.ts';
 import {
   DEFAULT_SYNC_TIMEOUT_MS,
   SyncTransportError,
   classifyHttpStatus,
   classifyNetworkErrorText,
+  isSyncTransportError,
 } from '../../transport.ts';
 
 /** 调用方主动取消（AbortSignal 触发）。与「超时」分开，因为不该自动重试。 */
@@ -339,4 +341,18 @@ export function quoteEtag(value: string): string {
   if (v === '*') return v;
   if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) return v;
   return `"${v}"`;
+}
+
+/** 对象不存在的统一 notfound 错误（webdav / s3 / gist / github-rest 共用）。 */
+export function objectMissing(providerId: string, key: string): SyncTransportError {
+  return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
+    kind: 'notfound',
+    retryable: false,
+  });
+}
+
+/** provider 层统一错误描述（附加 SyncTransportError 的 kind）。 */
+export function describeProviderError(err: unknown): string {
+  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
+  return errorMessage(err);
 }

@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto'
 import { lstat, readdir, rmdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { isENOENT } from '../../utils/guards.ts'
+import { errnoCodeOf, isENOENT } from '../../utils/guards.ts'
 import { collectBaselineKeepHashes, type BaselineKeepHashes } from './engine/baseline-store.ts'
 import {
   createSyncV2BaseBlobStore,
@@ -297,11 +297,8 @@ function blockedWipe(reason: string): SyncV2SpaceCleanupError {
 }
 
 function errorCodeOf(error: unknown): string {
-  if (typeof error === 'object' && error !== null) {
-    const code = (error as { code?: unknown }).code
-    if (typeof code === 'string' && code !== '') return code
-  }
-  return 'unknown'
+  const code = errnoCodeOf(error)
+  return code !== undefined && code !== '' ? code : 'unknown'
 }
 
 function planOfWipeEntries(entries: readonly WipeEntry[]): WipeScanPlan {

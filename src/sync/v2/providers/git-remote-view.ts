@@ -13,6 +13,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isENOENT as isEnoent } from '../../../utils/guards.ts';
 import type { RemoteObjectRef } from '../contracts.ts';
 import type { ObjectListOutcome } from './listing.ts';
 import { appendGitConfigEnv, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts';
@@ -360,10 +361,6 @@ export async function runGitBytes(
 }
 
 /** 是否 ENOENT。 */
-function isEnoent(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ENOENT';
-}
-
 function errorCodeOrName(err: unknown): string {
   if (typeof err === 'object' && err !== null) {
     const code = (err as { code?: unknown }).code;

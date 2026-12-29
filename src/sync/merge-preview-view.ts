@@ -6,6 +6,7 @@
  * 也让引擎只管编排。类型经 sync-engine 再导出，既有导入方（model-tools 等）无需改动。
  */
 import { isLocalPluginSpec } from '../core/local-plugin-pack.ts';
+import { bytesEqual as sameBytes } from '../utils/guards.ts';
 import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
 import { CONTENT_ADDRESSED_SECTIONS } from './companion-sections.ts';
 import type { MergeConflictReason, MergeSectionResult } from './merge.ts';
@@ -51,12 +52,6 @@ function filesOf(data: SectionData | undefined): Map<string, Uint8Array> | undef
     out.set(file.relativePath, file.data ?? new Uint8Array());
   }
   return out;
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  for (let i = 0; i < a.byteLength; i += 1) if (a[i] !== b[i]) return false;
-  return true;
 }
 
 /**

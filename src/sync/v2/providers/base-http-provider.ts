@@ -9,10 +9,19 @@
  * 刻意不做的东西：不做重试（重试策略归协调层，`isRetryableProviderFailure` 已给判据）、
  * 不做缓存（对象级语义的缓存失效点太多，v2 先不引入）。
  */
-import type { ProviderCapability, ProviderKind } from '../contracts.ts';
-import { DEFAULT_SYNC_TIMEOUT_MS } from '../../transport.ts';
+import type {
+  ContentHash,
+  IntegrityVerdict,
+  ProviderCapability,
+  ProviderKind,
+  RemoteObjectRef,
+} from '../contracts.ts';
+import { DEFAULT_SYNC_TIMEOUT_MS, isSyncTransportError } from '../../transport.ts';
+import { hashBytes } from '../core/handlers/conflict.ts';
+import { objectListCorrupt, objectListMissing } from './errors.ts';
 import { defaultProviderHttp } from './http.ts';
 import type { ProviderHttpFn, ProviderHttpResponse } from './http.ts';
+import type { ObjectListOutcome } from './listing.ts';
 
 /** HTTP provider 的构造期公共选项。 */
 export interface BaseHttpProviderOptions {
@@ -47,6 +56,29 @@ export abstract class BaseHttpProvider {
     this.http = options.request ?? defaultProviderHttp;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS;
     this.signal = options.signal;
+  }
+
+  /** 子类实现：带缺失/损坏分类的对象列举与单对象读取。 */
+  abstract listDetailed(prefix: string): Promise<ObjectListOutcome>;
+  abstract read(ref: RemoteObjectRef): Promise<Uint8Array>;
+
+  async list(prefix: string): Promise<RemoteObjectRef[]> {
+    const outcome = await this.listDetailed(prefix);
+    if (outcome.kind === 'ok') return outcome.objects;
+    if (outcome.kind === 'missing') throw objectListMissing(this.id, prefix);
+    throw objectListCorrupt(this.id, prefix, `${outcome.reason}: ${outcome.detail}`);
+  }
+
+  async checkIntegrity(ref: RemoteObjectRef, expected: ContentHash): Promise<IntegrityVerdict> {
+    if (!this.capabilities.has('read')) return 'unsupported';
+    let bytes: Uint8Array;
+    try {
+      bytes = await this.read(ref);
+    } catch (err) {
+      if (isSyncTransportError(err) && err.kind === 'notfound') return 'missing';
+      throw err;
+    }
+    return hashBytes(bytes) === expected ? 'ok' : 'mismatch';
   }
 
   /**

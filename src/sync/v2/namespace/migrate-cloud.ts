@@ -5,6 +5,7 @@
  * 非 manifest 键先复制，manifest.json 最后以 ifNoneMatch:'*' 写入并读回校验。
  */
 import { createHash } from 'node:crypto'
+import { bytesEqual as sameBytes } from '../../../utils/guards.ts'
 import type { SyncConfig } from '../../sync-config.ts'
 import { cloudSecretRef } from '../../sync-config.ts'
 import { syncScopeFromDir } from '../../sync-scope.ts'
@@ -108,12 +109,6 @@ async function listAll(provider: SyncProvider): Promise<RemoteObjectRef[]> {
   if (outcome.kind === 'ok') return outcome.objects
   if (outcome.kind === 'missing') return []
   throw new Error(`cloud namespace list failed: ${outcome.reason}`)
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false
-  for (let i = 0; i < a.byteLength; i += 1) if (a[i] !== b[i]) return false
-  return true
 }
 
 function hashPrefixed(bytes: Uint8Array): string {

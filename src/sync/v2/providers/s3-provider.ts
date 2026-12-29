@@ -15,16 +15,13 @@
  *     由 `write-guard.ts` 走「单写者 + 版本复核」降级，绝不在这里假装保护了并发。
  */
 import type {
-  ContentHash,
-  IntegrityVerdict,
   ProviderCapability,
   ProviderKind,
   ProviderProbeResult,
   RemoteObjectRef,
   SyncProvider,
 } from '../contracts.ts';
-import { hashBytes } from '../core/handlers/conflict.ts';
-import { isSyncTransportError, SyncTransportError } from '../../transport.ts';
+import { SyncTransportError } from '../../transport.ts';
 import {
   canonicalObjectPath,
   objectUrl,
@@ -38,15 +35,16 @@ import { BaseHttpProvider } from './base-http-provider.ts';
 import type { BaseHttpProviderOptions } from './base-http-provider.ts';
 import {
   objectListCorrupt,
-  objectListMissing,
   providerConflict,
   unsupportedCapability,
 } from './errors.ts';
 import {
   decodeText,
+  describeProviderError as describeError,
   headerValue,
   httpFailure,
   isSuccessStatus,
+  objectMissing,
 } from './http.ts';
 import { isDefiniteMissingStatus, listOk } from './listing.ts';
 import type { DetailedListing, ObjectListOutcome } from './listing.ts';
@@ -221,13 +219,6 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
   }
 
   /** 冻结契约入口。 */
-  async list(prefix: string): Promise<RemoteObjectRef[]> {
-    const outcome = await this.listDetailed(prefix);
-    if (outcome.kind === 'ok') return outcome.objects;
-    if (outcome.kind === 'missing') throw objectListMissing(this.id, prefix);
-    throw objectListCorrupt(this.id, prefix, `${outcome.reason}: ${outcome.detail}`);
-  }
-
   /** 读对象。 */
   async read(ref: RemoteObjectRef): Promise<Uint8Array> {
     const objectKey = this.toObjectKey(ref.key);
@@ -315,18 +306,6 @@ export class S3Provider extends BaseHttpProvider implements SyncProvider, Detail
   }
 
   /** 端到端复核（R-02）：hash 对存储字节算，密文同样适用。 */
-  async checkIntegrity(ref: RemoteObjectRef, expected: ContentHash): Promise<IntegrityVerdict> {
-    if (!this.capabilities.has('read')) return 'unsupported';
-    let bytes: Uint8Array;
-    try {
-      bytes = await this.read(ref);
-    } catch (err) {
-      if (isSyncTransportError(err) && err.kind === 'notfound') return 'missing';
-      throw err;
-    }
-    return hashBytes(bytes) === expected ? 'ok' : 'mismatch';
-  }
-
   /** 逻辑 key → 桶内对象键（叠加配置的前缀）。 */
   private toObjectKey(key: string): string {
     return key === '' ? this.target.prefix : `${this.target.prefix}/${key}`;
@@ -424,18 +403,4 @@ function quoteIfMatch(value: string): string {
   if (v === '*') return v;
   if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) return v;
   return `"${v}"`;
-}
-
-/** 对象不存在（notfound 分类）。 */
-function objectMissing(providerId: string, key: string): SyncTransportError {
-  return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
-    kind: 'notfound',
-    retryable: false,
-  });
-}
-
-/** 错误文案归一。 */
-function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
-  return err instanceof Error ? err.message : String(err);
 }

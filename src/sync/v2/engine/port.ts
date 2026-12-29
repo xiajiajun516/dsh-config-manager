@@ -23,6 +23,7 @@ import { isSyncObservationError } from '../../transport.ts';
 import type { ObservationError } from '../../transport.ts';
 import { SyncV2NotFoundError, computeUndoPlanId } from '../view-types.ts';
 import { redact } from '../../../security/redaction.ts';
+import { errorMessage as describeError } from '../../../utils/guards.ts';
 import type {
   SyncV2ConflictBatchChoice,
   SyncV2ConflictBatchItem,
@@ -484,10 +485,6 @@ export interface SyncV2Engine extends SyncV2EnginePort {
  */
 const DIFF_CLASSES = new Set<SyncV2DiffEntry['class']>(['local-only', 'remote-only', 'both', 'new', 'conflict', 'unknown']);
 const FAILED_TASK_STATES = new Set<SyncTask['state']>(['failed', 'dead']);
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** 失败摘要最大长度（字符）；超过即不是「一句原因」。 */
 const FAILURE_SUMMARY_MAX_CHARS = 120;

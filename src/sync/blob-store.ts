@@ -17,8 +17,10 @@
  *    WebDAV 通道 blobRefs 也认不出。因此 /sync/status 不下发版本协商，**跨版本混用不被支持**：
  *    两端插件版本应当一致（与既有「同步通道不做协议协商」的定位一致，见 docs/contracts/）。
  */
-import type { FilesSection, SectionId } from '../schema/types.ts';
+import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
 import { sha256Hex } from '../utils/hashing.ts';
+import { GC_SKIP_REFERENCE_MISSING, GC_SKIP_REFERENCE_UNREADABLE, GC_SKIP_SNAPSHOT_UNPARSABLE } from './gc-skip.ts';
+import type { GcSkipCode } from './gc-skip.ts';
 import { engineMsg } from './messages.ts';
 
 /**
@@ -230,4 +232,62 @@ export async function gcBlobs(opts: {
     deleted.push(hash);
   }
   return deleted;
+}
+
+/** 将快照中属于 `BLOB_SECTIONS` 的明文文件分区外置为引用形态（需由调用方跳过加密快照）。 */
+export async function externalizeSectionMap(
+  plain: Partial<Record<SectionId, SectionData>>,
+  getSink: () => Promise<BlobSink>,
+): Promise<Partial<Record<SectionId, SectionData>> | null> {
+  const targets = BLOB_SECTIONS.filter((sid) => isFilesSectionLike(plain[sid]));
+  if (targets.length === 0) return null;
+  const sink = await getSink();
+  const next: Partial<Record<SectionId, SectionData>> = { ...plain };
+  for (const sid of targets) {
+    const refs = await sectionToBlobRefs(plain[sid] as FilesSection, sink);
+    next[sid] = refs as unknown as SectionData;
+  }
+  return next;
+}
+
+/** 将快照中属于 `BLOB_SECTIONS` 的引用形态还原为文件分区（缺 blob → 硬失败）。 */
+export async function rehydrateSectionMap(
+  plain: Partial<Record<SectionId, SectionData>>,
+  sink: BlobSink,
+): Promise<Partial<Record<SectionId, SectionData>> | null> {
+  const targets = BLOB_SECTIONS.filter((sid) => isBlobRefsSection(plain[sid]));
+  if (targets.length === 0) return null;
+  const next: Partial<Record<SectionId, SectionData>> = { ...plain };
+  for (const sid of targets) {
+    const files = await refsToSection(plain[sid] as unknown as BlobRefsSection, sink);
+    next[sid] = files as unknown as SectionData;
+  }
+  return next;
+}
+
+/** 通用远端 blob GC 编排（SYN-04：404 / 读失败 / 解析失败任一即整体放弃并返回对应放弃码）。 */
+export async function gcRemoteBlobStore(opts: {
+  readonly remainingIds: readonly string[];
+  readonly fetchSnapshotText: (id: string) => Promise<{ status: number; ok: boolean; text(): Promise<string> }>;
+  readonly deserializeSections: (raw: string) => Partial<Record<SectionId, unknown>>;
+  readonly sink: BlobSink;
+  readonly nowMs: number;
+}): Promise<{ gcSkip: GcSkipCode | null; deleted: string[] }> {
+  const referenced = new Set<string>();
+  for (const id of opts.remainingIds) {
+    const res = await opts.fetchSnapshotText(id);
+    if (res.status === 404) return { gcSkip: GC_SKIP_REFERENCE_MISSING, deleted: [] };
+    if (!res.ok) return { gcSkip: GC_SKIP_REFERENCE_UNREADABLE, deleted: [] };
+    let plain: Partial<Record<SectionId, unknown>>;
+    try {
+      plain = opts.deserializeSections(await res.text());
+    } catch {
+      return { gcSkip: GC_SKIP_SNAPSHOT_UNPARSABLE, deleted: [] };
+    }
+    for (const sid of BLOB_SECTIONS) {
+      for (const hash of referencedBlobHashes(plain[sid])) referenced.add(hash);
+    }
+  }
+  const deleted = await gcBlobs({ sink: opts.sink, referenced, nowMs: opts.nowMs });
+  return { gcSkip: null, deleted };
 }

@@ -40,7 +40,9 @@ import { SYNC_V2_MAX_OBJECT_BYTES } from '../contracts.ts';
 // 避免 dependency-cruiser 把 repair-contracts 的传递 type-only import 误报成运行时环。
 type ProviderReadPin = import('../repair-contracts.ts').ProviderReadPin;
 import { hashBytes } from '../core/handlers/conflict.ts';
-import { classifyNetworkErrorText, isSyncTransportError, SyncTransportError } from '../../transport.ts';
+import { classifyNetworkErrorText, isSyncTransportError, maskSyncSecret as maskSecret, SyncTransportError } from '../../transport.ts';
+import { isENOENT as isEnoent } from '../../../utils/guards.ts';
+import { describeProviderError as describeError } from './http.ts';
 import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitAuthor, GitExecFn } from '../../git/git-transport.ts';
 import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts';
@@ -2268,25 +2270,8 @@ async function sameDirectoryPath(a: string, b: string): Promise<boolean> {
   return (await canonical(a)) === (await canonical(b));
 }
 
-/** 是否 ENOENT。 */
-function isEnoent(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ENOENT';
-}
-
 /** 只取首行，避免把多行 stderr 灌进错误文案。 */
 function firstLine(text: string): string {
   const line = text.split('\n').find((l) => l.trim() !== '');
   return line === undefined ? '(no output)' : line.trim();
-}
-
-/** 脱敏错误文本中的 token（原文与 URL 编码形态），防止凭据进入异常消息。 */
-function maskSecret(text: string, token: string): string {
-  if (token.length < 4) return text;
-  return text.split(token).join('[REDACTED]').split(encodeURIComponent(token)).join('[REDACTED]');
-}
-
-/** 错误文案归一。 */
-function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
-  return err instanceof Error ? err.message : String(err);
 }

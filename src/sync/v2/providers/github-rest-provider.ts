@@ -15,26 +15,24 @@
  * 能力口径：list / read / write / delete / conditional-write / object-version。
  */
 import type {
-  ContentHash,
-  IntegrityVerdict,
   ProviderCapability,
   ProviderKind,
   ProviderProbeResult,
   RemoteObjectRef,
   SyncProvider,
 } from '../contracts.ts';
-import { hashBytes } from '../core/handlers/conflict.ts';
-import { isSyncTransportError, SyncTransportError } from '../../transport.ts';
+import { SyncTransportError } from '../../transport.ts';
 import { BaseHttpProvider } from './base-http-provider.ts';
 import type { BaseHttpProviderOptions } from './base-http-provider.ts';
-import { objectListCorrupt, objectListMissing, providerConflict } from './errors.ts';
+import { providerConflict } from './errors.ts';
 import {
+  describeProviderError as describeError,
   encodeKeyPath,
   encodeText,
-  fromBase64,
   headerValue,
   httpFailure,
   isSuccessStatus,
+  objectMissing,
   toBase64,
 } from './http.ts';
 import { isDefiniteMissingStatus, listOk } from './listing.ts';
@@ -330,13 +328,6 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
   }
 
   /** 冻结契约入口。 */
-  async list(prefix: string): Promise<RemoteObjectRef[]> {
-    const outcome = await this.listDetailed(prefix);
-    if (outcome.kind === 'ok') return outcome.objects;
-    if (outcome.kind === 'missing') throw objectListMissing(this.id, prefix);
-    throw objectListCorrupt(this.id, prefix, `${outcome.reason}: ${outcome.detail}`);
-  }
-
   /** 读对象：走 raw media type（>1MB 的文件用 JSON 形态会拿到空 content）。 */
   async read(ref: RemoteObjectRef): Promise<Uint8Array> {
     const res = await this.req('GET', this.contentsUrl(this.filePathOf(ref.key)), {
@@ -417,18 +408,6 @@ export class GitHubRestProvider extends BaseHttpProvider implements SyncProvider
   }
 
   /** 端到端复核（R-02）。 */
-  async checkIntegrity(ref: RemoteObjectRef, expected: ContentHash): Promise<IntegrityVerdict> {
-    if (!this.capabilities.has('read')) return 'unsupported';
-    let bytes: Uint8Array;
-    try {
-      bytes = await this.read(ref);
-    } catch (err) {
-      if (isSyncTransportError(err) && err.kind === 'notfound') return 'missing';
-      throw err;
-    }
-    return hashBytes(bytes) === expected ? 'ok' : 'mismatch';
-  }
-
   /** 读文件元数据（sha/size）；404 → undefined。 */
   private async readMeta(path: string): Promise<ContentsEntry | undefined> {
     const res = await this.req('GET', this.contentsUrl(path), { headers: this.authHeaders() });
@@ -729,20 +708,3 @@ function parseWriteSha(parsed: unknown): string | undefined {
   const sha = content.sha;
   return typeof sha === 'string' && sha !== '' ? sha : undefined;
 }
-
-/** 对象不存在。 */
-function objectMissing(providerId: string, key: string): SyncTransportError {
-  return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
-    kind: 'notfound',
-    retryable: false,
-  });
-}
-
-/** 错误文案归一。 */
-function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** fromBase64 未被本文件使用（写入走 content 字段，读走 raw media type）。 */
-void fromBase64;

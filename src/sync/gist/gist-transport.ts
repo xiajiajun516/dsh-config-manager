@@ -29,13 +29,11 @@
  * 机器码 `GIST_ATTACHMENTS_UNSUPPORTED_CODE`、文案键 `sync.gistAttachmentsUnsupported`。
  * **不静默裁剪**：裁掉附件继续推 = 远端多一份「看起来成功、实际缺东西」的快照。
  */
-import { requestOnce } from '../../utils/proxy.ts';
-import type { RawResponse } from '../../utils/proxy.ts';
 import { parseJsonSafe } from '../../utils/json.ts';
 import type { MsgFunc } from '../../core/msg-types.ts';
 import { deserializeSnapshot, serializeSnapshot } from '../snapshot-json.ts';
 import {
-  classifyHttpStatus, classifyNetworkErrorText, computeSnapshotMeta, DEFAULT_SYNC_TIMEOUT_MS,
+  classifyHttpStatus, classifyNetworkErrorText, computeSnapshotMeta, createSyncRawRequest, DEFAULT_SYNC_TIMEOUT_MS,
   isEncryptedSections, sectionsEqual, SyncTransportError, withSyncRetry,
 } from '../transport.ts';
 import type {
@@ -174,38 +172,7 @@ interface GistFileEntry {
 }
 
 /** 缺省请求实现：经 utils/proxy 的出站请求（代理感知，零全局副作用），**不跟随重定向**。 */
-const defaultRequest: GistRequestFn = async (method, url, options = {}) => {
-  const headers: Record<string, string> = {
-    'User-Agent': 'DSH-Config-Manager (Gist Client)',
-    ...(options.headers ?? {}),
-  };
-  const timeoutMs = options.timeoutMs ?? 0;
-  let res: RawResponse;
-  try {
-    res = await requestOnce({
-      method,
-      url,
-      headers,
-      ...(options.body !== undefined ? { body: options.body } : {}),
-      ...(timeoutMs > 0 ? { timeoutMs } : {}),
-    });
-  } catch (err) {
-    if (err instanceof Error && /timed out/i.test(err.message) && err.name !== 'TimeoutError') {
-      const timeoutError = new Error(err.message);
-      timeoutError.name = 'TimeoutError';
-      throw timeoutError;
-    }
-    throw err;
-  }
-  const responseHeaders: Record<string, string> = {};
-  res.headers.forEach((value, key) => { responseHeaders[key] = value });
-  return {
-    status: res.status,
-    ok: res.status >= 200 && res.status < 300,
-    headers: responseHeaders,
-    text: async () => res.body.toString('utf8'),
-  };
-};
+const defaultRequest: GistRequestFn = createSyncRawRequest('DSH-Config-Manager (Gist Client)');
 
 /** Gist id 形状（GitHub 为十六进制串） */
 const GIST_ID_RE = /^[0-9a-f]{5,64}$/i;

@@ -18,6 +18,7 @@ import {
   bytesContent,
   parseTextLocation,
   encodeText,
+  singleConflictOutcome,
 } from './conflict.ts';
 import type { ConflictDetail } from './conflict.ts';
 import { TOML_DEGRADED_STRATEGY, isTomlPath } from './structured-text.ts';
@@ -129,34 +130,10 @@ export function createTextHandler(): MergeHandler {
     }): Promise<MergeOutcome> {
       const { path, base, local, remote } = input;
       if (local === undefined || remote === undefined) {
-        return {
-          kind: 'conflict',
-          reason: 'delete-vs-modify',
-          detail: buildConflictBundle(path, [
-            {
-              reason: 'delete-vs-modify',
-              code: 'handler-precondition',
-              path,
-              location: { kind: 'whole-file' },
-              content: bytesContent(base, local, remote),
-            },
-          ]),
-        };
+        return singleConflictOutcome(path, 'delete-vs-modify', 'handler-precondition', { kind: 'whole-file' }, bytesContent(base, local, remote));
       }
       if (base === undefined) {
-        return {
-          kind: 'conflict',
-          reason: 'both-modified-same-region',
-          detail: buildConflictBundle(path, [
-            {
-              reason: 'both-modified-same-region',
-              code: 'ancestor-missing',
-              path,
-              location: { kind: 'whole-file' },
-              content: bytesContent(base, local, remote),
-            },
-          ]),
-        };
+        return singleConflictOutcome(path, 'both-modified-same-region', 'ancestor-missing', { kind: 'whole-file' }, bytesContent(base, local, remote));
       }
 
       const result = mergeBytesThreeWay(base, local, remote);

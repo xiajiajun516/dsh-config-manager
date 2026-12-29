@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs/promises';
 import { atomicWriteFile } from '../utils/atomic-write.ts';
+import { errnoCodeOf as errnoCode } from '../utils/guards.ts';
 
 /** 同步层所需的文件系统操作最小集（路径均为宿主文件系统绝对路径） */
 export interface SnapshotFs {
@@ -46,10 +47,6 @@ export type NodeFsLike = Pick<
 >;
 
 /** errno 码（非 Error 或无关对象 → undefined） */
-function errnoCode(err: unknown): string | undefined {
-  return (err as NodeJS.ErrnoException | null)?.code;
-}
-
 /**
  * 默认 node:fs/promises 适配器。
  *

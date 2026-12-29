@@ -18,26 +18,25 @@
  * 前缀取 `<filePrefix>-`，与 v1 的 `dsh-sync-*.json` 平级但互不覆盖。
  */
 import type {
-  ContentHash,
-  IntegrityVerdict,
   ProviderCapability,
   ProviderKind,
   ProviderProbeResult,
   RemoteObjectRef,
   SyncProvider,
 } from '../contracts.ts';
-import { hashBytes } from '../core/handlers/conflict.ts';
-import { isSyncTransportError, SyncTransportError } from '../../transport.ts';
+import { SyncTransportError } from '../../transport.ts';
 import { BaseHttpProvider } from './base-http-provider.ts';
 import type { BaseHttpProviderOptions } from './base-http-provider.ts';
-import { objectListCorrupt, objectListMissing, unsupportedCapability } from './errors.ts';
+import { objectListCorrupt, unsupportedCapability } from './errors.ts';
 import {
   BASE64_INVALID_CODE,
   decodeText,
+  describeProviderError as describeError,
   encodeText,
   fromBase64,
   httpFailure,
   isSuccessStatus,
+  objectMissing,
   toBase64,
 } from './http.ts';
 import { isDefiniteMissingStatus, listOk } from './listing.ts';
@@ -187,13 +186,6 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
   }
 
   /** 冻结契约入口。 */
-  async list(prefix: string): Promise<RemoteObjectRef[]> {
-    const outcome = await this.listDetailed(prefix);
-    if (outcome.kind === 'ok') return outcome.objects;
-    if (outcome.kind === 'missing') throw objectListMissing(this.id, prefix);
-    throw objectListCorrupt(this.id, prefix, `${outcome.reason}: ${outcome.detail}`);
-  }
-
   /** 读对象：优先用载荷里的 base64 文本；被截断则回落 raw_url（raw 不带 token）。 */
   async read(ref: RemoteObjectRef): Promise<Uint8Array> {
     const payload = await this.loadPayload();
@@ -273,18 +265,6 @@ export class GistProvider extends BaseHttpProvider implements SyncProvider, Deta
   }
 
   /** 端到端复核（R-02）：hash 对存储字节算。 */
-  async checkIntegrity(ref: RemoteObjectRef, expected: ContentHash): Promise<IntegrityVerdict> {
-    if (!this.capabilities.has('read')) return 'unsupported';
-    let bytes: Uint8Array;
-    try {
-      bytes = await this.read(ref);
-    } catch (err) {
-      if (isSyncTransportError(err) && err.kind === 'notfound') return 'missing';
-      throw err;
-    }
-    return hashBytes(bytes) === expected ? 'ok' : 'mismatch';
-  }
-
   /** gist 元数据 URL。 */
   private gistUrl(): string {
     return `${this.apiBaseUrl}/gists/${this.gistId}`;
@@ -392,18 +372,4 @@ function parseGistPayload(
     out[name] = value as GistFileEntry;
   }
   return { ok: true, files: out };
-}
-
-/** 对象不存在。 */
-function objectMissing(providerId: string, key: string): SyncTransportError {
-  return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
-    kind: 'notfound',
-    retryable: false,
-  });
-}
-
-/** 错误文案归一。 */
-function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
-  return err instanceof Error ? err.message : String(err);
 }

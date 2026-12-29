@@ -25,23 +25,21 @@
  *   按最终响应返回（上层如实报 HTTP 状态失败）。
  * - 可注入 request 便于测试；注入实现负责自己的重定向语义（默认实现才自动跟随）。
  */
-import { requestOnce, type RawResponse } from '../../utils/proxy.ts';
 import { zhMsg } from '../../core/messages.ts';
 import { composeMsg } from '../s3/messages.ts';
-import { GC_SKIP_REFERENCE_MISSING, GC_SKIP_REFERENCE_UNREADABLE, GC_SKIP_SNAPSHOT_UNPARSABLE } from '../gc-skip.ts';
 import type { GcSkipCode } from '../gc-skip.ts';
 // t6：「英文界面零中文」——注册同步域追加目录（this.o.msg 缺省 = zhMsg，其查找链会查注册目录；
 // sync.webdav.blobHashInvalid 这类新键必须能解析，绝不露裸键名）。
 import '../messages.ts';
 import type { MsgFunc } from '../../core/messages.ts';
 import { deserializeSnapshot, serializeSnapshot } from '../snapshot-json.ts';
-import { BLOB_SECTIONS, gcBlobs, isBlobRefsSection, isFilesSectionLike, referencedBlobHashes, refsToSection, sectionToBlobRefs } from '../blob-store.ts';
-import type { BlobRefsSection, BlobSink } from '../blob-store.ts';
+import { externalizeSectionMap, gcRemoteBlobStore, rehydrateSectionMap } from '../blob-store.ts';
+import type { BlobSink } from '../blob-store.ts';
 import {
-  classifyHttpStatus, classifyNetworkErrorText, computeSnapshotMeta, DEFAULT_SYNC_TIMEOUT_MS,
+  classifyHttpStatus, classifyNetworkErrorText, computeSnapshotMeta, createSyncRawRequest, DEFAULT_SYNC_TIMEOUT_MS,
   isEncryptedSections, isPreconditionFailedStatus, sectionsEqual, SyncTransportError, withSyncRetry,
 } from '../transport.ts';
-import type { FilesSection, SectionData, SectionId } from '../../schema/types.ts';
+import type { SectionData, SectionId } from '../../schema/types.ts';
 import type {
   SyncProbeResult, SyncRetryOptions, SyncSnapshot, SyncSnapshotMeta, SyncTransport, SyncTransportErrorOptions,
 } from '../transport.ts';
@@ -234,50 +232,9 @@ const defaultRequest: WebDavRequestFn = async (method, url, options = {}) => {
  * GitHub 出站，并在此处获得**插件私有**的代理能力（HTTP 代理 absolute-form / HTTPS 代理 CONNECT
  * 隧道 + TLS），且不改动任何全局状态。未配置代理时行为与原先的 node:http 直连完全一致。
  */
-async function rawRequest(
-  method: string,
-  url: string,
-  options: WebDavRequestOptions,
-): Promise<WebDavResponse> {
-  const timeoutMs = options.timeoutMs ?? 0;
-  const headers: Record<string, string> = {
-    'User-Agent': 'DSH-Config-Manager/0.1.55 (WebDAV Client)',
-    ...(options.headers ?? {}),
-  };
-  if (options.body === undefined) {
-    // 303 降级后已丢弃 body → 清除残留的 Content-Length，避免 GET 带错误长度头
-    delete headers['Content-Length'];
-    delete headers['content-length'];
-  }
-
-  let res: RawResponse;
-  try {
-    res = await requestOnce({
-      method,
-      url,
-      headers,
-      ...(options.body !== undefined ? { body: options.body } : {}),
-      ...(timeoutMs > 0 ? { timeoutMs } : {}),
-    });
-  } catch (err) {
-    // 超时错误名保持 'TimeoutError'（上层 isTimeout 依赖它做文案归一）
-    if (err instanceof Error && /timed out/i.test(err.message) && err.name !== 'TimeoutError') {
-      const timeoutError = new Error(err.message);
-      timeoutError.name = 'TimeoutError';
-      throw timeoutError;
-    }
-    throw err;
-  }
-
-  const responseHeaders: Record<string, string> = {};
-  res.headers.forEach((value, key) => { responseHeaders[key] = value });
-  return {
-    status: res.status,
-    ok: res.status >= 200 && res.status < 300,
-    headers: responseHeaders,
-    text: async () => res.body.toString('utf8'),
-  };
-}
+const rawRequest: WebDavRequestFn = createSyncRawRequest('DSH-Config-Manager/0.1.55 (WebDAV Client)', {
+  stripContentLengthWhenEmptyBody: true,
+});
 
 /** 同源判断（协议 + host，host 含端口；子域名不同视为跨源） */
 function sameOrigin(a: string, b: string): boolean {
@@ -692,75 +649,36 @@ export class WebDavTransport implements SyncTransport {
     fresh: Map<string, number>,
   ): Promise<SyncSnapshot> {
     if (isEncryptedSections(snapshot.sections)) return snapshot;
-    const plain = snapshot.sections as Partial<Record<SectionId, SectionData>>;
-    const targets = BLOB_SECTIONS.filter((sid) => isFilesSectionLike(plain[sid]));
-    if (targets.length === 0) return snapshot;
-    await this.ensureBlobsCollection(pwd);
-    const index = await this.readBlobIndex(pwd);
-    const sink = this.blobSink(pwd, index, fresh);
-    const next: Partial<Record<SectionId, SectionData>> = { ...plain };
-    for (const sid of targets) {
-      // ContentHash 已在适配器侧算好（FilesSection.files[].contentHash），这里只是落仓 + 建引用
-      const refs = await sectionToBlobRefs(plain[sid] as FilesSection, sink);
-      next[sid] = refs as unknown as SectionData;
-    }
-    return { ...snapshot, sections: next };
+    const next = await externalizeSectionMap(snapshot.sections as Partial<Record<SectionId, SectionData>>, async () => {
+      await this.ensureBlobsCollection(pwd);
+      return this.blobSink(pwd, await this.readBlobIndex(pwd), fresh);
+    });
+    return next === null ? snapshot : { ...snapshot, sections: next };
   }
 
   /** 下载后把引用形态还原成文件分区（缺 blob → 硬失败）。 */
   private async rehydrate(snapshot: SyncSnapshot, pwd: string): Promise<SyncSnapshot> {
     if (isEncryptedSections(snapshot.sections)) return snapshot;
-    const plain = snapshot.sections as Partial<Record<SectionId, SectionData>>;
-    const targets = BLOB_SECTIONS.filter((sid) => isBlobRefsSection(plain[sid]));
-    if (targets.length === 0) return snapshot;
-    const sink = this.blobSink(pwd, {}, new Map());
-    const next: Partial<Record<SectionId, SectionData>> = { ...plain };
-    for (const sid of targets) {
-      const files = await refsToSection(plain[sid] as unknown as BlobRefsSection, sink);
-      next[sid] = files as unknown as SectionData;
-    }
-    return { ...snapshot, sections: next };
+    const next = await rehydrateSectionMap(
+      snapshot.sections as Partial<Record<SectionId, SectionData>>,
+      this.blobSink(pwd, {}, new Map()),
+    );
+    return next === null ? snapshot : { ...snapshot, sections: next };
   }
 
-  /**
-   * blob 仓 GC（P1-4）：逐份读取**仍存在**的快照 JSON，收集被引用的哈希，删除无人引用且
-   * 超过保护窗口的 blob。读不坏任何一份快照 → 正常回收；否则本轮整体放弃（宁可留垃圾，不可删在用的）。
-   *
-   * SYN-04（P1）：**404 也放弃本轮**。旧实现把「索引有条目但快照文件 404」当作「文件不存在 ⇒ 不可能
-   * 引用任何 blob」直接 continue，于是引用集只剩「读得出来的那几份」，仍被该快照（假 404 / 孤儿条目）
-   * 使用的 blob 就被判成无人引用而删除 —— 不可恢复。拿不到内容就无法证明「没人引用」，与「读不出来」
-   * 是同一件事 ⇒ 一律放弃并记码（sync-N1 同族口径）。
-   */
   private async gcBlobStore(pwd: string, remaining: SyncSnapshotMeta[]): Promise<void> {
     this.gcSkip = null;
     const index = await this.readBlobIndex(pwd);
     if (Object.keys(index).length === 0) return;
-    const referenced = new Set<string>();
-    for (const meta of remaining) {
-      const res = await this.send('GET', this.snapshotUrl(meta.id), pwd);
-      if (res.status === 404) {
-        this.gcSkip = GC_SKIP_REFERENCE_MISSING;
-        return;
-      }
-      if (!res.ok) {
-        this.gcSkip = GC_SKIP_REFERENCE_UNREADABLE;
-        return;
-      }
-      let snap: SyncSnapshot;
-      try {
-        snap = deserializeSnapshot(await res.text());
-      } catch {
-        this.gcSkip = GC_SKIP_SNAPSHOT_UNPARSABLE;
-        return;
-      }
-      const plain = snap.sections as Partial<Record<SectionId, unknown>>;
-      for (const sid of BLOB_SECTIONS) {
-        for (const hash of referencedBlobHashes(plain[sid])) referenced.add(hash);
-      }
-    }
-    const deleted = await gcBlobs({ sink: this.blobSink(pwd, index, new Map()), referenced, nowMs: Date.now() });
-    if (deleted.length === 0) return;
-    await this.writeBlobIndex(pwd, index);
+    const result = await gcRemoteBlobStore({
+      remainingIds: remaining.map((m) => m.id),
+      fetchSnapshotText: (id) => this.send('GET', this.snapshotUrl(id), pwd),
+      deserializeSections: (raw) => deserializeSnapshot(raw).sections as Partial<Record<SectionId, unknown>>,
+      sink: this.blobSink(pwd, index, new Map()),
+      nowMs: Date.now(),
+    });
+    this.gcSkip = result.gcSkip;
+    if (result.deleted.length > 0) await this.writeBlobIndex(pwd, index);
   }
 
   private validateOptions(options: WebDavTransportOptions): void {

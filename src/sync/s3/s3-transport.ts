@@ -22,20 +22,14 @@
  *   **绝不进日志 / 不进错误消息**（错误文本统一走 \`mask()\` 脱敏），也绝不回传上层；
  * - AccessKey ID 不是密钥（可回显），但仍只从 options 传入，不写任何文件。
  */
-import { requestOnce } from '../../utils/proxy.ts';
-import type { RawResponse } from '../../utils/proxy.ts';
 import { parseJsonSafe } from '../../utils/json.ts';
 import type { MsgFunc } from '../../core/msg-types.ts';
-import { GC_SKIP_REFERENCE_MISSING, GC_SKIP_REFERENCE_UNREADABLE, GC_SKIP_SNAPSHOT_UNPARSABLE } from '../gc-skip.ts';
 import type { GcSkipCode } from '../gc-skip.ts';
 import { deserializeSnapshot, serializeSnapshot } from '../snapshot-json.ts';
+import { externalizeSectionMap, gcRemoteBlobStore, rehydrateSectionMap } from '../blob-store.ts';
+import type { BlobSink } from '../blob-store.ts';
 import {
-  BLOB_SECTIONS, gcBlobs, isBlobRefsSection, isFilesSectionLike, referencedBlobHashes,
-  refsToSection, sectionToBlobRefs,
-} from '../blob-store.ts';
-import type { BlobRefsSection, BlobSink } from '../blob-store.ts';
-import {
-  classifyHttpStatus, classifyNetworkErrorText, computeSnapshotMeta, DEFAULT_SYNC_TIMEOUT_MS,
+  classifyHttpStatus, classifyNetworkErrorText, computeSnapshotMeta, createSyncRawRequest, DEFAULT_SYNC_TIMEOUT_MS,
   isEncryptedSections, isPreconditionFailedStatus, sectionsEqual, SyncTransportError, withSyncRetry,
 } from '../transport.ts';
 import type {
@@ -49,7 +43,7 @@ import {
 } from './s3-providers.ts';
 import type { S3ConditionalWrite, S3Target } from './s3-providers.ts';
 import type { CloudConfigIssueCode, S3CompatProvider } from '../sync-config.ts';
-import type { FilesSection, SectionData, SectionId } from '../../schema/types.ts';
+import type { SectionData, SectionId } from '../../schema/types.ts';
 
 /** 快照 id 安全字符集：字母数字开头，仅 . _ -；防对象键穿越与 URL 注入 */
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -171,42 +165,9 @@ const S3_ISSUE_KEYS: Record<CloudConfigIssueCode, string> = {
 
 /** 缺省请求实现：经 utils/proxy 的出站请求（代理感知，零全局副作用）。
  * 单次请求不跟随重定向（S3 兼容端点不应 3xx；真 3xx 由上层如实报 HTTP 状态）。 */
-const defaultRequest: S3RequestFn = async (method, url, options = {}) => {
-  const headers: Record<string, string> = {
-    'User-Agent': 'DSH-Config-Manager (S3 Client)',
-    ...(options.headers ?? {}),
-  };
-  if (options.body === undefined) {
-    delete headers['Content-Length'];
-    delete headers['content-length'];
-  }
-  const timeoutMs = options.timeoutMs ?? 0;
-  let res: RawResponse;
-  try {
-    res = await requestOnce({
-      method,
-      url,
-      headers,
-      ...(options.body !== undefined ? { body: options.body } : {}),
-      ...(timeoutMs > 0 ? { timeoutMs } : {}),
-    });
-  } catch (err) {
-    if (err instanceof Error && /timed out/i.test(err.message) && err.name !== 'TimeoutError') {
-      const timeoutError = new Error(err.message);
-      timeoutError.name = 'TimeoutError';
-      throw timeoutError;
-    }
-    throw err;
-  }
-  const responseHeaders: Record<string, string> = {};
-  res.headers.forEach((value, key) => { responseHeaders[key] = value });
-  return {
-    status: res.status,
-    ok: res.status >= 200 && res.status < 300,
-    headers: responseHeaders,
-    text: async () => res.body.toString('utf8'),
-  };
-};
+const defaultRequest: S3RequestFn = createSyncRawRequest('DSH-Config-Manager (S3 Client)', {
+  stripContentLengthWhenEmptyBody: true,
+});
 
 /** 实现 SyncTransport 的 S3 兼容系通道（五家共用同一实现，差异见 s3-providers 的变体表）。 */
 export class S3Transport implements SyncTransport {
@@ -804,67 +765,35 @@ export class S3Transport implements SyncTransport {
   /** 上传前把外置分区换成引用形态（加密快照整体密文，永不外置） */
   private async externalize(snapshot: SyncSnapshot, secret: string, fresh: Map<string, number>): Promise<SyncSnapshot> {
     if (isEncryptedSections(snapshot.sections)) return snapshot;
-    const plain = snapshot.sections as Partial<Record<SectionId, SectionData>>;
-    const targets = BLOB_SECTIONS.filter((sid) => isFilesSectionLike(plain[sid]));
-    if (targets.length === 0) return snapshot;
-    const index = await this.readBlobIndex(secret);
-    const sink = this.blobSink(secret, index, fresh);
-    const next: Partial<Record<SectionId, SectionData>> = { ...plain };
-    for (const sid of targets) {
-      const refs = await sectionToBlobRefs(plain[sid] as FilesSection, sink);
-      next[sid] = refs as unknown as SectionData;
-    }
-    return { ...snapshot, sections: next };
+    const next = await externalizeSectionMap(
+      snapshot.sections as Partial<Record<SectionId, SectionData>>,
+      async () => this.blobSink(secret, await this.readBlobIndex(secret), fresh),
+    );
+    return next === null ? snapshot : { ...snapshot, sections: next };
   }
 
   /** 下载后把引用形态还原成文件分区（缺 blob → 硬失败，绝不降级为空分区） */
   private async rehydrate(snapshot: SyncSnapshot, secret: string): Promise<SyncSnapshot> {
     if (isEncryptedSections(snapshot.sections)) return snapshot;
-    const plain = snapshot.sections as Partial<Record<SectionId, SectionData>>;
-    const targets = BLOB_SECTIONS.filter((sid) => isBlobRefsSection(plain[sid]));
-    if (targets.length === 0) return snapshot;
-    const sink = this.blobSink(secret, {}, new Map());
-    const next: Partial<Record<SectionId, SectionData>> = { ...plain };
-    for (const sid of targets) {
-      const files = await refsToSection(plain[sid] as unknown as BlobRefsSection, sink);
-      next[sid] = files as unknown as SectionData;
-    }
-    return { ...snapshot, sections: next };
+    const next = await rehydrateSectionMap(
+      snapshot.sections as Partial<Record<SectionId, SectionData>>,
+      this.blobSink(secret, {}, new Map()),
+    );
+    return next === null ? snapshot : { ...snapshot, sections: next };
   }
 
-  /** blob 仓 GC：逐份读仍存在的快照收集引用，删除无人引用且超保护窗的 blob；
-   *  读不坏任何一份快照 → 正常回收，否则本轮整体放弃（宁可留垃圾，不可删在用的）。
-   *  SYN-04（P1）：**404 也放弃本轮** —— 条目在但文件 404 = 拿不到内容 = 无法证明「没人引用」，
-   *  按残集回收会删掉仍在用的 blob（与 WebDAV 同型，口径一致）。 */
   private async gcBlobStore(secret: string, remaining: SyncSnapshotMeta[]): Promise<void> {
     this.gcSkip = null;
     const index = await this.readBlobIndex(secret);
     if (Object.keys(index).length === 0) return;
-    const referenced = new Set<string>();
-    for (const meta of remaining) {
-      const sent = await this.send('GET', snapshotKey(this.target.prefix, meta.id), { secret });
-      if (sent.res.status === 404) {
-        this.gcSkip = GC_SKIP_REFERENCE_MISSING;
-        return;
-      }
-      if (!sent.res.ok) {
-        this.gcSkip = GC_SKIP_REFERENCE_UNREADABLE;
-        return;
-      }
-      let snap: SyncSnapshot;
-      try {
-        snap = deserializeSnapshot(await sent.res.text());
-      } catch {
-        this.gcSkip = GC_SKIP_SNAPSHOT_UNPARSABLE;
-        return;
-      }
-      const plain = snap.sections as Partial<Record<SectionId, unknown>>;
-      for (const sid of BLOB_SECTIONS) {
-        for (const hash of referencedBlobHashes(plain[sid])) referenced.add(hash);
-      }
-    }
-    const deleted = await gcBlobs({ sink: this.blobSink(secret, index, new Map()), referenced, nowMs: Date.now() });
-    if (deleted.length === 0) return;
-    await this.writeBlobIndex(secret, index);
+    const result = await gcRemoteBlobStore({
+      remainingIds: remaining.map((m) => m.id),
+      fetchSnapshotText: async (id) => (await this.send('GET', snapshotKey(this.target.prefix, id), { secret })).res,
+      deserializeSections: (raw) => deserializeSnapshot(raw).sections as Partial<Record<SectionId, unknown>>,
+      sink: this.blobSink(secret, index, new Map()),
+      nowMs: Date.now(),
+    });
+    this.gcSkip = result.gcSkip;
+    if (result.deleted.length > 0) await this.writeBlobIndex(secret, index);
   }
 }

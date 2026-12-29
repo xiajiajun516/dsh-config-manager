@@ -29,6 +29,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isENOENT } from '../../../utils/guards.ts'
 
 import type { SectionId } from '../../../schema/types.ts'
 import { SECTION_FILE_PREFIXES, SECTION_JSON_PATHS } from '../../../schema/section-registry.ts'
@@ -86,10 +87,6 @@ function unreadableSummary(detail: string | null | undefined): string {
     if (matched !== null && matched[1] !== undefined) return matched[1]
   }
   return 'unreadable'
-}
-
-function isENOENT(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
 }
 
 /**

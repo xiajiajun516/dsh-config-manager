@@ -13,7 +13,9 @@
  * （`fileRestore`）→ `executeRestorePlan`（复用 v1 的 `savePreRestore` + `writeHome` 原子写）
  * → 读回算 sha256 校验；失败回写旧字节。范围限制见 `docs/known-issues/known-limits.md`。
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import { sha256Hex } from '../../../utils/hashing.ts'
+import { errnoCodeOf } from '../../../utils/guards.ts'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -146,10 +148,6 @@ export interface HostRestore {
 }
 
 const HASH_SHAPE = /^sha256:[0-9a-f]{64}$/
-
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
-}
 
 function jsonSectionOf(path: ObjectPath): SectionId | null {
   for (const [sectionId, rel] of Object.entries(SECTION_JSON_PATHS)) {
@@ -544,8 +542,8 @@ export function makeHostRestoreVersion(options: HostRestoreOptions): HostRestore
   }
 
   function errorCodeOf(error: unknown): string {
-    const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
-    return typeof code === 'string' && code !== '' ? code : 'restore-failed'
+    const code = errnoCodeOf(error)
+    return code !== undefined && code !== '' ? code : 'restore-failed'
   }
 
   async function expectedCurrentMatches(path: ObjectPath, expected: ContentHash | null): Promise<boolean> {

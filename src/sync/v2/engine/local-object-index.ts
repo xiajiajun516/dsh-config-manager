@@ -13,6 +13,7 @@
 import { lstat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { errnoCodeOf as errnoCode } from '../../../utils/guards.ts';
 
 import type { ConfigAdapter, HostContext } from '../../../core/types.ts';
 import type { SectionId } from '../../../schema/types.ts';
@@ -66,12 +67,6 @@ const defaultFs: LocalObjectIndexFs = {
   lstat: async (absPath) => await lstat(absPath),
   readFile: async (absPath) => new Uint8Array(await readFile(absPath)),
 };
-
-function errnoCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const code = (error as { code?: unknown }).code;
-  return typeof code === 'string' ? code : undefined;
-}
 
 function reasonText(error: unknown): string {
   const code = errnoCode(error);

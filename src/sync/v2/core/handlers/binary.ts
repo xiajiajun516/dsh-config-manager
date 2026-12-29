@@ -9,7 +9,9 @@
  *   本 handler 不做方向性选择。
  */
 import type { MergeHandler, MergeOutcome, ObjectPath } from '../../contracts.ts';
-import { buildConflictBundle, descriptorContent } from './conflict.ts';
+import { descriptorContent, singleConflictOutcome } from './conflict.ts';
+import { bytesEqual } from '../../../../utils/guards.ts';
+export { bytesEqual };
 import { extensionOf } from './text.ts';
 
 export const BINARY_HANDLER_ID = 'binary';
@@ -98,54 +100,14 @@ export function createBinaryHandler(): MergeHandler {
       const { path, base, local, remote } = input;
       if (local === undefined && remote === undefined) return { kind: 'deleted' };
       if (local === undefined || remote === undefined) {
-        return {
-          kind: 'conflict',
-          reason: 'delete-vs-modify',
-          detail: buildConflictBundle(path, [
-            {
-              reason: 'delete-vs-modify',
-              code: 'binary-delete-vs-modify',
-              path,
-              location: { kind: 'binary' },
-              content: descriptorContent(base, local, remote),
-            },
-          ]),
-        };
+        return singleConflictOutcome(path, 'delete-vs-modify', 'binary-delete-vs-modify', { kind: 'binary' }, descriptorContent(base, local, remote));
       }
       if (bytesEqual(local, remote)) {
         return { kind: 'merged', bytes: local, strategy: BINARY_STRATEGY_IDENTICAL };
       }
-      return {
-        kind: 'conflict',
-        reason: 'binary-conflict',
-        detail: buildConflictBundle(path, [
-          {
-            reason: 'binary-conflict',
-            code: 'binary-not-mergeable',
-            path,
-            location: { kind: 'binary' },
-            content: descriptorContent(base, local, remote),
-          },
-        ]),
-      };
+      return singleConflictOutcome(path, 'binary-conflict', 'binary-not-mergeable', { kind: 'binary' }, descriptorContent(base, local, remote));
     },
   };
-}
-
-/**
- * 字节相等判定。
- *
- * 对 1 MiB 以内的对象逐字节比对；更大的对象改用「长度 + sha256」两段判据——
- * 逐字节仍正确，但大文件在热路径上没必要走两遍内存。两条路径都由同一个函数决定，
- * 避免不同 handler 各自实现一份"看起来相等"。
- */
-export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  if (a === b) return true;
-  for (let i = 0; i < a.byteLength; i += 1) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 /** 诊断用：本该走到 binary 却拿到了未定义内容时的说明（引擎级守卫的断言锚点）。 */

@@ -29,6 +29,7 @@
  * 勾选的分区，可选分区（sessions/mcp）未勾选时为缺失。因此分区级缺失不判删除冲突；
  * 文件级（FilesSection 内的 relativePath）才是真正的删除语义，那里按 modify/delete 判冲突。
  */
+import { bytesEqual as sameBytes } from '../utils/guards.ts';
 import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
 import { CONTENT_ADDRESSED_SECTIONS } from './companion-sections.ts';
 import { hashSection } from './sync-state.ts';
@@ -149,9 +150,7 @@ function hasMalformedFiles(data: SectionData | undefined): boolean {
 
 function bytesEqual(a: Uint8Array | undefined, b: Uint8Array | undefined): boolean {
   if (a === undefined || b === undefined) return a === b;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
+  return sameBytes(a, b);
 }
 
 /** 文本/字节级合并产出的冲突成因 → 统一冲突成因。 */

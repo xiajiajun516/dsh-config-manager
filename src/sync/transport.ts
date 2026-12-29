@@ -5,6 +5,7 @@
  */
 import type { EncryptionInfo, FileSectionSecretManifestEntry, Manifest, SectionData, SectionId } from '../schema/types.ts';
 import { markRetryableExternalFailure, NON_BLOCKING_EXTERNAL_REASONS } from '../core/external-failure.ts';
+import { requestOnce } from '../utils/proxy.ts';
 import { hashSection } from './sync-state.ts';
 
 /** manifest 摘要：快照列表展示 / 变更判断所需的轻量来源信息 */
@@ -591,4 +592,57 @@ export function manifestSummaryFrom(manifest: Manifest): ManifestSummary {
       ? { fileSectionRedactions: manifest.fileSectionRedactions }
       : {}),
   };
+}
+
+/** v1 HTTP 传输层（WebDAV / S3 / Gist）共用的单次请求适配器（代理感知、超时名归一 'TimeoutError'） */
+export function createSyncRawRequest(
+  userAgent: string,
+  opts: { readonly stripContentLengthWhenEmptyBody?: boolean } = {},
+): (
+  method: string,
+  url: string,
+  options?: { headers?: Record<string, string>; body?: string; timeoutMs?: number },
+) => Promise<{ status: number; ok: boolean; headers: Record<string, string>; text(): Promise<string> }> {
+  return async (method, url, options = {}) => {
+    const headers: Record<string, string> = {
+      'User-Agent': userAgent,
+      ...(options.headers ?? {}),
+    };
+    if (opts.stripContentLengthWhenEmptyBody && options.body === undefined) {
+      delete headers['Content-Length'];
+      delete headers['content-length'];
+    }
+    const timeoutMs = options.timeoutMs ?? 0;
+    let res: Awaited<ReturnType<typeof requestOnce>>;
+    try {
+      res = await requestOnce({
+        method,
+        url,
+        headers,
+        ...(options.body !== undefined ? { body: options.body } : {}),
+        ...(timeoutMs > 0 ? { timeoutMs } : {}),
+      });
+    } catch (err) {
+      if (err instanceof Error && /timed out/i.test(err.message) && err.name !== 'TimeoutError') {
+        const timeoutError = new Error(err.message);
+        timeoutError.name = 'TimeoutError';
+        throw timeoutError;
+      }
+      throw err;
+    }
+    const responseHeaders: Record<string, string> = {};
+    res.headers.forEach((value, key) => { responseHeaders[key] = value });
+    return {
+      status: res.status,
+      ok: res.status >= 200 && res.status < 300,
+      headers: responseHeaders,
+      text: async () => res.body.toString('utf8'),
+    };
+  };
+}
+
+/** 脱敏同步错误/日志文本中的令牌（含 URI 编码形态；短于 4 字符跳过以免误伤）。 */
+export function maskSyncSecret(text: string, token: string): string {
+  if (token.length < 4) return text;
+  return text.split(token).join('[REDACTED]').split(encodeURIComponent(token)).join('[REDACTED]');
 }

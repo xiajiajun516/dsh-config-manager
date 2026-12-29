@@ -14,6 +14,7 @@
  */
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isENOENT } from '../../../utils/guards.ts';
 
 import type { SectionId } from '../../../schema/types.ts';
 import type { ContentHash, ObjectPath } from '../contracts.ts';
@@ -92,10 +93,6 @@ function addEvidence(
 function addUndetermined(accumulator: EvidenceAccumulator, sourceId: string, reason: string): void {
   if (!accumulator.undeterminedSources.includes(sourceId)) accumulator.undeterminedSources.push(sourceId);
   accumulator.undeterminedReasons.push(`${sourceId}: ${reason}`);
-}
-
-function isENOENT(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT';
 }
 
 function errorReason(error: unknown): string {

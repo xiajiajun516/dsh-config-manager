@@ -9,6 +9,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { isENOENT as isEnoent } from '../../../utils/guards.ts'
 
 import { EnvironmentLockManager, EnvironmentLockUnavailableError, runWithMutationLock } from '../../../utils/env-lock.ts'
 import type { EnvLockHandle, EnvLockIo, LockState, MutationLockPort, MutationLockToken, ProcessIdentityProbe } from '../../../utils/env-lock.ts'
@@ -20,10 +21,6 @@ const QUEUE_LOCK_FILE = 'queue.lock'
 
 function remapOwnershipPath(p: string): string {
   return path.basename(p) === 'environment.lock' ? path.join(path.dirname(p), QUEUE_LOCK_FILE) : p
-}
-
-function isEnoent(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT'
 }
 
 /** 只把 ownership 文件名换成 `queue.lock`；heartbeat/recovering 保留 env-lock 既有模式。 */

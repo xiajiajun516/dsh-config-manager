@@ -9,7 +9,7 @@
  * 所以本文件的 `MergeConflictBundle` 是 detail 的**实现内约定**，不新增 `MergeConflictReason` 成员——
  * 更细的成因一律进 `ConflictDetail.code`（例如 too-large / ancestor-missing / unknown-type）。
  */
-import type { ContentHash, MergeConflictReason, ObjectPath } from '../../contracts.ts';
+import type { ContentHash, MergeConflictReason, MergeOutcome, ObjectPath } from '../../contracts.ts';
 import { sha256Hex } from '../../../../utils/hashing.ts';
 
 /** 对象摘要（二进制与大文件不把字节塞进冲突记录，只给摘要）。 */
@@ -138,4 +138,19 @@ export function jsonFieldLocation(rawPath: string): ConflictLocation {
 export function serializeLeaf(value: unknown): Uint8Array | undefined {
   if (value === undefined) return undefined;
   return encodeText(JSON.stringify(value));
+}
+
+/** 单条冲突的 MergeOutcome 快捷构造（避免五个 handler 重复 14 行模板）。 */
+export function singleConflictOutcome(
+  path: ObjectPath,
+  reason: MergeConflictReason,
+  code: string,
+  location: ConflictLocation,
+  content: ConflictContent,
+): MergeOutcome {
+  return {
+    kind: 'conflict',
+    reason,
+    detail: buildConflictBundle(path, [{ reason, code, path, location, content }]),
+  };
 }

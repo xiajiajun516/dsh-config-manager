@@ -10,7 +10,8 @@
  * - 保留上限：最多 50 份且最长 14 天（常量可注入测试）；
  * - 没有任何定时器：清理在每次恢复写路径收尾显式调用（best-effort）。
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import { sha256Hex } from '../../../utils/hashing.ts'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -36,11 +37,7 @@ export interface RestoreCopyRecord extends RestoreCopyMeta {
   readonly beforeBytes: Uint8Array | null
 }
 
- function sha256Hex(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
-export function isRestoreCopyToken(token: unknown): token is string {
+ export function isRestoreCopyToken(token: unknown): token is string {
   return typeof token === 'string' && TOKEN_SHAPE.test(token)
 }
 
@@ -212,7 +209,5 @@ export function computeRestoreCopyPlanId(
   meta: RestoreCopyMeta,
   currentState: string,
 ): string {
-  return createHash('sha256')
-    .update(`${meta.token}\u0000${meta.path}\u0000${meta.existed ? '1' : '0'}\u0000${meta.beforeHash ?? ''}\u0000${meta.targetHash}\u0000${currentState}`)
-    .digest('hex')
+  return sha256Hex(`${meta.token}\u0000${meta.path}\u0000${meta.existed ? '1' : '0'}\u0000${meta.beforeHash ?? ''}\u0000${meta.targetHash}\u0000${currentState}`)
 }

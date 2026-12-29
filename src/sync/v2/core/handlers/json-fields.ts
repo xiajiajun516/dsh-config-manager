@@ -18,6 +18,7 @@ import {
   encodeText,
   jsonFieldLocation,
   serializeLeaf,
+  singleConflictOutcome,
 } from './conflict.ts';
 import type { ConflictDetail } from './conflict.ts';
 
@@ -117,36 +118,10 @@ export function createJsonFieldsHandler(): MergeHandler {
     }): Promise<MergeOutcome> {
       const { path, base, local, remote } = input;
       if (local === undefined || remote === undefined) {
-        return {
-          kind: 'conflict',
-          reason: 'delete-vs-modify',
-          detail: buildConflictBundle(path, [
-            {
-              reason: 'delete-vs-modify',
-              code: PRECONDITION_CODE,
-              path,
-              location: { kind: 'whole-file' },
-              content: bytesContent(base, local, remote),
-            },
-          ]),
-        };
+        return singleConflictOutcome(path, 'delete-vs-modify', PRECONDITION_CODE, { kind: 'whole-file' }, bytesContent(base, local, remote));
       }
       if (base === undefined) {
-        // 引擎级守卫本该拦下「两侧新增且内容不同」；走到这里说明没有共同祖先，
-        // 按 R-07 显式报冲突，不做两方合并。
-        return {
-          kind: 'conflict',
-          reason: 'both-modified-same-region',
-          detail: buildConflictBundle(path, [
-            {
-              reason: 'both-modified-same-region',
-              code: 'ancestor-missing',
-              path,
-              location: { kind: 'whole-file' },
-              content: bytesContent(base, local, remote),
-            },
-          ]),
-        };
+        return singleConflictOutcome(path, 'both-modified-same-region', 'ancestor-missing', { kind: 'whole-file' }, bytesContent(base, local, remote));
       }
 
       const decode = (bytes: Uint8Array): string | null => {

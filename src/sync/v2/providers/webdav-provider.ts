@@ -14,30 +14,28 @@
  *  - **不声明** encryption / atomic-batch / range-read / resumable（本文件没有对应实现，虚报即假成功）。
  */
 import type {
-  ContentHash,
-  IntegrityVerdict,
   ProviderCapability,
   ProviderKind,
   ProviderProbeResult,
   RemoteObjectRef,
   SyncProvider,
 } from '../contracts.ts';
-import { hashBytes } from '../core/handlers/conflict.ts';
-import { SyncTransportError, isSyncTransportError } from '../../transport.ts';
+import { SyncTransportError } from '../../transport.ts';
 import { BaseHttpProvider } from './base-http-provider.ts';
 import type { BaseHttpProviderOptions } from './base-http-provider.ts';
 import {
   objectListCorrupt,
-  objectListMissing,
   providerConflict,
   unsupportedCapability,
 } from './errors.ts';
 import {
+  describeProviderError as describeError,
   encodeKeyPath,
   encodeText,
   headerValue,
   httpFailure,
   isSuccessStatus,
+  objectMissing,
   quoteEtag,
 } from './http.ts';
 import { listOk, isDefiniteMissingStatus } from './listing.ts';
@@ -253,13 +251,6 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
   }
 
   /** 冻结契约入口：missing / corrupt 都抛错，绝不返回 []。 */
-  async list(prefix: string): Promise<RemoteObjectRef[]> {
-    const outcome = await this.listDetailed(prefix);
-    if (outcome.kind === 'ok') return outcome.objects;
-    if (outcome.kind === 'missing') throw objectListMissing(this.id, prefix);
-    throw objectListCorrupt(this.id, prefix, `${outcome.reason}: ${outcome.detail}`);
-  }
-
   /** 读对象；不存在归 notfound（冻结契约没有三态 read，故用错误类型承载）。 */
   async read(ref: RemoteObjectRef): Promise<Uint8Array> {
     const res = await this.req('GET', this.objectUrl(ref.key), {
@@ -345,18 +336,6 @@ export class WebDavProvider extends BaseHttpProvider implements SyncProvider, De
    * 端到端复核（R-02）：hash 对**存储字节**算，不看内容语义 ⇒ 加密对象同样成立。
    * 通道没有 read 能力时如实返回 'unsupported'，不猜。
    */
-  async checkIntegrity(ref: RemoteObjectRef, expected: ContentHash): Promise<IntegrityVerdict> {
-    if (!this.capabilities.has('read')) return 'unsupported';
-    let bytes: Uint8Array;
-    try {
-      bytes = await this.read(ref);
-    } catch (err) {
-      if (isSyncTransportError(err) && err.kind === 'notfound') return 'missing';
-      throw err;
-    }
-    return hashBytes(bytes) === expected ? 'ok' : 'mismatch';
-  }
-
   /** Basic 认证头（用户名缺省则不认证，交给服务端判 401）。 */
   private authHeaders(): Record<string, string> {
     if (this.username === undefined || this.password === undefined) return {};
@@ -616,14 +595,6 @@ function normalizeBaseUrl(raw: string): string {
   return `${parsed.origin}${path}`;
 }
 
-/** 对象不存在（复用 notfound 分类，不新造 kind）。 */
-function objectMissing(providerId: string, key: string): SyncTransportError {
-  return new SyncTransportError(`provider ${providerId}  object not found: ${key}`, {
-    kind: 'notfound',
-    retryable: false,
-  });
-}
-
 /** 写路径无法创建/确证目标集合（父目录缺失或服务端拒绝）。 */
 function collectionCreateFailed(providerId: string, url: string, detail: string): SyncTransportError {
   return new SyncTransportError(`provider ${providerId}  create collection failed: ${url} —— ${detail}`, {
@@ -631,10 +602,4 @@ function collectionCreateFailed(providerId: string, url: string, detail: string)
     retryable: false,
     code: 'webdav-collection-create-failed',
   });
-}
-
-/** 错误文案归一（不吞 cause 类型）。 */
-function describeError(err: unknown): string {
-  if (isSyncTransportError(err)) return `${err.message} (${err.kind})`;
-  return err instanceof Error ? err.message : String(err);
 }

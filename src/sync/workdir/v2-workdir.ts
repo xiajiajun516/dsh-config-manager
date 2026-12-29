@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { zhMsg } from '../../core/messages.ts';
+import { maskSyncSecret as maskSecret } from '../transport.ts';
 import type { MsgFunc } from '../../core/messages.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../utils/workdir-lock.ts';
 import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../git/credential-auth.ts';
@@ -127,11 +128,6 @@ function bareUrl(url: string): string {
   } catch {
     return url;
   }
-}
-
-function maskSecret(text: string, token: string): string {
-  if (token.length < 4) return text;
-  return text.split(token).join('[REDACTED]').split(encodeURIComponent(token)).join('[REDACTED]');
 }
 
 async function pathExists(target: string): Promise<boolean> {
