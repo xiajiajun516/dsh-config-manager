@@ -22,7 +22,6 @@ import { isSyncTransportError } from '../transport.ts';
 import {
   assertCapability,
   isProviderConflict,
-  isUnsupportedCapability,
   providerConflict,
 } from './errors.ts';
 
@@ -488,4 +487,3 @@ export async function removeGuarded(
  */
 
 /** 判定错误是否为「该能力未实现」（转给 UI 用中性提示）。 */
-export { isUnsupportedCapability };

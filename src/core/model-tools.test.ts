@@ -331,45 +331,32 @@ test('config_restore：非法快照 id（路径分隔符）→ 拒绝（防 join
   }
 })
 
-test('config_sync_push：复用 SyncEngine.push（内存 transport），返回 snapshotId', async () => {
+test('config_sync_push：v1 引擎已移除，显式返回 sync-v1-removed（零远端写入）', async () => {
   const { deps, tmp, transport } = await makeDeps()
   try {
     await writeSyncConfig(deps.syncDir, { schemaVersion: 2, transport: 'git', git: { repoUrl: 'https://github.com/u/r.git' } })
     const tools = createModelTools(deps)
-    const out = (await tools.syncPush({ channel: 'git' })) as { ok: boolean; snapshotId: string; sections: string[] }
-    assert.equal(out.ok, true)
-    assert.ok(out.snapshotId !== '')
-    assert.ok(out.sections.length > 0, 'portable 分区进入同步')
-    assert.ok(transport.calls.includes('upload'), 'push 写远端')
-    const uploadedSections = transport.snapshots.get(out.snapshotId)!.sections as Record<string, unknown>
-    assert.ok(!('secrets' in uploadedSections), '不含 secrets 分区')
-    assert.ok(!('credentialsStatus' in uploadedSections), '不含 credentialsStatus 分区')
+    const out = (await tools.syncPush({ channel: 'git' })) as { ok: false; code: string }
+    assert.equal(out.ok, false)
+    assert.equal(out.code, 'sync-v1-removed')
+    assert.deepEqual(transport.calls, [], 'v1 移除后绝不发起任何远端请求')
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }
 })
 
-test('config_sync_push：内容未变 → 如实回传 skipped=unchanged（issue #140：不再造重复快照）', async () => {
+test('config_sync_push：重复调用仍显式返回 sync-v1-removed（含 force 参数）', async () => {
   const { deps, tmp, transport } = await makeDeps()
   try {
     await writeSyncConfig(deps.syncDir, { schemaVersion: 2, transport: 'git', git: { repoUrl: 'https://github.com/u/r.git' } })
     const tools = createModelTools(deps)
-    const first = (await tools.syncPush({ channel: 'git' })) as { ok: boolean; snapshotId: string }
-    assert.equal(first.ok, true)
-    const uploads = transport.calls.filter((c) => c === 'upload').length
-
-    const second = (await tools.syncPush({ channel: 'git' })) as {
-      ok: boolean; snapshotId: string; skipped?: string; adoptedSnapshotId?: string
-    }
-    assert.equal(second.ok, true)
-    assert.equal(second.skipped, 'unchanged', '模型必须看到「内容没变」，而不是「又推了一版」')
-    assert.equal(second.snapshotId, first.snapshotId, '沿用既有快照 id')
-    assert.equal(second.adoptedSnapshotId, first.snapshotId)
-    assert.equal(transport.calls.filter((c) => c === 'upload').length, uploads, '一次 upload 都不发')
-
-    const forced = (await tools.syncPush({ channel: 'git', force: true })) as { ok: boolean; skipped?: string }
-    assert.equal(forced.skipped, undefined, 'force 覆盖跳过判定')
-    assert.equal(transport.calls.filter((c) => c === 'upload').length, uploads + 1, 'force 才真的上传')
+    const first = (await tools.syncPush({ channel: 'git' })) as { ok: false; code: string }
+    const forced = (await tools.syncPush({ channel: 'git', force: true })) as { ok: false; code: string }
+    assert.equal(first.ok, false)
+    assert.equal(first.code, 'sync-v1-removed')
+    assert.equal(forced.ok, false)
+    assert.equal(forced.code, 'sync-v1-removed')
+    assert.deepEqual(transport.calls, [])
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }
@@ -460,22 +447,21 @@ test('config_restore：planId 与当前盘面不符 → plan-changed（零写入
 
 /* ---------------- D3/D4：同步密码槽优先、禁止 agent 触发凭据上行 ---------------- */
 
-test('config_sync_push：encrypt 且无已存密码槽、无入参 → sync-password-missing（不写远端）', async () => {
+test('config_sync_push：encrypt 参数下同样显式返回 sync-v1-removed（不写远端）', async () => {
   const { deps, tmp, transport } = await makeDeps()
   try {
     await writeSyncConfig(deps.syncDir, { schemaVersion: 2, transport: 'git', git: { repoUrl: 'https://github.com/u/r.git' } })
     const tools = createModelTools(deps)
-    const out = (await tools.syncPush({ channel: 'git', encrypt: true })) as { ok: false; code: string; message: string }
+    const out = (await tools.syncPush({ channel: 'git', encrypt: true })) as { ok: false; code: string }
     assert.equal(out.ok, false)
-    assert.equal(out.code, 'sync-password-missing')
-    assert.ok(out.message.includes('git'), '错误要指明通道，模型才知道去配哪一条')
-    assert.ok(!transport.calls.includes('upload'), '拿不到密码就绝不发远端')
+    assert.equal(out.code, 'sync-v1-removed')
+    assert.ok(!transport.calls.includes('upload'), '不发起任何远端写入')
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }
 })
 
-test('config_sync_push：加密密码优先取已存凭据槽（passwordSource=stored），入参不再是常态来源', async () => {
+test('config_sync_push：传入密码槽依赖时仍返回 sync-v1-removed，不读取凭据槽', async () => {
   const { deps, tmp, transport } = await makeDeps()
   try {
     await writeSyncConfig(deps.syncDir, { schemaVersion: 2, transport: 'git', git: { repoUrl: 'https://github.com/u/r.git' } })
@@ -486,65 +472,45 @@ test('config_sync_push：加密密码优先取已存凭据槽（passwordSource=s
     }
     const tools = createModelTools(depsWithSlot)
     const out = (await tools.syncPush({ channel: 'git', encrypt: true, password: 'typed-into-chat' })) as {
-      ok: boolean; passwordSource?: string
+      ok: false; code: string
     }
-    assert.deepEqual(asked, ['ENCRYPT:git'], '只问加密槽，不碰解密槽')
-    assert.equal(out.passwordSource, 'stored', '槽位优先于入参（入参会进会话历史）')
-    assert.equal(out.ok, true)
-    assert.ok(transport.calls.includes('upload'))
+    assert.equal(out.ok, false)
+    assert.equal(out.code, 'sync-v1-removed')
+    assert.deepEqual(asked, [], 'v1 已移除，不应触碰凭据槽')
+    assert.deepEqual(transport.calls, [])
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }
 })
 
-test('config_sync_push：includeSecrets:true → include-secrets-forbidden（不写远端，不构造引擎）', async () => {
+test('config_sync_push：includeSecrets:true 下同样 fail-closed 返回 sync-v1-removed', async () => {
   const { deps, tmp, transport } = await makeDeps()
   try {
     const tools = createModelTools(deps)
     const out = (await tools.syncPush({ channel: 'git', includeSecrets: true })) as { ok: false; code: string; retryable: boolean }
-    assert.equal(out.code, 'include-secrets-forbidden')
-    assert.equal(out.retryable, false, '这是硬边界，重试没有意义')
+    assert.equal(out.ok, false)
+    assert.equal(out.code, 'sync-v1-removed')
+    assert.equal(out.retryable, false, '硬边界，重试无意义')
     assert.deepEqual(transport.calls, [], '连远端探测都不做')
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }
 })
 
-/* ---------------- D5：三方合并预览-落地（句柄 + 锁内重比对） ---------------- */
+/* ---------------- D5：v1 三方合并预览-落地已下线 ---------------- */
 
-test('config_sync_preview / config_sync_apply：planId 句柄贯通；未知句柄 → plan-expired', async () => {
+test('config_sync_preview / config_sync_apply：v1 已移除，显式返回 sync-v1-removed', async () => {
   const { deps, tmp, transport } = await makeDeps()
   try {
     await writeSyncConfig(deps.syncDir, { schemaVersion: 2, transport: 'git', git: { repoUrl: 'https://github.com/u/r.git' } })
     const tools = createModelTools(deps)
-    await tools.syncPush({ channel: 'git' })
-    assert.ok(transport.calls.includes('upload'))
-
-    const preview = (await tools.syncPreview({ channel: 'git' })) as {
-      ok: boolean; planId: string; preview: { sections: { id: string; decision: string }[] }
-    }
-    assert.equal(preview.ok, true)
-    assert.match(preview.planId, /^[0-9a-f]{64}$/, 'planId = 预览指纹')
-    assert.ok(preview.preview.sections.length > 0, '预览要给出分区裁决清单')
-    // 不下发三侧预览文本（GUI 逐键对比用的分段文本，体积大且含配置内容）
-    const serialized = JSON.stringify(preview)
-    assert.ok(!serialized.includes('localPreview'), '不下发 localPreview')
-    assert.ok(!serialized.includes('remotePreview'), '不下发 remotePreview')
-
-    const unknown = (await tools.syncApply({ planId: 'unknown', resolutions: [] })) as { ok: false; code: string }
-    assert.equal(unknown.code, 'plan-expired')
-
-    const badAction = (await tools.syncApply({ planId: preview.planId, resolutions: [{ id: 'settings', action: 'nuke' }] })) as {
-      ok: false; code: string
-    }
-    assert.equal(badAction.code, 'invalid-resolution')
-
-    const applied = (await tools.syncApply({ planId: preview.planId, resolutions: [] })) as {
-      ok: boolean; applied: string[]; pendingConflicts: string[]
-    }
-    assert.equal(applied.ok, true, '无裁决项 = 全部保持现状（探针实测 9 分区全 skip）')
-    assert.deepEqual(applied.applied, [])
-    assert.deepEqual(applied.pendingConflicts, [])
+    const preview = (await tools.syncPreview({ channel: 'git' })) as { ok: false; code: string }
+    const apply = (await tools.syncApply({ planId: 'unknown', resolutions: [] })) as { ok: false; code: string }
+    assert.equal(preview.ok, false)
+    assert.equal(preview.code, 'sync-v1-removed')
+    assert.equal(apply.ok, false)
+    assert.equal(apply.code, 'sync-v1-removed')
+    assert.deepEqual(transport.calls, [])
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }
@@ -644,7 +610,7 @@ test('registerModelTools：tools 服务缺失 → 静默跳过（不抛错、不
  * Agent 于是让用户「去配一下」，用户配了还是被拒，彻底卡死。
  * 这里钉住：错误文本必须带上被拒地址与成因，且**绝不构造同步引擎**。
  */
-test('SEC-03 config_sync_push：已存 repoUrl 被白名单拒绝 → 错误带真实成因（不是「未配置」）', async () => {
+test('SEC-03 config_sync_push：v1 已移除，被拒地址配置下同样返回 sync-v1-removed 且零写入', async () => {
   const { deps, tmp, transport } = await makeDeps()
   try {
     await fs.mkdir(deps.syncDir, { recursive: true })
@@ -654,16 +620,10 @@ test('SEC-03 config_sync_push：已存 repoUrl 被白名单拒绝 → 错误带�
       'utf8',
     )
     const tools = createModelTools(deps)
-    await assert.rejects(
-      () => tools.syncPush({ channel: 'git' }),
-      (error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error)
-        assert.ok(message.includes('192.168.1.10'), '错误必须带上被拒地址: ' + message)
-        assert.ok(/repo-url-invalid/.test(message), '错误必须带上机读成因码: ' + message)
-        return true
-      },
-    )
-    assert.ok(!transport.calls.includes('upload'), '被拒地址绝不发起任何远端写入')
+    const out = (await tools.syncPush({ channel: 'git' })) as { ok: false; code: string }
+    assert.equal(out.ok, false)
+    assert.equal(out.code, 'sync-v1-removed')
+    assert.ok(!transport.calls.includes('upload'), '绝不发起任何远端写入')
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }

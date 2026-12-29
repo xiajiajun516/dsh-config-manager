@@ -58,4 +58,4 @@ export interface MergePlan {
 }
 
 /** `SyncEngine.merge()` 的返回形态（ADV2-B-1）。 */
-export type MergePlanReport = MergePlan & { ok?: boolean; errorCode?: string; message?: string; warnings?: string[] };
+

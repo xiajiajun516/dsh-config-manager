@@ -197,11 +197,6 @@ export function classifyProviderFailure(err: unknown): ProviderFailure {
   }
 }
 
-/** 该故障是否值得重试（协调层唯一判据，避免各处自己判断 status）。 */
-export function isRetryableProviderFailure(err: unknown): boolean {
-  return classifyProviderFailure(err) === 'retryable';
-}
-
 /**
  * 能力断言：方法开头调用，禁用声明之外的能力。
  *

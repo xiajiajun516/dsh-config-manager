@@ -399,10 +399,6 @@ export function toObservationError(error: unknown): ObservationError {
 /** 该通道**不提供**连通性自检（能力边界，不是故障）：路由/UI 据此改用中性提示。 */
 export const PROBE_UNSUPPORTED_CODE = 'probe-unsupported';
 
-export function isProbeUnsupported(err: unknown): boolean {
-  return err instanceof SyncTransportError && err.code === PROBE_UNSUPPORTED_CODE;
-}
-
 /** 是否值得重试：只有带可重试分类的传输层错误才重试；未知错误一律不重试。 */
 export function isRetryableTransportError(err: unknown): boolean {
   return err instanceof SyncTransportError && err.retryable;

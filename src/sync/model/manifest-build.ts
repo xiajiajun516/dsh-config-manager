@@ -15,8 +15,6 @@
  * 生成结果一律过 `validateManifestV2`（model/ 层的唯一校验器），不在这里另写一套规则。
  */
 import { assertObjectPath } from './manifest.ts';
-import type { SectionId } from '../../schema/types.ts';
-import type { HomeBaseResolution } from './home-base.ts';
 
 /**
  * 把 v1 的裸 sha256 hex（`hashSection` 的产物）或已带前缀的字符串统一成 `sha256:<64 hex>`。
@@ -42,15 +40,4 @@ export function joinObjectPath(base: string, relativePath: string): string {
   return joined;
 }
 
-export interface ManifestSourceOptions {
-  readonly groupId: string;
-  readonly deviceId: string;
-  readonly providerId: string;
-  readonly createdAt: string;
-  /**
-   * 分区 → home 相对基准目录。三态语义见 `home-base.ts`：
-   * `string`（含 `''` = home 根）可用；`undefined` = 该分区在 v1 里不是文件类分区；
-   * `null` = 是文件类分区但基准未知。
-   */
-  readonly homeBaseOf: (section: SectionId) => HomeBaseResolution;
-}
+

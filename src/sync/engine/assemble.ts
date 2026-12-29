@@ -390,7 +390,6 @@ export { makeScanScope } from './scan-scope.ts'
 export type { SyncScanScope } from './scan-scope.ts'
 
 // group 注册表在 `groups.ts`（runtime 与这里共用；放在这里会与 runtime 成环）。
-export { makeSyncV2Groups } from './groups.ts'
 
 // 供宿主组合根一行取用（index 行数有棘轮，这里转出不新增 index 行）。
 export { createSectionExecutor, makeAdapterSectionSource } from './executor.ts'

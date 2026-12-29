@@ -13,7 +13,6 @@
 import { registerMessageCatalog } from '../core/engine-locale.ts';
 import { pluginInstallTarget } from '../core/plugin-cli.ts';
 import type { MsgFunc } from '../core/messages.ts';
-import type { SnapshotPluginRemoval } from '../core/types.ts';
 import type { SectionData, SectionId } from '../schema/types.ts';
 import { planPluginRemovals } from './plugin-removals.ts';
 import type { PluginRemovalEntry, PluginRemovalPlan } from './plugin-removals.ts';
@@ -59,13 +58,6 @@ export interface PluginRemovalSkippedItem {
   reason: string;
   ancestorVersion?: string;
   localVersion?: string;
-}
-
-/** 预览侧的删除视图（确认页据此单列「将删除：X@1.2.3」，用户可整轮取消）。 */
-export interface PluginRemovalPreviewView {
-  pluginRemovals: { name: string; version: string }[];
-  pluginRemovalConflicts: PluginRemovalConflictItem[];
-  pluginRemovalSkipped: PluginRemovalSkippedItem[];
 }
 
 /** 一条「远端删了、本机改过版本 ⇒ 交人裁决」的线上形状（预览与应用结果共用）。 */
@@ -212,43 +204,4 @@ export async function applyPluginRemovalStep(args: {
  * 写不进去不中止同步（分区已落地且已重导出），但必须留一条可见告警 ——
  * 报告里的 reinstallTarget 仍可人工执行，静默丢失 undo 线索才是真问题。
  */
-export async function recordPluginRemovalUndo(args: {
-  removals: readonly PluginRemovalReportItem[];
-  snapshotId: string;
-  record?: (id: string, entries: SnapshotPluginRemoval[]) => Promise<void>;
-  msg: MsgFunc;
-}): Promise<string[]> {
-  const removed = args.removals.filter((r) => r.ok);
-  if (removed.length === 0) return [];
-  const names = removed.map((r) => r.reinstallTarget).join(', ');
-  const entries = removed.map((r) => ({ name: r.name, version: r.version, target: r.reinstallTarget }));
-  if (args.record === undefined) return [args.msg('sync.pluginRemoveUndoUnrecorded', { names })];
-  try {
-    await args.record(args.snapshotId, entries);
-    return [];
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    return [args.msg('sync.pluginRemoveUndoUnrecorded', { names }), reason];
-  }
-}
 
-/**
- * 预览侧的删除视图：确认页必须能单列「将删除：X@1.2.3」让用户整轮取消，
- * 也必须如实说明「开关关着，所以没删」与「远端删了但本机改过」两种不删的原因。
- *
- * plugins 分区本轮不可应用（conflict / skip）时不列删除项：那时「远端删了它」还没被用户确认。
- */
-export function pluginRemovalPreviewOf(args: {
-  plan: PluginRemovalPlan | undefined;
-  sections: readonly { id: SectionId; decision: string }[];
-}): PluginRemovalPreviewView | undefined {
-  if (args.plan === undefined) return undefined;
-  const section = args.sections.find((s) => s.id === 'plugins');
-  const applied = section !== undefined && section.decision !== 'conflict' && section.decision !== 'skip';
-  const wire = pluginRemovalKeptWire(args.plan);
-  return {
-    pluginRemovals: applied ? args.plan.removals.map((r) => ({ name: r.name, version: r.version })) : [],
-    pluginRemovalConflicts: wire.conflicts,
-    pluginRemovalSkipped: wire.skipped,
-  };
-}

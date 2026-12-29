@@ -57,20 +57,15 @@ import type { MutationLockPort, MutationLockContext } from '../utils/env-lock.ts
 import {
   readAutosyncConfig, writeAutosyncConfig, clampRemoteCheckMs,
   DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS,
-  DEFAULT_AUTOSYNC_CONFLICT_POLICY,
 } from './autosync-config.ts';
 import type { AutosyncConfig, AutosyncInterval } from './autosync-config.ts';
-import { isGitConfig, isWebDavConfig, isS3Config, isGistConfig, SYNC_CHANNELS } from './sync-config.ts';
+import { SYNC_CHANNELS } from './sync-config.ts';
 import type { SyncConfig, SyncConfigIssue, SyncTransportType } from './sync-config.ts';
-import type { MergePlan } from './merge-types.ts';
-import { classifyMergePlan } from './risk.ts';
-import type { SyncApplyPlan } from './risk.ts';
 import type { AutosyncV2RoundFn } from './coordinator/host-autosync.ts';
 import type { RemoteChangeProbe, RemoteChangeProbeResult } from './coordinator/types.ts';
 import { readSyncHistory, appendAutosyncEntry, markAutosyncNotified } from './sync-history.ts';
 import { repeatHistorySignature } from './autosync-repeat.ts';
 import type { AutosyncHistoryEntry } from './sync-history.ts';
-import type { AutosyncConflictPolicy } from './autosync-config.ts';
 import { SyncWatcher } from './sync-watcher.ts';
 import { buildWatchTargets } from './watch-scope.ts';
 import {
@@ -175,22 +170,6 @@ export interface AutosyncRunResult {
  *
  * 纯函数（无状态、无 I/O）：调度层与单测共用同一份判定，避免两处各写一遍阈值。
  */
-export function resolveConflictPushPolicy(args: {
-  configuredPolicy?: AutosyncConflictPolicy;
-  firstRun: boolean;
-  remoteNew: boolean;
-  conflicted: number;
-  /** 磁盘上仍在等裁决的分区数（缺省 0 = 只看本轮冲突；读不到状态也按 0 处理，绝不因此 force）。 */
-  held?: number;
-}): { policy: AutosyncConflictPolicy; force: boolean; forcedAsk: boolean } {
-  const configured = args.configuredPolicy ?? DEFAULT_AUTOSYNC_CONFLICT_POLICY;
-  // forcedAsk 只描述「用户选了 local，但本轮被降级」——缺省 ask 不算被强制（那不是用户的决定被推翻）。
-  const forcedAsk = configured === 'local' && (args.firstRun || args.remoteNew);
-  const policy: AutosyncConflictPolicy = forcedAsk ? 'ask' : configured;
-  const outstanding = args.conflicted + (args.held ?? 0);
-  return { policy, force: policy === 'local' && outstanding > 0, forcedAsk };
-}
-
 /**
  * runOnce 的触发语义（只影响「做什么」的两个分支，不改变同步流程本身）。
  * reason 只进日志，用来说明这一轮是被谁叫醒的（排障时能区分「定时兜底」与「真有事发生」）。
@@ -1029,57 +1008,6 @@ export class AutoSyncScheduler {
  * 现在委托 classifyMergePlan（firstSync=false：真正的首次同步没有祖先基线，merge 已把
  * 两侧差异判成 conflict → 走人工确认），并把「决策明确但缺 merged 数据」的项保守改判为
  * review —— 绝不静默应用空载荷。
- */
-export function buildAutoApplyPlan(plan: MergePlan): SyncApplyPlan {
-  const split = classifyMergePlan(plan, { firstSync: false });
-  const autoApply = split.autoApply.filter((s) => s.merged !== undefined);
-  const review = [
-    ...split.review,
-    ...split.autoApply.filter((s) => s.merged === undefined),
-  ];
-  return { autoApply, review, skipped: split.skipped };
-}
-
-/**
- * 同步通道是否「已配置」：git 看 git.repoUrl 非空；webdav 看 webdav.url 非空；
- * 未配置（null / 缺字段）→ false。作为 autosync 未配置跳过的判定依据。
- */
-export function syncIsConfigured(cfg: SyncConfig | null): boolean {
-  if (cfg === null || typeof cfg !== 'object') return false;
-  if (isWebDavConfig(cfg)) {
-    return typeof cfg.webdav.url === 'string' && cfg.webdav.url !== '';
-  }
-  if (isGitConfig(cfg)) {
-    return typeof cfg.git.repoUrl === 'string' && cfg.git.repoUrl !== '';
-  }
-  // 云端点通道：非密字段已解析出来（读取层对未配置一律回 null）；这里再核一次必填项。
-  // 缺任一必填 → 视为未配置 → autosync 安静跳过（unconfigured），不抛错、不空转。
-  if (isS3Config(cfg)) {
-    return cfg.s3.bucket !== '' && cfg.s3.accessKeyId !== '';
-  }
-  if (isGistConfig(cfg)) {
-    return cfg.gist.gistId !== '';
-  }
-  return false;
-}
-
-/**
- * SEC-03：从读侧收集到的 issue 里挑出本通道的成因（`code(channel): message`），
- * 没有就返回 undefined —— 「真的没配」绝不伪造原因（无幻影告警）。
- * 多通道并存时只取本通道，git 的拒因不该挂在 webdav 的历史里。
- */
-export function describeConfigIssue(
-  issues: readonly SyncConfigIssue[],
-  channel: SyncTransportType,
-): string | undefined {
-  const own = issues.filter((issue) => issue.channel === channel);
-  if (own.length === 0) return undefined;
-  return own.map((issue) => `${issue.code} (${issue.channel}): ${issue.message}`).join('; ');
-}
-
-/**
- * 缺省 watcher 工厂 = 真实 fs.watch（SyncWatcher）。
- * targets 由 watch-scope 的静态清单派生（纯函数、不读磁盘），profile 只影响 profiles/ 下的路径。
  */
 function defaultMakeWatcher(opts: WatcherFactoryOptions): SyncWatcher {
   return new SyncWatcher({

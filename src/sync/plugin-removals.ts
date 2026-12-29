@@ -420,11 +420,6 @@ export function gatePluginInstalls(plan: ImportPlan, installPlugins: boolean): I
  * 用执行结果的 `ok` 而不是计划里的 `Install`：开关关闭（此时计划项已被摘成 `Skip`）、安装失败、
  * 版本不符的 warning 都不算。`plugin:` 前缀保证不会把 patch 行 / pnpm-workspace 的写入算进来。
  */
-export function pluginInstallsLanded(items: ImportPlan['items'], executed: ExecutedItem[] | undefined): boolean {
-  const npmIds = new Set(items.filter((item) => isNpmInstallItem(item)).map((item) => item.id));
-  return (executed ?? []).some((entry) => entry.status === 'ok' && npmIds.has(entry.itemId));
-}
-
 /**
  * 报告里单个「引擎跳过项」（`ApplyReport.skipped` 的元素，issue #154 / D-7）。
  *

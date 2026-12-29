@@ -37,7 +37,7 @@ import { mergeBytesThreeWay, mergeJsonValues, type TextMergeConflict } from './t
 import { mergePluginsSection } from './plugin-removals.ts';
 import { mergeWorkspacesSection } from './workspace-merge.ts';
 import type { MergeConflictReason, MergeConflict, MergeSectionResult, MergePlan } from './merge-types.ts';
-export type { MergeDecision, MergeConflictReason, MergeConflict, MergeSectionResult, MergePlan, MergePlanReport } from './merge-types.ts';
+export type { MergeConflict, MergeSectionResult, MergePlan } from './merge-types.ts';
 import type { GranularMergeHooks, GranularMerger } from './workspace-merge.ts';
 
 /** 内部：三态分区 hash（缺则为 undefined）。 */

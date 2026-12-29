@@ -28,7 +28,7 @@ import type { SyncTransportType as HostSyncTransportType } from '../../sync/sync
 // 云端点通道的**回传视图**（只带 secretStored 布尔，绝无密钥值）：类型直接取宿主声明处，
 // type-only 引用打包时被擦除，不会把 sync-config.ts 的 node:fs 带进浏览器产物。
 import type { CloudGistChannelView, CloudS3ChannelView } from '../../sync/sync-config.ts';
-import type { PathMapping, PlanItem, PlanItemKind, SessionFormatDisposition } from '../../core/types.ts';
+import type { PlanItem, PlanItemKind } from '../../core/types.ts';
 import type { SectionId } from '../../schema/types.ts';
 // 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
 import type { SectionRiskTier } from '../../schema/section-registry.ts';
@@ -798,21 +798,6 @@ export type SyncProbeResult = SyncProbeSuccess | SyncProbeFailure
 
 /* ---------------------------------------------------------------- 一键同步（方案 A） */
 
-/** GET /sync/snapshots-list 响应：远端历史快照列表（按 createdAt 倒序）。 */
-export interface SyncSnapshotsListResponse {
-  ok: boolean;
-  /** 按 createdAt 倒序（最新在前） */
-  snapshots: SyncSnapshotLite[];
-  /** 当前本地祖先指针（sync-state.lastSnapshotId），用于高亮当前基线 */
-  currentSnapshotId?: string;
-  /**
-   * 远端**存在但读不出来**的快照（issue #59）。
-   *
-   * 为什么必须回传：列表跳过坏文件是必要防御，但静默跳过会让「推送成功 + 列表为空」
-   * 变成自相矛盾且无从自查的状态。有值即代表「远端列表不完整」，界面须如实告知。
-   */
-  unreadable?: { file: string; reason: string }[];
-}
 
 /** 远端快照摘要（「选择历史快照」下拉项）。 */
 export interface SyncSnapshotLite {
@@ -831,17 +816,6 @@ export interface SyncSnapshotLite {
   deviceId?: string;
 }
 
-/** POST /sync/sync 请求体（一键同步第一步：拉取 → 差异确认会话）。 */
-export interface SyncStartPayload extends SyncPushPayload {
-  /** 缺省 = 最新快照；传入则对该历史快照拉取 */
-  snapshotId?: string;
-  /**
-   * 会话格式处置（T1）。**一键同步显式传 `guide`**：差异确认弹窗是本流程唯一的决策界面，
-   * 而预览发生在它出现之前 —— 用缺省 abort 会让用户什么都看不到就被拒。真正的阻断语义
-   * 由 apply-items 上同名字段承担（此刻已有决策界面），服务端两处都会校验。
-   */
-  sessionFormatDisposition?: SessionFormatDisposition;
-}
 
 /** POST /sync/sync 响应：差异确认会话（items 供 UI 逐项确认）。 */
 export interface SyncStartResponse {
@@ -889,23 +863,6 @@ export interface SyncConflictDetail {
   remote?: unknown;
   ancestor?: unknown;
   diff?: string;
-}
-
-/** POST /sync/apply-items 请求体（一键同步第二步：按逐项决策执行导入）。 */
-export interface ApplyItemsPayload {
-  syncSessionId: string;
-  /** 每项的最终采纳决策（未列出项视为 adopt=false） */
-  adoptions: SyncItemAdoption[];
-  /**
-   * 会话格式处置（T1）。一键同步当前恒传 `guide`（确认页尚无三选一控件；服务端已按
-   * `abort`/`skip`/`guide` 三态校验）。缺省（不传）由宿主按插件配置项 → abort 决定。
-   */
-  sessionFormatDisposition?: SessionFormatDisposition;
-  /**
-   * 任一项失败时是否整体回滚（需求 2；缺省 true = 旧宿主行为）。
-   * false ⇒ 分区级部分落地：干净落地的分区照常上行，`applied` 只含它们、其余进 `unlandedSections`。
-   */
-  rollbackOnError?: boolean;
 }
 
 /** 单条采纳决策。 */
@@ -1087,38 +1044,9 @@ export interface MergePreviewSummary {
   skipped: number;
 }
 
-/** POST /sync/merge-preview 请求体（只读；密码仅内存传输，绝不落盘/落日志）。 */
-export interface MergePreviewPayload {
-  /** 远端快照 id；缺省 = 最新 */
-  snapshotId?: string;
-  /** 解密密码（仅当远端快照加密时使用；缺省 = 已保存的 DECRYPT 凭据） */
-  decryptPassword?: string;
-  /** 跨机路径映射（与一键同步同一口径） */
-  pathMappings?: PathMapping[];
-}
-
-/** POST /sync/merge-preview 响应（只读三方合并结果）。 */
-export interface MergePreviewResponse {
-  ok: boolean;
-  snapshotId: string;
-  /** 是否存在共同基准快照（false = 退化为两方比较，双侧不一致一律按冲突） */
-  hasAncestor: boolean;
-  sections: MergePreviewSection[];
-  summary: MergePreviewSummary;
-  /** 失败/降级原因（仅在 ok=false 等场景出现） */
-  message?: string;
-  /** 失败的结构化原因（issue 116）：`'remote-empty'` = 远端还没有任何快照 —— 首次同步的正常起点，不是故障。 */
-  reason?: 'remote-empty';
-}
-
 /** 单条裁决动作。 */
 export type MergeResolutionActionWire = 'keepLocal' | 'useRemote' | 'useMerged' | 'skip';
 
-/** 单条裁决：id = 分区 id（分区级）或 `分区id::冲突路径`（冲突级，见 merge-view.ts）。 */
-export interface MergeResolution {
-  id: string;
-  action: MergeResolutionActionWire;
-}
 
 /**
  * POST /sync/apply-merge 请求 / 响应形状（写动作；过 mutation gate）。
@@ -1128,39 +1056,6 @@ export interface MergeResolution {
  * 用它们钉住宿主字段形状，删类型等于连这份契约守卫一起删掉。
  * knip 会把这两个 interface 列为 unused export —— 是为契约保留，不是遗漏。
  */
-
-/** POST /sync/apply-merge 响应（字段与 /sync/apply-items 同风格 + pendingConflicts）。 */
-export interface MergeApplyResponse {
-  ok: boolean;
-  applied: string[];
-  /**
-   * 引擎跳过项（审计 AUD-D1-1）：宿主 `/sync/apply-merge` **整份透传** `ApplyReport`，
-   * 而 `ApplyReport.skipped` 是 `SkippedApplyItem[]`（对象）。此前这里声明成 `string[]`，
-   * 归一用只留字符串的筛选 ⇒ 对象被静默滤成空数组，「跳过 N 项」恒为 0。
-   * 形状与宿主 `SkippedApplyItem` 对齐：`itemId` + `adapter` 必有，`sectionId` 可缺（旧宿主/适配器没给）。
-   */
-  skipped?: { itemId: string; adapter: string; sectionId?: string }[];
-  needsRestart?: boolean;
-  warnings: string[];
-  /** 执行前快照 id（界面一键回滚用） */
-  restoreId?: string;
-  /** 任一失败是否整体回滚 */
-  rolledBack?: boolean;
-  /** 整体回滚是否完整（false = 有项未恢复，见 warnings；缺省 = 旧宿主未回传） */
-  rollbackFull?: boolean;
-  /** 执行后仍待裁决的分区（下次同步仍会出现） */
-  pendingConflicts: SectionId[];
-  failed?: { itemId: string; message?: string }[];
-  /** 未生效项（issue #154：带 category/sectionId，上层据此做分类汇总而不是「N 条同质告警」） */
-  ineffective?: {
-    itemId: string;
-    adapter: string;
-    message?: string;
-    category?: string;
-    sectionId?: string;
-  }[];
-  historyWriteError?: string;
-}
 
 /* ---------------------------------------------------------------- 自动同步 */
 

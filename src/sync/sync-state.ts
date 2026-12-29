@@ -3,7 +3,6 @@
  * 记录上次同步时间与各分区内容 hash，供变更检测（与远端快照对比决定是否重传）。
  * 纯逻辑 + 可注入 fs；不触碰真实 ~/.dsh。
  */
-import { randomUUID } from 'node:crypto';
 import { sha256Hex } from '../utils/hashing.ts';
 import { parseJsonSafe, stringifyJsonSafe } from '../utils/json.ts';
 import { zhMsg } from '../core/messages.ts';
@@ -355,22 +354,6 @@ export async function loadSyncState(dir: string, fsx: SnapshotFs = createSnapsho
  * - deviceName 缺省取主机名，取不到（容器/无主机名）时用字典里的兜底文案，绝不写空串；
  * - **只在首次生成时写盘**（已有 id → 纯读，不产生额外写）。
  */
-export async function resolveDeviceIdentity(
-  dir: string,
-  hostName: string,
-  fsx: SnapshotFs = createSnapshotFs(),
-  msg: MsgFunc = zhMsg,
-): Promise<{ id: string; name: string }> {
-  const state = await loadSyncState(dir, fsx, msg);
-  const trimmedHost = typeof hostName === 'string' ? hostName.trim() : '';
-  const name = (typeof state.deviceName === 'string' && state.deviceName !== '' ? state.deviceName : '')
-    || (trimmedHost !== '' ? trimmedHost : msg('sync.deviceNameFallback'));
-  if (typeof state.deviceId === 'string' && state.deviceId !== '') return { id: state.deviceId, name };
-  const id = randomUUID();
-  await saveSyncState(dir, { ...state, deviceId: id, deviceName: name }, fsx);
-  return { id, name };
-}
-
 /** 可选清单字段的空集不写键：`[]` 与「从未写过」语义相同（都视同空集），盘上只保留一种形状。 */
 function withoutEmptyLists(state: SyncState): SyncState {
   const payload: SyncState = { ...state };
