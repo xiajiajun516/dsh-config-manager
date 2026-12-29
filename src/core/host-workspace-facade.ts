@@ -10,6 +10,65 @@ import { readService, type ServiceGetter } from './host-service.ts'
 import type { WorkspaceFacade } from './types.ts'
 import type { WorkspaceRecord } from '../schema/types.ts'
 
+interface WorkspaceEnvironmentLike {
+  readonly resources?: readonly { readonly kind?: unknown; readonly path?: unknown }[]
+}
+
+interface WorkspaceEnvironmentStoreLike {
+  mainDirectory?(id: unknown): string
+  get?(id: unknown): WorkspaceEnvironmentLike | undefined
+}
+
+interface WorkspaceListItemLike {
+  id: unknown
+  /** DSH v2：直接挂在 Workspace 上；v3 已移除 */
+  path?: unknown
+  /** DSH v3（0.4.0+）：默认环境 id，主目录经 registry.environments 解析 */
+  defaultEnvironmentId?: unknown
+  title: string
+  sessionIds: readonly unknown[]
+  createdAt: string
+  updatedAt: string
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== ''
+}
+
+function resolveWorkspacePath(
+  environments: WorkspaceEnvironmentStoreLike | null | undefined,
+  entry: WorkspaceListItemLike,
+): { path: string } | { cause?: unknown } {
+  // v2 兼容：优先使用直接携带的非空字符串 path
+  if (isNonEmptyString(entry.path)) return { path: entry.path }
+  let cause: unknown
+  // v3（DSH 0.4.0+）：主目录迁入 environments[*].resources[0]，优先调官方 mainDirectory(id)
+  if (isNonEmptyString(entry.defaultEnvironmentId) && environments != null) {
+    if (typeof environments.mainDirectory === 'function') {
+      try {
+        const dir = environments.mainDirectory(entry.defaultEnvironmentId)
+        if (isNonEmptyString(dir)) return { path: dir }
+      } catch (error) {
+        cause = error
+      }
+    }
+    if (typeof environments.get === 'function') {
+      try {
+        const resources = environments.get(entry.defaultEnvironmentId)?.resources
+        const first = Array.isArray(resources) ? resources[0] : undefined
+        if (first !== undefined && first.kind === 'dir' && isNonEmptyString(first.path)) {
+          return { path: first.path }
+        }
+      } catch (error) {
+        if (cause === undefined) cause = error
+      }
+    }
+  }
+  // 保留 legacy 空串 path 行为（仅在无 v3 defaultEnvironmentId 且无解析错误时兜底）
+  if (entry.path === '' && cause === undefined && entry.defaultEnvironmentId === undefined) return { path: '' }
+  return cause === undefined ? {} : { cause }
+}
+
 export class DshWorkspaceFacade implements WorkspaceFacade {
   private readonly ctx: ServiceGetter
   private readonly msg: MsgFunc
@@ -20,10 +79,12 @@ export class DshWorkspaceFacade implements WorkspaceFacade {
   }
 
   private registry(): {
-    list(): { id: unknown; path: string; title: string; sessionIds: readonly unknown[]; createdAt: string; updatedAt: string }[]
+    list(): WorkspaceListItemLike[]
     get(id: unknown): { title: string; setTitle(title: string): Promise<void>; attachSession(sessionId: string): Promise<void> } | undefined
     create(path: string, title?: string): Promise<unknown>
     delete(id: unknown): Promise<boolean>
+    /** DSH v3（0.4.0+）：环境存储，用于按 defaultEnvironmentId 解析主目录 */
+    readonly environments?: WorkspaceEnvironmentStoreLike | null
     /** P2：注册表级归档集（getter；老宿主没有这个属性 → undefined） */
     readonly archivedSessionIds?: readonly unknown[]
     /** P2：归档一个会话（老宿主没有这个方法 → undefined） */
@@ -41,14 +102,22 @@ export class DshWorkspaceFacade implements WorkspaceFacade {
   async listRecords(): Promise<WorkspaceRecord[]> {
     const registry = this.registry()
     if (!registry) return []
-    return registry.list().map((w) => ({
-      id: String(w.id),
-      path: w.path,
-      title: w.title,
-      sessionIds: [...w.sessionIds].map(String),
-      createdAt: w.createdAt,
-      updatedAt: w.updatedAt,
-    }))
+    return registry.list().map((w) => {
+      const id = String(w.id)
+      const resolved = resolveWorkspacePath(registry.environments, w)
+      if (!('path' in resolved)) {
+        const message = `workspace '${id}' has no path and defaultEnvironmentId could not be resolved`
+        throw resolved.cause !== undefined ? new Error(message, { cause: resolved.cause }) : new Error(message)
+      }
+      return {
+        id,
+        path: resolved.path,
+        title: w.title,
+        sessionIds: [...w.sessionIds].map(String),
+        createdAt: w.createdAt,
+        updatedAt: w.updatedAt,
+      }
+    })
   }
 
   async writeRecord(record: WorkspaceRecord): Promise<void> {
