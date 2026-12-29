@@ -2,7 +2,7 @@
  * SYNC-BUSY-03：`syncWorkDir.rebuild` 撞锁不许当成功。
  *
  * 背景（已核事实）：`inspectWorkDir` 在 SYNC-LOCK-08 B 之后**撞锁不抛**，改回一份带 `busy` 的 facts
- * （`src/sync/git/git-transport.ts` 的 `busyWorkdirFacts`），并且同一次把 `exists:false / match:false`
+ * （`src/sync/workdir/v2-workdir.ts` 的 `busyWorkDirFacts`），并且同一次把 `exists:false / match:false`
  * 一起给出。`syncWorkDir.rebuild` 重建成功后直接 `return await transport.inspectWorkDir()`，
  * 于是「重建完成、但收尾自检撞锁」会得到一个**看起来正常**的 facts：调用方（路由）回 200 `ok:true`，
  * 界面说「重建好了」，而实际上一条 git 命令都没读成。
@@ -25,12 +25,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { GitTransport } from '../../src/sync/git/index.ts'
+import { V2GitWorkDir } from '../../src/sync/workdir/index.ts'
 import { withWorkdirLock } from '../../src/utils/workdir-lock.ts'
 
 /**
  * 持锁时长必须**超过**自检的等锁上限：`INSPECT_WORKDIR_LOCK_TIMEOUT_MS = 1500`
- * （`src/sync/git/git-transport.ts`）。留 1 秒余量，避免 CI 抖动把「等锁超时」抖成「锁刚好释放」。
+ * （`src/sync/workdir/v2-workdir.ts`）。留 1 秒余量，避免 CI 抖动把「等锁超时」抖成「锁刚好释放」。
  */
 const HOLD_MS = 2_600
 
@@ -65,7 +65,7 @@ test('前提（复现问题）：外部持锁时 inspectWorkDir 不抛，回一�
   const dir = await mkdtemp(join(tmpdir(), 'dshcm-sync-busy-03-'))
   t.after(async () => { await rm(dir, { recursive: true, force: true }) })
 
-  const transport = new GitTransport({
+  const transport = new V2GitWorkDir({
     repoUrl: 'https://example.invalid/dshcm-sync-busy-03.git',
     workDir: dir,
     credentials: { getToken: async () => '' },

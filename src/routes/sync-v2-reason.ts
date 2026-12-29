@@ -52,7 +52,7 @@ function textValue(value: unknown): string | null {
  * a) 类型 / `code` / `name` 三路认超时：`WithTimeoutError`（外层自己抛的）、`ETIMEDOUT`
  *    （Node errno 与内层 transport 冒上来的）、`TimeoutError`（DOMException 风格）。
  * b) `AbortError` / `ERR_CANCELED` → 同样算超时。**依据**：这条只读取值路径上的 abort
- *    只由**内层预算**触发（`src/sync/transport.ts`、`git-transport.ts`、`git-provider.ts`
+ *    只由**内层预算**触发（`src/sync/transport.ts`、`git-exec.ts`、`git-provider.ts`
  *    三处同值 120 s）；用户点「取消」走 `/runs/cancel`，不经过本路径 —— 所以这里不存在
  *    「用户主动取消被误报成超时」的情形。
  * c) message 命中兼容文案 → 超时。**这是兼容兜底，不是判据**（白名单外的新超时点仍被 a/b 兜住）。
@@ -99,7 +99,7 @@ function shallowIsTimeout(value: unknown, legacyTimeoutMessages: readonly string
  *    `SyncTransportError{kind:'timeout'}` 重写成 `SyncV2EngineError('diff-source-failed')`，
  *    只把原错误挂在 `cause` 上 —— 不看链，`/diff` 的 120 s 误报就永远修不掉。
  * b) `AbortError` / `ERR_CANCELED` 同样算超时。**依据**：这条只读取值路径上的 abort
- *    只由**内层预算**触发（`src/sync/transport.ts`、`git-transport.ts`、`git-provider.ts`
+ *    只由**内层预算**触发（`src/sync/transport.ts`、`git-exec.ts`、`git-provider.ts`
  *    三处同值 120 s）；用户点「取消」走 `/runs/cancel`，不经过本路径。
  * c) message 命中兼容文案（或含「超时」）→ 超时。**兼容兜底，不是判据**。
  * d) 其余一律 `state-unreadable`：ENOTDIR / EACCES / EPERM / EIO / manifest 解析失败 /

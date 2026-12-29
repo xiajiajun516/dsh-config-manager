@@ -23,7 +23,7 @@ import type { BundleResolver } from './boot-rescue.ts';
 import { BOOT_CRITICAL_RELS, profileCriticalRels } from './boot-paths.ts';
 import type { MsgFunc } from './messages.ts';
 import { zhMsg } from './messages.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 
 /** 审计问题 id（稳定；测试与 UI 判定用，展示文本一律走 msg）。 */
 export type BootSafetyIssueId =

@@ -28,7 +28,7 @@ export const SNAPSHOT_MANIFEST_FILE = 'manifest.json';
 
 /**
  * 空文件类分区的 git 占位文件（git 不跟踪空目录）：
- * 上传方（GitTransport.upload）给 files 为空的文件类分区目录写入本占位文件，
+ * 上传方（写快照目录的一方）给 files 为空的文件类分区目录写入本占位文件，
  * 保证远端仓库保留该目录；读回时仅当「文件名 + 内容」同时匹配才过滤，
  * 避免吞掉用户真实同名文件。占位文件不参与 sectionHashes（基于传入数据计算）。
  * 注意：占位内容不得含换行 —— Windows core.autocrlf 会把 LF 转 CRLF，内容校验会失败。

@@ -16,7 +16,7 @@
  */
 import { isBootCriticalRel, isRawRestartRel } from './boot-paths.ts';
 import { isSensitiveFileName } from './backup-plan.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import type { MsgFunc } from './messages.ts';
 import type { PlanItem } from './types.ts';
 /** 跳过原因码（原 coverage-map 的 SkipCode；coverage 体检已随 issue #179 删除，类型留在缺口模块）。 */

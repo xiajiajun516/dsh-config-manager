@@ -1,11 +1,11 @@
 /**
  * 迁移链领域消息目录（zh 源 / en 镜像）。
  *
- * 为什么不放在 src/core/messages-core.ts：架构边界（tests/architecture-boundaries.test.ts）
+ * 为什么不放在 src/core/messages-core-domain.ts：架构边界（tests/architecture-boundaries.test.ts）
  * 规定 src/migrations/** 只允许依赖 node 内置 / 自身 / ../schema / ../utils，
  * **不得 import ../core** —— 迁移链必须保持对 core 零耦合（core 消费它，不能反过来）。
  * 因此本目录自带一份零依赖的消息解析器：语言源由 core 侧接线（core → migrations 是允许方向，
- * 见 src/core/messages-core.ts 的 setMigrationLanguageSource），未接线时 = zh
+ * 见 src/core/messages-core-domain.ts 的 setMigrationLanguageSource），未接线时 = zh
  * （与迁移链改造前的行为逐字一致）。
  *
  * 纪律：

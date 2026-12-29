@@ -50,12 +50,12 @@ export interface PrepareSyncOptions {
 
 /**
  * 造 `prepareSync`：解析请求体，webdav 请求体未带 username 时从持久化配置回填 ——
- * 否则 WebDavTransport 构造会因空 username 抛错，导致「保存过配置仍无法列出快照」。
+ * 否则空 username 会让后续 WebDAV 请求无法完成认证，表现为「保存过配置仍无法列出快照」。
  * 语义与 password 一致：留空 = 沿用已保存凭据。
  *
  * SEC-03：顺带把「已落盘但过不了白名单、被读取侧丢弃」的 repoUrl 成因报一次；界面侧的
  * 权威出口是 GET /sync/status 的 `configIssues`（字段恒在、按请求实时算），这里只补日志。
- * 读配置失败时保持原值（空 username 由 WebDavTransport 构造校验兜底报错）。
+ * 读配置失败时保持原值（空 username 会在后续 WebDAV 请求中暴露为认证失败）。
  */
 export function createPrepareSync(opts: PrepareSyncOptions): (body: Record<string, unknown>) => Promise<SyncConfig> {
   const reportIssues = createSyncConfigIssueReporter(opts.log);

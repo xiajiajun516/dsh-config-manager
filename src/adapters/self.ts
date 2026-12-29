@@ -55,7 +55,7 @@ import type { BackupScheduleConfig } from '../sync/index.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { SELF_CONFIG_FILES } from '../schema/backup-specs.ts';
-import { isSec01SelfRel, SEC01_SELF_BLOCKED_RELS } from '../core/sec01.ts';
+import { isSyncConfigSelfRel, SYNC_CONFIG_BLOCKED_RELS } from '../core/sync-config-guard.ts';
 import { FileCollectionAdapter } from './file-collection.ts';
 
 /**
@@ -71,11 +71,11 @@ export { SELF_CONFIG_FILES };
  * 与白名单的关系：白名单管「导出带什么」，本清单管「包里有也绝不落地」。两者故意不共用一份
  * 数组 —— 白名单将来若因别的理由重新收进某个文件，也不该连带解除导入侧的保护。
  */
-export const SELF_IMPORT_BLOCKED_RELS: readonly string[] = SEC01_SELF_BLOCKED_RELS;
+export const SELF_IMPORT_BLOCKED_RELS: readonly string[] = SYNC_CONFIG_BLOCKED_RELS;
 
 /** SEC-01 判据（单一入口）：精确 rel 或分档案作用域里的同语义文件，一律不落地。 */
 export function isSelfImportBlocked(rel: string): boolean {
-  return isSec01SelfRel(rel);
+  return isSyncConfigSelfRel(rel);
 }
 
 /**

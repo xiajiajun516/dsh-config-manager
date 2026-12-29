@@ -20,7 +20,7 @@
  * cordis.patch.yml）；workspaceRecord 离线无法经 DSH storages 恢复 → 如实提示。
  * 旧快照（无 beforePlugins / hostFileBackups）兼容：缺基线的部分只提示不动作。
  */
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -52,7 +52,7 @@ import { parseJsonSafe } from '../utils/json.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { exportImportBusyMessage, tryAcquireExportLock } from './export-import-lock.ts';
 import { isPathInside } from '../utils/paths.ts';
-import { isSec01HomeRel } from './sec01.ts';
+import { isSyncConfigHomeRel } from './sync-config-guard.ts';
 import { checkAncestorSymlinks, createTargetSafetyChecker, nearestExistingRealpath } from '../utils/target-safety.ts';
 import { atomicCopyFile, atomicWriteFile } from '../utils/atomic-write.ts';
 import { assertNotAborted, isIoControlError, withIoTimeout } from '../utils/io-control.ts';
@@ -710,7 +710,7 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
       });
       continue;
     }
-    if (isSec01HomeRel(backup.relPath)) {
+    if (isSyncConfigHomeRel(backup.relPath)) {
       actions.push({
         kind: 'skip',
         description: msg('restore.sec01Blocked', { path: backup.relPath }),
@@ -873,7 +873,7 @@ export async function planRestore(opts: RestoreOptions): Promise<RestorePlan> {
           });
           continue;
         }
-        if (targetRoot === undefined && isSec01HomeRel(rel)) {
+        if (targetRoot === undefined && isSyncConfigHomeRel(rel)) {
           actions.push({
             kind: 'skip',
             description: msg('restore.sec01Blocked', { path: rel }),

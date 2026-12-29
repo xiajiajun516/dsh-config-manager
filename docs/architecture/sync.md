@@ -1,6 +1,6 @@
 # 同步与档案（src/sync、src/profiles）
 
-> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-29
 
 读者：要改同步通道、合并语义、自动同步、配置档案复制/启动的人。只写「代码现在是什么」，不写路线图。
 
@@ -11,7 +11,7 @@
 - **档案**：DSH 的 `$DSH_HOME/profiles/<name>` 目录级复制、重命名、删除、启动独立实例、停止实例。
 - **不做的事**（都有代码证据）：
   - pull 不直接写配置：`pull()` 只产出 importPlan，执行由上层确认后走 Importer（已移除的 v1 `sync-engine`:1239` 注释）。
-  - gist 不做 blob 外置、不做条件写（`src/sync/gist/gist-transport.ts:22`、`:58`）。
+  - gist 不做 blob 外置、不做条件写（v1 快照级 gist 通道已移除；对象级能力见 `src/sync/providers/gist-provider.ts` 与 `src/sync/contracts.ts`）。
   - 凭据值与同步密码不落盘/不进日志/不回传浏览器（见 §6）。
 
 ## 2. 入口
@@ -106,15 +106,15 @@
 
 | 能力 | git | webdav | s3 | gist |
 |---|---|---|---|---|
-| 索引条件写 | push 非快进即拒（`src/sync/git/git-transport.ts:341`、`:400`） | ETag → `If-Match`；无索引 → `If-None-Match: *`；**无 ETag 退化无条件写**（`src/sync/webdav/webdav-transport.ts:90-96`） | 按方言能力位 `conditionalWrite`（`src/sync/s3/s3-providers.ts`）二选一：`etag`（AWS/MinIO/COS/Kodo）→ `if-match` / `if-none-match: *`；`forbid-overwrite`（**阿里云 OSS，不支持 If-\***，issue #109）→ 首推 `x-oss-forbid-overwrite: true`，索引已存在则改**写前 HEAD 复核 ETag**（`src/sync/s3/s3-transport.ts` 的 `reassertIndexEtag`，非原子；409 按报文分 `FileAlreadyExists` / `FileImmutable`，桶在版本控制态时该头无效） | **无**（`src/sync/gist/gist-transport.ts:63-70`：端点对任何条件头回 400，issue #110）→ 改用写后复核 + 有界重做，见 §8 |
-| blob 外置（sessions） | 有，与索引同一次 commit（`src/sync/git/git-transport.ts:315-336`） | 有，`blobs/` + `blobs-index.json`（`src/sync/webdav/webdav-transport.ts:63-71`） | 有，`blobs/<sha256>`（`src/sync/s3/s3-transport.ts:53-57`） | **无**（`:22-24`：一次 GET 全量、会截断、文件数上限） |
+| 索引条件写 | push 非快进即拒（v1 快照级 git 通道已移除） | ETag → `If-Match`；无索引 → `If-None-Match: *`；**无 ETag 退化无条件写**（v1 快照级 WebDAV 通道已移除） | 按方言能力位 `conditionalWrite`（`src/sync/s3/s3-providers.ts`）二选一：`etag`（AWS/MinIO/COS/Kodo）→ `if-match` / `if-none-match: *`；`forbid-overwrite`（**阿里云 OSS，不支持 If-\***，issue #109）→ 首推 `x-oss-forbid-overwrite: true`，索引已存在则改**写前 HEAD 复核 ETag**（v1 快照级 s3 实现仅保留给 `oss:check` 脚本；`reassertIndexEtag`，非原子；409 按报文分 `FileAlreadyExists` / `FileImmutable`，桶在版本控制态时该头无效） | **无**（v1 快照级 gist 通道已移除；对象级 gist provider 声明无 conditional-write，issue #110）→ 改用写后复核 + 有界重做，见 §8 |
+| blob 外置（sessions） | 有，与索引同一次 commit（v1 快照级 git 通道已移除） | 有，`blobs/` + `blobs-index.json`（v1 快照级 WebDAV 通道已移除） | 有，`blobs/<sha256>`（`src/sync/s3/s3-transport.ts:53-57`） | **无**（v1 快照级 gist 通道已移除） |
 | 重定向跟随 | git 自身不管 | 自实现，上限 5（`:110`） | 无 | 自实现，上限 3（`:55`） |
-| 失败重试 | 读路径可重试，写路径明确不重试（`src/sync/git/git-transport.ts:727-729`） | 共享 `withSyncRetry` | 同左 | 同左 |
-| 单次载荷上限 | 无显式上限 | 无显式上限 | 无显式上限 | GitHub gist 文件截断 → 回落 `raw_url`（`src/sync/gist/gist-transport.ts:568-584`） |
+| 失败重试 | 读路径可重试，写路径明确不重试（v1 快照级 git 通道已移除） | 共享 `withSyncRetry` | 同左 | 同左 |
+| 单次载荷上限 | 无显式上限 | 无显式上限 | 无显式上限 | GitHub gist 文件截断 → 回落 `raw_url`（v1 快照级 gist 通道已移除） |
 
 git 通道另维护一个**只读派生视图** `latest/`（issue #141，契约 → `docs/contracts/sync-channel-v1.md` §1.1）：`uploadLocked` 写快照后立即把同一份快照按同样布局写进 `latest/`，与快照**共用一个 add/commit/push**（绝不 push 后再补提交）；`list` / `download` / 保留裁剪 / merge 都不读它（`listLocked` 只枚举两个快照目录，顶层多一个目录天然被忽略）。三个约束由代码守住：① `writeLatestMirror` 比 `createdAt`，out-of-order 补推更旧的快照不回退视图；② `deleteLocked` 删除的 id 正是视图镜像的那份时，同一提交内一并移除（不留悬空）；③ 加密快照不写视图，引擎侧显式 `sync.latestSkippedEncrypted` 告警。派生视图要进 sparse cone（`syncDirs()`），存量工作副本首次写前由 `ensureSparseConeCoversLatest` 补齐 —— cone 外的路径 `git add` 会拒收。
 
-写入顺序（防止「索引指向不存在的 blob」）：webdav / s3 先把 blob 与 blob 索引落远端、**最后**写快照索引（`src/sync/webdav/webdav-transport.ts:408-422`、`src/sync/s3/s3-transport.ts:289-309`）；git 把索引与 `blobs/` 放进同一次 commit（`src/sync/git/git-transport.ts:315-336`）；gist 只有一次 PATCH，新载荷与合并后的索引一起写（`src/sync/gist/gist-transport.ts:284`）。
+写入顺序（防止「索引指向不存在的 blob」）：webdav / s3 先把 blob 与 blob 索引落远端、**最后**写快照索引（v1 快照级 WebDAV 通道已移除；s3 快照级实现仅保留给 `oss:check`）；git 把索引与 `blobs/` 放进同一次 commit；gist 只有一次 PATCH，新载荷与合并后的索引一起写（v1 快照级 git / gist 通道已移除）。
 
 共享契约在 `src/sync/transport.ts:123`（`list/upload/download/delete/probe`）、`:119`（412 判定）、`:355`（`sectionsEqual`：本地 sections 空 = 加密 ⇒ 必上传）。blob 语义统一在 `src/sync/blob-store.ts:31`（只有 `sessions`）、`:98-99`（引用缺失即硬失败）、`:117`（GC 保护窗口 10 分钟）。
 
@@ -122,8 +122,8 @@ git 通道另维护一个**只读派生视图** `latest/`（issue #141，契约 
 
 - 条件写失败（412，webdav/s3 的 409 仅在确实带了条件头时）→ `SyncTransportError`，**中止且不覆盖远端**。
 - 读不到远端列表（`remoteAdvancedCheck` 的 `reason`）→ **不拦**，继续 push 并如实告警（`:1219-1227`）；不把「读不到」当「没变」。
-- 远端索引 404 **且远端已有任何历史内容** → 零写入中止（判据 `remoteHasPriorContent`：`src/sync/webdav/webdav-transport.ts:379`、`:538`；`src/sync/s3/s3-transport.ts:279`、`:592`）；与有无 blob 引用无关。
-- 删除/GC 遇到索引 404 → 不写回、不 GC（`src/sync/webdav/webdav-transport.ts:470-471`）。
+- 远端索引 404 **且远端已有任何历史内容** → 零写入中止（判据 `remoteHasPriorContent`；v1 快照级 WebDAV 通道已移除，s3 快照级实现仅保留给 `oss:check`）；与有无 blob 引用无关。
+- 删除/GC 遇到索引 404 → 不写回、不 GC（v1 快照级 WebDAV 通道已移除）。
 - 加密通道无密码 → 不落祖先副本、不写明文（`:2067`）。
 - 自动同步：`runs.register('autosync')` 冲突 → 记 `skipped('conflict')` 且立刻释放 `running`（`src/sync/autosync-scheduler.ts:483-486`）；注释记录了 2026-09 真机 bug（mutation-locked 早退未 `finishRun` → run 永久 running，之后后台同步静默停摆，`:494-496`）。
 - 凭据：同步密码只作为参数透传，存 DSH credentials 专用槽位；保存逻辑在 `src/routes/sync.ts:1208` 起（清空优先于写入），响应只回 `encryptPasswordConfigured`/`decryptPasswordConfigured` 布尔（`:1220-1221`），client 侧同样只有布尔（`src/client/sync/sync-api.ts:176-198`）。
@@ -148,9 +148,9 @@ git 通道另维护一个**只读派生视图** `latest/`（issue #141，契约 
 
 ## 8. 已知限制
 
-- gist 通道**没有条件写**（`src/sync/gist/gist-transport.ts:63-70`，issue #110：PATCH 对任何条件头回 400），改用**写后复核 + 有界重做**：PATCH 之后重新 GET 索引，核对「本次条目在场（非加密快照还要求分区 hash 全等）」且「读前见过的其它条目一个都没少」；任一不成立就重读最新索引、重新合并再写，最多 3 轮（`MAX_INDEX_WRITE_ATTEMPTS`，间隔 200 ms），仍不成立抛 `sync.gist.indexConflict`（`kind:'conflict'`、`code:'index-conflict'`；upload `:263-298`、delete 同源防护 `:385-424`、复核实现 `verifyIndexLanded` `:309`）。**残余窗口仍在**：别人在「我们读索引」与「我们 PATCH」之间写入的条目我们读不到，无条件写发现不了 —— 要并发保护请用 git / webdav / s3。不要在此基础上宣传并发安全。
-- webdav 在服务端不给 ETag 时退化为无条件写（`src/sync/webdav/webdav-transport.ts:92`）。
-- 四个 transport 各自维护 HTTP 客户端（超时、状态分类、错误类），重复度高；只有重试策略共享（细节易漂移，证据见 `docs/evidence/sync-channel.md`）。
+- gist 通道**没有条件写**（`src/sync/providers/gist-provider.ts` 声明无 conditional-write，issue #110：PATCH 对任何条件头回 400），改用**写后复核 + 有界重做**：PATCH 之后重新 GET 索引，核对「本次条目在场（非加密快照还要求分区 hash 全等）」且「读前见过的其它条目一个都没少」；任一不成立就重读最新索引、重新合并再写，最多 3 轮（`MAX_INDEX_WRITE_ATTEMPTS`，间隔 200 ms），仍不成立抛 `sync.gist.indexConflict`（`kind:'conflict'`、`code:'index-conflict'`；写后复核由 `src/sync/providers/write-guard.ts` 承担）。**残余窗口仍在**：别人在「我们读索引」与「我们 PATCH」之间写入的条目我们读不到，无条件写发现不了 —— 要并发保护请用 git / webdav / s3。不要在此基础上宣传并发安全。
+- webdav 在服务端不给 ETag 时退化为无条件写（对象级实现见 `src/sync/providers/webdav-provider.ts`）。
+- v1 快照级四个 transport 已移除（2026-12-29）；对象级 provider 共享 `src/sync/providers/base-http-provider.ts` / `http.ts` 的 HTTP 客户端（历史证据见 `docs/evidence/sync-channel.md`）。
 - 快照 JSON 自身载荷上限 512 MiB（`src/utils/json.ts:24`），超大快照仍会整体进内存。
 - 自动同步的并发保护是宿主进程内单例（`running` 标志），跨进程多开不互斥。
 - **同步 2.0 通道不搬运凭据**（issue #226）：git / webdav / s3 的对象/版本模型没有凭据载荷槽位（`src/sync/engine/section-scan.ts:70-71` 恒 `includeSecrets: false`），通道设置不提供「导出密钥」，推送预览也不显示含凭据；只有仍走 v1 快照的 Gist 支持。跨机迁移凭据走导出页「加密备份 + 导出密钥」→ 导入；`sync-selection.json` 的 `includeSecrets` 字段保留只为兼容旧配置与 Gist。未来若让 v2 承载凭据：不进版本历史/归档、不参与自动同步、恢复逐条确认、覆盖写。
@@ -160,10 +160,10 @@ git 通道另维护一个**只读派生视图** `latest/`（issue #141，契约 
 - 已移除的 `sync-engine` 测试：引擎主流程、推送/拉取/基线。
 - （已随 Batch 4 移除的 sync-merge 基线纪律测试）：场景 11 并发改远端被拒且 state 原文不变（`:71`）、11b 读不到列表不拦（`:114`）、12 中途失败整体回滚（`:134`）。
 - （已随 Batch 4 移除的 sync-merge 场景测试）、已移除的 `merge-granular` 测试、已移除的 `merge-resolution` 测试、已移除的 `contract` 测试、`security.test.ts`、已移除的 `transport-failures` 测试。
-- `src/sync/gist/gist-conditional-write.test.ts`：强/弱 ETag 都不注入 `if-match`，删除路径同样不带（三条用例 `:108`/`:119`/`:130`，共同断言 `assertNoConditionalHeaders` `:100-104`）。
-- `src/sync/gist/gist-overwrite-semantics.test.ts`：写后复核三轮仍被覆盖 ⇒ 抛 `index-conflict`（用例 `:181`，断言 `code` `:198`）；`src/sync/gist/gist-delete-concurrency.test.ts`：删除路径同源防护（用例 `:187`，断言 `:200`）。
-- `src/sync/webdav/webdav-conditional-write.test.ts`、`src/sync/s3/s3-conditional-write.test.ts`：条件写头与 412/409 语义。
-- `src/sync/git/git-transport.test.ts`：latest/ 派生视图（同一次提交内生成、与快照逐文件一致、二次 push 不产生新 commit、加密不写、out-of-order 不回退、远端删掉后读路径不报错且可重建、存量 sparse cone 自动补齐、删快照时视图一并移除）。
+- v1 快照级 gist 条件写与写后复核测试已随实现移除；对象级 gist 能力与写后复核锚点见 `src/sync/providers/gist-provider.test.ts`、`src/sync/providers/write-guard.test.ts`。
+- v1 快照级 gist 覆盖语义与删除并发测试已随实现移除。
+- `src/sync/s3/s3-conditional-write.test.ts`：v1 快照级 s3 条件写头与 412/409 语义（s3 快照级实现仅保留给 `oss:check`）；对象级 WebDAV 条件写见 `src/sync/providers/webdav-provider.test.ts`。
+- v1 快照级 git 通道测试（含 latest/ 派生视图）已随实现移除；对象级 git 通道锚点见 `src/sync/providers/git-provider.test.ts`、`git-committed-tree.test.ts`。
 - 已移除的 `autosync-scheduler` v1 测试、`src/sync/sync-state.test.ts`、`src/sync/merge.test.ts`、`src/sync/sync-selection.test.ts`、`src/sync/blob-store.test.ts`。
 - 端到端与路由：已移除的 `e2e-sync-apply` 测试（apply-items 路径）、`tests/e2e/plugin-data-migration.test.ts`、`tests/route/sync-rollback-route.test.ts`、已移除的 `sync-download-route` 测试、`tests/route/sync-workdir-reset-route.test.ts`、已移除的 `sync-snapshot-delete-route` 测试。
 - 档案：`src/profiles/dsh-profile-manager.test.ts`、`src/profiles/dsh-profile-incomplete-copy.test.ts`（标记契约，`:176`）、`src/profiles/dsh-profile-launcher.test.ts`。
@@ -235,7 +235,7 @@ v2 引擎（`src/sync/`）R1 收口修掉四条**不报错但做错事**的缺�
 - **自动分支解析**（`src/sync/namespace/git.ts`）：显式 `git.branch` → 默认分支已有 `<objectsRoot>/manifest.json` → 本机 identity 旧分支 / `dsh-sync-v2` 含 v2 对象 → 默认分支；无 HEAD symref 且多 head 又无旧 v2 分支时报 `git-default-branch-unknown`，探测失败 fail-closed。探测一律使用独立临时仓库，不在共享/非 managed workdir 上做浅 fetch。
 - **迁移 API**：`GET/POST /api/dsh-config-manager/sync/v2/namespace`（`migrate-preview` 只读、`migrate-apply` 过 `withMutationGate('sync-v2-namespace-migrate')`）；apply 在 workdir 锁内重算 planId（绑定 from/to、默认与旧分支 tip、旧 manifest blob oid），`--allow-unrelated-histories` 合并后非 force push；旧分支保留；成功后 `SyncV2RunHost.invalidateRuntime('namespace-migrated')`；目标已有不同 v2 清单/无旧数据/显式分支分别 blocked（`target-has-different-v2`/`legacy-missing`/`branch-explicit`）。
 - **并发恢复**：v2 push 非快进时 fetch；远端只改 `objectsRoot` 之外（常见 v1 并发）→ 合并并重试一次；远端改了 `objectsRoot` 或重试仍失败 → 不 force、不覆盖，managed workdir 重置到远端 pin 并清 `objectsRoot`，非 managed 目录保持原样失败。managed v2 workdir 优先 `--filter=blob:none` + `sparse-checkout set --cone <objectsRoot>`；不支持 filter 时回落全量 fetch。
-- **其他入口**：`remote-timeline`、`V2GitWorkDir` inspect/rebuild、`probeRemoteTip`、`host-diff` git identity 均使用携带有效分支；`host-diff` 失败信封不回显路径/stderr；v1 `GitTransport.syncDirs()` 收窄为自身四目录，`ADOPT_ROOT_ALLOW` 仍接受 `objects`。
+- **其他入口**：`remote-timeline`、`V2GitWorkDir` inspect/rebuild、`probeRemoteTip`、`host-diff` git identity 均使用携带有效分支；`host-diff` 失败信封不回显路径/stderr。
 - **测试锚点**：`src/sync/namespace/{git,api,branch-wiring}.test.ts`、`src/sync/providers/git-shared-branch*.test.ts`、`src/routes/sync.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
 
 ## 17. WebDAV / S3 统一同步命名空间（阶段 2，2026-12-22）

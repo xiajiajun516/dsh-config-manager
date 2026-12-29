@@ -21,7 +21,7 @@
  *    DSH credentials（credentialRef），绝不落同步文件/日志/URL；响应永不回传 token；
  *  - GitHub device flow：浏览器只持有 flowId（随机 id）+ user_code + 授权页 URL；
  *    device_code 与 access token 只存在于宿主（内存 / DSH credentials），永不回传；
- *  - 错误消息由 Host 侧已脱敏（GitTransport 统一 [REDACTED]），UI 侧再经 ErrorBanner redact 兜底；
+ *  - 错误消息由 Host 侧已脱敏（同步错误分类统一 [REDACTED]），UI 侧再经 ErrorBanner redact 兜底；
  *  - 本文件不 import 任何 node 模块（纯浏览器 bundle）。
  */
 import type { SyncTransportType as HostSyncTransportType } from '../../sync/sync-config.ts';

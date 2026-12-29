@@ -28,21 +28,27 @@ npm run audit:context            # 刷新 agent 上下文盘点
 
 ```text
 src/
-├── core/       核心引擎（与 DSH 运行时解耦，ConfigAdapter/HostContext 接口 + 内存 mock 可测）
-│               exporter / analyzer(三段式) / importer(14步) / backup(快照) / rollback(逆序补偿)
-│               cache-cleaner（缓存自动清理：tmp 暂存 / exports 导出副本 / market cache+work，保留期可配）
-├── schema/     领域类型 / Manifest / 版本判定（集中，CURRENT_SCHEMA_VERSION=1）
-├── security/   secret-scanner / redaction / zip-security / integrity / encryption(scrypt+AES-256-GCM)
-├── adapters/   16 个真实配置适配器（settings/ui/providers/plugins/mcp/prompts/skills/
-│               agentPresets/agentInstructions/workspaces/credentialsStatus/pluginFiles/
-│               self/pluginData/pluginAssets/customData；含 sessions 时另加 sessions + attachments）
-├── migrations/ schema 迁移链（registry + v1→v2 占位）
-├── ui/         框架无关 UI 逻辑层（九步导入向导 / 冲突 / 路径映射 / 进度 / 报告）
-├── client/     React 界面（settings.section 挂载，/api/dsh-config-manager/* 调 Host）
-├── profiles/   档案 = DSH 自带 profile（$DSH_HOME/profiles/<name>）：
-│               shared（零依赖类型/常量/纯函数）→ dsh-profile-manager（node fs 引擎）→ src/ui/dsh-profiles-view.ts
-└── index.ts    Host 半 Cordis 插件入口（name='config-manager'，7 端点路由）
+├── index.ts     Host 半 Cordis 插件入口（name='config-manager'）：装配依赖、注册路由（清单以 tests/route/route-parity.test.ts 为准）
+├── host/        宿主装配层（路由 env、自动同步/调度器接线、mutation gate、启动恢复）
+├── routes/      HTTP 端点组（薄壳：解析请求 → 调引擎 → 写 JSON；只经 routes/kit.ts 的 endpoint() 声明）
+├── core/        核心引擎（与 DSH 运行时解耦，ConfigAdapter/HostContext 接口 + 内存 mock 可测）
+│               exporter / analyzer / importer / backup / restore / import-rollback(导入失败补偿)
+│               rollback-point + rollback/（对话回退/回滚点）；cache-cleaner
+├── schema/      领域类型 / Manifest / 分区注册表（SECTION_IDS 单一来源：src/schema/section-registry.ts）
+├── security/    secret-scanner / redaction / zip-security / integrity / encryption(scrypt+AES-256-GCM)
+├── adapters/    配置分区适配器（一个分区一个 adapter；分区清单见 src/schema/section-registry.ts）
+├── sync/        单一对象级同步引擎：providers/（git/webdav/s3/gist）、engine/、state/、coordinator/、namespace/、timeline/
+├── market/      内置配置市场（只读元数据 + 安装/自更新路径）
+├── foreign/     从外部 Agent 导入配置与历史会话
+├── migrations/  schema 迁移链（registry + v1→v2 占位）
+├── ui/          框架无关 UI 逻辑层（导入向导 / 冲突 / 路径映射 / 进度 / 报告；导入阶段见 src/ui/import-stepper.ts）
+├── client/      React 界面（settings.section 挂载，/api/dsh-config-manager/* 调 Host）
+├── profiles/    档案 = DSH 自带 profile（$DSH_HOME/profiles/<name>）：shared → dsh-profile-manager → src/ui/dsh-profiles-view.ts
+├── cli/         离线救援 CLI 与 dcm web 控制台
+└── utils/       零依赖工具（原子写、递归走查、守卫、路径、锁）
 ```
+
+分层、依赖方向与结构性事实以 `docs/architecture/core.md` 为唯一事实源；模块行为见 `docs/architecture/` 对应域文档。
 
 **安全不变量**：Secret 默认不导出 / 导入前强制快照 / Dry Run 零写入 / 冲突不默认覆盖 / ZIP 视为不可信输入 / 日志全程脱敏。
 
@@ -260,11 +266,11 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
 - 四页容器：`index.ts` + `ConfigManagerSection.tsx`（`PanelId = 'home' | 'library' | 'sync' | 'environment'`，分派唯一在 `ConfigManagerSection.tsx`；默认首 tab = `home`）。**加页/改 id 必须四处同改**：`run-store.ts` 的 `PanelId` → `parsePersistedState` 映射 → `ConfigManagerSection.tsx` 分支 → `run-store.test.ts` 迁移用例
 - 首页 `src/client/home/`（`HomePanel` + `BackupScheduleCard`）；环境页 `src/client/environment/`（`EnvironmentPanel` + 维护/诊断）
 - 产物库 `src/client/library/`（`LibraryPanel` + `ArtifactRow`/`ArtifactDetail`/`LibraryActions`/`BackupInspectView`/`RestorePlanView`：备份、快照、恢复与各类产物的混合入口）；同步页 `src/client/sync/`（`SyncPanel`/`SyncSettingsView`/`SyncConfirmView`）
-- 导出 `src/client/export/ExportView.tsx`；导入九步 `src/client/import/ImportWizardView.tsx`（外层包装 Stepper 步骤条 + `ImportWizardBody` 本体；纯函数 `src/ui/import-stepper.ts`；+`ConflictList/PathMappingForm/import-file-select`）
+- 导出 `src/client/export/ExportView.tsx`；导入向导 `src/client/import/ImportWizardView.tsx`（外层包装 Stepper 步骤条 + `ImportWizardBody` 本体；纯函数 `src/ui/import-stepper.ts`；+`ConflictList/PathMappingForm/import-file-select`）
 - 历史 `history/HistoryPanel.tsx`；同步 `sync/SyncSettingsView.tsx`(+`SyncConfirmView/SyncHistoryView/sync-view`)；市场 `market/MarketPanel.tsx`(+`MyConfigsView/my-configs-view/my-configs-api`)；咨询 `common/data/ConsultCard.tsx`
 - 共享原语 **`common/primitives/ui.tsx`**（Button/Badge/Banner/Card/Spinner/Field/SectionTitle/Empty/Checkbox/Stepper）+`common/feedback/ErrorBanner.tsx`/`ProgressBar.tsx`/`ReportView.tsx`/`ConfirmDialog.tsx`（含 focus trap）/`Skeleton.tsx`（加载骨架 `Skeleton`/`SkeletonList`/`SkeletonTable`；与 Spinner 的分工见 `DESIGN.md §6`）/`Motion.tsx`（`Collapse` 折叠容器 + `ViewSwitch` 视图切换入场）
 - 状态中枢 `run-store.ts`（模块级单例+sessionStorage 白名单）；数据访问 `api.ts`/`sync/sync-api.ts`/`market/market-api.ts`；文案字典 `locales.ts`/`sync-locales.ts`/`market-locales.ts`（zh 源/en 镜像）
-- 样式全在 `src/client/config-manager.module.css`
+- 样式入口 `src/client/config-manager.module.css`（只聚合 `src/client/styles/` 下的分片）
 
 - **Hook**：本仓库无自定义 hooks 目录，组件内联 state + `useSyncExternalStore` 消费 runStore，复用逻辑下沉 `src/ui/`。不要新造 hooks 层。
 - **Type**：领域类型 `src/core/types.ts`/`src/schema/types.ts`/`src/sync/*`/`src/market/types.ts`；UI 类型 `src/ui/types.ts`；client 专属 `src/client/client-types.ts`。
@@ -339,7 +345,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 
 | 目录 | zh/en | 目录 | zh/en |
 |---|---|---|---|
-| `src/core/messages-core.ts` | 268 / 268 | `src/sync/s3/messages.ts` | 25 / 25 |
+| `src/core/messages-core-domain.ts` | 268 / 268 | `src/sync/s3/messages.ts` | 25 / 25 |
 | `src/market/messages-market.ts` | 127 / 127 | `src/sync/gist/messages.ts` | 16 / 16 |
 | `src/utils/messages-utils.ts` | 85 / 85 | `src/adapters/messages.ts` | 12 / 12 |
 | `src/sync/messages.ts` | 57 / 57 | `src/foreign/messages.ts` | 9 / 9 |
@@ -355,7 +361,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 **全量重数命令（20 本目录；含 `same` 与 `enCJK` 判定）**：
 
 ```bash
-node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','en'],['./src/ui/i18n.ts','uiZh','uiEn'],['./src/core/messages.ts','zh','en'],['./src/client/history/history-locales.ts','zh','en'],['./src/client/market/market-locales.ts','zh','en'],['./src/client/recovery/recovery-locales.ts','zh','en'],['./src/client/sync/sync-locales.ts','zh','en'],['./src/core/messages-core.ts','zh','en'],['./src/market/messages-market.ts','zh','en'],['./src/utils/messages-utils.ts','zh','en'],['./src/sync/messages.ts','zh','en'],['./src/schema/messages.ts','zh','en'],['./src/routes/messages.ts','zh','en'],['./src/security/messages.ts','zh','en'],['./src/adapters/messages.ts','zh','en'],['./src/foreign/messages.ts','zh','en'],['./src/migrations/messages-migrations.ts','zh','en'],['./src/profiles/messages.ts','zh','en'],['./src/sync/s3/messages.ts','s3Zh','s3En'],['./src/sync/gist/messages.ts','gistZh','gistEn']]) { const m = await import(new URL(r[0], new URL('file://' + process.cwd() + '/')).href); const z = Object.keys(m[r[1]]); const e = Object.keys(m[r[2]]); const same = z.length === e.length && z.every((k) => k in m[r[2]]); const cjk = e.filter((k) => /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u.test(m[r[2]][k])).length; console.log(r[0].padEnd(44), 'zh=' + z.length, 'en=' + e.length, 'same=' + same, 'enCJK=' + cjk) }"
+node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','en'],['./src/ui/i18n.ts','uiZh','uiEn'],['./src/core/messages.ts','zh','en'],['./src/client/history/history-locales.ts','zh','en'],['./src/client/market/market-locales.ts','zh','en'],['./src/client/recovery/recovery-locales.ts','zh','en'],['./src/client/sync/sync-locales.ts','zh','en'],['./src/core/messages-core-domain.ts','zh','en'],['./src/market/messages-market.ts','zh','en'],['./src/utils/messages-utils.ts','zh','en'],['./src/sync/messages.ts','zh','en'],['./src/schema/messages.ts','zh','en'],['./src/routes/messages.ts','zh','en'],['./src/security/messages.ts','zh','en'],['./src/adapters/messages.ts','zh','en'],['./src/foreign/messages.ts','zh','en'],['./src/migrations/messages-migrations.ts','zh','en'],['./src/profiles/messages.ts','zh','en'],['./src/sync/s3/messages.ts','s3Zh','s3En'],['./src/sync/gist/messages.ts','gistZh','gistEn']]) { const m = await import(new URL(r[0], new URL('file://' + process.cwd() + '/')).href); const z = Object.keys(m[r[1]]); const e = Object.keys(m[r[2]]); const same = z.length === e.length && z.every((k) => k in m[r[2]]); const cjk = e.filter((k) => /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u.test(m[r[2]][k])).length; console.log(r[0].padEnd(44), 'zh=' + z.length, 'en=' + e.length, 'same=' + same, 'enCJK=' + cjk) }"
 ```
 
 **第四个坑：`t` 可经 props 注入 → 静态归属不可判。**
@@ -409,7 +415,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 
 - 16 adapter 见结构（`pluginData` / `pluginAssets` / `customData` 是同一个 `PluginDataAdapter` 类的实例：第三方插件数据与用户自定义数据迁移；根由分区/规则决定，见 `core/backup.ts` 的 `fsForSection()` 与 `HostContext.osHomeDir` / `homeFs` / `absoluteFsOf` —— 根 = 系统主目录，见 `core/backup.ts` 的 `OS_HOME_FILE_SECTIONS` / `fsForSection()` 与 `HostContext.osHomeDir` / `homeFs`）；`self`=插件自身配置（`$DSH_HOME/dsh-config-manager/` 下 `sync-*.json`/`market-config.json`/`ui-prefs.json` 白名单收，portable 默认包含；`dataDir` 在 `~/.dsh` 外不挂载）；`customData` 见下节（复用 `PluginDataAdapter`）。
 
-- 同步：`SyncEngine`+`Git/WebDavTransport`+`AutoSyncScheduler`(事件驱动,远端新快照才拉/本地改动才推)+`sync-selection`；**autosync 与 sync-selection 按通道(git/webdav)独立**(schema v2，v1→git)，调度器双通道各自排期。
+- 同步：对象级同步引擎（`src/sync/engine`、`src/sync/providers`）+`AutoSyncScheduler`(事件驱动,远端新快照才拉/本地改动才推)+`sync-selection`；**autosync 与 sync-selection 按通道(git/webdav)独立**(schema v2，v1→git)，调度器双通道各自排期。
 
 ### `customData` 适配器与规则（issue #179）
 

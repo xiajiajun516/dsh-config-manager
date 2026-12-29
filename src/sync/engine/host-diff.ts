@@ -28,7 +28,7 @@ import type { SyncDirection } from '../coordinator/types.ts'
 import type { RemoteChangeProbe } from '../coordinator/types.ts'
 import { createProvider } from '../providers/provider-factory.ts'
 import type { ProviderSpec } from '../providers/provider-factory.ts'
-import { defaultGitExec } from '../git/git-transport.ts'
+import { defaultGitExec } from '../git/git-exec.ts'
 import { readWorkIdentity } from '../providers/git-remote-view.ts'
 import {
   cloudV2Locations,
@@ -75,7 +75,7 @@ export interface SyncV2HostDiffOptions {
   readonly credentials: HostCredentialPort
   /** 本机扫描器（必须由宿主用 v1 适配器面构造，见文件头）。缺省 ⇒ 返回 undefined。 */
   readonly scanLocal?: (groupId: string | null) => Promise<LocalScanResult>
-  /** git 通道的工作副本（v1 GitTransport 管理）；缺省时 git 通道报 `provider-unavailable`。 */
+  /** git 通道的工作副本（由 V2GitWorkDir / withWorkdirLock 管理）；缺省时 git 通道报 `provider-unavailable`。 */
   readonly gitWorkdir?: string
   /** 测试注入：配置读取 / provider 构造。 */
   readonly readConfig?: (dir: string) => Promise<SyncConfig | null>

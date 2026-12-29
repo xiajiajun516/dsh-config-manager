@@ -15,7 +15,7 @@ export {
   createSnapshot, FileSnapshotStore, resolveFileTarget, verifySnapshot,
   type CreateSnapshotOptions, type FileSnapshotStoreOptions, type SnapshotVerifyResult,
 } from './backup.ts';
-export { rollback, type RollbackOptions } from './rollback.ts';
+export { rollback, type RollbackOptions } from './import-rollback.ts';
 export {
   planRestore, restore, listSnapshots,
   type RestoreAction, type RestoreActionKind, type RestoreOptions,

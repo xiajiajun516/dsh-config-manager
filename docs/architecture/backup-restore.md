@@ -97,7 +97,7 @@ CLI 破坏性命令的门禁与 GUI 同源：SAFE MODE → 残留环境锁 → D
 
 ### 3.4 导入
 
-`upload`（`readContainerKind` 只读前 4 字节）→ 若为 DCA1：`decrypt-archive` 校验密码并落明文 ZIP（`src/routes/import.ts:161`）→ `/analyze` → `/plan` → `/execute`（`withMutationGate('import-apply', …, {deferredSnapshot:true})`）→ `Importer` 门面 → `Analyzer` 四段：`loadBundle`（`src/core/analyzer.ts:267`）、`analyzeImport`（`:626`）、`createImportPlan`（`:774`）、`executeImportPlan`（`:853`）→ 快照 → 逐项 apply → 收尾 → 失败/取消时 `rollback`（`src/core/rollback.ts`）。
+`upload`（`readContainerKind` 只读前 4 字节）→ 若为 DCA1：`decrypt-archive` 校验密码并落明文 ZIP（`src/routes/import.ts:161`）→ `/analyze` → `/plan` → `/execute`（`withMutationGate('import-apply', …, {deferredSnapshot:true})`）→ `Importer` 门面 → `Analyzer` 四段：`loadBundle`（`src/core/analyzer.ts:267`）、`analyzeImport`（`:626`）、`createImportPlan`（`:774`）、`executeImportPlan`（`:853`）→ 快照 → 逐项 apply → 收尾 → 失败/取消时 `rollback`（`src/core/import-rollback.ts`）。
 
 `executeImportPlan` 内部固定顺序：`confirm !== true` 直接抛（`:899`）→ 加密包缺凭据密码抛（`:906`）→ 建快照（`:927`）→ WAL 预登记 planned + beforeFp（`:947`）→ 按相位执行 → 分区/全局收尾 → 结果或回滚。
 

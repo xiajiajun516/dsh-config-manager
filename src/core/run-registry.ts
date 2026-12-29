@@ -21,7 +21,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes } from 'node:crypto'
 import { zhMsg } from './messages.ts'
-import { engineMsg } from './messages-core.ts'
+import { engineMsg } from './messages-core-domain.ts'
 import type { MsgFunc } from './messages.ts'
 
 /**

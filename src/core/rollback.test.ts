@@ -17,7 +17,7 @@ import { MemFs } from '../adapters/test-helpers.ts';
 import { normalizePath } from '../utils/paths.ts';
 import {
   createdDirNotes, noteCreatedDirs, resetCreatedDirNotes, rollback,
-} from './rollback.ts';
+} from './import-rollback.ts';
 import type { HostContext, Snapshot, SnapshotEntry, SnapshotStore } from './types.ts';
 
 const HOME = 'C:/home/.dsh';

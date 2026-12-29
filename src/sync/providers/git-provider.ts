@@ -43,8 +43,8 @@ import { hashBytes } from '../core/handlers/conflict.ts';
 import { classifyNetworkErrorText, isSyncTransportError, maskSyncSecret as maskSecret, SyncTransportError } from '../transport.ts';
 import { isENOENT as isEnoent } from '../../utils/guards.ts';
 import { describeProviderError as describeError } from './http.ts';
-import { defaultGitExec } from '../git/git-transport.ts';
-import type { GitAuthor, GitExecFn } from '../git/git-transport.ts';
+import { defaultGitExec } from '../git/git-exec.ts';
+import type { GitAuthor, GitExecFn } from '../git/git-exec.ts';
 import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../git/credential-auth.ts';
 import { resolveGitV2Namespace } from '../namespace/git.ts';
 import type { GitV2NamespaceResolution } from '../namespace/git.ts';
@@ -74,7 +74,7 @@ import type {
 /**
  * git 网络子命令的低速上限参数。
  *
- * 与 v1 `src/sync/git/git-transport.ts` 里的同名常量**口径一致**。
+ * 与 v1 `src/sync/git/git-exec.ts` 里的同名常量**口径一致**。
  */
 export const GIT_LOW_SPEED_ARGS: readonly string[] = [
   '-c',

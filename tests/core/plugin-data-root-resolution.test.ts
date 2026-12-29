@@ -90,7 +90,7 @@ test('AU-2：引擎三个调用点用的是 resolveFileTargetWithFs（防回退�
     'resolveFileTarget 的 osHome 分支必须先解码',
   );
 
-  const rollback = await read('src/core/rollback.ts');
+  const rollback = await read('src/core/import-rollback.ts');
   assert.match(rollback, /const fileTarget = resolveFileTargetWithFs\(ctx, entry\.adapter, entry\.ref\);/);
   assert.match(rollback, /await pruneCreatedDirs\(fsFacade, fileTarget\.rel, ctx\)/, '剪目录要用剥掉前缀的 rel');
 

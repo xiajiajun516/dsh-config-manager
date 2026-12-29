@@ -4,7 +4,7 @@
 import { validateSectionData } from '../schema/config.ts';
 import { canImport, describeVersion } from '../schema/versions.ts';
 import type { SectionId } from '../schema/types.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import type { CompatibilityInput, CompatibilityReason, CompatibilityScore, ValidationResult } from './types.ts';
 
 export { validateManifest } from '../schema/manifest.ts';

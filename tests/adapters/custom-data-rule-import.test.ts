@@ -13,7 +13,7 @@ import { MemSnapshotStore, makeContext, makeImportContext, makeManifest, sha256H
 import { readCustomDataRules, writeCustomDataRules } from '../../src/core/custom-data-rules.ts'
 import { applyDuplicateTargetBlocks } from '../../src/core/target-fence.ts'
 import { createSnapshot } from '../../src/core/backup.ts'
-import { rollback } from '../../src/core/rollback.ts'
+import { rollback } from '../../src/core/import-rollback.ts'
 import type { FilesSection, ManifestCustomDataRule } from '../../src/schema/types.ts'
 import type { HostContext, ImportContext, ImportPlan, PlanItem } from '../../src/core/types.ts'
 

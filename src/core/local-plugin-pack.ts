@@ -23,7 +23,7 @@
  */
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 
 /* ---------------- 常量 ---------------- */
 

@@ -5,14 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  createHostSyncTransport,
   createSyncSelectionCache,
   dshPackageJsonCandidates,
   patchRowActivates,
   resolveDshVersion,
   slugOf,
 } from './index.ts'
-import { zhMsg } from '../core/messages.ts'
 import { syncScopeFor } from '../sync/index.ts'
 
 test('host/dsh-plugins-facade: slugOf & patchRowActivates handle scoped and insert-block rows', () => {
@@ -61,31 +59,6 @@ test('host/sync-selection-cache: seeds channels and filters gist customData opt-
       sections: ['settings', 'customData', 'mcp'],
     }
     assert.deepEqual(cache.selectionOptInSections('gist', false), ['mcp'])
-  } finally {
-    rmSync(syncDir, { recursive: true, force: true })
-  }
-})
-
-test('host/autosync-wiring: createHostSyncTransport builds transport per channel kind', () => {
-  const syncDir = mkdtempSync(join(tmpdir(), 'dcm-host-tx-'))
-  try {
-    const scope = syncScopeFor(syncDir, 'web')
-    const creds = { resolve: async () => ({ value: 'secret' }), describe: async () => ({ configured: true }), set: async () => undefined }
-    const gitTx = createHostSyncTransport({
-      cfg: {
-        transport: 'git',
-        git: { repoUrl: 'https://github.com/example/repo.git' },
-        webdav: { url: '', username: '' },
-        s3: { provider: 's3', bucket: '', accessKeyId: '', endpoint: '', region: '' },
-        gist: { gistId: '' },
-      } as unknown as Parameters<typeof createHostSyncTransport>[0]['cfg'],
-      syncDir,
-      credentials: creds,
-      syncScope: scope,
-      webdavTimeoutMs: 120_000,
-      msg: zhMsg,
-    })
-    assert.ok(gitTx)
   } finally {
     rmSync(syncDir, { recursive: true, force: true })
   }

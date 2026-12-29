@@ -15,7 +15,7 @@ import {
   createSnapshot, resolveFileTarget, resolveFileTargetRel,
   PLUGIN_PATCH_REF_PREFIX, PLUGIN_PROFILE_MANIFEST_REF,
 } from '../../src/core/backup.ts';
-import { rollback } from '../../src/core/rollback.ts';
+import { rollback } from '../../src/core/import-rollback.ts';
 import { makeContext, MemSnapshotStore } from '../../src/adapters/test-helpers.ts';
 import { SECTION_IDS } from '../../src/schema/config.ts';
 import type { ImportPlan, PlanItem } from '../../src/core/types.ts';

@@ -22,7 +22,7 @@ import type { JournalState, JournalStep, JournalStepRecord, OperationJournal, Sa
 import { inspectStartup, type ReconcileProbeHooks, type ReconcileEnv } from './reconcile.ts';
 import { OWNERSHIP_FILE, type LockState, type MutationLockContext } from '../utils/env-lock.ts';
 import { sha256Hex } from '../utils/hashing.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import { isNonBlockingExternalFailure } from './external-failure.ts';
 
 /**

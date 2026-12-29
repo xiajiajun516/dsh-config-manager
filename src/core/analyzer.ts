@@ -29,7 +29,7 @@ import {
 } from './backup.ts';
 import { applyDuplicateTargetBlocks, applyTargetFence, planWriteOutcomeLine } from './target-fence.ts';
 import { isCredentialConfigured } from './credential-status.ts';
-import { rollback } from './rollback.ts';
+import { rollback } from './import-rollback.ts';
 import { compatibilityReasons, computeCompatibility } from './validator.ts';
 import { msgOf, type MsgFunc } from './messages.ts';
 import {

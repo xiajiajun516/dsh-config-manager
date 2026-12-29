@@ -30,7 +30,7 @@
  *    （实测 `verifyChecksums` 只调用 `map.get()`，不会整体物化 Map）。
  *    对 MB 级的 DSH 配置备份完全可接受。
  */
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import fs from 'node:fs/promises';
 import { verifyChecksums } from '../utils/hashing.ts';
 import { isENOENT } from '../utils/guards.ts';

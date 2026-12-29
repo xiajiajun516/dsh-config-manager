@@ -10,7 +10,7 @@ import { runWithMutationLock } from '../utils/env-lock.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { FileSnapshotStore } from '../core/index.ts'
-import { rollback as performRollback } from '../core/rollback.ts'
+import { rollback as performRollback } from '../core/import-rollback.ts'
 import { buildAutosyncStatus, buildAutosyncStatusByChannel, credentialRef, isAutosyncInterval, isGitHubAuthMissing, legacyPendingMergeVisible, syncScopeOrDefault, withTimeout, writeSyncRouteError } from './route-support.ts'
 import { GitHubApiError } from '../market/github-repos.ts'
 import type { SectionId } from '../schema/types.ts'
@@ -297,7 +297,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
     //   adopt   = 把远端分支合并进现有工作副本（issue #104：换成另一个仓库、或远端历史被重写后
     //             两条历史不相交，pull --ff-only 永远失败）；不改写任何本地提交，可 revert；
     //   reclone = 删除工作副本目录后重新 clone（**丢弃未上行的本地提交**）→ 必须显式 confirm。
-    // 写动作 → 过 mutation gate（SAFE MODE / 环境锁）；删除边界见 GitTransport.rebuildWorkDir
+    // 写动作 → 过 mutation gate（SAFE MODE / 环境锁）；删除边界见 src/sync/workdir/rebuild-guard.ts
     // （目录非空且无 .git 一律拒绝，绝不删来路不明的目录）。
     endpoint({ path: '/api/dsh-config-manager/sync/workdir/reset', methods: ['POST'] }, withMutationGate('sync-workdir-reset', async (req, res) => {
       try {

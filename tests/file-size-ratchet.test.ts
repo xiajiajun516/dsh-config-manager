@@ -16,9 +16,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -116,6 +116,25 @@ const CEILINGS: Record<string, number> = {
   // 拆解计划见 tech-debt #25（runReinstall 整体外提后移出本表）。
   // 2026-12-27 收紧上限至当前实测值（1478 → 1432）。
   'src/cli/index.ts': 1432,
+  // 2026-12-29（cognitive-cost）：以下 17 个 ≥1400 行文件此前未登记（守卫只校验已登记项，未扫描全仓）。
+  // 本轮按实测值补登记，只冻结现状、不拆文件；拆解另立计划，拆完把上限一起下调。
+  'src/sync/providers/git-provider.ts': 2277,
+  'src/client/sync/sync-locales.ts': 2250,
+  'src/client/sync/sync-api.ts': 2087,
+  'src/routes/sync-v2.ts': 1919,
+  'src/client/sync/sync-view.ts': 1914,
+  'src/sync/engine/executor.ts': 1909,
+  'src/core/types.ts': 1826,
+  'src/sync/engine/runtime.ts': 1727,
+  'src/ui/selection-model.ts': 1718,
+  'src/core/restore.ts': 1686,
+  'src/utils/env-lock.ts': 1632,
+  'src/sync/state/task-queue.ts': 1584,
+  'src/adapters/sessions.ts': 1564,
+  'src/adapters/plugins.ts': 1512,
+  'src/ui/i18n.ts': 1467,
+  'src/ui/sync-settings-view.ts': 1459,
+  'src/sync/sync-config.ts': 1446,
 };
 
 /** wc -l 口径：按换行计数，末行无换行不计。 */
@@ -181,4 +200,28 @@ test('F-03 退场名单仍须证明自己没长回去（移出天花板 ≠ 免�
       `${rel} 已长回 ${lines} 行（>= ${floor}），请重新登记进 CEILINGS 并按当前行数设上限`,
     );
   }
+});
+
+test('F-04 全仓 ≥1400 行非测试源文件必须登记进 CEILINGS', () => {
+  const srcRoot = join(repoRoot, 'src');
+  const offenders: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(abs);
+        continue;
+      }
+      if (!/\.(ts|tsx|css)$/.test(entry.name) || /\.(test|spec)\./.test(entry.name)) continue;
+      const rel = abs.slice(repoRoot.length + 1).split(sep).join('/');
+      const lines = lineCount(abs);
+      if (lines >= 1400 && !(rel in CEILINGS)) offenders.push(`${rel}: ${lines} 行（未登记）`);
+    }
+  };
+  walk(srcRoot);
+  assert.deepEqual(
+    offenders,
+    [],
+    '以下 ≥1400 行文件未登记进 CEILINGS（会绕开体量棘轮）：\n' + offenders.join('\n'),
+  );
 });

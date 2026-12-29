@@ -26,7 +26,7 @@ export { DEFAULT_RETENTION_POLICY, selectPruneCandidatesByPolicy } from './reten
 export type { RetentionPolicy } from './retention-policy.ts';
 export { riskTierOf } from './risk.ts';
 export { SyncV2SpaceCleanupError, applySyncV2LedgerCleanup, applySyncV2LedgerWipe, previewSyncV2LedgerCleanup, previewSyncV2LedgerWipe, readSyncV2LedgerSpace } from './space-maintenance.ts';
-export { CLOUD_SYNC_CONFIG_FILE, GIST_PROVIDER, S3_COMPAT_PROVIDERS, SYNC_CHANNELS, SYNC_CONFIG_FILE, channelOf, clearSyncChannel, cloudSecretRef, currentSyncChannel, gistChannelView, isGistConfig, isS3CompatProvider, isS3Config, isWebDavConfig, listCloudConfiguredProviders, normalizeGitBranch, normalizeGitSubdir, parseSyncChannel, readFullSyncConfig, readSyncConfigFor, runWithSyncChannel, s3ChannelView, validateCloudChannelInput, validateRepoUrl, validateWebDavUrl, writeSyncConfig } from './sync-config.ts';
+export { CLOUD_SYNC_CONFIG_FILE, GIST_PROVIDER, S3_COMPAT_PROVIDERS, SYNC_CHANNELS, SYNC_CONFIG_FILE, channelOf, clearSyncChannel, cloudSecretRef, currentSyncChannel, gistChannelView, isS3CompatProvider, isWebDavConfig, listCloudConfiguredProviders, normalizeGitBranch, normalizeGitSubdir, parseSyncChannel, readFullSyncConfig, readSyncConfigFor, runWithSyncChannel, s3ChannelView, validateCloudChannelInput, validateRepoUrl, validateWebDavUrl, writeSyncConfig } from './sync-config.ts';
 export type { CloudGistChannelView, CloudS3ChannelView, CloudSecretWriter, FullSyncConfig, SyncConfig, SyncConfigIssue, SyncTransportType } from './sync-config.ts';
 export { appendAutosyncEntry, readSyncHistory } from './sync-history.ts';
 export { bootSyncScope, makeSyncCredentialViews } from './sync-scope-boot.ts';

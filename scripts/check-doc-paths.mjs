@@ -31,7 +31,7 @@ import { join, sep } from 'node:path'
 import { PARTITIONS, collectIndexCoverage, collectPartitionCoverage } from './doc-index-coverage.mjs'
 
 const ROOT = process.cwd()
-const ROOT_FILES = ['AGENTS.md', 'DESIGN.md', 'DEVELOPERS.md', 'README.md', 'README.zh-CN.md', 'SECURITY.md']
+const ROOT_FILES = ['AGENTS.md', 'DESIGN.md', 'DEVELOPERS.md', 'GLOSSARY.md', 'README.md', 'README.zh-CN.md', 'SECURITY.md']
 const DOC_DIRS = PARTITIONS // 单份清单，见 scripts/doc-index-coverage.mjs
 const DOC_FILES = ['docs/index.md', 'docs/overview.md']
 // 归档（docs/archive）与证据库（docs/evidence）故意不校验内部路径：

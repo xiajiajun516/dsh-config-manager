@@ -42,7 +42,7 @@ export const BANNED_MARKET_SECTIONS: readonly SectionId[] = ['sessions', 'plugin
 
 /**
  * itemId / 仓库 url-hash 的安全字符集（防路径穿越 + 用作目录名）：
- * 字母数字开头，仅 . _ -，最长 128。与 sync GitTransport 的 SAFE_ID_RE 同构。
+ * 字母数字开头，仅 . _ -，最长 128。与同步 git 通道的 SAFE_ID_RE 同构。
  */
 export const SAFE_ITEM_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 

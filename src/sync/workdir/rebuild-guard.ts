@@ -12,7 +12,7 @@
  * 根本没拿到锁，一条 git 命令都没跑过。
  */
 import type { MsgFunc } from '../../core/messages.ts'
-import { GitTransportError, busyMessageParams, type GitWorkDirFacts } from '../git/git-transport.ts'
+import { GitTransportError, busyMessageParams, type GitWorkDirFacts } from '../git/git-exec.ts'
 import { readWorkdirLockHolder, WorkdirLockError } from '../../utils/workdir-lock.ts'
 
 /** 重建模式：relink 非破坏；adopt 合并远端历史；reclone 删目录重克隆（调用方必须先取得用户确认）。 */
@@ -30,7 +30,7 @@ export interface WorkdirRebuildTransport {
  * 为什么抛错而不是返回 busy 标记：唯一调用方拿到返回值只会写 200，标记会被原样吞掉、
  * 界面照样报成功；抛错走的是路由与客户端**已经存在**的 catch（路由 500 + busy 文案、
  * 客户端错误 toast），零新增返回形状。错误形状与 v1 写路径
- * （`git/git-transport.ts` 的 `GitTransportError` + `workdirBusy` 文案）同口径。
+ * （`git/git-exec.ts` 的 `GitTransportError` + `workdirBusy` 文案）同口径。
  */
 export async function rebuildWorkdirChecked(
   transport: WorkdirRebuildTransport,

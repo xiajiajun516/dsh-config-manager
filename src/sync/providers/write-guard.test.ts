@@ -25,7 +25,7 @@ import type {
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { isSyncTransportError, SyncTransportError } from '../transport.ts';
 import { isProviderConflict } from './errors.ts';
-import type { GitExecFn } from '../git/git-transport.ts';
+import type { GitExecFn } from '../git/git-exec.ts';
 const memGit = createInMemoryGitHub();
 const defaultGitExec: GitExecFn = memGit.exec;
 import { GIT_V2_DEFAULT_BRANCH, GitProvider } from './git-provider.ts';

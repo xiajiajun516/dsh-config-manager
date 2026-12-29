@@ -1,6 +1,6 @@
 # 架构地图（dsh-config-manager）
 
-> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-29
 
 本文件回答：**这个仓库由哪些层组成、依赖朝哪个方向、一条典型请求/任务如何穿过它们、哪些结构性事实会绊住改动**。
 不回答：某个模块的业务细节（→ 同目录的 `backup-restore.md` / `sync.md` / `recovery.md` / `foreign-import.md`）、UI 视觉决策（→ `DESIGN.md`）、对外数据契约（→ `docs/contracts/`）、
@@ -58,7 +58,7 @@ schema/ ──► 无运行时依赖（纯类型 + 常量）
 | `src/core/` | 备份/快照/导入/恢复/回滚点/分析器等引擎 | 不碰 HTTP、不碰 React | `core/exporter.ts`、`core/restore.ts`、`core/rollback-point.ts` |
 | `src/adapters/` | 一个配置分区一个 adapter；`createAdapters()` 组装 | 不决定「导出什么策略」，只做分区读写 | `adapters/index.ts`、`adapters/file-collection.ts` |
 | `src/security/` | 加密、ZIP 安全、脱敏、完整性、容器形态 | 不理解业务语义 | `security/encryption.ts`、`security/zip-security.ts`、`security/container-kind.ts` |
-| `src/sync/` | 单一同步引擎（原 v2 已扁平化）、四传输、自动同步、三方合并 | 不直接改浏览器状态 | `src/sync/engine/executor.ts`、`src/sync/autosync-scheduler.ts` |
+| `src/sync/` | 单一对象级同步引擎（`providers/` 四通道实现）、自动同步、三方合并 | 不直接改浏览器状态 | `src/sync/engine/executor.ts`、`src/sync/autosync-scheduler.ts` |
 | `src/foreign/` | 外部 Agent（Claude Code 等）数据读写与迁移 | 不写本仓 `$DSH_HOME` 之外的自由路径 | `foreign/session-source.ts` |
 | `src/profiles/` | 隔离实例：复制、重链接、启动 | 不猜「看着像残留就删」 | `profiles/dsh-profile-manager.ts` |
 | `src/migrations/` | 数据版本迁移（被 core 调用，反向禁用） | 不 import core | `migrations/` |
@@ -69,9 +69,7 @@ schema/ ──► 无运行时依赖（纯类型 + 常量）
 | `src/ui/` | 与 React 无关的纯逻辑（i18n、视图模型、比较） | 不 import react | `ui/i18n.ts` |
 | `src/cli/` | `dcm` 命令（检查/修复/救急台） | 写入必须过与救急台相同的写入门 | `cli/index.ts`、`cli/actions.ts` |
 
-adapter 全量（`createAdapters()`）：settings、ui、providers、plugins、mcp、prompts、skills、agentPresets、agentInstructions、
-workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self，外加按需挂载的 sessions。
-分区清单以 `src/schema/section-registry.ts` 的 `SECTION_IDS`（17 项）为单一事实源。
+adapter 全量以 `src/adapters/index.ts` 的 `createAdapters()` 为准；分区清单以 `src/schema/section-registry.ts` 的 `SECTION_IDS`（当前 20 项）为单一事实源。
 
 ## 5. 五条关键数据流（逐步细节在模块文档）
 
@@ -80,9 +78,9 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
 | 流 | 入口 | 判据 | 细节 |
 |---|---|---|---|
 | 备份导出 | `POST /export` | 与只读预览同口径（共用 `FileCollectionAdapter.collect()`）；明文临时 ZIP 在 `finally` 必删；定时备份复用同一 `Exporter`，恒 `includeSecrets:false`、不加密 | `docs/architecture/backup-restore.md` |
-| 导入应用 | `/upload` → `/decrypt-archive` → `/analyze` → `/plan` → `/execute` | 唯一会改用户数据的链路：过 mutation gate → 强制先建快照（路由只传 `snapshotBinding`，`createSnapshot` 在 `core/analyzer.ts`）→ `executeImportPlan()` 失败走 `core/rollback.ts` 补偿；`/upload` ≤256 MiB | `docs/architecture/backup-restore.md` |
+| 导入应用 | `/upload` → `/decrypt-archive` → `/analyze` → `/plan` → `/execute` | 唯一会改用户数据的链路：过 mutation gate → 强制先建快照（路由只传 `snapshotBinding`，`createSnapshot` 在 `core/analyzer.ts`）→ `executeImportPlan()` 失败走 `core/import-rollback.ts` 补偿；`/upload` ≤256 MiB | `docs/architecture/backup-restore.md` |
 | 恢复 | `POST /restore` | `dryRun=true` 只 `planRestore()` 零写入；`planFingerprint` 不一致即 409 `plan-changed`；首个写之前落 journal（`core/restore-wal.ts`，删除类用 `ABSENT_FINGERPRINT` 哨兵）；只在逐项可证时续跑（`core/restore-resume.ts` 的 `judgeRestoreResume`），否则 423 `transaction-recovery-required`；三个入口只续自己的 operationType（GUI `restore` / CLI `cli-restore` / model `model-restore`） | `docs/architecture/recovery.md`、`docs/architecture/backup-restore.md` |
-| 同步 | `src/sync/` 对象级同步引擎 + `Git/WebDav/S3/Gist` 四传输 + `AutoSyncScheduler`（原 v1 `SyncEngine` 已移除） | merge 基于 `fsm.ts` 表驱动状态机与 `baseline`；条件写能力四传输各不相同（git 非快进 / webdav 412 / s3 分方言：If-\* 或 OSS 的 forbid-overwrite / gist 明确不做） | `docs/architecture/sync.md` |
+| 同步 | `src/sync/` 对象级同步引擎 + `git/webdav/s3/gist` 四通道 provider（`src/sync/providers/`）+ `AutoSyncScheduler`（原 v1 `SyncEngine` 已移除） | merge 基于 `fsm.ts` 表驱动状态机与 `baseline`；条件写能力四通道 provider 各不相同（git 非快进 / webdav 412 / s3 分方言：If-\* 或 OSS 的 forbid-overwrite / gist 明确不做） | `docs/architecture/sync.md` |
 | 对话回退 | `turn/start` 留点 | 两态（工作区 + 会话）、台账一条一写、载荷内容寻址；回退 = fork + 归档原会话 + 归位 cwd，**不是**就地截断（运行中的 DSH 不重读磁盘） | `docs/architecture/recovery.md` |
 
 `/analyze`、`/plan`、`/execute` 三处对未解锁容器一律 400 `encrypted-container`（同一常量、同一文案键）。
@@ -100,7 +98,7 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
 ## 6. 结构性事实（改动的成本来源）
 
 1. **入口与路由组之间只走单向依赖**（环已拆）：共享工具（凭据 ref、restore/plan 装配、autosync 视图、超时与写文件助手）在
-   `src/routes/route-support.ts`，9 个组文件（consult/import/market/me/prefs/profiles/recovery/snapshots/sync）只依赖它 + `src/routes/kit.ts`；
+   `src/routes/route-support.ts`，各域组文件（清单见 `src/routes/index.ts` 的 `buildRoutes()`）只依赖它 + `src/routes/kit.ts`；
    `src/index.ts` 单向 import `buildRoutes()`，经 `makeRouteEnv()` 注入 `pluginVersion`/`starPromptRepoUrl`。加字段要同步改 `src/index.ts` 的
    `RouteEnvInferred`（手写字面类型）。**新增共享工具就放 route-support，别让组文件回指组合根**；守卫 `tests/route/route-support-cycle.test.ts`，
    修复史与验证方式 → `docs/known-issues/tech-debt.md` #1。
@@ -173,4 +171,4 @@ Cordis fiber 注入（client `ctx.slots.inject`、host `ctx.get()`）、`src/ui/
 本文只负责「代码现在是什么样」。下一份读哪份由 `docs/index.md` 总索引决定（模块行为、外部来源导入、客户端规范、决策、已知债、对外契约、证据各有落点）；
 视觉决策 → `DESIGN.md`；每条硬规则的证据 → `docs/evidence/`；规则本身 → `AGENTS.md`。
 
-最后核对：2026-10-28（当日 HEAD；迁移到 `docs/architecture/` 时逐条复核行号与守卫断言），核对方式 = 读 `.dependency-cruiser.cjs` / `tests/file-size-ratchet.test.ts` / `tests/route/route-*.test.ts` 与源码 grep。
+最后核对：2026-12-29（当日 HEAD），核对方式 = 读 `.dependency-cruiser.cjs` / `tests/file-size-ratchet.test.ts` / `tests/route/route-*.test.ts` 与源码 grep。

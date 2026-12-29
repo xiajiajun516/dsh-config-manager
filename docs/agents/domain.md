@@ -20,7 +20,7 @@ single-context（本仓库实际布局）：
 
 ```text
 /
-├── GLOSSARY.md            ← 领域词汇（尚未创建，第一次写词条时建）
+├── GLOSSARY.md            ← 领域词汇（已创建：2026-12-29）
 ├── AGENTS.md              ← 硬判据（含 ## Agent skills 块）
 ├── DESIGN.md / DEVELOPERS.md
 ├── docs/

@@ -36,7 +36,7 @@ import type { Manifest, SectionId } from '../schema/types.ts';
 import type { SensitiveHit } from './types.ts';
 import { createConsultTextScan } from './consult-text-scan.ts';
 import type { ConsultSectionFileSummary, ConsultSourceData, ConsultSourceRef, MigratabilityResult } from './migration-consult.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 
 /**
  * 咨询读 ZIP 的默认限额 = `BUNDLE_ZIP_LIMITS`（本插件自己的产物）。

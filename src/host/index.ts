@@ -1,4 +1,4 @@
-export { createHostAutosyncWiring, createHostSyncTransport, type HostAutosyncWiringDeps } from './autosync-wiring.ts'
+export { createHostAutosyncWiring, type HostAutosyncWiringDeps } from './autosync-wiring.ts'
 export { API, type Config } from './config.ts'
 export { dependencyAvailable, readPluginDiagnostics, sessionHealthKnownIds, sessionHealthWorkspaceKeys, type PluginDiagnostics } from './diagnostics.ts'
 export { DshPluginsFacade, dshPackageJsonCandidates, ensureActivationRow, patchRowActivates, readProfileManifest, resolveDshVersion, slugOf, toSkillSummaryView } from './dsh-plugins-facade.ts'

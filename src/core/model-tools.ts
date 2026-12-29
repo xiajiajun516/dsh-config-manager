@@ -28,7 +28,7 @@
  *   - config_sync_pull / config_sync_preview / config_import_plan 零写入；
  *   - 同步侧永不触碰 sessions 分区（agent 构造引擎时永久剔除：会话内容不因一次工具调用被上下行）。
  */
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { randomBytes } from 'node:crypto'

@@ -6,7 +6,7 @@
  *  - 本文件 = 领域追加目录，键一律带 `core.` 前缀，经 registerMessageCatalog 注册进
  *    引擎语言运行时（src/core/engine-locale.ts），**只在基础目录未命中时生效**。
  *
- * 用法：`import { engineMsg } from './messages-core.ts'` —— 从本模块 import 有两个作用：
+ * 用法：`import { engineMsg } from './messages-core-domain.ts'` —— 从本模块 import 有两个作用：
  *  ① 模块加载即完成目录注册（本文件顶层调用 registerMessageCatalog）；
  *  ② 拿到活翻译器 engineMsg（每次取值时按 getEngineLocale() 选 zh/en）。
  *  **不要**从 engine-locale.ts 直接 import engineMsg 后使用 core.* 键：那样目录可能尚未注册。

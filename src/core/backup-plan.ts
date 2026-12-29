@@ -41,7 +41,7 @@
  *
  * 零 DSH 运行时依赖：仅 `node:fs/promises` + `node:path` + 本仓库零依赖模块。
  */
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
