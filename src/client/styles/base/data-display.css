@@ -117,23 +117,6 @@
   text-overflow: clip;
 }
 
-/* 表格主列：名称 + 内联元数据（固定最小高度，避免「有徽章/备注」与「无」的行高跳动） */
-.cellMain {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  min-width: 0;
-  min-height: 30px;
-}
-
-.cellTitle {
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .cellMeta {
   display: inline-flex;
   align-items: center;

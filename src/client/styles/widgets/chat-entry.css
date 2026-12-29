@@ -524,8 +524,7 @@
    `page-shell-triage.md` §5.1 论证过 4 处需要它（activityResultOk 等两处随页 Phase B 换用）。
    `.previewScopeOff` / `.coverageDot` 的声明与本类逐字相同，已并入同一条规则回收两份重复。 */
 .metaText,
-.previewScopeOff,
-.coverageDot { color: var(--cm-text-3); }
+.previewScopeOff { color: var(--cm-text-3); }
 
 /* 「查看」的降级容器：本客户端没有右侧栏（或打开失败）时，把同一份差异画在弹窗里。 */
 .inlineDiffBox {

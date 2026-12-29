@@ -667,54 +667,6 @@
   margin: 10px 0 10px;
 }
 
-/* —— 两栏（layout/TwoColumn，2026-12-09） ——
-   环境页 / 同步页的骨架：左窄列（分区、通道）+ 右正文（当前项详情）。
-   宽度只有三档，不接受像素值 —— 一旦允许传数字，每个调用点都会挑一个「看着合适」的宽度，
-   两栏节奏立刻散掉（同字号 4 档、字重 4 档的纪律）。
-   纵向 gap 分两档：侧栏 8（卡片之间）、正文 10（区块之间，与 .viewBody 一致）——
-   正文那栏本身就是「一个页面」，不跟侧栏共用节奏。 */
-.twoCol {
-  display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-  min-width: 0;
-}
-
-.twoCol[data-width='sm'] {
-  grid-template-columns: 180px minmax(0, 1fr);
-}
-
-.twoCol[data-width='lg'] {
-  grid-template-columns: 240px minmax(0, 1fr);
-}
-
-.twoCol[data-side='right'] {
-  grid-template-columns: minmax(0, 1fr) 200px;
-}
-
-.twoCol[data-side='right'][data-width='sm'] {
-  grid-template-columns: minmax(0, 1fr) 180px;
-}
-
-.twoCol[data-side='right'][data-width='lg'] {
-  grid-template-columns: minmax(0, 1fr) 240px;
-}
-
-.twoColSide {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.twoColMain {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
 /* —— 行列表（layout/RowList，2026-12-09） ——
    与 .activityRow 的分工：那是首页活动表专用的四列 grid（72/96/描述/动作，列宽写死），
    只有两列的列表用它会左侧空一大片。这里是 flex 行：内容吃剩余宽度、动作贴右。

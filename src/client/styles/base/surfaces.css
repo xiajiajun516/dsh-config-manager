@@ -51,12 +51,6 @@
   margin-bottom: 0;
 }
 
-.groupItems {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 /* 同步分区弹窗里「分区勾选行 + 该分区专属参数」（历史会话的「最新 N 个」）的纵向容器。
    必须包在 Checkbox **之外**：Checkbox 内部是 <label> 元素，把输入控件放进 label 里会让
    「点输入框」也切换勾选状态。布局沿用 .groupItems 的纵向间距纪律。 */
@@ -145,18 +139,6 @@
   gap: 6px;
   font-size: var(--cm-fs-meta);
   color: var(--cm-text-3);
-}
-
-/* 恢复页的空态行（P-05）：一句话结论落在**有边框的一行**里，而不是裸文字 ——
-   它下面紧跟磁盘/体检/回滚三张卡，裸文字会被读成「第一张卡的标题」，看不出这是一条状态。
-   只做描边 + 内边距（不做 .empty 那种虚线大空框：那会把三张诊断卡推到首屏之外）。
-   私有类，不覆写共享的 .statusLine 本体（它还被会话体检与回滚卡复用）。 */
-.recoveryEmptyBar {
-  padding: 6px 12px;
-  margin-bottom: 12px;
-  border: 1px solid var(--cm-line-1);
-  border-radius: var(--cm-r-3);
-  background: var(--cm-surface-2);
 }
 
 .empty {

@@ -157,7 +157,7 @@
 
 /* 搜索框：统一对齐全局搜索（.paletteSearchBar）的无框底线样式 ——
    聚焦时底线与左侧图标同步亮起主色，内层 input 压掉全局焦点外框，避免双层蓝框。 */
-.historySearch, .searchRow {
+.searchRow {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -175,7 +175,7 @@
     color var(--cm-motion-fast) var(--cm-motion-ease);
 }
 
-.historySearch:focus-within, .searchRow:focus-within {
+.searchRow:focus-within {
   border-bottom-color: var(--cm-accent);
   color: var(--cm-accent);
 }

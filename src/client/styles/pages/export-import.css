@@ -333,17 +333,6 @@
   margin-bottom: 4px;
 }
 
-.groupList {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.groupCard {
-  margin: 0;
-}
-
 .categoryItem {
   display: flex;
   align-items: baseline;

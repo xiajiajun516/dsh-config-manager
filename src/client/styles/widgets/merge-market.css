@@ -121,43 +121,6 @@
   min-height: 0;
 }
 
-/* 搜索框：描边在框上、input 无边框（稿：28px / r8 / 12px 放大镜） */
-.marketSearchBox {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: var(--cm-sp-3);
-  height: var(--cm-h-md);
-  padding: 0 var(--cm-sp-4);
-  /* 盒模型与 .input/.selectTrigger 同一套（0.5px / border-l4 / input-major 底） */
-  border: 0.5px solid var(--cm-line-4);
-  border-radius: var(--cm-r-2);
-  background: var(--cm-input-bg);
-  color: var(--cm-text-3);
-}
-
-.marketSearchBox:hover {
-  border-color: color-mix(in srgb, var(--cm-accent) 40%, var(--cm-line-2));
-}
-
-.marketSearchBox:focus-within {
-  border-color: var(--cm-accent);
-  color: var(--cm-text-2);
-}
-
-.marketSearchInput {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: none;
-  background: none;
-  outline: none;
-  font-family: inherit;
-  font-size: var(--cm-fs-table);
-  color: var(--cm-text-1);
-}
-
 /* 计数行：稿里是窄行；上间距由 .marketFilterGrid 的 margin-bottom 给，这里只留下方 6px
    （原 mb8 让列表离计数太远） */
 .marketFilterMeta {
@@ -405,37 +368,6 @@
   color: var(--cm-text-1);
 }
 
-/* 标题右侧「同步中」徽章（稿 D-04:203）：4px 方角 + 同色 20% 描边，底色仍由 .badge[data-kind=info] 给 */
-.pullBadge {
-  border-radius: 4px;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-}
-
-.pullName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--cm-fs-meta);
-  color: var(--cm-text-3);
-}
-
-/* 原生不定态 <progress>：把轨道压到稿上的 4px / 药丸圆角。不定态是**状态**而非装饰：
-   reduced-motion 下保留（见 §15），不做减弱分支。 */
-.pullTrack {
-  display: block;
-  height: 4px;
-  margin-top: 10px;
-  border-radius: var(--cm-r-pill);
-}
-
-.pullTrack::-webkit-progress-bar,
-.pullTrack::-webkit-progress-value,
-.pullTrack::-moz-progress-bar {
-  border-radius: var(--cm-r-pill);
-}
-
 /* —— D-05 备份内容查看 —— */
 
 /* 条目 = 圆点 + 等宽彩色 adapter + 描述（稿 D-05:170-181） */
@@ -522,27 +454,6 @@
 .reportGroupTitle {
   font-size: var(--cm-fs-base);
   font-weight: 600;
-}
-
-/* —— D-07 删除确认里的「当前基线」注意盒（稿 D-07:214-219） —— */
-.confirmNote {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin-top: 10px;
-  padding: 8px;
-  border: 1px solid color-mix(in srgb, var(--cm-warn) 35%, transparent);
-  border-radius: var(--cm-r-2);
-  background: color-mix(in srgb, var(--cm-warn) 12%, transparent);
-  font-size: var(--cm-fs-meta);
-  line-height: 1.5;
-  color: var(--cm-text-2);
-}
-
-.confirmNoteIcon {
-  flex: none;
-  margin-top: 1px;
-  color: var(--cm-warn);
 }
 
 /* —— W2 同步屏（P-03）：未配置通道卡收成单行矮态 ——
@@ -654,41 +565,6 @@
 .settingsGroup {
   display: flex;
   flex-direction: column;
-}
-/* 同步内容弹窗的分区行：左勾选+名称/说明两行，右对齐徽章组，避免描述与徽章挤在一起乱折行。 */
-.syncSectionRow {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 0;
-  border-bottom: 0.5px solid var(--cm-line-2);
-}
-.syncSectionRow:last-child {
-  border-bottom: 0;
-}
-.syncSectionMain {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-.syncSectionText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.syncSectionBadges {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-  flex: none;
-  padding-top: 2px;
-}
-.syncSectionSub {
-  padding: 2px 0 2px 24px;
 }
 .settingsGroupHead {
   display: flex;

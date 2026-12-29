@@ -217,13 +217,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 同步日志的时间列：等宽 + 最小档字号 + 单行（此前两个组件各写一次内联 fontSize: '11px'）。
-   单行的理由：表格列宽固定，时间是行内锚点，折行会把它从「一列」变成两行噪声。 */
-.syncLogTime {
-  font-size: var(--cm-fs-meta);
-  white-space: nowrap;
-}
-
 /* Lucide 图标统一行为：继承文字色（跟随 --dsw-* token / data-danger / hover），
    在 flex 容器（按钮/行）内不收缩、垂直居中，描边与正文视觉重量匹配。 */
 .section svg {
