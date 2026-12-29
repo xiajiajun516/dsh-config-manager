@@ -10,8 +10,8 @@
 | 技能（按需加载） | 8 | 37165 | 10907 |
 | 根目录长文（按需打开） | 2 | 66542 | 18777 |
 | 根指令里提到过（按需打开） | 1 | 8674 | 2469 |
-| 无人点名（只有主动搜索才会打开） | 72 | 1849649 | 533084 |
-| **合计** | 84 | — | 566150 |
+| 无人点名（只有主动搜索才会打开） | 72 | 1849647 | 533085 |
+| **合计** | 84 | — | 566151 |
 
 根指令 `AGENTS.md`：3268 B ≈ 913 token（占无条件上下文 100%）。
 
@@ -43,7 +43,7 @@
 | `docs/known-issues/known-limits.md` | 无人点名（只有主动搜索才会打开） | 56385 | 16653 | 357 | 41 | 121 |
 | `docs/ui/primitives-and-shell.md` | 无人点名（只有主动搜索才会打开） | 52429 | 15379 | 482 | 4 | 38 |
 | `docs/contracts/compat-matrix.md` | 无人点名（只有主动搜索才会打开） | 47849 | 13523 | 434 | 9 | 18 |
-| `docs/architecture/sync.md` | 无人点名（只有主动搜索才会打开） | 45794 | 13078 | 264 | 20 | 105 |
+| `docs/architecture/sync.md` | 无人点名（只有主动搜索才会打开） | 45793 | 13080 | 264 | 20 | 105 |
 | `docs/ui/pages-and-wizards.md` | 无人点名（只有主动搜索才会打开） | 39882 | 11768 | 334 | 1 | 17 |
 | `docs/evidence/profiles-and-instances.md` | 无人点名（只有主动搜索才会打开） | 38886 | 11098 | 134 | 16 | 72 |
 | `docs/audits/2026-12-15-plugin-data-dirs-review.md` | 无人点名（只有主动搜索才会打开） | 36085 | 10166 | 128 | 6 | 25 |
@@ -54,7 +54,7 @@
 | `docs/evidence/activity-ui-wiring.md` | 无人点名（只有主动搜索才会打开） | 20139 | 5689 | 284 | 8 | 9 |
 | `docs/contracts/sync-v2-error-map.md` | 无人点名（只有主动搜索才会打开） | 20089 | 5769 | 272 | 14 | 11 |
 | `docs/ui/content-picker.md` | 无人点名（只有主动搜索才会打开） | 19054 | 5641 | 166 | 1 | 2 |
-| `docs/architecture/core.md` | 无人点名（只有主动搜索才会打开） | 19041 | 5453 | 177 | 8 | 15 |
+| `docs/architecture/core.md` | 无人点名（只有主动搜索才会打开） | 19040 | 5452 | 177 | 8 | 15 |
 | `docs/architecture/backup-restore.md` | 无人点名（只有主动搜索才会打开） | 19033 | 5371 | 177 | 6 | 12 |
 | `docs/audits/agent-context-audit-2026-12-12.md` | 无人点名（只有主动搜索才会打开） | 18621 | 5375 | 206 | 9 | 10 |
 | `docs/contracts/headless-consumption.md` | 无人点名（只有主动搜索才会打开） | 18149 | 5175 | 316 | 8 | 15 |

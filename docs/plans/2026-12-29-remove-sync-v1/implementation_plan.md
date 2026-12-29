@@ -38,30 +38,36 @@
 ## 2 分批改动面
 
 ### Batch 1：清理 v2 冗余模块 + 接线 `fsm.ts` + 移除 `v1-snapshots.ts`
+
 - 删除（含对应 `*.test.ts`）：`providers/observe-{git,s3,webdav}.ts`、`engine/local-diff-deps.ts`、`security/{redaction,keyring}.ts`、`model/device-compat.ts`。
 - 接线 `src/sync/v2/core/fsm.ts` 替换 `src/sync/v2/coordinator/phase.ts`。
 - 解绑 `local-readers.ts`、`snapshot-objects.ts` 对 `v1-compat/v1-snapshots.ts` 的引用并删除 `v1-snapshots.ts` 及测试。
 - 同步更新 `scripts/check-layout.mjs` 与 `scripts/run-tests.mjs`。
 
 ### Batch 2：下线 v1 同步路由与外部 `SyncEngine` 调用方
+
 - 移除 `src/index.ts`、`src/host/{autosync-wiring,route-env-builder}.ts` 中 `makeSyncEngine` / `new SyncEngine(...)` 注入，收口为单一 v2 运行时与 v2 自动同步调度。
 - 清理 `src/core/{model-tools,model-tool-plans,cache-cleaner,import-defaults,mcp-connector-store,messages}.ts`、`src/routes/{consult,context,model-tools-deps}.ts`、`src/utils/workdir-lock.ts` 中对 `SyncEngine` 的引用。
 - 逐端点核查 `src/routes/sync.ts`：下线纯 v1 同步执行路由，保留/拆分通用配置、凭据、选择集、GitHub OAuth 与备份路由。
 
 ### Batch 3：下线旧 v1 前端同步流程（保留 v2 UI 与通用配置 UI）
+
 - 逐组件核查 `src/client/sync/`（52 个非 `v2/` 文件），区分“通用配置 UI”与“v1 同步执行 UI”。
 - 移除仅服务已下线 v1 路由的组件与弹窗，清理 `sync-api.ts`、`sync-view.ts`、`use-sync-panel-controller.ts`、`apply-skipped.ts`、`src/client/market/market-api.ts` 中的 v1 接口引用。
 
 ### Batch 4：删除纯 v1 引擎源码与测试
+
 - 核实 `autosync-scheduler.ts` 的实际内部依赖（如 `autosync-backoff.ts`、`autosync-repeat.ts`、`sync-watcher.ts`、`watch-scope.ts`）后，批量删除分类 3（8 个）与其余分类 4 纯 v1 内部文件及测试。
 - 从 `tests/file-size-ratchet.test.ts` 的 `CEILINGS` 移除已删除文件条目；同步更新 `scripts/run-tests.mjs`、`scripts/check-layout.mjs`。
 
 ### Batch 5：目录扁平化与去 `v2` / `v1-compat` 命名（纯搬迁提交）
+
 - 将 `src/sync/v2/v1-compat/{home-base,manifest-build,types}.ts` 迁入 `src/sync/model/`，删除 `v1-compat/` 目录。
 - 将 `src/sync/v2/*` 提升为 `src/sync/*`，与 29 个共享底座及 13 个宿主通用模块按职责整合。
 - 批量更新 `src/`、`tests/`、`scripts/` 的 import 路径，不混入任何行为改动。
 
 ### Batch 6：文档与架构护栏收尾
+
 - 更新 `docs/index.md`、`docs/architecture/architecture-guardrails.md`、`AGENTS.md`、`config/knip.json`、`scripts/check-layout.mjs` 中的失效路径与双引擎描述。
 - 运行 `npm run audit:context` 与 `npm run check:docs`。
 

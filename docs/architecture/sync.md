@@ -100,7 +100,7 @@
 - `pendingMerge` 非空时刻意不推进远端指针（`src/sync/sync-state.ts:37-48`），避免把「还没裁决的合并」当成已同步。
 - 假冲突防护点：`merge.ts:340` `localHash === remoteHash → skip`；`:350-354` 无祖先直接 `conflict('no-ancestor')` 而不是随便挑一边；`:357-358` 单侧改走单侧；`:363-372` 精细合并后再用 hash 回退，避免「行合并产物与被改侧不一致」被记为已合并。
 - 设备身份：`resolveDeviceIdentity`（`src/sync/sync-state.ts:241`，调用点 已移除的 v1 `sync-engine`:939`），随快照 manifest 上行，用于历史展示与排查。
-- 会话记账：`computeSessionBookkeeping`（已移除的 v1 `sync-engine`:1108`）产出 `sessionUnits`/`deletedSessions` 墓碑（上限 5000，已移除的 v1 `session-tombstones`:26`）。**`tracked=false` 的三种情形一律不动既有墓碑**——没推 sessions / 适配器不支持全量枚举 / 本机枚举抛错或为空（`:1113`、`:1120`、`:1123`）：用「读不到」覆盖成「全删了」会一次标错几百条，绝不猜；`pull` 与 `merge` 都按墓碑剔除已删会话（`stripTombstonedUnits`，已移除的 v1 `session-tombstones`:83`），墓碑只删远端条目、不删本机数据。
+- 会话记账：`computeSessionBookkeeping`（已移除的 v1 `sync-engine`:1108`）产出`sessionUnits`/`deletedSessions` 墓碑（上限 5000，已移除的 v1 `session-tombstones`:26`）。**`tracked=false` 的三种情形一律不动既有墓碑**——没推 sessions / 适配器不支持全量枚举 / 本机枚举抛错或为空（`:1113`、`:1120`、`:1123`）：用「读不到」覆盖成「全删了」会一次标错几百条，绝不猜；`pull` 与 `merge` 都按墓碑剔除已删会话（`stripTombstonedUnits`，已移除的 v1 `session-tombstones`:83`），墓碑只删远端条目、不删本机数据。
 
 ## 5. 通道能力矩阵
 

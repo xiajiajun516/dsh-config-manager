@@ -18,7 +18,7 @@
 | web（浏览器侧） | `src/client/index.ts` | 浏览器沙箱 | 注册 locale 字典与 `settings.section` 面板，经 HTTP 调 host |
 
 - host 侧 Cordis 插件名 `config-manager`（`src/index.ts` 的 `export const name`），`inject` 声明为 `['settings','credentials']`；可选服务一律 `ctx.get()` 惰取。
-- `src/index.ts` 的 `export const PLUGIN_VERSION` 与 `package.json`、`package-lock.json` 的版本一致由 `tests/packaging-contract.test.ts 的 `V-1` 钉住。
+- `src/index.ts` 的 `export const PLUGIN_VERSION` 与 `package.json`、`package-lock.json` 的版本一致由 `tests/packaging-contract.test.ts 的`V-1` 钉住。
 - 打包产物：`main=./lib/index.js`、`bin dcm/dsh-config-manager=./lib/cli/index.js`，外加 client bundle；`lib/` `dist/` 均不入库。
 
 ## 2. 分层与依赖方向（一部分有守卫）
