@@ -2,7 +2,7 @@
  * `task-actions.ts` 的判定矩阵。
  *
  * 依据是队列真会接受什么，不是 UI 想给什么：
- * - `src/sync/v2/state/task-queue.ts:setPausedLocked` 只对 `queued` 放开，其余抛 `task-state`；
+ * - `src/sync/state/task-queue.ts:setPausedLocked` 只对 `queued` 放开，其余抛 `task-state`；
  * - `cancel` 在队列里对 `queued` / `running` 有效，终态无意义；
  * - 暂停的表达是 `state: 'queued'` + `pausedAt`，`phase` 保持暂停前那一态（不参与判定）。
  */
@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { projectActionVisibility, visibleActions } from './task-actions.ts';
-import type { SyncTask } from '../../sync/v2/contracts.ts';
+import type { SyncTask } from '../../sync/contracts.ts';
 
 const STATES: readonly SyncTask['state'][] = [
   'queued',

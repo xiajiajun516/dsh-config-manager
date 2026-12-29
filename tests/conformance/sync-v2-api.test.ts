@@ -21,13 +21,13 @@ import test from 'node:test';
 import { SYNC_V2_API } from '../../src/client/common/infra/routes.ts';
 import { SYNC_V2_ROUTE_PATHS, syncV2Routes } from '../../src/routes/sync-v2.ts';
 import type { SyncV2MutationGate, SyncV2RunHostPort } from '../../src/routes/sync-v2.ts';
-import { makeSyncV2Engine } from '../../src/sync/v2/engine/assemble.ts';
-import { createSyncV2ConflictStore } from '../../src/sync/v2/state/conflict-store.ts';
-import { createSyncV2Ledger } from '../../src/sync/v2/state/ledger.ts';
+import { makeSyncV2Engine } from '../../src/sync/engine/assemble.ts';
+import { createSyncV2ConflictStore } from '../../src/sync/state/conflict-store.ts';
+import { createSyncV2Ledger } from '../../src/sync/state/ledger.ts';
 import { SYNC_STATE_SCHEMA_VERSION } from '../../src/sync/sync-state.ts';
-import type { ContentHash, ObjectPath } from '../../src/sync/v2/contracts.ts';
-import type { RemoteObjectRef, SyncProvider } from '../../src/sync/v2/contracts.ts';
-import type { ProviderSpec } from '../../src/sync/v2/providers/provider-factory.ts';
+import type { ContentHash, ObjectPath } from '../../src/sync/contracts.ts';
+import type { RemoteObjectRef, SyncProvider } from '../../src/sync/contracts.ts';
+import type { ProviderSpec } from '../../src/sync/providers/provider-factory.ts';
 import { SyncTransportError } from '../../src/sync/transport.ts';
 
 function fakeReq(method: string, url: string, body?: unknown): IncomingMessage {

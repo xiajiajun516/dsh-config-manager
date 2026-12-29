@@ -8,7 +8,7 @@ import type {
   SyncV2LedgerRetentionLimits,
   SyncV2LedgerSpaceStats,
   SyncV2SpaceCleanupPreview,
-} from '../../sync/v2/view-types.ts'
+} from '../../sync/view-types.ts'
 
 export interface SyncV2SpaceCleanupView {
   readonly blocked: boolean

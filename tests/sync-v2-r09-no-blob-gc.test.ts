@@ -6,11 +6,11 @@
  * 「目录不存在」不会被判成「不可读」，只是「不贡献引用」⇒ 里面对应的 blob 会被判无人引用、
  * 超过 10 分钟保护窗口即删。丢的是**仍被引用但本地未物化**的 blob（sparse / 部分物化场景）。
  *
- * v2 的根治口径是把引用集搬进 `ManifestV2.objects`（`src/sync/v2/contracts.ts:61`），
+ * v2 的根治口径是把引用集搬进 `ManifestV2.objects`（`src/sync/contracts.ts:61`），
  * 让它不依赖本地工作副本；GC 本身**没有实现**，因此触发路径不存在。
  *
  * 这条守卫的真实用途不是「证明现在没 GC」，而是**拦住后来的人悄悄加回 GC**：
- * 一旦 `src/sync/v2/**` 出现 GC 入口，本测试失败，强制先解决
+ * 一旦 `src/sync/**` 出现 GC 入口，本测试失败，强制先解决
  * 「目录不存在 ≠ 无引用」这件事并更新 R-09 的证据与用例，而不是把 v1 的坑搬进 v2。
  */
 import { test } from 'node:test';
@@ -58,7 +58,7 @@ test('R-09 v2 不含 blob GC 入口：引入即失败，先解决「目录不存
   assert.deepEqual(
     hits,
     [],
-    `src/sync/v2/** 出现了 blob GC 入口。R-09 的根因是「引用集只来自本地能读到的目录」，`
+    `src/sync/** 出现了 blob GC 入口。R-09 的根因是「引用集只来自本地能读到的目录」，`
       + `加 GC 之前必须先证明引用集完整（ManifestV2.objects），并补一条 R-09 的删除面用例：\n${hits.join('\n')}`,
   );
 });

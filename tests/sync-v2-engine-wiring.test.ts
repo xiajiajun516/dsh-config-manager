@@ -18,8 +18,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createSyncV2Engine } from '../src/sync/v2/engine/port.ts'
-import { PersistentTaskQueue } from '../src/sync/v2/state/task-queue.ts'
+import { createSyncV2Engine } from '../src/sync/engine/port.ts'
+import { PersistentTaskQueue } from '../src/sync/state/task-queue.ts'
 import { resolveSyncV2Engine } from '../src/routes/sync-v2.ts'
 import type { SyncV2RouteEnv } from '../src/routes/sync-v2.ts'
 

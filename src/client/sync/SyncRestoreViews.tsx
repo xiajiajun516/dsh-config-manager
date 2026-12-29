@@ -8,7 +8,7 @@ import { Badge, Banner, Button, Card, Checkbox, Empty, Spinner } from '../common
 import { CopyButton } from '../common/primitives/CopyButton.tsx'
 import css from '../config-manager.module.css'
 import type { SyncSnapshotLite } from './sync-api.ts'
-import type { SyncV2RestoreCopy, SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
+import type { SyncV2RestoreCopy, SyncV2SnapshotObjects } from '../../sync/view-types.ts'
 import type { SyncV2Unavailable } from '../../ui/sync-v2/availability.ts'
 import type { PluginKeptView } from '../../ui/plugin/kept-view.ts'
 import {

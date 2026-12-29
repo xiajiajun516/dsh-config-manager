@@ -63,8 +63,8 @@ import {
 import type { AutosyncConfig, AutosyncInterval } from './autosync-config.ts';
 import { readSyncConfigFor, isGitConfig, isWebDavConfig, isS3Config, isGistConfig, SYNC_CHANNELS } from './sync-config.ts';
 import type { SyncConfig, SyncConfigIssue, SyncTransportType } from './sync-config.ts';
-import type { AutosyncV2RoundFn } from './v2/coordinator/host-autosync.ts';
-import type { RemoteChangeProbe, RemoteChangeProbeResult } from './v2/coordinator/types.ts';
+import type { AutosyncV2RoundFn } from './coordinator/host-autosync.ts';
+import type { RemoteChangeProbe, RemoteChangeProbeResult } from './coordinator/types.ts';
 import { readSyncHistory, appendAutosyncEntry, markAutosyncNotified } from './sync-history.ts';
 import { repeatHistorySignature } from './autosync-repeat.ts';
 import type { AutosyncHistoryEntry } from './sync-history.ts';

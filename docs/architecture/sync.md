@@ -153,7 +153,7 @@ git 通道另维护一个**只读派生视图** `latest/`（issue #141，契约 
 - 四个 transport 各自维护 HTTP 客户端（超时、状态分类、错误类），重复度高；只有重试策略共享（细节易漂移，证据见 `docs/evidence/sync-channel.md`）。
 - 快照 JSON 自身载荷上限 512 MiB（`src/utils/json.ts:24`），超大快照仍会整体进内存。
 - 自动同步的并发保护是宿主进程内单例（`running` 标志），跨进程多开不互斥。
-- **同步 2.0 通道不搬运凭据**（issue #226）：git / webdav / s3 的对象/版本模型没有凭据载荷槽位（`src/sync/v2/engine/section-scan.ts:70-71` 恒 `includeSecrets: false`），通道设置不提供「导出密钥」，推送预览也不显示含凭据；只有仍走 v1 快照的 Gist 支持。跨机迁移凭据走导出页「加密备份 + 导出密钥」→ 导入；`sync-selection.json` 的 `includeSecrets` 字段保留只为兼容旧配置与 Gist。未来若让 v2 承载凭据：不进版本历史/归档、不参与自动同步、恢复逐条确认、覆盖写。
+- **同步 2.0 通道不搬运凭据**（issue #226）：git / webdav / s3 的对象/版本模型没有凭据载荷槽位（`src/sync/engine/section-scan.ts:70-71` 恒 `includeSecrets: false`），通道设置不提供「导出密钥」，推送预览也不显示含凭据；只有仍走 v1 快照的 Gist 支持。跨机迁移凭据走导出页「加密备份 + 导出密钥」→ 导入；`sync-selection.json` 的 `includeSecrets` 字段保留只为兼容旧配置与 Gist。未来若让 v2 承载凭据：不进版本历史/归档、不参与自动同步、恢复逐条确认、覆盖写。
 
 ## 9. 测试锚点
 
@@ -177,13 +177,13 @@ git 通道另维护一个**只读派生视图** `latest/`（issue #141，契约 
 
 ## 11. v2 R1 正确性收口（BUG-01 / 05 / 09 / 17）
 
-v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的缺陷；每条都配了正面证据用例，判据写在 `docs/evidence/sync-channel.md` 的「v2 R1 收口」段。
+v2 引擎（`src/sync/`）R1 收口修掉四条**不报错但做错事**的缺陷；每条都配了正面证据用例，判据写在 `docs/evidence/sync-channel.md` 的「v2 R1 收口」段。
 
 - **BUG-01 文件分区扫描读错字段**：文件类分区的对象提取改读 `section.data.files`（`src/adapters/file-collection.ts:678`、`:740`）。此前该字段没被读，10 个文件分区扫描结果恒为 0 文件 —— 表现是「远端有、本机永远判无改动」，而基线照常推进。判据：扫描出的对象数必须等于 `data.files` 条数。
-- **BUG-05 基线不再事后重扫本机**：本机基线只按**本轮逐对象落地记录**（`landedObjects`）推进，删掉「执行完再扫一遍本机、拿扫描结果当新基线」那条路（`src/sync/v2/engine/landed-baseline.ts`，调用点 `src/sync/v2/engine/runtime.ts`）。重扫会把**未参与本轮**的对象一并写进基线，等于替对端宣称「这些已经同步过」。
-- **BUG-09 队列首开自愈**：`recover()` 以前只在单测里被调用，生产里崩溃残留的 `running` 任务永远不会被重排队 —— `enqueue()` 撞同 `idempotencyKey` 的 `running` 会合并并保持 `running`，`claim()` 只认 `queued`，该分区从此静默空转（`claimed: 0, idle`）。现在首次读盘结束自动回收一次（`src/sync/v2/state/task-queue.ts:33-36`、`:402`），并接入宿主跨进程锁：`withRecoveryLock` / `attachRecoveryLock`（`:220-239`、`:334`），生产装配见 `e14bc8ad`。账本尾行残缺（崩溃时最后一行没换行）同轮修掉，不再让整份 journal 判损坏。
+- **BUG-05 基线不再事后重扫本机**：本机基线只按**本轮逐对象落地记录**（`landedObjects`）推进，删掉「执行完再扫一遍本机、拿扫描结果当新基线」那条路（`src/sync/engine/landed-baseline.ts`，调用点 `src/sync/engine/runtime.ts`）。重扫会把**未参与本轮**的对象一并写进基线，等于替对端宣称「这些已经同步过」。
+- **BUG-09 队列首开自愈**：`recover()` 以前只在单测里被调用，生产里崩溃残留的 `running` 任务永远不会被重排队 —— `enqueue()` 撞同 `idempotencyKey` 的 `running` 会合并并保持 `running`，`claim()` 只认 `queued`，该分区从此静默空转（`claimed: 0, idle`）。现在首次读盘结束自动回收一次（`src/sync/state/task-queue.ts:33-36`、`:402`），并接入宿主跨进程锁：`withRecoveryLock` / `attachRecoveryLock`（`:220-239`、`:334`），生产装配见 `e14bc8ad`。账本尾行残缺（崩溃时最后一行没换行）同轮修掉，不再让整份 journal 判损坏。
 - **BUG-17 本机落盘根与围栏**：对象落在哪个根由**分区**决定 —— `pluginData` / `pluginAssets` 是系统 home，其余是 `$DSH_HOME`；取最长前缀，避免 home 嵌在 osHome 里时判错（`localTargetOf` 的根候选：`executor.ts:1055`）。门面缺 `homeFs` 时**显式抛错**而不是退回 `ctx.fs`（`executor.ts:1072`）；目标自身与祖先的 symlink / junction 一律拒绝，保留内部路径拒绝（`assertSafeRelativePath`：`executor.ts:872`；写入点 `writeFile(target.rel, …, { symlink: 'reject' })`：`executor.ts:1191`）。恢复侧同源口径（`host-restore.ts:53-54`、`:102`）。
-- 测试锚点：`src/sync/v2/engine/executor.test.ts`、`executor-progress.test.ts`、`host-restore.test.ts`、`src/sync/v2/state/task-queue.test.ts`、`src/adapters/file-collection.test.ts`、`tests/integration/sync-v2-golden-path.test.ts`。
+- 测试锚点：`src/sync/engine/executor.test.ts`、`executor-progress.test.ts`、`host-restore.test.ts`、`src/sync/state/task-queue.test.ts`、`src/adapters/file-collection.test.ts`、`tests/integration/sync-v2-golden-path.test.ts`。
 
 ## 12. v2 数据面的并发与往返预算（SYNC-FAST）
 
@@ -193,12 +193,12 @@ v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的�
 - **失败口径确定**：并发下「第一个失败」按**路径序号最小者**胜（`recordFailure`），与完成时序无关；失败后 worker 不再领新对象。取消（`AbortSignal`）不在 worker 里抛，而是等在飞的跑完再统一抛 `provider-aborted` —— 否则 `execute()` 先返回、后台仍在写。
 - **落库回调串行**：`onLocalChange` / `onBaseBlob` / `onPathConverged` / `onConflict` 经 `serializeSectionCallbacks` 排成一条链（每分区一条）。账本 append 与冲突库都是「读—改—写」，并发会丢更新；该并发的是字节搬运，不是落库顺序。
 - **每个对象只走一次往返**：`ExpectedCurrent` 多了两个「省往返但不放松断言」的形状 —— `absent-listed`（本轮列举已证明该键不存在 ⇒ 条件写通道直接发 `If-None-Match: *`，不再先 GET 一遍确认）与 `version-pinned`（列举在同一快照上给了内容身份与版本令牌 ⇒ 直接 `If-Match: version`，不再「取版本 → 读全文 → 复核版本」）。两个形状都只在通道声明 `conditional-write` 时生效；无条件写通道照旧走「写前核对 + 写后复核」。断言仍由服务端执行：被别人抢先创建/改写一律 412/409 → conflict，绝不覆盖。
-- **基准与判据**：`scripts/bench/sync-v2-roundtrips.ts`（纯内存 + 人造时延的假 provider，真做条件写断言）给出往返计数与墙钟；实测数字与环境口径记在 `docs/evidence/sync-channel.md` 的「SYNC-FAST」段。测试锚点：`src/sync/v2/engine/executor.test.ts` 的 `SYNC-FAST-1x` 系列、`src/sync/v2/providers/write-guard.test.ts` 的 `SYNC-FAST-0x` 系列。
+- **基准与判据**：`scripts/bench/sync-v2-roundtrips.ts`（纯内存 + 人造时延的假 provider，真做条件写断言）给出往返计数与墙钟；实测数字与环境口径记在 `docs/evidence/sync-channel.md` 的「SYNC-FAST」段。测试锚点：`src/sync/engine/executor.test.ts` 的 `SYNC-FAST-1x` 系列、`src/sync/providers/write-guard.test.ts` 的 `SYNC-FAST-0x` 系列。
 
 ## 13. 同步概览缓存与任务队列写放大（2026-12-15）
 
-- **概览缓存（cache-first + fresh 重验）**：`POST /sync/v2/diff` 接受 `preferCache`（缺省 false）。缓存文件 `<syncDir>/v2/diff-overview-cache.json` 只存上次成功的 `{path, class}` 条目与「通道配置 + 分区选择」指纹；命中返回 `SyncV2DiffView` + `cacheAgeMs`（stale），无缓存 / 指纹不符 / 形状不符回退完整计算。UI 首屏走 `previewDiffCached()` 先画四格（`stale` 时不出「已是最新 / 待推」徽章、页头不落 upToDate），紧接着发 fresh `previewDiff()` 重验并写回缓存。实现见 `src/sync/v2/state/diff-cache.ts`。
-- **队列写放大**：`PersistentTaskQueue` 的写锁路径持有盘面 `size + mtime + ctime` 指纹，盘面没变时不再整份重放 journal；`journalLines` 按盘上实际行数起算，跨进程写锁路径的 compaction 阈值恢复生效（仍保留 journal 作为快照丢失时的回放真源）。实现见 `src/sync/v2/state/task-queue.ts`；证据见 `docs/evidence/sync-channel.md` 的「SYNC-SLOW」段。
+- **概览缓存（cache-first + fresh 重验）**：`POST /sync/v2/diff` 接受 `preferCache`（缺省 false）。缓存文件 `<syncDir>/v2/diff-overview-cache.json` 只存上次成功的 `{path, class}` 条目与「通道配置 + 分区选择」指纹；命中返回 `SyncV2DiffView` + `cacheAgeMs`（stale），无缓存 / 指纹不符 / 形状不符回退完整计算。UI 首屏走 `previewDiffCached()` 先画四格（`stale` 时不出「已是最新 / 待推」徽章、页头不落 upToDate），紧接着发 fresh `previewDiff()` 重验并写回缓存。实现见 `src/sync/state/diff-cache.ts`。
+- **队列写放大**：`PersistentTaskQueue` 的写锁路径持有盘面 `size + mtime + ctime` 指纹，盘面没变时不再整份重放 journal；`journalLines` 按盘上实际行数起算，跨进程写锁路径的 compaction 阈值恢复生效（仍保留 journal 作为快照丢失时的回放真源）。实现见 `src/sync/state/task-queue.ts`；证据见 `docs/evidence/sync-channel.md` 的「SYNC-SLOW」段。
 
 ## 14. 账本与祖先缓存的有界保留（2026-12-18）
 
@@ -206,8 +206,8 @@ v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的�
 - **可达性回收**：blob 存活 = 保留事务记录里的 `beforeHash ∪ afterHash`；mark-sweep 从记录真源重算，不记引用计数。`v2/ledger/retention.json` 记录淘汰水位（固定大小，随清理原子覆盖）。
 - **触发与顺序**：只在 v2 同步轮首/轮末（`runtime.ts` 的 `runRetentionMaintenance`，调用方持 GLOBAL）与手动清理（`POST /sync/v2/ledger` 的 `apply`，写门内）执行；删除顺序 `.done` → `.jsonl` → 旧临时文件 → 不可达 blob，blob 过默认 10 分钟保护窗才删。缺 `.done` 的 `.jsonl`、缺 `.jsonl` 的 `.done` 与空事务按无主垃圾回收；任一已提交事务记录读坏则本轮零删除并告警。
 - **base-blobs**：`v2/base-blobs/` 的存活根是当前所有 `v2/baseline/*.json` 的 `objects[*].hash`；任一 baseline 读不出即跳过清理并告警。`.sealed` 密文文件按明文 hash 归组、按实际文件名回收。
-- **手动入口**：`GET/POST /sync/v2/ledger` 返回 `SyncV2LedgerSpaceStats` / `SyncV2SpaceCleanupPreview`；`apply` 必须带 `planId`，写门内重算比对，过期 409 `plan-changed`、阻塞 409 `cleanup-blocked`（`src/sync/v2/space-maintenance.ts`）。界面入口在「环境 › 空间」的 `SyncLedgerSpaceCard`，不并入 `/disk-usage/cleanup` 的可重建区白名单。
-- **保留语义**：`VersionCatalog` 在无证据且水位显示发生过淘汰时返回 `absent + retentionExpired`，恢复报 `version-not-retained`（不是「从未存在」）；未发生淘汰时仍是 `version-record-invalid`。测试锚点：`src/sync/v2/state/ledger-retention.test.ts`、`base-blob-store.test.ts`、`src/sync/v2/engine/runtime.test.ts`、`version-catalog.test.ts`、`host-restore.test.ts`、`src/ui/sync-v2/ledger-space-view.test.ts`。
+- **手动入口**：`GET/POST /sync/v2/ledger` 返回 `SyncV2LedgerSpaceStats` / `SyncV2SpaceCleanupPreview`；`apply` 必须带 `planId`，写门内重算比对，过期 409 `plan-changed`、阻塞 409 `cleanup-blocked`（`src/sync/space-maintenance.ts`）。界面入口在「环境 › 空间」的 `SyncLedgerSpaceCard`，不并入 `/disk-usage/cleanup` 的可重建区白名单。
+- **保留语义**：`VersionCatalog` 在无证据且水位显示发生过淘汰时返回 `absent + retentionExpired`，恢复报 `version-not-retained`（不是「从未存在」）；未发生淘汰时仍是 `version-record-invalid`。测试锚点：`src/sync/state/ledger-retention.test.ts`、`base-blob-store.test.ts`、`src/sync/engine/runtime.test.ts`、`version-catalog.test.ts`、`host-restore.test.ts`、`src/ui/sync-v2/ledger-space-view.test.ts`。
 
 ## 同步 2.0 历史恢复（2026-12-18）
 
@@ -223,36 +223,36 @@ v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的�
 
 ## 15. Sync v2 skills 物理收窄与本地前置条件失败（issue #220）
 
-- **v2 专属收窄**：`adaptersForSyncV2()`（`src/sync/v2/engine/section-scan.ts`）把 `SkillsAdapter` 归一为 `forSyncV2()` 的 physical-only 实例：v2 的扫描/差异/执行面只管理 `$DSH_HOME/skills/` 下的真实文件，不再把 `ctx.skills.list()` 中仅服务侧可见的可迁移技能拼成虚拟 `skills/<name>/SKILL.md`；默认 `SkillsAdapter` 与导出/导入/v1 行为不变（issue #71/#102）。
-- **旧远端/基线虚拟条目**：physical-only 适配器把被排除的服务侧可迁移技能路径登记为 `ignoredVirtualPaths()`，经 `LocalSectionSnapshot.ignoredServicePaths`（`src/sync/v2/engine/executor.ts`）传给执行器。执行器「仅远端有」分支遇到这些路径时不按「本机删除」处理：pull/bidirectional 以 `expectedHash:null` 把远端字节物化为 `$DSH_HOME/skills/<name>/SKILL.md` 实体副本并收敛，push 跳过；绝不自动删除远端/基线条目，收敛同时清除旧错误冲突记录。真实物理技能的删除传播保持原语义；服务端技能列举失败时 ignored 集合为空，退化回原语义（残余风险）。
+- **v2 专属收窄**：`adaptersForSyncV2()`（`src/sync/engine/section-scan.ts`）把 `SkillsAdapter` 归一为 `forSyncV2()` 的 physical-only 实例：v2 的扫描/差异/执行面只管理 `$DSH_HOME/skills/` 下的真实文件，不再把 `ctx.skills.list()` 中仅服务侧可见的可迁移技能拼成虚拟 `skills/<name>/SKILL.md`；默认 `SkillsAdapter` 与导出/导入/v1 行为不变（issue #71/#102）。
+- **旧远端/基线虚拟条目**：physical-only 适配器把被排除的服务侧可迁移技能路径登记为 `ignoredVirtualPaths()`，经 `LocalSectionSnapshot.ignoredServicePaths`（`src/sync/engine/executor.ts`）传给执行器。执行器「仅远端有」分支遇到这些路径时不按「本机删除」处理：pull/bidirectional 以 `expectedHash:null` 把远端字节物化为 `$DSH_HOME/skills/<name>/SKILL.md` 实体副本并收敛，push 跳过；绝不自动删除远端/基线条目，收敛同时清除旧错误冲突记录。真实物理技能的删除传播保持原语义；服务端技能列举失败时 ignored 集合为空，退化回原语义（残余风险）。
 - **push-only 不误报**：`push` 分支仅在本机与远端都偏离基线（或无基线）时记 `both-modified-same-region`；`localHash === baselineHash` 且远端已前进时显式记 `skipped`，不覆盖远端、不写冲突记录。
-- **本地前置条件失败归类**：`writeObject`/`removeObject` 与 JSON 分区 `applyJsonSectionPayload` 的本地写前条件不符统一抛 `localChangedDuringSyncError`（`src/sync/v2/engine/local-errors.ts`）：`kind:'protocol'`、`retryable:false`、`code:'local-changed-during-sync'`、消息带 `local-changed-during-sync` 前缀；不再伪装成 `provider local conditional write conflict`（kind conflict / status 412 / provider-conflict），也不写冲突记录；`classifyError` 归为 `permanent`/`protocol`，与 `readLocalChecked` 同口径；pending 冲突路径复用同一写/删实现。
-- 测试锚点：`src/adapters/skills.test.ts`、`src/sync/v2/engine/issue-220-skills-virtual.test.ts`。不新增 `MergeConflictReason` 成员，无需 UI 字典/冲突类型映射变更。
+- **本地前置条件失败归类**：`writeObject`/`removeObject` 与 JSON 分区 `applyJsonSectionPayload` 的本地写前条件不符统一抛 `localChangedDuringSyncError`（`src/sync/engine/local-errors.ts`）：`kind:'protocol'`、`retryable:false`、`code:'local-changed-during-sync'`、消息带 `local-changed-during-sync` 前缀；不再伪装成 `provider local conditional write conflict`（kind conflict / status 412 / provider-conflict），也不写冲突记录；`classifyError` 归为 `permanent`/`protocol`，与 `readLocalChecked` 同口径；pending 冲突路径复用同一写/删实现。
+- 测试锚点：`src/adapters/skills.test.ts`、`src/sync/engine/issue-220-skills-virtual.test.ts`。不新增 `MergeConflictReason` 成员，无需 UI 字典/冲突类型映射变更。
 
 ## 16. Git 通道 Sync v2 单分支共存与旧分支迁移（阶段 1，2026-12-22）
 
 - **布局**：Git v2 与 v1 共用默认/跟踪分支，v2 对象落在 `<subdir>/objects/`（缺省 `objects/`），v1 的 `snapshots/`、`snapshots-encrypted/`、`blobs/`、`latest/` 原地保留；非空远端只 fetch+checkout 目标分支，不再建 orphan；空远端才用本地默认分支或显式 `git.branch` 初始化。`git.branch`（可空=自动）进 `GitConfig`，`sync-config` schema 升到 5（可读 1–5、写 5）。
-- **自动分支解析**（`src/sync/v2/namespace/git.ts`）：显式 `git.branch` → 默认分支已有 `<objectsRoot>/manifest.json` → 本机 identity 旧分支 / `dsh-sync-v2` 含 v2 对象 → 默认分支；无 HEAD symref 且多 head 又无旧 v2 分支时报 `git-default-branch-unknown`，探测失败 fail-closed。探测一律使用独立临时仓库，不在共享/非 managed workdir 上做浅 fetch。
+- **自动分支解析**（`src/sync/namespace/git.ts`）：显式 `git.branch` → 默认分支已有 `<objectsRoot>/manifest.json` → 本机 identity 旧分支 / `dsh-sync-v2` 含 v2 对象 → 默认分支；无 HEAD symref 且多 head 又无旧 v2 分支时报 `git-default-branch-unknown`，探测失败 fail-closed。探测一律使用独立临时仓库，不在共享/非 managed workdir 上做浅 fetch。
 - **迁移 API**：`GET/POST /api/dsh-config-manager/sync/v2/namespace`（`migrate-preview` 只读、`migrate-apply` 过 `withMutationGate('sync-v2-namespace-migrate')`）；apply 在 workdir 锁内重算 planId（绑定 from/to、默认与旧分支 tip、旧 manifest blob oid），`--allow-unrelated-histories` 合并后非 force push；旧分支保留；成功后 `SyncV2RunHost.invalidateRuntime('namespace-migrated')`；目标已有不同 v2 清单/无旧数据/显式分支分别 blocked（`target-has-different-v2`/`legacy-missing`/`branch-explicit`）。
 - **并发恢复**：v2 push 非快进时 fetch；远端只改 `objectsRoot` 之外（常见 v1 并发）→ 合并并重试一次；远端改了 `objectsRoot` 或重试仍失败 → 不 force、不覆盖，managed workdir 重置到远端 pin 并清 `objectsRoot`，非 managed 目录保持原样失败。managed v2 workdir 优先 `--filter=blob:none` + `sparse-checkout set --cone <objectsRoot>`；不支持 filter 时回落全量 fetch。
 - **其他入口**：`remote-timeline`、`V2GitWorkDir` inspect/rebuild、`probeRemoteTip`、`host-diff` git identity 均使用携带有效分支；`host-diff` 失败信封不回显路径/stderr；v1 `GitTransport.syncDirs()` 收窄为自身四目录，`ADOPT_ROOT_ALLOW` 仍接受 `objects`。
-- **测试锚点**：`src/sync/v2/namespace/{git,api,branch-wiring}.test.ts`、`src/sync/v2/providers/git-shared-branch*.test.ts`、`src/routes/sync.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
+- **测试锚点**：`src/sync/namespace/{git,api,branch-wiring}.test.ts`、`src/sync/providers/git-shared-branch*.test.ts`、`src/routes/sync.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
 
 ## 17. WebDAV / S3 统一同步命名空间（阶段 2，2026-12-22）
 
 - **统一布局**：WebDAV v2 baseUrl = `<webdav.url>/dsh-config-manager/objects`；S3 v2 prefix = `<v1 prefix>/objects`（缺省 `dsh-config-manager/objects`）。provider 逻辑键仍为 `manifest.json` + 对象路径（含 `chunks/`、`history/`、密文），物理键落在 `objects/` 子集合/子前缀内；v1 的 `index.json`、快照与 `blobs/` 不受影响。
-- **旧位置兼容**：`deriveWebDavLegacyV2BaseUrl` / `deriveS3LegacyV2Prefix` 逐字保留阶段 2 之前的 `/v2` 推导（含 WebDAV 已以 `/v2` 结尾幂等、S3 base `'v2'` 特例）。`src/sync/v2/namespace/cloud.ts` 用裸 provider 只读 `read({key:'manifest.json'})` 探测两个位置：统一有 → 统一；仅旧有 → 旧；都无 → 统一；认证/网络/5xx 抛错 fail-closed。
+- **旧位置兼容**：`deriveWebDavLegacyV2BaseUrl` / `deriveS3LegacyV2Prefix` 逐字保留阶段 2 之前的 `/v2` 推导（含 WebDAV 已以 `/v2` 结尾幂等、S3 base `'v2'` 特例）。`src/sync/namespace/cloud.ts` 用裸 provider 只读 `read({key:'manifest.json'})` 探测两个位置：统一有 → 统一；仅旧有 → 旧；都无 → 统一；认证/网络/5xx 抛错 fail-closed。
 - **宿主接线**：`host-diff.ts` 的 `specOf`/`resolveHostProviderSpec` 对 WebDAV/S3 构造统一/旧候选 spec 并经注入工厂探测；候选 provider 探测前先 `connect()`（携带 WebDAV Basic 认证）；所有消费点（runtime、observe、remote probe、timeline、host remote reader、remote-commit-tree-source）自动使用同一结果；`hostProviderIdentity` 纳入解析后的实际位置与模式。
 - **迁移**：复用 `/sync/v2/namespace` 与写门 `sync-v2-namespace-migrate`；`migrate-cloud.ts` 用裸 provider 列举/复制旧位置全部原始键（含 manifest、对象、chunks、history、密文），非 manifest 键先复制，`manifest.json` 最后以 `ifNoneMatch:'*'` 写入并读回校验；旧位置零删除；目标已有不同 manifest/不同字节对象/额外键时阻断不覆盖；已相同字节的对象跳过，中断后可续跑；apply 完成前重读旧 manifest 与 planId 哈希比对，不一致则 `plan-changed` 不写目标 manifest。成功后调用 `invalidateRuntime('namespace-migrated')`；`objects`/`bytes` 计数含 `manifest.json`。
 - **WebDAV 深路径**：`WebDavProvider` 支持可选 `rootUrl`；统一 base 首次写入时在配置根下逐级 MKCOL `dsh-config-manager` 与 `objects`，不越过配置根；409 用 PROPFIND 确证，失败报 `webdav-collection-create-failed` 且零 PUT。
-- **测试锚点**：`src/sync/v2/namespace/{cloud,migrate-cloud,api,cloud-auth}.test.ts`、`src/sync/v2/engine/host-diff.test.ts`、`src/sync/v2/providers/{webdav-provider,observe-webdav,observe-s3}.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
+- **测试锚点**：`src/sync/namespace/{cloud,migrate-cloud,api,cloud-auth}.test.ts`、`src/sync/engine/host-diff.test.ts`、`src/sync/providers/{webdav-provider,observe-webdav,observe-s3}.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
 
 ## 18. 多通道命名空间视图与按通道迁移（增量，2026-12-23）
 
 - **GET 多通道视图**：`GET /api/dsh-config-manager/sync/v2/namespace` 返回 `{ views: SyncV2NamespaceView[] }`，只含 `listConfiguredChannels` 认定的已配置通道，固定顺序 `git → webdav → s3 → gist`；无已配置通道时 `views: []`；单通道也返回 `{views:[view]}`。`options.config` 显式传入时保留为单通道来源（`null` → `views: []`）。已配置但 `readSyncConfigFor` 读不出/被 SEC-01 校验丢弃（如 repoUrl 非法、多 S3 provider 无活动指针）的通道不得静默消失，返回 `mode:'error'`、`reason:'config-invalid'`、`active/target/legacy: null`、`configuredBranch: null`，不泄露路径/凭据。
 - **单通道错误隔离**：每个通道在独立 try/catch 中构建视图；某通道探测抛错时该行返回 `mode:'error'`、`reason:'probe-failed'`、`active/target/legacy: null`，不拖垮其他通道，不回显绝对路径/stderr/凭据；配置读取等整体失败仍走既有 failure 信封。
 - **按通道迁移**：POST `migrate-preview`/`migrate-apply` 接受可选 `channel`，缺省 = 活动 transport；按该通道自己的 `SyncConfig` 分发 Git/WebDAV/S3 迁移，Gist 已配置返回 `channel-unsupported`；未配置通道及已配置但配置不可用/被校验丢弃的通道返回 `channel-unconfigured`，非法/空串 `channel` 返回 `invalid-request`。`planId` 含 channel，跨通道 apply 在写门内重算比对后返回 `plan-changed` 零写入；成功迁移仍调用 `invalidateRuntime('namespace-migrated')`。
-- **测试锚点**：`src/sync/v2/namespace/multi-channel.test.ts`、`api.test.ts`、`cloud-auth.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
+- **测试锚点**：`src/sync/namespace/multi-channel.test.ts`、`api.test.ts`、`cloud-auth.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
 
 ## 19. Sync v2 baseline 归属与旧无主基线重置（2026-12-23 增量）
 
@@ -260,4 +260,4 @@ v2 引擎（`src/sync/v2/`）R1 收口修掉四条**不报错但做错事**的�
 - **unowned 与 R-01**：unowned + 远端无 v2 清单 → `/sync/v2/diff` 返回标准 failure `{available:false, reason:'baseline-unowned', detail:'origin-unknown'}`（不落 `state-unreadable`）；unowned + 远端有 v2 清单 → 不阻塞、按无 baseline 两方差异继续；同 origin 新 baseline 远端清单 missing 且 baseline 非空 → 仍 R-01 `state-unreadable` detail `remote-vanished`。
 - **namespace view 字段**：每个 view 新增 `initialized: boolean`（当前远端位置存在 v2 清单；unsupported/error 为 false）与 `baseline: 'matched'|'none'|'unowned'`（当前 origin 精确匹配：origin 文件存在→matched，否则旧 v1 文件存在→unowned，否则 none）。界面将 `unified + initialized:false` 显示为「统一 · 尚无 v2 数据」，仅 `unified + initialized:false + baseline:unowned` 提供「重新开始…」重置入口。
 - **显式重置**：`POST /sync/v2/namespace` 新增 `baseline-reset-preview`（只读，返回 `{channel,status:'ready'|'blocked',blockedReason?,planId?}`；blockedReason：`no-legacy-baseline`/`remote-has-v2`/`baseline-corrupt`；仅旧 unowned baseline 存在且远端无 v2 清单时 ready）与 `baseline-reset-apply`（写门 `sync-v2-baseline-reset`；门内重算 planId，绑定 channel + 当前 origin + 旧 baseline 文件哈希 + 远端无 v2 清单，不符/盘面变化 409 `invalid-request` detail `plan-changed`；成功把旧文件改名归档到 `v2/baseline/archive/`（不删除）、远端零写入，返回 `{channel,status:'reset',reset:true}` 并 `invalidateRuntime('baseline-reset')`）。
-- **测试锚点**：`tests/sync-v2-baseline-origin.test.ts`、`src/sync/v2/engine/baseline-store.test.ts`、`src/sync/v2/namespace/multi-channel.test.ts`、`src/routes/sync-v2.test.ts`。
+- **测试锚点**：`tests/sync-v2-baseline-origin.test.ts`、`src/sync/engine/baseline-store.test.ts`、`src/sync/namespace/multi-channel.test.ts`、`src/routes/sync-v2.test.ts`。

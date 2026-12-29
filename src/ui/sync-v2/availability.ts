@@ -3,7 +3,7 @@
  *
  * 背景：计划 §11.2 把「审计 §3.3 的 7 个缺失端点」派给 WS-G，而 Sync 2.0 的**引擎**
  * （任务队列 `TaskQueue` / 设备注册表 / 差异引擎 / 合并与撤销器）此刻尚未落地
- * （`src/sync/v2/` 只有 contracts + model + core + providers + security）。
+ * （`src/sync/` 只有 contracts + model + core + providers + security）。
  * 于是这 7 个端点今天唯一诚实的答案是「我说不出」，而不是「空数组」「0」「0%」。
  *
  * 本模块因此把两种答案做成**不可互换**的类型：
@@ -118,6 +118,6 @@ export function isAvailable<R>(answer: SyncV2Result<R>): answer is SyncV2Availab
 
 /**
  * 引擎用来表达「这条记录不存在」的唯一方式 —— 定义在零依赖的
- * `src/sync/v2/view-types.ts`（实现层不得 import 界面层），此处 re-export 保持既有导入名。
+ * `src/sync/view-types.ts`（实现层不得 import 界面层），此处 re-export 保持既有导入名。
  */
-export { SyncV2NotFoundError } from '../../sync/v2/view-types.ts'
+export { SyncV2NotFoundError } from '../../sync/view-types.ts'

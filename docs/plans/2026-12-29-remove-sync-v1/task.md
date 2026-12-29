@@ -26,9 +26,9 @@
 - [x] 清理 `tests/file-size-ratchet.test.ts` 已删登记项并通过 `check-layout.mjs --fail`、`check-plans.mjs`、`file-size-ratchet.test.ts`（3/3）及 `sync-v2` 回归（52/52）
 
 ## Batch 5：目录扁平化与去 `v2` / `v1-compat` 命名
-- [ ] 迁移 `v1-compat/{home-base,manifest-build,types}.ts` 至 `src/sync/model/` 并删除 `v1-compat/`
-- [ ] 将 `src/sync/v2/*` 提升至 `src/sync/*` 并与共享底座/宿主通用模块整合，批量更新全部 import
-- [ ] 独立提交并通过 `npm run build`、`bundle-selfcontained.test.ts`、`check:all`、`npm test`
+- [x] 迁移 `v1-compat/{home-base,manifest-build,types}.ts`（含 `home-base.test.ts`）至 `src/sync/model/` 并删除 `v1-compat/`
+- [x] 将 `src/sync/v2/*` 提升至 `src/sync/*`（`git mv` 224 文件），重写 243 文件中 698 条相对 import 与 24 文件路径字符串，同步 `scripts/lib/eol-conflict-repair.ts` 与 6 个测试的 `REPO_ROOT`/`WORKER` 层级及 `scripts/check-layout.mjs` 棘轮表
+- [ ] 通过 `npm run build`、`bundle-selfcontained.test.ts`、`check:all`、`npm test`（BLOCKED：`main` 基线 `package-lock.json` 不同步导致 `npm ci` 失败；已跑通 `check-layout.mjs --fail`、`check-plans.mjs`、`file-size-ratchet.test.ts`（3/3）及核心 `src/sync/` 回归（202/203，唯一失败为缺 `js-yaml`））
 
 ## Batch 6：文档与架构护栏收尾
 - [ ] 更新 `docs/index.md`、`docs/architecture/architecture-guardrails.md`、`AGENTS.md`、`config/knip.json`、`scripts/check-layout.mjs`

@@ -13,13 +13,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test, { describe } from 'node:test';
-import { GitProvider, GIT_V2_DEFAULT_BRANCH } from '../../src/sync/v2/providers/git-provider.ts';
-import type { RemoteCommitTreeViewProvider } from '../../src/sync/v2/providers/git-provider.ts';
-import { parseLsTreeZ, runGitBytes } from '../../src/sync/v2/providers/git-remote-view.ts';
-import { writeGuarded } from '../../src/sync/v2/providers/write-guard.ts';
-import { composeProviderStack } from '../../src/sync/v2/security/provider-stack.ts';
-import { createPasswordSnapshotCipher } from '../../src/sync/v2/security/encrypted-provider.ts';
-import { hashBytes } from '../../src/sync/v2/core/handlers/conflict.ts';
+import { GitProvider, GIT_V2_DEFAULT_BRANCH } from '../../src/sync/providers/git-provider.ts';
+import type { RemoteCommitTreeViewProvider } from '../../src/sync/providers/git-provider.ts';
+import { parseLsTreeZ, runGitBytes } from '../../src/sync/providers/git-remote-view.ts';
+import { writeGuarded } from '../../src/sync/providers/write-guard.ts';
+import { composeProviderStack } from '../../src/sync/security/provider-stack.ts';
+import { createPasswordSnapshotCipher } from '../../src/sync/security/encrypted-provider.ts';
+import { hashBytes } from '../../src/sync/core/handlers/conflict.ts';
 import { createInMemoryGitHub, seedRealGitRemoteFast } from '../helpers/in-memory-git.ts';
 
 const GIT_ENV = {

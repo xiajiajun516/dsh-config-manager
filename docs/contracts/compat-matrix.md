@@ -317,7 +317,7 @@ react, react/jsx-runtime, react-dom, react-dom/client,
 
 ### 5.2 `ManifestV2.minTombstoneGeneration` 的双向兼容判定（BUG-04）
 
-判据取自代码，不取设计意图（`src/sync/v2/model/manifest.ts`）。
+判据取自代码，不取设计意图（`src/sync/model/manifest.ts`）。
 
 | 方向 | 情形 | 结论 | 依据 |
 |---|---|---|---|

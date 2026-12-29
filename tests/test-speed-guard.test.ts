@@ -21,8 +21,8 @@ const SELF_REL = 'tests/test-speed-guard.test.ts';
 /** 确实需要调用真实 git.exe 的契约/恢复测试白名单。 */
 const REAL_GIT_SPAWN_ALLOWLIST = new Set([
   'tests/conformance/git-real-contract.test.ts',
-  'src/sync/v2/providers/git-workdir-recovery.test.ts',
-  'src/sync/v2/engine/restore-batch.test.ts',
+  'src/sync/providers/git-workdir-recovery.test.ts',
+  'src/sync/engine/restore-batch.test.ts',
 ]);
 
 /** 确实需要不注入 exec 构造真实 GitTransport/GitProvider 的测试白名单。 */

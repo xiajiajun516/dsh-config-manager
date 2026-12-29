@@ -4,7 +4,7 @@
  * D4-B 起执行改为单次批量请求 + 运行中心进度，客户端不再有逐项串行编排与结果状态。
  * 三条口径仍钉在纯函数里：默认不选；说清覆盖（objectsAreEverything）；字节合计不可读时只说下限。
  */
-import type { SyncV2SnapshotObjects } from '../sync/v2/view-types.ts'
+import type { SyncV2SnapshotObjects } from '../sync/view-types.ts'
 
 /** 一个可恢复对象（`size` 为 null = 快照没记字节数，**不拿 0 冒充空文件**）。 */
 export interface RestoreCandidate {

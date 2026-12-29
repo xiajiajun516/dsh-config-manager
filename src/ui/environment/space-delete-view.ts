@@ -12,7 +12,7 @@
  */
 import type { UiTextKey, UiT } from '../i18n.ts'
 import type { DiskUsageLegacyEntry, DiskUsageReport, DiskUsageScanArea } from '../../core/disk-usage.ts'
-import type { SyncV2LedgerSpaceStats } from '../../sync/v2/view-types.ts'
+import type { SyncV2LedgerSpaceStats } from '../../sync/view-types.ts'
 import { ledgerSpaceViewOf } from '../sync-v2/ledger-space-view.ts'
 
 /** 宿主磁盘删除契约的 area 集合（与后端 `/disk-usage/delete` 白名单逐字一致）。 */

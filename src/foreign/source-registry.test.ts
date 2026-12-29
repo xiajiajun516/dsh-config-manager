@@ -164,7 +164,7 @@ test('清单同步：CLI help 文本里的来源清单与事实源一致（人�
   // 2026-10 help 整理后，来源清单从 src/cli/index.ts 的单行文本搬到了 src/cli/help.ts 的
   // `IMPORT_SOURCE_IDS` 数组字面量（速查页/详情页都从它渲染）。断言随之改成两条：
   // ① 常量与事实源逐项一致；② 它**真的渲染进了** `dcm import --help`（常量躺在源码里不算数）。
-  const { IMPORT_SOURCE_IDS, renderCommandHelp } = await import('../../src/cli/help.ts');
+  const { IMPORT_SOURCE_IDS, renderCommandHelp } = await import('../cli/help.ts');
   assert.deepEqual(
     [...IMPORT_SOURCE_IDS],
     EXPECTED,

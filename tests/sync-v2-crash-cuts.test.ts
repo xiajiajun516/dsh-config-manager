@@ -18,11 +18,11 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { baselineOriginFor, createBaselineStore } from '../src/sync/v2/engine/baseline-store.ts';
-import { readManifestV2 } from '../src/sync/v2/model/manifest.ts';
-import { SYNC_V2_MANIFEST_KEY } from '../src/sync/v2/providers/observe.ts';
-import { createSyncV2Ledger } from '../src/sync/v2/state/ledger.ts';
-import { PersistentTaskQueue } from '../src/sync/v2/state/task-queue.ts';
+import { baselineOriginFor, createBaselineStore } from '../src/sync/engine/baseline-store.ts';
+import { readManifestV2 } from '../src/sync/model/manifest.ts';
+import { SYNC_V2_MANIFEST_KEY } from '../src/sync/providers/observe.ts';
+import { createSyncV2Ledger } from '../src/sync/state/ledger.ts';
+import { PersistentTaskQueue } from '../src/sync/state/task-queue.ts';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 const WORKER_SCRIPT = join(HERE, 'helpers', 'sync-v2-crash-worker.ts');

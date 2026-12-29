@@ -7,7 +7,7 @@ import type { TranslateNS } from '../../client-types.ts'
 import { Badge, Banner, Button } from '../../common/primitives/ui.tsx'
 import { ExpandChevron } from '../../common/primitives/Icon.tsx'
 import { redact } from '../../../security/redaction.ts'
-import type { SyncV2UndoDetail, SyncV2UndoDiff, SyncV2UndoDetailEntry } from '../../../sync/v2/view-types.ts'
+import type { SyncV2UndoDetail, SyncV2UndoDiff, SyncV2UndoDetailEntry } from '../../../sync/view-types.ts'
 import type { SyncApi } from '../sync-api.ts'
 import { unavailableReasonText } from './v2-labels.ts'
 import {

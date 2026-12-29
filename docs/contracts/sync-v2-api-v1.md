@@ -61,7 +61,7 @@
 
 ### 4.1 引用上的三个域字段
 
-远端对象引用在 `RemoteObjectRef` 之上多了三个可选字段（`src/sync/v2/security/integrity.ts` 的 `DomainHashRef`，`:60`）：
+远端对象引用在 `RemoteObjectRef` 之上多了三个可选字段（`src/sync/security/integrity.ts` 的 `DomainHashRef`，`:60`）：
 
 | 字段 | 取值 | 语义 | 可否当对象身份 |
 | --- | --- | --- | --- |
@@ -77,11 +77,11 @@
 
 ### 4.2 `listDetailed` 为什么可以只给物理摘要
 
-分块层把所有列举结果降级成物理域引用 `physicalRef(ref, 'chunked')`（`src/sync/v2/providers/chunked-provider.ts:314` 与 `:320`），只保留 `key` / `version` / `physicalHash`。
+分块层把所有列举结果降级成物理域引用 `physicalRef(ref, 'chunked')`（`src/sync/providers/chunked-provider.ts:314` 与 `:320`），只保留 `key` / `version` / `physicalHash`。
 
 理由：列举阶段**不读对象字节**。加密或分块对象读一次要解密或逐块拼接，列举只回答「远端那坨字节变了没有」，不该有读放大。
 
-所以消费方要**对象身份**必须走包装栈给的入口（`src/sync/v2/security/provider-stack.ts:221`）：
+所以消费方要**对象身份**必须走包装栈给的入口（`src/sync/security/provider-stack.ts:221`）：
 
 - `stack.logicalHashOf(ref)` —— 真读一次并算明文域摘要；
 - `stack.readLogical(ref)` —— 一次拿全 `{ bytes, hash }`，供 remote reader / observer 用。
@@ -90,7 +90,7 @@
 
 ### 4.3 包装栈的唯一装配点与层序
 
-`composeProviderStack(inner, { objectsPrefix?, encryption?, chunking? })`（`src/sync/v2/security/provider-stack.ts:131`）是**唯一**决定层序与块命名空间的地方。生产侧三个调用点：`host-diff.ts:332`、`host-diff.ts:394`、`runtime.ts:271`（`composeProviderStack` 调用点）。别处不要再直接 `wrapEncryptedProvider` / `wrapChunkedProvider`。
+`composeProviderStack(inner, { objectsPrefix?, encryption?, chunking? })`（`src/sync/security/provider-stack.ts:131`）是**唯一**决定层序与块命名空间的地方。生产侧三个调用点：`host-diff.ts:332`、`host-diff.ts:394`、`runtime.ts:271`（`composeProviderStack` 调用点）。别处不要再直接 `wrapEncryptedProvider` / `wrapChunkedProvider`。
 
 **层序：先分块，后逐块加密。** 代码顺序是先用 `encryption` 包 `inner`、再用 `chunking` 包外层（`provider-stack.ts:145`），因此一次写是「切块 → 每块过加密层 → 各块落远端」，读则反向。
 
@@ -108,11 +108,11 @@
 
 ## 5. `SyncRunResult.landedObjects` 是必填（BUG-02）
 
-`SyncRunResult` 的 `landedObjects` 是**必填**字段（`src/sync/v2/coordinator/sync-group.ts:102` 起）：本轮执行器如实报上来的**逐对象**落地记录合集。
+`SyncRunResult` 的 `landedObjects` 是**必填**字段（`src/sync/coordinator/sync-group.ts:102` 起）：本轮执行器如实报上来的**逐对象**落地记录合集。
 
 - **分区级 `landed` 只说明「没抛错」，不说明对象层面发生了什么**；推进基线**只认** `landedObjects`。
 - 执行器不上报 = 协议错误，调用方按 `landed-objects-missing` 抛。**绝不把「没上报」当成「本轮零落地」** —— 那会推进出一条没有依据的基线（BUG-02 的原始症状）。
-- 记录形状（`src/sync/v2/coordinator/types.ts:77` 的 `LandedObjectRecord`）：`path` / `action` / `localHash` / `remoteHash`，外加落地后的清单形状面 `size?` / `kind?` / `mode?` / `mtimeMs?`。双侧收敛（`localHash === remoteHash` 且非 null）时 `size` / `kind` 必填，缺失即 fail-closed。
+- 记录形状（`src/sync/coordinator/types.ts:77` 的 `LandedObjectRecord`）：`path` / `action` / `localHash` / `remoteHash`，外加落地后的清单形状面 `size?` / `kind?` / `mode?` / `mtimeMs?`。双侧收敛（`localHash === remoteHash` 且非 null）时 `size` / `kind` 必填，缺失即 fail-closed。
 - `action` 取值（`types.ts:55` 起）：`pushed` / `pulled` / `merged` / `in-sync` / `skipped` / `removed-local` / `removed-remote`。只有「真的处理过」的对象才出现；失败对象不得记成落地。
 - 与执行终态解耦：`execute()` 失败用返回值表达（`status: 'failed'` + `error` + `landedObjects`），**不抛错** —— 抛错会让同分区前面已落地的对象整批失去基线推进资格（`54c54e54` / DD-03）。
 
@@ -128,7 +128,7 @@
 ## 7. 加密态透传：`SyncRunInput.encrypted` 与 `manifest.sections[id].encrypted`（BUG-12）
 
 - `SyncRunInput.encrypted` 由运行时按「该通道的加密密码槽位是否有值」填，**不得缺省成 `false`**（赋值点：`runtime.ts:295`）。
-- 它一路透传到分区扫描（`src/sync/v2/engine/section-scan.ts`），决定 `manifest.sections[id].encrypted`。这个字段是**读侧判据**，不是装饰：撤销账本 `activeLocalChange` 的 `event.encrypted` 就取自它（`activeLocalChange` 的加密分支：`runtime.ts:522`）；说成 `false` 会让加密通道的撤销按明文分区记账。
+- 它一路透传到分区扫描（`src/sync/engine/section-scan.ts`），决定 `manifest.sections[id].encrypted`。这个字段是**读侧判据**，不是装饰：撤销账本 `activeLocalChange` 的 `event.encrypted` 就取自它（`activeLocalChange` 的加密分支：`runtime.ts:522`）；说成 `false` 会让加密通道的撤销按明文分区记账。
 - 对照：同一分区在明文通道上必须 `encrypted: false`，且远端字节逐字节等于明文；加密通道上远端**任何**对象（含清单）都不得出现明文。这两条已作为正面证据钉在 `tests/sync-v2-redteam-fixes.test.ts`（P0-04 含无密码对照组）。
 
 ## 8. 2026-12 Sync V2 修复后的行为边界

@@ -11,14 +11,14 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import { EnvironmentLockManager, EnvironmentLockUnavailableError } from '../../src/utils/env-lock.ts';
-import type { ContentHash, ManifestV2 } from '../../src/sync/v2/contracts.ts';
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../../src/sync/v2/contracts.ts';
-import { hashBytes } from '../../src/sync/v2/core/handlers/conflict.ts';
-import { createBaselineStore } from '../../src/sync/v2/engine/baseline-store.ts';
-import { createSyncV2ConflictStore } from '../../src/sync/v2/state/conflict-store.ts';
-import { createSyncV2Ledger } from '../../src/sync/v2/state/ledger.ts';
-import { createStateWriteLockGuard } from '../../src/sync/v2/state/state-lock.ts';
-import { PersistentTaskQueue } from '../../src/sync/v2/state/task-queue.ts';
+import type { ContentHash, ManifestV2 } from '../../src/sync/contracts.ts';
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../../src/sync/contracts.ts';
+import { hashBytes } from '../../src/sync/core/handlers/conflict.ts';
+import { createBaselineStore } from '../../src/sync/engine/baseline-store.ts';
+import { createSyncV2ConflictStore } from '../../src/sync/state/conflict-store.ts';
+import { createSyncV2Ledger } from '../../src/sync/state/ledger.ts';
+import { createStateWriteLockGuard } from '../../src/sync/state/state-lock.ts';
+import { PersistentTaskQueue } from '../../src/sync/state/task-queue.ts';
 
 function makeManifest(tag: string, gen: number): ManifestV2 {
   return {

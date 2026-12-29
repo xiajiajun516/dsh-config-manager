@@ -16,7 +16,7 @@ import {
 } from '../../src/routes/sync-v2-reason.ts'
 import { WithTimeoutError, withTimeout } from '../../src/routes/route-support.ts'
 import { DEFAULT_SYNC_TIMEOUT_MS } from '../../src/sync/transport.ts'
-import { SyncV2EngineError } from '../../src/sync/v2/engine/port.ts'
+import { SyncV2EngineError } from '../../src/sync/engine/port.ts'
 import { describeHostError } from '../../src/routes/sync-v2-error-map.ts'
 
 const PROVIDER_TIMEOUT_MESSAGE = 'sync-v2-provider-read-timeout'

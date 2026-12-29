@@ -23,22 +23,22 @@ import type {
   ProviderCapability,
   RemoteObjectRef,
   SyncProvider,
-} from '../src/sync/v2/contracts.ts';
-import { hashBytes } from '../src/sync/v2/core/handlers/conflict.ts';
-import { classifyRemoteDiff } from '../src/sync/v2/engine/diff-source.ts';
-import type { DetailedLister } from '../src/sync/v2/engine/executor.ts';
-import { makeHostRestoreVersion } from '../src/sync/v2/engine/host-restore.ts';
-import { resolveHostChannelCipher } from '../src/sync/v2/engine/host-diff.ts';
-import { makeSyncV2Runtime } from '../src/sync/v2/engine/runtime.ts';
-import { makeSectionScanLocal } from '../src/sync/v2/engine/section-scan.ts';
+} from '../src/sync/contracts.ts';
+import { hashBytes } from '../src/sync/core/handlers/conflict.ts';
+import { classifyRemoteDiff } from '../src/sync/engine/diff-source.ts';
+import type { DetailedLister } from '../src/sync/engine/executor.ts';
+import { makeHostRestoreVersion } from '../src/sync/engine/host-restore.ts';
+import { resolveHostChannelCipher } from '../src/sync/engine/host-diff.ts';
+import { makeSyncV2Runtime } from '../src/sync/engine/runtime.ts';
+import { makeSectionScanLocal } from '../src/sync/engine/section-scan.ts';
 import {
   CHUNKED_POINTER_SCHEMA,
   SYNC_V2_CHUNK_SIZE_BYTES,
   SYNC_V2_CHUNKS_PREFIX,
-} from '../src/sync/v2/providers/chunked-provider.ts';
-import { listOk } from '../src/sync/v2/providers/listing.ts';
-import { observeRemote } from '../src/sync/v2/providers/observe.ts';
-import { composeProviderStack } from '../src/sync/v2/security/provider-stack.ts';
+} from '../src/sync/providers/chunked-provider.ts';
+import { listOk } from '../src/sync/providers/listing.ts';
+import { observeRemote } from '../src/sync/providers/observe.ts';
+import { composeProviderStack } from '../src/sync/security/provider-stack.ts';
 
 const LARGE_SIZE = SYNC_V2_CHUNK_SIZE_BYTES + 1024 * 1024 + 137; // 17 MiB + 137 B (> 16 MiB 默认分块阈值)
 const LARGE_REL = 'skills/big-pack/large.bin';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { SyncV2ConflictSummary } from '../../sync/v2/view-types.ts'
+import type { SyncV2ConflictSummary } from '../../sync/view-types.ts'
 import type { SyncV2ConflictView } from './read-models.ts'
 import {
   availableConflictChoices,

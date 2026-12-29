@@ -49,7 +49,7 @@ const LEGACY_FLAT = new Map([
   // 142 → 145（2026-12-13）：142 早已落后于现实——`0f60288d` 实测就是 144，
   // 只因 `check:docs` 先红、`check:all` 的 `&&` 链没跑到 check:layout，这 2 个漏账一直没暴露；
   // 本轮 SYNC-SCOPE-01 下沉新增 `sync-scope-status.ts` 再 +1。这次记账把漏账补齐。
-  ['sync', 145],
+  ['sync', 81],
   ['foreign', 122],
   ['ui', 121],
   // 76 → 78（2026-12-15）：合入同步迁移阻塞修复，新增 `use-sync-migration.ts` 与其接线测试。
@@ -70,9 +70,9 @@ const LEGACY_FLAT = new Map([
   // 79 → 81（2026-12-21）：issue #220 新增 `local-errors.ts` 与 `issue-220-skills-virtual.test.ts`。
   // 81 → 83（2026-12-24）：issue #179 新增 `absolute-area-authority.ts` 与其单测。
   // 83 → 82（2026-12-29）：Batch C1 将脚本专用 `eol-conflict-repair.ts` 移至 `scripts/lib/`。
-  ['sync/v2/engine', 82],
-  // 44 → 46（2026-12-22）：阶段 1 新增 `git-shared-branch.test.ts` 与 `git-shared-branch-recovery.test.ts`。
-  ['sync/v2/providers', 46],
+  // 82 → 80（2026-12-29）：Batch 5 扁平化 `sync/v2/engine` → `sync/engine`（含 Batch 1 清理后实测 80）。
+  ['sync/engine', 80],
+  // `sync/providers` 扁平化后实测 40（≤ MAX_FLAT 40），登记行已删除。
 ])
 
 /**

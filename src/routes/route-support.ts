@@ -43,7 +43,7 @@ import { GIST_PROVIDER, cloudSecretRef, isS3CompatProvider, isWebDavConfig, norm
 import { DEFAULT_AUTOSYNC_AUTO_APPLY_TIER, DEFAULT_AUTOSYNC_CONFLICT_POLICY, DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS, lastRunFailureMessage, readAllAutosyncConfigs, readAutosyncConfig } from '../sync/autosync-config.ts'
 import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, AutosyncRunStatus } from '../sync/autosync-config.ts'
 import { SYNC_CHANNELS } from '../sync/sync-config.ts'
-import { readV2UnlandedLedger } from '../sync/v2/state/unlanded-store.ts'
+import { readV2UnlandedLedger } from '../sync/state/unlanded-store.ts'
 import { normalizeSessionsInclude } from '../sync/sync-selection.ts'
 import { loadSyncState } from '../sync/sync-state.ts'
 import { isSameOrChild } from '../utils/paths.ts'
@@ -725,7 +725,7 @@ export interface AutosyncStatusResponse {
  *
  * `RestoreExecutor` / `executeRestorePlan` / `makeRestoreExecutor` 的**实现**在
  * `src/core/restore/exec.ts`：它们是纯执行逻辑、不碰路由状态，而
- * `src/sync/v2/engine/host-restore.ts` 只为它们 import 过路由层（触发 `impl-layers-no-routes`）。
+ * `src/sync/engine/host-restore.ts` 只为它们 import 过路由层（触发 `impl-layers-no-routes`）。
  * 这里只 re-export，保持本文件既有调用方与测试的 import 面不变。
  */
 export { executeRestorePlan, makeRestoreExecutor } from '../core/restore/exec.ts'

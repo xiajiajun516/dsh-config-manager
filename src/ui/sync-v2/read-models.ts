@@ -1,7 +1,7 @@
 /**
  * Sync 2.0 数据面：只读投影（WS-G）。
  *
- * 一层薄投影：**输入**是引擎/契约类型（`src/sync/v2/contracts.ts` 的冻结形状），
+ * 一层薄投影：**输入**是引擎/契约类型（`src/sync/contracts.ts` 的冻结形状），
  * **输出**是路由直接 JSON.stringify 的行/视图。三件必须在这里做完的事：
  *
  * 1. **白名单重建**：`SyncTask.payload` 与 `UndoPlan.restores[].bytes` 绝不出口 ——
@@ -14,8 +14,8 @@
  * 本模块是纯函数（无 IO、无 env、无 i18n）：错误一律抛，由路由层决定状态码与原因码。
  */
 
-import type { ContentHash, DeviceId, ObjectPath, SyncPhase, SyncTask, UndoPlan } from '../../sync/v2/contracts.ts'
-import { SYNC_V2_DIFF_CLASSES, computeConflictPlanId, computeUndoPlanId } from '../../sync/v2/view-types.ts'
+import type { ContentHash, DeviceId, ObjectPath, SyncPhase, SyncTask, UndoPlan } from '../../sync/contracts.ts'
+import { SYNC_V2_DIFF_CLASSES, computeConflictPlanId, computeUndoPlanId } from '../../sync/view-types.ts'
 export { computeConflictPlanId, computeUndoPlanId }
 import type {
   SyncV2ConflictSide,
@@ -26,11 +26,11 @@ import type {
   SyncV2Device,
   SyncV2RestoreResult,
   SyncV2UndoApplyResult,
-} from '../../sync/v2/view-types.ts'
+} from '../../sync/view-types.ts'
 
-// 这些形状已搬到零依赖的 `src/sync/v2/view-types.ts`（引擎层不得 import 界面层）；
+// 这些形状已搬到零依赖的 `src/sync/view-types.ts`（引擎层不得 import 界面层）；
 // 这里 re-export 保持既有导出名，引用点零改动。
-export { SYNC_V2_DIFF_CLASSES } from '../../sync/v2/view-types.ts'
+export { SYNC_V2_DIFF_CLASSES } from '../../sync/view-types.ts'
 export type {
   SyncV2ConflictSide,
   SyncV2ConflictTriple,
@@ -41,7 +41,7 @@ export type {
   SyncV2RestoreResult,
   SyncV2UndoListPage,
   SyncV2UndoListRequest,
-} from '../../sync/v2/view-types.ts'
+} from '../../sync/view-types.ts'
 
 /* ------------------------------------------------------------------ 工具 */
 

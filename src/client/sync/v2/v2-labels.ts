@@ -11,7 +11,7 @@
  * 组件库是 `.tsx`，让一个纯函数模块为了一个联合类型去依赖它，会把 node:test 拖进 JSX 解析。
  */
 
-import type { SyncPhase, SyncTask } from '../../../sync/v2/contracts.ts'
+import type { SyncPhase, SyncTask } from '../../../sync/contracts.ts'
 import type { SyncV2UnavailableReason } from '../../../ui/sync-v2/availability.ts'
 import type { SyncV2TaskAction } from '../../../ui/sync-v2/task-actions.ts'
 import type { SyncKey } from '../sync-locales.ts'

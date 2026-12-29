@@ -7,7 +7,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { en, makeMsg, zh, zhMsg } from '../core/messages.ts';
+import { en, makeMsg, zh, zhMsg } from './messages.ts';
 import { uiEn, uiZh, makeUiT, zhUiT } from '../ui/i18n.ts';
 
 test('messages: en 镜像覆盖 zh 全部键（无缺键/多键）', () => {

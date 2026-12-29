@@ -6,7 +6,7 @@
  * F-2：`host.webPort` 是 routeEnv `sessionExportPort` 的活 getter 来源；赋值对已构造好的
  * 路由表同样生效、无需重建，且端口变化只有重启才会发生。
  */
-import { readService } from '../core/host-service.ts'
+import { readService } from './host-service.ts'
 
 export interface WebPortBox {
   value: number | null

@@ -25,7 +25,7 @@
  * 三条口径（决定了本文件长这样）：
  *
  * 1. **引擎未就绪就诚实说未就绪**。Sync 2.0 的 `TaskQueue` / 设备注册表 / 差异引擎 /
- *    撤销器此刻都不存在（`src/sync/v2/` 只有 contracts + model + core + providers + security），
+ *    撤销器此刻都不存在（`src/sync/` 只有 contracts + model + core + providers + security），
  *    所以 7 条端点今天全部回 `{ available: false, reason: 'engine-not-implemented' }`。
  *    绝不退化成空数组 / 0 / 假百分比（见 `src/ui/sync-v2/availability.ts` 的类型设计）。
  * 2. **唯一接缝**是 `resolveSyncV2Engine(env)`：`RoutesEnv` 上目前没有 `syncV2Engine` 成员，
@@ -56,9 +56,9 @@ import {
 import { isSectionId, SECTION_REGISTRY } from '../schema/section-registry.ts'
 import type { SectionId } from '../schema/types.ts'
 import { redact } from '../security/redaction.ts'
-import type { ContentHash, ObjectPath, SyncTask } from '../sync/v2/contracts.ts'
-import { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS, decodeUndoTxCursor } from '../sync/v2/view-types.ts'
-import type { CancelDecision, TaskControlResult } from '../sync/v2/repair-contracts.ts'
+import type { ContentHash, ObjectPath, SyncTask } from '../sync/contracts.ts'
+import { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS, decodeUndoTxCursor } from '../sync/view-types.ts'
+import type { CancelDecision, TaskControlResult } from '../sync/repair-contracts.ts'
 import {
   SYNC_V2_STATE_DIRNAME,
   SYNC_V2_TASKS_FILE,
@@ -85,28 +85,28 @@ import {
   projectUndoApplyResult,
   projectUndoPlan,
 } from '../ui/sync-v2/read-models.ts'
-import { listSnapshotObjects } from '../sync/v2/engine/snapshot-objects.ts'
-import type { SnapshotObjectsFailureCode } from '../sync/v2/engine/snapshot-objects.ts'
+import { listSnapshotObjects } from '../sync/engine/snapshot-objects.ts'
+import type { SnapshotObjectsFailureCode } from '../sync/engine/snapshot-objects.ts'
 import {
   diffCacheFingerprint,
   readDiffCache,
   writeDiffCache,
-} from '../sync/v2/state/diff-cache.ts'
-import type { HostCredentialPort } from '../sync/v2/engine/host-diff.ts'
+} from '../sync/state/diff-cache.ts'
+import type { HostCredentialPort } from '../sync/engine/host-diff.ts'
 import {
   isRemoteV2VersionId,
   listHostRemoteV2Timeline,
   parseArchiveVersionId,
   parseGitVersionId,
   readHostRemoteV2VersionObjects,
-} from '../sync/v2/timeline/remote-timeline.ts'
-import { isSafeFailureSummary, sanitizeFailureSummary } from '../sync/v2/engine/port.ts'
-import type { SyncV2EnginePort } from '../sync/v2/engine/port.ts'
-import { resolveObjectPath } from '../sync/v2/engine/object-path-resolver.ts'
+} from '../sync/timeline/remote-timeline.ts'
+import { isSafeFailureSummary, sanitizeFailureSummary } from '../sync/engine/port.ts'
+import type { SyncV2EnginePort } from '../sync/engine/port.ts'
+import { resolveObjectPath } from '../sync/engine/object-path-resolver.ts'
 import { parseSyncChannel, runWithSyncChannel } from '../sync/sync-config.ts'
 import type { SyncTransportType } from '../sync/sync-config.ts'
 import { currentOperationRunId, updateCurrentOperation, type RunRegistry } from '../core/run-registry.ts'
-import { createSyncV2ConflictStore } from '../sync/v2/state/conflict-store.ts'
+import { createSyncV2ConflictStore } from '../sync/state/conflict-store.ts'
 import {
   SyncV2SpaceCleanupError,
   applySyncV2LedgerCleanup,
@@ -114,7 +114,7 @@ import {
   previewSyncV2LedgerCleanup,
   previewSyncV2LedgerWipe,
   readSyncV2LedgerSpace,
-} from '../sync/v2/space-maintenance.ts'
+} from '../sync/space-maintenance.ts'
 import {
   SyncV2NamespaceError,
   applySyncV2BaselineReset,
@@ -123,8 +123,8 @@ import {
   previewSyncV2NamespaceMigration,
   readSyncV2Namespace,
   type SyncV2NamespaceApiOptions,
-} from '../sync/v2/namespace/api.ts'
-import type { SyncV2NamespaceChannel } from '../sync/v2/namespace/types.ts'
+} from '../sync/namespace/api.ts'
+import type { SyncV2NamespaceChannel } from '../sync/namespace/types.ts'
 
 /**
  * 本组用到的 env 成员：`syncDir` 与写门这一件。
@@ -220,7 +220,7 @@ const STATUS_OF_REASON: Record<SyncV2UnavailableReason, number> = {
 /* -------------------------------------------------- 引擎端口（唯一接线点） */
 
 /**
- * 端口类型定义在 engine 侧（`src/sync/v2/engine/port.ts`）：那里实现它（`SyncV2Engine` 就 extends 它）。
+ * 端口类型定义在 engine 侧（`src/sync/engine/port.ts`）：那里实现它（`SyncV2Engine` 就 extends 它）。
  * 若定义留在本文件，engine 必须反向 import 路由，立刻成环
  * （`routes/sync-v2.ts → engine/snapshot-objects.ts → … → engine/port.ts → routes/sync-v2.ts`）。
  * 依赖方向固定为 route → engine；这里只 import 并 re-export，调用方（`routes/context.ts` 等）无需改。
@@ -452,7 +452,7 @@ function safeFailureDetail(detail: string | undefined): string | undefined {
  *
  * 为什么不能只用 `describeUnreadableDetail`：它按契约只回码（`docs/contracts/sync-v2-error-map.md`
  * §9.1「有 `code` → 只认码」），而「缺哪个源」引擎单独放在 `SyncV2EngineError.detail` 里
- * （`src/sync/v2/engine/port.ts:233` 的 `requireSource(value, 'diff')` ⇒ `code: 'capability-missing'`、
+ * （`src/sync/engine/port.ts:233` 的 `requireSource(value, 'diff')` ⇒ `code: 'capability-missing'`、
  * `detail: 'diff'`）。丢掉它，`/diff`、`/conflict`、`/devices`、`/undo` 四个端点会回**同一句**
  * `capability-missing` —— 界面只能说出「缺能力」，说不出缺哪一块，用户与排查者都无从下手。
  *

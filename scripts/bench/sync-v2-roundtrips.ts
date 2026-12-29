@@ -8,14 +8,14 @@
  * 运行：node scripts/bench/sync-v2-roundtrips.ts [--objects=200] [--rtt=50] [--concurrency=8]
  * 输出：每场景一行 JSON（方法计数、总往返、实测墙钟、按往返算的理论串行墙钟）。
  */
-import { createSectionExecutor, configuredObjectConcurrency, DEFAULT_OBJECT_CONCURRENCY } from '../../src/sync/v2/engine/executor.ts';
-import type { LocalSectionSnapshot, LocalSectionSource } from '../../src/sync/v2/engine/executor.ts';
-import type { SectionExecutionContext } from '../../src/sync/v2/coordinator/sync-group.ts';
-import type { ManifestV2, ProviderCapability, RemoteObjectRef, SyncProvider } from '../../src/sync/v2/contracts.ts';
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../../src/sync/v2/contracts.ts';
-import { hashBytes } from '../../src/sync/v2/core/handlers/conflict.ts';
-import { providerConflict } from '../../src/sync/v2/providers/errors.ts';
-import type { ObjectListOutcome } from '../../src/sync/v2/providers/listing.ts';
+import { createSectionExecutor, configuredObjectConcurrency, DEFAULT_OBJECT_CONCURRENCY } from '../../src/sync/engine/executor.ts';
+import type { LocalSectionSnapshot, LocalSectionSource } from '../../src/sync/engine/executor.ts';
+import type { SectionExecutionContext } from '../../src/sync/coordinator/sync-group.ts';
+import type { ManifestV2, ProviderCapability, RemoteObjectRef, SyncProvider } from '../../src/sync/contracts.ts';
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../../src/sync/contracts.ts';
+import { hashBytes } from '../../src/sync/core/handlers/conflict.ts';
+import { providerConflict } from '../../src/sync/providers/errors.ts';
+import type { ObjectListOutcome } from '../../src/sync/providers/listing.ts';
 import { SyncTransportError } from '../../src/sync/transport.ts';
 
 function argOf(name: string, fallback: number): number {

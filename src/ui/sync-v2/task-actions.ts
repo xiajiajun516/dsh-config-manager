@@ -5,7 +5,7 @@
  *
  * - `read-models.ts` 的 `canCancel/canPause/canResume` 是**数据面视角**的粗粒度提示，
  *   其中 `canPause` 连 `running` 也算「可暂停」；
- * - 而队列真的接受什么，只有 `src/sync/v2/state/task-queue.ts:setPausedLocked` 说了算 ——
+ * - 而队列真的接受什么，只有 `src/sync/state/task-queue.ts:setPausedLocked` 说了算 ——
  *   它只对 `queued` 放开，非 `queued` 一律 `TaskQueueError('task-state')`。
  *
  * 两边不一致时如果直接照抄 `canPause`，用户会在 `running` 任务上看到一个**必然失败**的按钮。
@@ -18,7 +18,7 @@
  * 效果只是「恢复」按钮不出现，而不是凭空造一个「已暂停」。
  */
 
-import type { SyncTask } from '../../sync/v2/contracts.ts';
+import type { SyncTask } from '../../sync/contracts.ts';
 
 /** 三个写动作（与 `POST /sync/v2/tasks` 的 `action` 一一对应）。 */
 export const SYNC_V2_TASK_ACTIONS = ['cancel', 'pause', 'resume'] as const;

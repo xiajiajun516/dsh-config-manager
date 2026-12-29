@@ -11,7 +11,7 @@ import type { ConfigManagerApi } from '../api.ts'
 import type { TranslateNS } from '../client-types.ts'
 import type { SyncApi } from '../sync/sync-api.ts'
 import type { DiskUsageReport } from '../../core/disk-usage.ts'
-import type { SyncV2LedgerSpaceStats } from '../../sync/v2/view-types.ts'
+import type { SyncV2LedgerSpaceStats } from '../../sync/view-types.ts'
 import { redact } from '../../security/redaction.ts'
 import { formatBytes } from '../../ui/report.ts'
 import {

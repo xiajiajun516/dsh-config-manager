@@ -2,12 +2,12 @@
  * 账本 UI 的枚举 → 字典键映射（客户端侧）。
  * 映射表的键类型钉住每一个枚举成员，缺文案会编译失败。
  */
-import type { ChangeSource } from '../../../sync/v2/contracts.ts'
+import type { ChangeSource } from '../../../sync/contracts.ts'
 import type {
   SyncV2UndoChangeAction,
   SyncV2UndoDecision,
   SyncV2UndoDiffUnavailableReason,
-} from '../../../sync/v2/view-types.ts'
+} from '../../../sync/view-types.ts'
 import type { SyncKey } from '../sync-locales.ts'
 
 export const UNDO_SOURCE_ORDER: readonly ChangeSource[] = ['remote', 'merge', 'delete', 'local']

@@ -10,13 +10,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { mergeTextThreeWay } from '../src/sync/text-merge.ts';
-import type { ContentHash, ManifestV2, ObjectPath } from '../src/sync/v2/contracts.ts';
-import { hashBytes } from '../src/sync/v2/core/handlers/conflict.ts';
-import { createTextHandler } from '../src/sync/v2/core/handlers/text.ts';
-import { mergeFileSet } from '../src/sync/v2/core/merge.ts';
-import type { LandedObjectRecord } from '../src/sync/v2/coordinator/types.ts';
-import { evaluateRemoteDeletion } from '../src/sync/v2/engine/executor.ts';
-import { advanceLocalBaseline } from '../src/sync/v2/engine/landed-baseline.ts';
+import type { ContentHash, ManifestV2, ObjectPath } from '../src/sync/contracts.ts';
+import { hashBytes } from '../src/sync/core/handlers/conflict.ts';
+import { createTextHandler } from '../src/sync/core/handlers/text.ts';
+import { mergeFileSet } from '../src/sync/core/merge.ts';
+import type { LandedObjectRecord } from '../src/sync/coordinator/types.ts';
+import { evaluateRemoteDeletion } from '../src/sync/engine/executor.ts';
+import { advanceLocalBaseline } from '../src/sync/engine/landed-baseline.ts';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

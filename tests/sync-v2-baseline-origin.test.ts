@@ -5,9 +5,9 @@ import { createInMemoryGitHub, memProviderFactory } from './helpers/in-memory-gi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/v2/contracts.ts'
-import type { ManifestV2, ObjectEntry } from '../src/sync/v2/contracts.ts'
-import { hashOf } from '../src/sync/v2/coordinator/test-fixtures.ts'
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/contracts.ts'
+import type { ManifestV2, ObjectEntry } from '../src/sync/contracts.ts'
+import { hashOf } from '../src/sync/coordinator/test-fixtures.ts'
 import {
   baselineOriginFor,
   baselineOriginOf,
@@ -15,12 +15,12 @@ import {
   collectBaselineKeepHashes,
   createBaselineStore,
   legacyBaselinePath,
-} from '../src/sync/v2/engine/baseline-store.ts'
+} from '../src/sync/engine/baseline-store.ts'
 import {
   applySyncV2BaselineReset as rawApplySyncV2BaselineReset,
   previewSyncV2BaselineReset as rawPreviewSyncV2BaselineReset,
   readSyncV2Namespace as rawReadSyncV2Namespace,
-} from '../src/sync/v2/namespace/api.ts'
+} from '../src/sync/namespace/api.ts'
 const memGit = createInMemoryGitHub()
 const memFactory = memProviderFactory(memGit)
 const readSyncV2Namespace = (opts: Parameters<typeof rawReadSyncV2Namespace>[0]) =>
@@ -29,7 +29,7 @@ const previewSyncV2BaselineReset = (opts: Parameters<typeof rawPreviewSyncV2Base
   rawPreviewSyncV2BaselineReset({ exec: memGit.exec, providerFactory: memFactory, ...opts })
 const applySyncV2BaselineReset = (opts: Parameters<typeof rawApplySyncV2BaselineReset>[0]) =>
   rawApplySyncV2BaselineReset({ exec: memGit.exec, providerFactory: memFactory, ...opts })
-import { writeWorkIdentity } from '../src/sync/v2/providers/git-remote-view.ts'
+import { writeWorkIdentity } from '../src/sync/providers/git-remote-view.ts'
 
 function entry(path: string, seed: number): ObjectEntry {
   return { path, hash: hashOf(seed), size: 8, kind: 'file' }

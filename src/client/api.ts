@@ -323,7 +323,7 @@ export interface ReleaseNotesPromptSaveResponse {
  * 路由族常量与请求封装的**唯一来源**都在 `common/` 下（W4 收敛）：
  *  - 路由常量 → `common/routes.ts`；
  *  - `readJson` / `getJson` / `postJson`（超时 + 取消）与 `ConfigManagerApiError` → `common/http.ts`。
- * 此处重导出，保持既有导入面不变（`import { CONFIG_MANAGER_API } from '../client/api.ts'` 等）。
+ * 此处重导出，保持既有导入面不变（`import { CONFIG_MANAGER_API } from './api.ts'` 等）。
  */
 export { CONFIG_MANAGER_API };
 export { ConfigManagerApiError } from './common/infra/http.ts';

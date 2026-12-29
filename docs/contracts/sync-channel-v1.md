@@ -81,17 +81,17 @@ git 通道在**同一次提交**里额外维护 `<subdir>/latest/`：当前最�
 
 ### 2.1 sync v2 清单的墓碑水位（`minTombstoneGeneration`）
 
-v2 通道的清单是 `ManifestV2`（`src/sync/v2/contracts.ts:70` 起，`schema: "dsh-sync-manifest"`、`schemaVersion: 2`），比 v1 的 `ManifestSummary` 多一个顶层字段：
+v2 通道的清单是 `ManifestV2`（`src/sync/contracts.ts:70` 起，`schema: "dsh-sync-manifest"`、`schemaVersion: 2`），比 v1 的 `ManifestSummary` 多一个顶层字段：
 
 | 字段 | 类型 | 缺省 | 语义 |
 |---|---|---|---|
 | `minTombstoneGeneration` | `number`（整数 ≥ 0） | 0 | **墓碑水位**：本清单保证「任何 `generation ≤ minTombstoneGeneration` 的墓碑，若不在 `tombstones` 里，都是本端按上限主动淘汰的，不是复活」。对端据此**不得**把「缺失」读成「复活尝试」 |
 
-五条实现口径（`src/sync/v2/model/manifest.ts`）：
+五条实现口径（`src/sync/model/manifest.ts`）：
 
 1. **写侧：缺失即 0**：`tombstoneWatermarkOf`（`:54`）对缺失或形状不合法一律返回 0 —— 本机清单缺这个字段 = **我从没淘汰过任何墓碑**。写侧不抛错，形状校验留到 `validateManifestV2`（`:310`，`requireInteger(..., 0)`）。
 2. **写侧的 0 不是「未知」**：`validateTombstone` 强制墓碑 `generation ≥ 1`（`:363` 起 `requireInteger(..., 1)`），0 落在值域下界之外，因此它只能表示「没有任何墓碑被淘汰」。这是写侧可证明安全的默认。
-3. **读侧必须走 `tombstoneFloorOf`，缺失 = `null` = 水位未知**：`src/sync/v2/engine/landed-baseline.ts:302` 的 `tombstoneFloorOf` 对「字段缺失」返回 `null`，语义是**水位未知** —— 调用方必须按「无法判定是否被截断」保守处理，**绝不得当成 0，不得据此判「墓碑被合法淘汰」**。
+3. **读侧必须走 `tombstoneFloorOf`，缺失 = `null` = 水位未知**：`src/sync/engine/landed-baseline.ts:302` 的 `tombstoneFloorOf` 对「字段缺失」返回 `null`，语义是**水位未知** —— 调用方必须按「无法判定是否被截断」保守处理，**绝不得当成 0，不得据此判「墓碑被合法淘汰」**。
    **两侧口径故意不对称**：写侧 `tombstoneWatermarkOf(缺失) = 0`（我自己的清单，我知道自己没淘汰过）／读侧 `tombstoneFloorOf(缺失) = null`（对端的清单，我不能替它保证）。把读侧也当成 0，等于替对端宣称「它从没淘汰过」，会把真复活静默吞掉。
 4. **只增不减**：`enforceTombstoneLimit` 把水位抬到 `max(上一轮水位, 被淘汰墓碑的最大 generation)`（jsdoc `:706`，函数体 `:710` 起）。
 5. **水位为 0 时不写出该字段**：`validateManifestV2` 在 0 时返回**不含该键**的对象（`:330`）；序列化 `serializeManifestV2` 再显式 `delete` 一次（`:411`）。所以「没淘汰过墓碑的清单」字节与加字段之前完全一致 —— 这是 byte-level 兼容的依据。
@@ -100,7 +100,7 @@ v2 通道的清单是 `ManifestV2`（`src/sync/v2/contracts.ts:70` 起，`schema
 
 ### 2.2 v2 远端对象布局与提交序（BUG-08 / BUG-14）
 
-v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPath` 本身（`config/settings.json`、`mcp/servers.json`），**不做内容寻址重命名**。对象根由通道实现决定（git 通道缺省 `objects/`，`src/sync/v2/providers/git-provider.ts` 的 `GIT_DEFAULT_OBJECTS_ROOT` / `objectsRoot`）；清单固定为根下的 `manifest.json`（`src/sync/v2/providers/observe.ts:76` 的 `SYNC_V2_MANIFEST_KEY`）。
+v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPath` 本身（`config/settings.json`、`mcp/servers.json`），**不做内容寻址重命名**。对象根由通道实现决定（git 通道缺省 `objects/`，`src/sync/providers/git-provider.ts` 的 `GIT_DEFAULT_OBJECTS_ROOT` / `objectsRoot`）；清单固定为根下的 `manifest.json`（`src/sync/providers/observe.ts:76` 的 `SYNC_V2_MANIFEST_KEY`）。
 
 | 位置 | 内容 | 谁写 |
 |---|---|---|
@@ -108,7 +108,7 @@ v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPa
 | `<对象根>/manifest.json` | `ManifestV2`（对象表 + 墓碑 + 分区摘要 + 墓碑水位，见 §2.1） | **只有收尾那一次 CAS 写**（`runtime.ts:482`） |
 | `<对象根>/chunks/<域段>/<32hex>` | 分块字节 | 分块层（`chunked-provider.ts`） |
 
-**提交序是硬约束**，代码与注释逐行对应（`src/sync/v2/engine/runtime.ts:590`）：
+**提交序是硬约束**，代码与注释逐行对应（`src/sync/engine/runtime.ts:590`）：
 
 `执行器逐对象写入` → `buildRemoteManifest`（`:470`）→ `writeGuarded(manifestKey, …)` 条件写清单（`:482`，期望值是**执行前**观测捕获的 `manifestHash`，BUG-07 灭 TOCTOU）→ **清单写成功才** `store.write(groupId, 本地基线)`（`:597`）→ `queue.complete(taskId)`（`:602`）。
 
@@ -147,7 +147,7 @@ v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPa
 
 ### 2.3 远端删除只认「已提交墓碑」（BUG-04 执行侧）
 
-远端对象「不在了」≠「远端删了」。观测窗口、GC、别人清空目录都会让对象消失；只有**已提交清单里有一条墓碑**才是删除意图的证明。执行器据此判定（`src/sync/v2/engine/executor.ts:87` 的 `evaluateRemoteDeletion`）：
+远端对象「不在了」≠「远端删了」。观测窗口、GC、别人清空目录都会让对象消失；只有**已提交清单里有一条墓碑**才是删除意图的证明。执行器据此判定（`src/sync/engine/executor.ts:87` 的 `evaluateRemoteDeletion`）：
 
 | 情形 | 判定 | 结果 |
 |---|---|---|

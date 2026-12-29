@@ -69,24 +69,24 @@ test('buildShards distributes files across workers preserving total count and av
   const files = [
     'src/core/a.test.ts',
     'src/core/b.test.ts',
-    'src/sync/v2/providers/heavy1.test.ts',
-    'src/sync/v2/providers/heavy2.test.ts',
+    'src/sync/providers/heavy1.test.ts',
+    'src/sync/providers/heavy2.test.ts',
     'src/ui/u1.test.ts',
     'src/ui/u2.test.ts',
     'tests/t1.test.ts',
     'tests/t2.test.ts',
   ];
   const weights = new Map([
-    ['src/sync/v2/providers/heavy1.test.ts', 50],
-    ['src/sync/v2/providers/heavy2.test.ts', 45],
+    ['src/sync/providers/heavy1.test.ts', 50],
+    ['src/sync/providers/heavy2.test.ts', 45],
   ]);
   const shards = buildShards(files, 3, weights);
   assert.equal(shards.length, 3);
   const flat = shards.flat().sort();
   assert.deepEqual(flat, [...files].sort());
   // Heavy files must not land on the same shard when 3 workers are available.
-  const heavyShard1 = shards.findIndex((s) => s.includes('src/sync/v2/providers/heavy1.test.ts'));
-  const heavyShard2 = shards.findIndex((s) => s.includes('src/sync/v2/providers/heavy2.test.ts'));
+  const heavyShard1 = shards.findIndex((s) => s.includes('src/sync/providers/heavy1.test.ts'));
+  const heavyShard2 = shards.findIndex((s) => s.includes('src/sync/providers/heavy2.test.ts'));
   assert.notEqual(heavyShard1, heavyShard2);
 });
 

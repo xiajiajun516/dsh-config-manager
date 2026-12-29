@@ -1,7 +1,7 @@
 /**
  * 恢复计划的**执行层**（SYNC-BUSY-05：从 `src/routes/route-support.ts` 下沉，实现逐字搬移）。
  *
- * 为什么搬：`src/sync/v2/engine/host-restore.ts` 只为 `executeRestorePlan` / `makeRestoreExecutor`
+ * 为什么搬：`src/sync/engine/host-restore.ts` 只为 `executeRestorePlan` / `makeRestoreExecutor`
  * import 了路由层，触发 `impl-layers-no-routes`（实现层不得依赖 src/routes —— 路由是上层装配，
  * 下层依赖上层会破坏「adapters 可独立测试」的边界）。这两个函数与 `RestoreExecutor` 都是
  * **纯执行逻辑**，不碰任何路由状态，本来就不该长在路由层。

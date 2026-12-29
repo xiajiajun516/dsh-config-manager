@@ -4,7 +4,7 @@
 import type {
   SyncV2ConflictBatchFailed,
   SyncV2ConflictResolutionChoice,
-} from '../../../sync/v2/view-types.ts'
+} from '../../../sync/view-types.ts'
 import type { ConflictChoiceFacts, ConflictKindKey } from '../../../ui/sync-v2/conflict-view.ts'
 import type { SyncKey } from '../sync-locales.ts'
 

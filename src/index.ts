@@ -89,7 +89,7 @@ import { installWebPortWhenReady } from './core/web-port-ready.ts'
 import type { RouteEnvInferred } from './routes/context.ts'
 export type { RouteEnvInferred }
 import { buildRoutes } from './routes/index.ts'
-import { configureSyncV2QueueLocks } from './sync/v2/engine/queue-registry.ts'
+import { configureSyncV2QueueLocks } from './sync/engine/queue-registry.ts'
 import type { DshProfileRuntimeRegistry } from './profiles/index.ts'
 import { createAgentToolDeps } from './routes/model-tools-deps.ts'
 import { Exporter, FileSnapshotStore, Importer } from './core/index.ts'

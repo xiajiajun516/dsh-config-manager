@@ -19,13 +19,13 @@ import { Modal } from '../../common/primitives/Modal.tsx'
 import { Collapse } from '../../common/primitives/Motion.tsx'
 import { SECTION_LABEL_KEY, sectionLabeler } from '../../common/data/section-labels.ts'
 import { redact } from '../../../security/redaction.ts'
-import { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS } from '../../../sync/v2/view-types.ts'
+import { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS } from '../../../sync/view-types.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import type {
   SyncV2ConflictBatchChoice,
   SyncV2ConflictBatchFailed,
   SyncV2ConflictSummary,
-} from '../../../sync/v2/view-types.ts'
+} from '../../../sync/view-types.ts'
 import {
   CONFLICT_KIND_KEYS,
   availableConflictChoices,

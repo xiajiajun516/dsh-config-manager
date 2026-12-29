@@ -1,59 +1,50 @@
 /**
- * 换行假冲突一次性修复（2026-12-17-git-byte-transparent-sync T3）。
- *
- * 背景：Windows 本地 CRLF 与 git blob LF 在字节哈希下被判定成 delete-vs-modify。
- * 本模块只处理**可证明仅换行差异**的冲突：
- *   - 冲突为非 open 之外的 ignore；只认 `delete-vs-modify` 且基线、本机删除状态一致；
- *   - 归档原文哈希等于基线祖先；归档原文 CRLF→LF 归一后与远端 blob 字节完全一致；
- *   - 真正内容不同的冲突一律进 skipped，不触碰、不关闭。
- *
- * 默认只读（planEolRepair）给出修复计划；applyEolRepair 必须由调用方显式传入方向：
- *   - `delete-remote`：删除远端对象 + 清单落墓碑 + 基线移除（以当前本机 122 个技能为准）；
- *   - `restore-local`：按远端 blob 字节恢复本机文件 + 清单哈希对齐实际字节 + 基线对齐。
- * 两种方向都会先做时间戳快照（冲突库、基线、旧远端清单与 commit）再写。
- */
+ * 换行假冲突一次性修复（2026-12-17-git-byte-transparent-sync T3）�? *
+ * 背景：Windows 本地 CRLF �?git blob LF 在字节哈希下被判定成 delete-vs-modify�? * 本模块只处理**可证明仅换行差异**的冲突：
+ *   - 冲突为非 open 之外�?ignore；只�?`delete-vs-modify` 且基线、本机删除状态一致；
+ *   - 归档原文哈希等于基线祖先；归档原�?CRLF→LF 归一后与远端 blob 字节完全一致；
+ *   - 真正内容不同的冲突一律进 skipped，不触碰、不关闭�? *
+ * 默认只读（planEolRepair）给出修复计划；applyEolRepair 必须由调用方显式传入方向�? *   - `delete-remote`：删除远端对�?+ 清单落墓�?+ 基线移除（以当前本机 122 个技能为准）�? *   - `restore-local`：按远端 blob 字节恢复本机文件 + 清单哈希对齐实际字节 + 基线对齐�? * 两种方向都会先做时间戳快照（冲突库、基线、旧远端清单�?commit）再写�? */
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { hashBytes } from '../../src/sync/v2/core/handlers/conflict.ts';
-import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath } from '../../src/sync/v2/contracts.ts';
+import { hashBytes } from '../../src/sync/core/handlers/conflict.ts';
+import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath } from '../../src/sync/contracts.ts';
 import type { SectionId } from '../../src/schema/types.ts';
-import { readManifestV2, writeManifestV2 } from '../../src/sync/v2/model/manifest.ts';
-import { createSyncV2ConflictStore } from '../../src/sync/v2/state/conflict-store.ts';
-import { baselineOriginFor, createBaselineStore, originBaselinePath } from '../../src/sync/v2/engine/baseline-store.ts';
-import { advanceLocalBaseline, buildRemoteManifest, projectSectionDigest } from '../../src/sync/v2/engine/landed-baseline.ts';
-import type { LandedObjectRecord } from '../../src/sync/v2/coordinator/types.ts';
-import { GitProvider } from '../../src/sync/v2/providers/git-provider.ts';
+import { readManifestV2, writeManifestV2 } from '../../src/sync/model/manifest.ts';
+import { createSyncV2ConflictStore } from '../../src/sync/state/conflict-store.ts';
+import { baselineOriginFor, createBaselineStore, originBaselinePath } from '../../src/sync/engine/baseline-store.ts';
+import { advanceLocalBaseline, buildRemoteManifest, projectSectionDigest } from '../../src/sync/engine/landed-baseline.ts';
+import type { LandedObjectRecord } from '../../src/sync/coordinator/types.ts';
+import { GitProvider } from '../../src/sync/providers/git-provider.ts';
 import type { GitExecFn } from '../../src/sync/git/git-transport.ts';
-import type { GitBytesExecFn } from '../../src/sync/v2/providers/git-remote-view.ts';
+import type { GitBytesExecFn } from '../../src/sync/providers/git-remote-view.ts';
 import { isENOENT } from '../../src/utils/guards.ts';
 import { isSyncTransportError } from '../../src/sync/transport.ts';
-import { pathBelongsToSection } from '../../src/sync/v2/engine/executor.ts';
+import { pathBelongsToSection } from '../../src/sync/engine/executor.ts';
 import {
   isManagedV2Workdir,
   normalizeGitRepoUrl,
   readWorkIdentity,
-} from '../../src/sync/v2/providers/git-remote-view.ts';
+} from '../../src/sync/providers/git-remote-view.ts';
 
 export type EolRepairDirection = 'delete-remote' | 'restore-local';
 
 export interface EolRepairOptions {
   readonly syncDir: string;
-  /** 缺省 `default`。 */
+  /** 缺省 `default`�?*/
   readonly groupId?: string | null;
-  /** 缺省 `skills`。 */
+  /** 缺省 `skills`�?*/
   readonly sectionId?: SectionId;
-  /** 缺省 `<syncDir>/v2/work`。 */
+  /** 缺省 `<syncDir>/v2/work`�?*/
   readonly workdir?: string;
   /**
-   * 缺省从 `<syncDir>/sync-config.json` 的 `git.subdir` 推出 `<subdir>/objects`，
-   * 否则用 `objects`（与 host-diff 的真实 v2 口径一致）。
-   */
+   * 缺省�?`<syncDir>/sync-config.json` �?`git.subdir` 推出 `<subdir>/objects`�?   * 否则�?`objects`（与 host-diff 的真�?v2 口径一致）�?   */
   readonly objectsRoot?: string;
   readonly repoUrl?: string;
   readonly branch?: string;
-  /** 本机分区根目录（例如 `~/.dsh/skills`）。 */
+  /** 本机分区根目录（例如 `~/.dsh/skills`）�?*/
   readonly localDir: string;
-  /** 旧内容来源目录（例如 `~/.dsh/skills-archive`），用于证明「仅换行差异」。 */
+  /** 旧内容来源目录（例如 `~/.dsh/skills-archive`），用于证明「仅换行差异」�?*/
   readonly archiveDir: string;
   readonly now?: () => number;
   readonly exec?: GitExecFn;
@@ -64,9 +55,9 @@ export interface EolRepairCandidate {
   readonly path: ObjectPath;
   readonly conflictId: string;
   readonly ancestorHash: ContentHash;
-  /** 远端实际 blob 字节的哈希。 */
+  /** 远端实际 blob 字节的哈希�?*/
   readonly remoteHash: ContentHash;
-  /** 远端 manifest 记录的哈希（可能因旧写路径而失真）。 */
+  /** 远端 manifest 记录的哈希（可能因旧写路径而失真）�?*/
   readonly manifestHash: ContentHash | null;
   readonly remoteSize: number;
 }
@@ -92,7 +83,7 @@ export interface EolRepairPlan {
   readonly totalOpenConflicts: number;
   readonly candidates: readonly EolRepairCandidate[];
   readonly skipped: readonly EolRepairSkipped[];
-  /** 候选中远端 manifest 哈希与实际 blob 哈希不一致的条数。 */
+  /** 候选中远端 manifest 哈希与实�?blob 哈希不一致的条数�?*/
   readonly manifestMismatchCount: number;
 }
 
@@ -130,7 +121,7 @@ export class EolRepairError extends Error {
   }
 }
 
-/** 归一只把 CRLF 变成 LF（二进制/孤立 CR 原样保留），用于证明两边「仅换行不同」。 */
+/** 归一只把 CRLF 变成 LF（二进制/孤立 CR 原样保留），用于证明两边「仅换行不同」�?*/
 export function normalizeEolBytes(bytes: Uint8Array): Uint8Array {
   const out = new Uint8Array(bytes.byteLength);
   let write = 0;
@@ -169,10 +160,7 @@ function relativeToSection(sectionId: SectionId, path: ObjectPath): string | nul
 }
 
 /**
- * 归档里找与祖先哈希完全一致的旧内容。
- * 先查原路径；旧版本归档可能把扁平技能放在 `_flat-md/`（`foo.md` 或 `foo/SKILL.md` 的旧形态），
- * 仅当其字节哈希等于基线祖先时才采用。
- */
+ * 归档里找与祖先哈希完全一致的旧内容�? * 先查原路径；旧版本归档可能把扁平技能放�?`_flat-md/`（`foo.md` �?`foo/SKILL.md` 的旧形态）�? * 仅当其字节哈希等于基线祖先时才采用�? */
 async function findArchiveSource(
   archiveDir: string,
   rel: string,
@@ -227,7 +215,7 @@ async function inspect(options: EolRepairOptions): Promise<Inspection> {
     const raw = await readFile(join(options.syncDir, 'sync-config.json'), 'utf8');
     const parsed = JSON.parse(raw) as { git?: { branch?: unknown } };
     if (typeof parsed.git?.branch === 'string') configuredBranch = parsed.git.branch.trim();
-  } catch { /* 无配置：按 auto（与 runtime/namespace 一致） */ }
+  } catch { /* 无配置：�?auto（与 runtime/namespace 一致） */ }
   const origin = baselineOriginFor({
     channel: 'git',
     repoUrl: repoUrlForOrigin,
@@ -240,8 +228,7 @@ async function inspect(options: EolRepairOptions): Promise<Inspection> {
   if (baseline === null) {
     throw new EolRepairError('baseline-missing', `no baseline for group ${JSON.stringify(groupId)} in ${options.syncDir}`);
   }
-  // 预检身份，绝不把配置不一致的专属工作副本交给 provider 的隔离重建路径（那会改名工作副本）。
-  if (isManagedV2Workdir(workdir)) {
+  // 预检身份，绝不把配置不一致的专属工作副本交给 provider 的隔离重建路径（那会改名工作副本）�?  if (isManagedV2Workdir(workdir)) {
     const identity = await readWorkIdentity(workdir);
     if (identity.kind === 'corrupt') {
       throw new EolRepairError('workdir-identity-corrupt', `workdir identity is unreadable: ${workdir}`);
@@ -321,7 +308,7 @@ async function inspect(options: EolRepairOptions): Promise<Inspection> {
     }
     const localBytes = await readOptionalBytes(join(options.localDir, ...rel.split('/')));
     if (localBytes !== null) {
-      // 冲突记录声称本地已删除；磁盘上文件又出现了 → 不自动处理，交还人工/正常同步
+      // 冲突记录声称本地已删除；磁盘上文件又出现�?�?不自动处理，交还人工/正常同步
       skipped.push({ path: record.path, reason: 'local-present' });
       continue;
     }
@@ -376,7 +363,7 @@ async function inspect(options: EolRepairOptions): Promise<Inspection> {
   return { plan, provider, remoteManifest, manifestBytes, baseline, conflictStore, pinOid: pin.oid, origin };
 }
 
-/** 与 host-diff 同口径：`sync-config.json` 的 git.subdir → `<subdir>/objects`，否则 `objects`。 */
+/** �?host-diff 同口径：`sync-config.json` �?git.subdir �?`<subdir>/objects`，否�?`objects`�?*/
 async function resolveObjectsRoot(options: EolRepairOptions, workdir: string): Promise<string> {
   if (options.objectsRoot !== undefined && options.objectsRoot.trim() !== '') {
     return options.objectsRoot.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
@@ -397,12 +384,12 @@ async function resolveObjectsRoot(options: EolRepairOptions, workdir: string): P
   return 'objects';
 }
 
-/** 只读：计算可修复的换行假冲突计划（不修改冲突库、基线、本机文件或远端）。 */
+/** 只读：计算可修复的换行假冲突计划（不修改冲突库、基线、本机文件或远端）�?*/
 export async function planEolRepair(options: EolRepairOptions): Promise<EolRepairPlan> {
   return (await inspect(options)).plan;
 }
 
-/** 执行修复；先快照，再按显式方向写入远端与本地状态。 */
+/** 执行修复；先快照，再按显式方向写入远端与本地状态�?*/
 export async function applyEolRepair(options: EolRepairApplyOptions): Promise<EolRepairResult> {
   if (options.direction !== 'delete-remote' && options.direction !== 'restore-local') {
     throw new EolRepairError('invalid-direction', `unsupported direction: ${String(options.direction)}`);
@@ -495,8 +482,7 @@ export async function applyEolRepair(options: EolRepairApplyOptions): Promise<Eo
   });
   const manifestBytesNext = writeManifestV2(nextRemote);
 
-  // 远端写入：delete-remote 用单批提交（删对象 + 写新清单）；restore-local 只提交新清单。
-  if (options.direction === 'delete-remote') {
+  // 远端写入：delete-remote 用单批提交（删对�?+ 写新清单）；restore-local 只提交新清单�?  if (options.direction === 'delete-remote') {
     await provider.beginBatch();
     try {
       for (const candidate of plan.candidates) await provider.remove(candidate.path);
@@ -510,8 +496,7 @@ export async function applyEolRepair(options: EolRepairApplyOptions): Promise<Eo
     await provider.write('manifest.json', manifestBytesNext);
   }
 
-  // 本机恢复（远端写入成功后）
-  if (options.direction === 'restore-local') {
+  // 本机恢复（远端写入成功后�?  if (options.direction === 'restore-local') {
     const baselineStore = createBaselineStore({ syncDir: options.syncDir, now: () => nowMs, origin: inspection.origin });
     for (const candidate of plan.candidates) {
       const rel = relativeToSection(sectionId, candidate.path);

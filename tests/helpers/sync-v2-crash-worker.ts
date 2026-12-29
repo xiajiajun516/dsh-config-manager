@@ -25,15 +25,15 @@ import type {
   ProviderCapability,
   RemoteObjectRef,
   SyncProvider,
-} from '../../src/sync/v2/contracts.ts';
-import { hashBytes } from '../../src/sync/v2/core/handlers/conflict.ts';
-import { baselineOriginFor, createBaselineStore } from '../../src/sync/v2/engine/baseline-store.ts';
-import type { DetailedLister } from '../../src/sync/v2/engine/executor.ts';
-import { makeSyncV2Runtime } from '../../src/sync/v2/engine/runtime.ts';
-import { listOk } from '../../src/sync/v2/providers/listing.ts';
-import { SYNC_V2_MANIFEST_KEY } from '../../src/sync/v2/providers/observe.ts';
-import { createSyncV2Ledger } from '../../src/sync/v2/state/ledger.ts';
-import { PersistentTaskQueue, TASK_JOURNAL_FILE } from '../../src/sync/v2/state/task-queue.ts';
+} from '../../src/sync/contracts.ts';
+import { hashBytes } from '../../src/sync/core/handlers/conflict.ts';
+import { baselineOriginFor, createBaselineStore } from '../../src/sync/engine/baseline-store.ts';
+import type { DetailedLister } from '../../src/sync/engine/executor.ts';
+import { makeSyncV2Runtime } from '../../src/sync/engine/runtime.ts';
+import { listOk } from '../../src/sync/providers/listing.ts';
+import { SYNC_V2_MANIFEST_KEY } from '../../src/sync/providers/observe.ts';
+import { createSyncV2Ledger } from '../../src/sync/state/ledger.ts';
+import { PersistentTaskQueue, TASK_JOURNAL_FILE } from '../../src/sync/state/task-queue.ts';
 
 function bytesOf(text: string): Uint8Array {
   return new TextEncoder().encode(text);

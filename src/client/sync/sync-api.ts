@@ -62,7 +62,7 @@ import type {
   SyncV2UndoListRequest,
   SyncV2UndoView,
 } from '../../ui/sync-v2/read-models.ts'
-// 快照对象清单的形状在零依赖的 `src/sync/v2/view-types.ts`（与 `restore` 的入参同一份契约）；
+// 快照对象清单的形状在零依赖的 `src/sync/view-types.ts`（与 `restore` 的入参同一份契约）；
 // type-only 引用打包时被擦除，不会把引擎实现带进浏览器产物。
 import type {
   SyncV2ConflictBatchChoice,
@@ -82,7 +82,7 @@ import type {
   SyncV2UndoDetail,
   SyncV2UndoDiff,
   SyncV2UndoTxSummary,
-} from '../../sync/v2/view-types.ts';
+} from '../../sync/view-types.ts';
 export type {
   SyncV2ConflictBatchChoice,
   SyncV2ConflictBatchItem,
@@ -1684,7 +1684,7 @@ export class SyncApi {  readonly t: UiT
    *
    * 三段由**控制流**分开（每一段各自 try/catch），不靠字符串匹配错误消息。
    * `groupId` 不传：v2 尚无 group 注册表，`scanLocal` / `observeRemote` 一律按「当前生效通道」语义忽略它
-   * （见 `src/sync/v2/engine/section-scan.ts` 文件头）。
+   * （见 `src/sync/engine/section-scan.ts` 文件头）。
    */
   async previewDiff(channel?: HostSyncTransportType): Promise<SyncDiffFetch> {
     return await this.requestPreviewDiff(channel === undefined ? {} : { channel });

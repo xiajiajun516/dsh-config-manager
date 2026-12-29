@@ -15,10 +15,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { GitExecFn, GitExecResult } from '../../src/sync/git/git-transport.ts';
-import type { GitBytesExecFn, GitBytesOptions, GitBytesResult } from '../../src/sync/v2/providers/git-remote-view.ts';
-import { createProvider } from '../../src/sync/v2/providers/provider-factory.ts';
-import type { ProviderSpec } from '../../src/sync/v2/providers/provider-factory.ts';
-import type { SyncProvider } from '../../src/sync/v2/contracts.ts';
+import type { GitBytesExecFn, GitBytesOptions, GitBytesResult } from '../../src/sync/providers/git-remote-view.ts';
+import { createProvider } from '../../src/sync/providers/provider-factory.ts';
+import type { ProviderSpec } from '../../src/sync/providers/provider-factory.ts';
+import type { SyncProvider } from '../../src/sync/contracts.ts';
 
 interface GitBlobObj {
   readonly type: 'blob';

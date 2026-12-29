@@ -8,8 +8,8 @@
  * - 类型分组摘要；
  * - v2 三方视图 → 既有 `ConflictPreviewInput`（复用 `SyncConflictDetail`）。
  */
-import type { MergeConflictReason } from '../../sync/v2/contracts.ts'
-import type { SyncV2ConflictResolutionChoice, SyncV2ConflictSummary } from '../../sync/v2/view-types.ts'
+import type { MergeConflictReason } from '../../sync/contracts.ts'
+import type { SyncV2ConflictResolutionChoice, SyncV2ConflictSummary } from '../../sync/view-types.ts'
 import type { SyncV2ConflictView } from './read-models.ts'
 import type { ConflictPreviewInput } from '../sync-conflict-preview.ts'
 

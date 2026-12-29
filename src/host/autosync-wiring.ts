@@ -38,9 +38,9 @@ import {
   makeHostPluginPolicy,
   makeHostV2AutosyncRunner,
   makeScanScope,
-} from '../sync/v2/engine/assemble.ts'
-import type { configureSyncV2QueueLocks } from '../sync/v2/engine/queue-registry.ts'
-import { createHostPinnedRemoteCommitTreeSource } from '../sync/v2/engine/remote-commit-tree-source.ts'
+} from '../sync/engine/assemble.ts'
+import type { configureSyncV2QueueLocks } from '../sync/engine/queue-registry.ts'
+import { createHostPinnedRemoteCommitTreeSource } from '../sync/engine/remote-commit-tree-source.ts'
 import type { MutationLockPort } from '../utils/env-lock.ts'
 
 export interface HostAutosyncWiringDeps {

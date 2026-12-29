@@ -13,7 +13,7 @@
  * 有一条断言钉住这一点）。
  *
  * 未落地层的处理（不允许绕过）：v2 的 diff/devices/conflicts/versions/undo 五个数据源
- * 目前没有实体（`src/sync/v2/engine/port.ts` 只接 `queue`，`requireSource()` 抛
+ * 目前没有实体（`src/sync/engine/port.ts` 只接 `queue`，`requireSource()` 抛
  * `capability-missing`）。因此「冲突在数据面可见」这一条**只验到诚实拒绝那一半**，
  * 报告里按 NOT VERIFIED 处理并写明继续所需前置条件，不用假源冒充。
  *
@@ -41,19 +41,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { GitProvider } from '../../src/sync/v2/providers/git-provider.ts';
+import { GitProvider } from '../../src/sync/providers/git-provider.ts';
 import {
   resolveMirrorWriteStrategy,
   writeGuarded,
-} from '../../src/sync/v2/providers/write-guard.ts';
-import { isProviderConflict } from '../../src/sync/v2/providers/errors.ts';
-import { hashBytes } from '../../src/sync/v2/core/merge.ts';
-import { createSyncGroup } from '../../src/sync/v2/coordinator/sync-group.ts';
-import type { RetrySink, SyncRunResult } from '../../src/sync/v2/coordinator/sync-group.ts';
-import type { SectionPlanItem } from '../../src/sync/v2/coordinator/types.ts';
-import type { RemoteObservation } from '../../src/sync/v2/coordinator/safety-gate.ts';
-import { PersistentTaskQueue } from '../../src/sync/v2/state/task-queue.ts';
-import { createSyncV2Engine } from '../../src/sync/v2/engine/port.ts';
+} from '../../src/sync/providers/write-guard.ts';
+import { isProviderConflict } from '../../src/sync/providers/errors.ts';
+import { hashBytes } from '../../src/sync/core/merge.ts';
+import { createSyncGroup } from '../../src/sync/coordinator/sync-group.ts';
+import type { RetrySink, SyncRunResult } from '../../src/sync/coordinator/sync-group.ts';
+import type { SectionPlanItem } from '../../src/sync/coordinator/types.ts';
+import type { RemoteObservation } from '../../src/sync/coordinator/safety-gate.ts';
+import { PersistentTaskQueue } from '../../src/sync/state/task-queue.ts';
+import { createSyncV2Engine } from '../../src/sync/engine/port.ts';
 
 import {
   MANIFEST_V2_SCHEMA,
@@ -64,15 +64,15 @@ import {
   type ObjectPath,
   type RemoteObjectRef,
   type SyncProvider,
-} from '../../src/sync/v2/contracts.ts';
+} from '../../src/sync/contracts.ts';
 // 真实装配路径：`runtime.ts` 造组时用的就是这两个（`makeSyncV2Groups` → `createSectionExecutor`）。
 // `engine/assemble.ts` 把同一批类型 re-export 给宿主组合根，命名口径保持与生产一致。
-import { createSectionExecutor, pathBelongsToSection } from '../../src/sync/v2/engine/executor.ts';
-import type { LocalSectionSource } from '../../src/sync/v2/engine/executor.ts';
-import { makeSyncV2Groups } from '../../src/sync/v2/engine/groups.ts';
+import { createSectionExecutor, pathBelongsToSection } from '../../src/sync/engine/executor.ts';
+import type { LocalSectionSource } from '../../src/sync/engine/executor.ts';
+import { makeSyncV2Groups } from '../../src/sync/engine/groups.ts';
 import type { SectionId } from '../../src/schema/types.ts';
-import type { SectionDigest } from '../../src/sync/v2/engine/landed-baseline.ts';
-import { serializeManifestV2 } from '../../src/sync/v2/model/manifest.ts';
+import type { SectionDigest } from '../../src/sync/engine/landed-baseline.ts';
+import { serializeManifestV2 } from '../../src/sync/model/manifest.ts';
 import { syncV2Routes } from '../../src/routes/sync-v2.ts';
 import { routeSpecOf } from '../../src/routes/kit.ts';
 import type { WebRoute } from '../../src/routes/kit.ts';
@@ -241,7 +241,7 @@ function hashOf(text: string): ContentHash {
  * 不写 `{} as ManifestV2['sections']`：那种写法会让类型系统以为 20 个分区都带了摘要，
  * 正是本轮要反转掉的「会撒谎的 fixture」。
  *
- * 摘要口径与生产扫描器逐字一致（`src/sync/v2/engine/scan.ts:130` 的 `sectionHashOf`）：
+ * 摘要口径与生产扫描器逐字一致（`src/sync/engine/scan.ts:130` 的 `sectionHashOf`）：
  * 分区 hash = sha256(`sync-v2-section:v1\0` + 排序后的 `path\0hash` 用 `\1` 连接)。
  * 本文件没有任何断言消费这个值（执行器只读 `objects`），镜像公式只为不留下第二套语义。
  */
@@ -380,8 +380,8 @@ function observeTransport(
 /**
  * 续跑任务落库适配器（接线层职责）。
  *
- * 为什么需要它：`SyncGroup.taskDraft()`（src/sync/v2/coordinator/sync-group.ts:144）把
- * `trigger` 一起塞进 payload，而 `TASK_PAYLOAD_ALLOWED_KEYS`（src/sync/v2/state/task-queue.ts:79-94，
+ * 为什么需要它：`SyncGroup.taskDraft()`（src/sync/coordinator/sync-group.ts:144）把
+ * `trigger` 一起塞进 payload，而 `TASK_PAYLOAD_ALLOWED_KEYS`（src/sync/state/task-queue.ts:79-94，
  * 校验在 :613-621）不含 `trigger` ⇒ 把队列**直接**当 RetrySink 时，每一次可重试失败的重试任务
  * 都会被队列拒收，只留一条 `retry task enqueue failed: task payload rejected: 'trigger' is not an
  * allowed payload key` 的 diagnostics，续跑任务永远落不了库。这是**别人层**的缺陷（报告里记作

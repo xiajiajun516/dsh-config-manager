@@ -21,21 +21,21 @@ import { test } from 'node:test';
 
 import { makeContext } from '../src/adapters/test-helpers.ts';
 import type { ConfigAdapter, HostContext } from '../src/core/types.ts';
-import type { ManifestV2, ObjectPath, ProviderCapability, RemoteObjectRef, SyncProvider } from '../src/sync/v2/contracts.ts';
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/v2/contracts.ts';
-import { hashBytes } from '../src/sync/v2/core/handlers/conflict.ts';
-import { writeManifestV2 } from '../src/sync/v2/model/manifest.ts';
-import { createSectionExecutor, pathBelongsToSection } from '../src/sync/v2/engine/executor.ts';
-import type { LocalSectionSource } from '../src/sync/v2/engine/executor.ts';
-import { makeSectionSurfaceOf } from '../src/sync/v2/engine/section-scan.ts';
-import { createLazyHostDiffSource } from '../src/sync/v2/engine/host-diff.ts';
-import { makeSyncV2Runtime } from '../src/sync/v2/engine/runtime.ts';
-import { classifyRemoteDiff } from '../src/sync/v2/engine/diff-source.ts';
-import { observeRemote, SYNC_V2_MANIFEST_KEY } from '../src/sync/v2/providers/observe.ts';
-import type { DetailedLister } from '../src/sync/v2/engine/executor.ts';
-import { WebDavProvider } from '../src/sync/v2/providers/webdav-provider.ts';
-import { createSyncV2ConflictStore } from '../src/sync/v2/state/conflict-store.ts';
-import { listOk } from '../src/sync/v2/providers/listing.ts';
+import type { ManifestV2, ObjectPath, ProviderCapability, RemoteObjectRef, SyncProvider } from '../src/sync/contracts.ts';
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/contracts.ts';
+import { hashBytes } from '../src/sync/core/handlers/conflict.ts';
+import { writeManifestV2 } from '../src/sync/model/manifest.ts';
+import { createSectionExecutor, pathBelongsToSection } from '../src/sync/engine/executor.ts';
+import type { LocalSectionSource } from '../src/sync/engine/executor.ts';
+import { makeSectionSurfaceOf } from '../src/sync/engine/section-scan.ts';
+import { createLazyHostDiffSource } from '../src/sync/engine/host-diff.ts';
+import { makeSyncV2Runtime } from '../src/sync/engine/runtime.ts';
+import { classifyRemoteDiff } from '../src/sync/engine/diff-source.ts';
+import { observeRemote, SYNC_V2_MANIFEST_KEY } from '../src/sync/providers/observe.ts';
+import type { DetailedLister } from '../src/sync/engine/executor.ts';
+import { WebDavProvider } from '../src/sync/providers/webdav-provider.ts';
+import { createSyncV2ConflictStore } from '../src/sync/state/conflict-store.ts';
+import { listOk } from '../src/sync/providers/listing.ts';
 import { SyncTransportError } from '../src/sync/transport.ts';
 
 function bytesOf(text: string): Uint8Array {
@@ -117,7 +117,7 @@ function makeManifest(objects: Record<string, string>): ManifestV2 {
     objects: entries,
     tombstones: {},
     // `sections` 的类型是全量 `Record<SectionId, …>`（22 个分区），但运行时解析器只认
-    // 「实际出现的 key」：`src/sync/v2/model/manifest.ts` 的 `readManifestV2` 同样是先
+    // 「实际出现的 key」：`src/sync/model/manifest.ts` 的 `readManifestV2` 同样是先
     // `{} as ManifestV2['sections']` 再逐键填（见该文件 sections 解析段）。
     // 本 fixture 只扫了 skills，补全另外 21 个空分区等于向被测代码谎称「这些分区也带了」，
     // 所以按运行时真实口径收窄；断言仍走真实解析与 diff 路径，不是假绿。

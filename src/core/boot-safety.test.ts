@@ -9,8 +9,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { auditBootSafety } from '../../src/core/boot-safety.ts';
-import type { BootSafetyIssue, BootSafetyReport } from '../../src/core/boot-safety.ts';
+import { auditBootSafety } from './boot-safety.ts';
+import type { BootSafetyIssue, BootSafetyReport } from './boot-safety.ts';
 
 const PROFILE = 'web';
 const PKG_REL = 'profiles/web/package.json';

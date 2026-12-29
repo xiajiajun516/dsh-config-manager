@@ -10,7 +10,7 @@ import {
   applySyncV2NamespaceMigration as rawApplySyncV2NamespaceMigration,
   previewSyncV2NamespaceMigration as rawPreviewSyncV2NamespaceMigration,
   readSyncV2Namespace as rawReadSyncV2Namespace,
-} from '../src/sync/v2/namespace/api.ts'
+} from '../src/sync/namespace/api.ts'
 
 const memGit = createInMemoryGitHub()
 const memFactory = memProviderFactory(memGit)

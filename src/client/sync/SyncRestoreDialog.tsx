@@ -15,7 +15,7 @@ import { Modal } from '../common/primitives/Modal.tsx'
 import { redact } from '../../security/redaction.ts'
 import css from '../config-manager.module.css'
 import type { SyncApi, SyncSnapshotLite } from './sync-api.ts'
-import type { SyncV2SnapshotObjects } from '../../sync/v2/view-types.ts'
+import type { SyncV2SnapshotObjects } from '../../sync/view-types.ts'
 import { SYNC_CHANNEL_LABEL_KEY, type SyncChannel } from './sync-view.ts'
 import type { SyncV2Result, SyncV2Unavailable } from '../../ui/sync-v2/availability.ts'
 import {
@@ -56,7 +56,7 @@ type ObjectsLoad =
 type CopiesLoad =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly copies: readonly import('../../sync/v2/view-types.ts').SyncV2RestoreCopy[] }
+  | { readonly kind: 'ready'; readonly copies: readonly import('../../sync/view-types.ts').SyncV2RestoreCopy[] }
   | { readonly kind: 'unavailable'; readonly answer: SyncV2Unavailable }
 
 /** 对象级恢复弹窗。 */
@@ -112,7 +112,7 @@ export function SyncRestoreDialog({ open, api, t, snapshots, channel, onClose }:
     setStep('copies')
     setCopiesLoad({ kind: 'loading' })
     setCopyError(null)
-    let raw: SyncV2Result<{ copies: readonly import('../../sync/v2/view-types.ts').SyncV2RestoreCopy[] }>
+    let raw: SyncV2Result<{ copies: readonly import('../../sync/view-types.ts').SyncV2RestoreCopy[] }>
     try {
       raw = await api.listRestoreCopies()
     } catch (error) {

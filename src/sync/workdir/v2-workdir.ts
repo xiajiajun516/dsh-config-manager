@@ -28,15 +28,15 @@ import {
   type GitWorkDirFacts,
 } from '../git/git-transport.ts';
 import { normalizeGitSubdir } from '../sync-config.ts';
-import { resolveGitV2Namespace } from '../v2/namespace/git.ts';
-import { readWorkIdentity } from '../v2/providers/git-remote-view.ts';
+import { resolveGitV2Namespace } from '../namespace/git.ts';
+import { readWorkIdentity } from '../providers/git-remote-view.ts';
 import { classifyNetworkErrorText, DEFAULT_SYNC_TIMEOUT_MS } from '../transport.ts';
 import {
   GIT_DEFAULT_OBJECTS_ROOT,
   GIT_LOW_SPEED_ARGS,
   GIT_V2_DEFAULT_BRANCH,
   type GitProviderCredentials,
-} from '../v2/providers/git-provider.ts';
+} from '../providers/git-provider.ts';
 import type { WorkdirRebuildMode, WorkdirRebuildTransport } from './rebuild-guard.ts';
 
 /** 自检结果短 TTL 缓存（同 v1 口径：10 秒内避免首页/切页/轮询重复起多条 git 进程）。 */

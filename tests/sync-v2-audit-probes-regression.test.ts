@@ -31,28 +31,28 @@ import type {
   RemoteObjectRef,
   SnapshotCipher,
   SyncProvider,
-} from '../src/sync/v2/contracts.ts';
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/v2/contracts.ts';
-import { hashBytes } from '../src/sync/v2/core/handlers/conflict.ts';
+} from '../src/sync/contracts.ts';
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/contracts.ts';
+import { hashBytes } from '../src/sync/core/handlers/conflict.ts';
 import { mergeTextThreeWay } from '../src/sync/text-merge.ts';
-import { createTextHandler } from '../src/sync/v2/core/handlers/text.ts';
-import { mergeFileSet } from '../src/sync/v2/core/merge.ts';
+import { createTextHandler } from '../src/sync/core/handlers/text.ts';
+import { mergeFileSet } from '../src/sync/core/merge.ts';
 import {
   createSectionExecutor,
   type DetailedLister,
   type LocalSectionSource,
-} from '../src/sync/v2/engine/executor.ts';
-import { advanceLocalBaseline, tombstoneFloorOf } from '../src/sync/v2/engine/landed-baseline.ts';
-import { makeSyncV2Runtime } from '../src/sync/v2/engine/runtime.ts';
-import { makeSectionScanLocal } from '../src/sync/v2/engine/section-scan.ts';
-import { readManifestV2, writeManifestV2 } from '../src/sync/v2/model/manifest.ts';
-import { listOk } from '../src/sync/v2/providers/listing.ts';
-import { SYNC_V2_MANIFEST_KEY } from '../src/sync/v2/providers/observe.ts';
-import { openWithKey, sealWithKey } from '../src/sync/v2/security/sealed-blob.ts';
-import { createSyncV2BaseBlobStore } from '../src/sync/v2/state/base-blob-store.ts';
-import { PersistentTaskQueue, TASK_JOURNAL_FILE } from '../src/sync/v2/state/task-queue.ts';
-import { createSyncV2Ledger } from '../src/sync/v2/state/ledger.ts';
-import { baselineOriginFor, createBaselineStore } from '../src/sync/v2/engine/baseline-store.ts';
+} from '../src/sync/engine/executor.ts';
+import { advanceLocalBaseline, tombstoneFloorOf } from '../src/sync/engine/landed-baseline.ts';
+import { makeSyncV2Runtime } from '../src/sync/engine/runtime.ts';
+import { makeSectionScanLocal } from '../src/sync/engine/section-scan.ts';
+import { readManifestV2, writeManifestV2 } from '../src/sync/model/manifest.ts';
+import { listOk } from '../src/sync/providers/listing.ts';
+import { SYNC_V2_MANIFEST_KEY } from '../src/sync/providers/observe.ts';
+import { openWithKey, sealWithKey } from '../src/sync/security/sealed-blob.ts';
+import { createSyncV2BaseBlobStore } from '../src/sync/state/base-blob-store.ts';
+import { PersistentTaskQueue, TASK_JOURNAL_FILE } from '../src/sync/state/task-queue.ts';
+import { createSyncV2Ledger } from '../src/sync/state/ledger.ts';
+import { baselineOriginFor, createBaselineStore } from '../src/sync/engine/baseline-store.ts';
 const TEST_WEBDAV_ORIGIN = baselineOriginFor({ channel: 'webdav', baseUrl: 'https://dav.example.com/sync/dsh-config-manager/objects' });
 
 function bytesOf(text: string): Uint8Array {
