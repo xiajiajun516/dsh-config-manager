@@ -172,7 +172,14 @@ test('s1 夹具解出 chat_session / history_v2：会话数与正文条数与明
 test('s2 四类坏输入各给稳定码，且不抛未捕获异常、不留半截明文', async () => {
   if (!await supportsSqlite()) return;
   const root = await tmpRoot('trae-db-s2');
-  const before = plaintextTempDirs(await fs.readdir(os.tmpdir()));
+  // 断言范围收敛到本用例自己的私有 tmpdir（同 s3）：`os.tmpdir()` 随 TMP/TEMP/TMPDIR 走。
+  // 否则前后快照会扫到并发兄弟测试在全局 tmpdir 里的 dcm-trae-db-* 目录——它们在 before
+  // 之后被兄弟用例清理，就会把「本用例有残留」误报成红（2026-12-29 main push CI 实际发生）。
+  const privateTmp = await tmpRoot('trae-db-s2-tmp');
+  const savedTmp = { TMP: process.env['TMP'], TEMP: process.env['TEMP'], TMPDIR: process.env['TMPDIR'] };
+  process.env['TMP'] = privateTmp;
+  process.env['TEMP'] = privateTmp;
+  process.env['TMPDIR'] = privateTmp;
   try {
     const plain = path.join(root, 'plain.db');
     makePlainDb(plain);
@@ -214,10 +221,15 @@ test('s2 四类坏输入各给稳定码，且不抛未捕获异常、不留半�
     assert.equal(bigOut.problem?.code, 'trae-db-key-invalid');
     assert.equal(bigOut.problem?.detail, 'page-size-mismatch');
 
-    // 四次失败都不得留下半截明文：临时目录集合必须回到原样
-    const after = plaintextTempDirs(await fs.readdir(os.tmpdir()));
-    assert.deepEqual(after.sort(), before.sort());
+    // 四次失败都不得留下半截明文：本用例私有 tmpdir 里必须没有 dcm-trae-db-* 残留
+    assert.deepEqual(plaintextTempDirs(await fs.readdir(privateTmp)), []);
   } finally {
+    for (const key of ['TMP', 'TEMP', 'TMPDIR'] as const) {
+      const value = savedTmp[key];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await fs.rm(privateTmp, { recursive: true, force: true });
     await fs.rm(root, { recursive: true, force: true });
   }
 });
