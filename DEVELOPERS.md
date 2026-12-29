@@ -17,6 +17,11 @@ npm run bundle                   # 仅重建 client bundle（tsdown）
 #     产物：lib/client.js（CSS Modules 内联其中）+ lib/（host）。
 npm test                         # 运行全部测试（node --test，src/** 与 tests/** 的 *.test.ts）
 npm run smoke                    # 仅核心引擎冒烟测试
+npm run watch                    # 监听增量构建
+npm run clean                    # 清理 lib/
+npm run check:all                # 全量门禁（shape/architecture/docs/css/layout/typecheck）
+npm run oss:check                # OSS 实时检查（可选，需要配置）
+npm run audit:context            # 刷新 agent 上下文盘点
 ```
 
 ## 🏗️ 架构
@@ -114,6 +119,7 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
   此前只有 ubuntu 被 CI 覆盖：Windows 侧只有作者本机能跑、macOS 侧（env-lock 的 darwin 分支等）零真实执行。
   - **macOS 是观察期**：矩阵里带 `experimental: true` + job 级 `continue-on-error: ${{ matrix.experimental == true }}`，
     因为作者只有 Windows、无法在合入前本地验证。**连续 1~2 次绿灯后删掉 `experimental` 那一行**即变硬门禁 —— 不做长期「允许失败」。
+  - PR 提交流程不等待 macOS（见 `docs/contributing/pr-workflow.md` §4）；只等 ubuntu / windows 等必需 checks。
   - **pack 步骤显式 `shell: bash`**：`mkdir -p dist && npm pack` 里的 `-p` 是 POSIX 语义，Windows 默认 PowerShell 的 `mkdir` 不认识它；
     `windows-latest` 自带 Git Bash，三个平台用同一条命令才能保证「跑的是同一套步骤」。
   - **`publish.yml` 保持单平台**：发版只做一次，平台覆盖由 PR/主干门禁负责（避免发布流水线三倍耗时）。
@@ -186,6 +192,7 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
   2. 或彻底关闭年龄门槛：在 profile 的 `pnpm-workspace.yaml` 加 `minimumReleaseAge: 0`
 - **MemFs 测试路径**：内存 fs 的 key 必须与宿主 path 解耦（POSIX 上 path.resolve 对 win32 home 会注入 cwd）
 - **插件控制台日志默认静音**：宿主入口（`src/index.ts` 的 `ConfigManagerHostContext`）用 `parseLogLevel(process.env.DSH_CONFIG_MANAGER_LOG_LEVEL)` 解析级别，**缺省 warn**——启动 `dsh web` 后只留 warn/error，常规 info（挂载横幅、调度器跳过、导出/备份完成、保留策略清理）不再刷屏；排查时设 `DSH_CONFIG_MANAGER_LOG_LEVEL=info`（或 `debug`）。级别只在入口解析一次，勿在调用点加 `if (debug)` 分支。
+- **批量 codemod / AST 脚本**（2026-12-29 实测）：仓库的 `typescript@7.0.2` 是原生编译器，`require('typescript')` 没有 `ts.createSourceFile` 等 JS API；写 AST 扫描/改写脚本用已安装的 `@swc/core`（`swc.parseSync(text, { syntax: 'typescript', tsx: false })`）。注意 SWC 的 `span.start/end` 是 **1-based 的 UTF-8 字节偏移**（内部 BytePos 从 1 开始），直接当 0-based JS 字符串下标用会写坏文件；批量改写先对 1–2 个文件跑 `npm run typecheck` 再全量应用。
 
 ## ⬆️ 插件版本更新检查（m-update-check，2026-09）
 

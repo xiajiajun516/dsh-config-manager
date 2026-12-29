@@ -89,7 +89,7 @@
     "readme:contributors": "node scripts/contributors.mjs",
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc -p config/tsconfig.tests.json --noEmit",
-    "arch:check": "depcruise src --config config/dependency-cruiser.cjs",
+    "arch:check": "depcruise src --config config/dependency-cruiser.cjs && depcruise tests scripts --config config/dependency-cruiser-callers.cjs",
     "arch:unused": "node scripts/check-knip-ratchet.mjs",
     "docs:lint": "markdownlint-cli2 --config config/markdownlint-cli2.jsonc",
     "docs:links": "node scripts/check-doc-links.mjs",

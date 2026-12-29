@@ -13,7 +13,7 @@ export type { BackupScheduleConfig } from './backup-schedule-config.ts';
 export { BackupScheduler } from './backup-scheduler.ts';
 export { createPrepareSync } from './config-issue-reporting.ts';
 export { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from './contracts.ts';
-export type { ChangeRecord, ContentHash, ManifestV2, ObjectEntry, ObjectPath, ProviderCapability, ProviderProbeResult, RemoteObjectRef, SnapshotCipher, SyncPhase, SyncProvider, SyncTask } from './contracts.ts';
+export type { ChangeRecord, ContentHash, ManifestV2, ObjectEntry, ObjectPath, ProviderCapability, ProviderProbeResult, RemoteObjectRef, SnapshotCipher, SyncProvider, SyncTask } from './contracts.ts';
 export { createSnapshotFs, joinFs } from './fs.ts';
 export type { SnapshotFs } from './fs.ts';
 export { DeviceFlowStore, GitHubAuthClient } from './github-auth.ts';
@@ -42,6 +42,6 @@ export { DEFAULT_SYNC_TIMEOUT_MS, SyncTransportError, computeSnapshotMeta, isSyn
 export type { SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.ts';
 export { readRollbackEnabledSync, readUiPrefs, updateUiPrefs, writeUiPrefs } from './ui-prefs.ts';
 export type { UiPrefsChannel } from './ui-prefs.ts';
-export { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS, SYNC_V2_DIFF_CLASSES, SyncV2NotFoundError, conflictTargetHashOf, decodeUndoTxCursor } from './view-types.ts';
+export { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS, SYNC_V2_DIFF_CLASSES, conflictTargetHashOf, decodeUndoTxCursor } from './view-types.ts';
 export type { SyncV2ConflictSummary, SyncV2LedgerSpaceStats, SyncV2SnapshotObjects, SyncV2SpaceCleanupPreview } from './view-types.ts';
 export { mergeWorkspacesSection } from './workspace-merge.ts';

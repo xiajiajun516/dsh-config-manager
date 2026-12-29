@@ -1,6 +1,6 @@
 # 同步（`src/sync/`）：硬判据
 
-> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-29
 >
 > 由 `AGENTS.md` 迁出（2026-12-11），判据语义与证据指针原样保留。
 > 改规则 = 改这里；实现形状与状态机 → `docs/architecture/sync.md`；对外协议 → `docs/contracts/sync-channel-v1.md`；实测证据 → `docs/evidence/sync-channel.md`。
@@ -23,3 +23,14 @@
 - **同步快照 JSON 与密码内存态**：同步快照 JSON 读写同口径（512 MiB）；客户端 `runStore.patch()` 后须 `patchSyncPasswords()`。
 - **Sync 2.0 加密通道完整性门与队列锁**：加密通道每次清单 CAS 前校验新清单引用且提交前可读的远端对象，仅 `ok` 可提交（`mismatch`/`missing`/`unsupported` 拒绝、零清单写、基线不推进）；队列锁只在显式调用 `reclaimProvableStaleLock()` 时回收可证明失效的锁，常规路径永不自动删锁。
 - **自动同步检查与执行分离**：无本地 dirty 的后台定时/远端轮询先做一次廉价远端版本探测（Git 分支 tip oid / WebDAV·S3 清单版本），scope+版本令牌未变时只更新检查状态，不登记 autosync run、不入队任务、不取 GLOBAL；探测 unknown/失败/首次/配置凭据分区变化/本地改动一律回退完整轮，执行成功才推进 pre-round 令牌、失败清令牌；完整轮用同轮清单明文域哈希补全 refs，缺哈希/异域才回读 blob（→ `docs/evidence/sync-channel.md`）。
+
+## 目录出口（barrel）边界
+
+`src/sync/` 的每个目录以 `index.ts` 作为对外出口；以下四条是 2026-12-29 收口时的硬边界：
+
+- **对外走 barrel**：`src/sync/` 之外的非浏览器模块（`src/routes/`、`src/host/`、`src/core/` 等）只经目录 `index.ts` 引用内部实现，不直接 import 内部文件；`tests/`、`scripts/` 同一口径。
+- **模块内部保持直连**：`src/sync/` 内部跨目录 import 保留相对路径，不走 barrel；barrel 聚合会在 engine / coordinator / state / providers / model / namespace 之间制造新环（`no-circular` 会拦）。
+- **浏览器层只碰安全模块**：`src/client/**`、`src/ui/**` 不得 import 任何 `src/sync/` barrel（根 barrel 聚合了服务端专用模块，会把 `js-yaml` 等带进 `lib/client.js`）；值导入只允许 `view-types.ts`、`contracts.ts`、`baseline/staleness.ts`、`retention-policy.ts`，其余模块只允许 `import type`。新增浏览器安全模块需同步改 `config/dependency-cruiser.cjs` 的白名单并说明理由。
+- **最小出口**：每个 barrel 只重导出外部实际消费的符号/类型，不写 `export *`；新增导出必须同时有调用方（`knip` 棘轮会拦未用导出）。
+
+守卫：`config/dependency-cruiser.cjs` 的 `outside-sync-uses-barrels`、`browser-no-sync-barrels`、`browser-no-server-sync-modules`；`tests/`、`scripts/` 的调用方边界由 `config/dependency-cruiser-callers.cjs` 在 `npm run arch:check` 中复核。改规则先改本节与 `docs/architecture/architecture-guardrails.md`。

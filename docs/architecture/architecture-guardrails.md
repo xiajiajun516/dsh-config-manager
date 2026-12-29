@@ -1,6 +1,6 @@
 # 架构护栏（dependency-cruiser + knip）
 
-> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-27
+> 定位：本域架构与不变量说明 ｜ 真源：src/ 与对应单测 ｜ 最后核对：2026-12-29
 >
 > 本文是架构约束的**证据与机制**载体。硬判据只有一行在 `AGENTS.md`「架构与代码基线」节，指向本文。
 > 规则与代码冲突时以代码为准，并当轮改本文件与那行判据。
@@ -19,21 +19,21 @@
 | 分层方向 + 循环依赖 | `dependency-cruiser@18` | `npm run arch:check` |
 | 未用文件 / 导出 / 依赖 | `knip@6` | `npm run arch:unused` |
 
-自研测试已删除。它守护的 6 条规则逐条落到 `config/dependency-cruiser.cjs`，另有循环检测是新增能力（见 §3 对照表）。
+自研测试已删除。它守护的规则逐条落到 `config/dependency-cruiser.cjs`，另有循环检测是新增能力（见 §3 对照表）。
 
 ## 2 怎么跑
 
 ```bash
-npm run arch:check    # 分层 + 循环，认 baseline，新增违规 exit 1
+npm run arch:check    # 主图（src）+ 调用方边界图（tests/scripts），新增违规 exit 1
 npm run arch:unused   # 未用文件/导出/依赖，warn 级存量不阻塞
 npm run check:architecture   # 两者串起来
 ```
 
-`arch:check` 用的是 `depcruise src --config config/dependency-cruiser.cjs`：历史循环依赖已清零，任意新增环或分层违规直接 exit 1。
+`arch:check` 先跑 `depcruise src --config config/dependency-cruiser.cjs`（分层 + 循环 + barrel 边界），再跑 `depcruise tests scripts --config config/dependency-cruiser-callers.cjs`（只检查 tests/scripts 的 barrel 边界）。历史循环依赖已清零，任意新增环或分层违规直接 exit 1。
 
 ## 3 规则表与来源
 
-规则文件 `config/dependency-cruiser.cjs`，每条规则的 `comment` 写明理由。判据来源是 `AGENTS.md`「架构与代码基线」节 + `docs/architecture/core.md`。
+规则文件 `config/dependency-cruiser.cjs`（tests/scripts 的调用方边界在 `config/dependency-cruiser-callers.cjs`），每条规则的 `comment` 写明理由。判据来源是 `AGENTS.md`「架构与代码基线」节 + `docs/architecture/core.md`。
 
 | 规则名 | 约束 | 对应旧测试规则 |
 |---|---|---|
@@ -44,6 +44,9 @@ npm run check:architecture   # 两者串起来
 | `client-no-node` | `src/client/` 禁 node 内置与 node 专属裸包 | `client` forbid + `NODE_ONLY_PACKAGES` |
 | `impl-layers-no-ui-no-react` | adapters/sync/market/foreign 禁 react/client/ui | 四个 forbid 规则合并 |
 | `dsh-package-placement` | `@deepseek-ai/*` 只许 `src/index.ts`、`src/client/`、`routes/route-support.ts`、`core/model-tools.ts` | `DSH_PACKAGE_ALLOWED` + `KNOWN_VIOLATIONS` |
+| `outside-sync-uses-barrels` | `src/sync/` 之外的非浏览器 `src/` 模块必须经目录 `index.ts` 引用内部实现 | 无（barrel 收口新增） |
+| `browser-no-sync-barrels` | `src/client/**`、`src/ui/**` 禁 import 任何 `src/sync/` barrel | 无（bundle 自包含护栏前移） |
+| `browser-no-server-sync-modules` | 浏览器层值导入 `src/sync/` 仅允许 4 个白名单模块，其余只允许 `import type` | 无（bundle 自包含护栏前移） |
 
 旧测试的例外表 `KNOWN_VIOLATIONS`（5 条）在新规则里已变成显式 `pathNot` 例外（`core/model-tools.ts`、`market/view.ts`），不再需要单独的例外清单：例外写在规则里，看得见「为谁开的口子」。
 
@@ -55,6 +58,8 @@ npm run check:architecture   # 两者串起来
 
 **为什么测试文件不进图**：`exclude` 里有 `\.test\.tsx?$`。测试与实现同目录且用 `node:test`，纳入后「client 不碰 node」立刻变成必然违规——规则守护的是发布产物里的模块，不是测试夹具。
 
+**为什么 tests/scripts 另跑一份边界图**：主图仍排除测试文件；但 `tests/`、`scripts/` 也是 `src/sync/` 的调用方，必须经目录 `index.ts` 引用内部实现。`config/dependency-cruiser-callers.cjs` 只含 `outside-sync-uses-barrels` 一条规则，不把分层/客户端规则套到测试夹具上（声明文件 `*.d.ts`/`*.d.mts` 也排除，swc 不解析声明文件）。
+
 ## 4 循环依赖基线
 
 存量循环依赖已全部清零，不再维护独立的 baseline 文件；任意新增循环依赖直接让 `arch:check` 失败。
@@ -63,7 +68,7 @@ npm run check:architecture   # 两者串起来
 
 1. 先在 `docs/evidence/` 或本文补证据：这条约束挡住的是什么真实腐化，有没有量化。
 2. 回 `AGENTS.md` 对应域补**一行**判据 + 指向本文的指针（不另起小节）。
-3. 再改 `config/dependency-cruiser.cjs` 或 `config/knip.json`，`comment` 写理由。
+3. 再改 `config/dependency-cruiser.cjs`（或调用方边界 `config/dependency-cruiser-callers.cjs`）或 `config/knip.json`，`comment` 写理由。
 4. 跑 `npm run check:architecture`；存量违规进 baseline 并在 PR 里报数。
 5. 若新规则会挡住既有代码，先修代码，不许为了过门把 `pathNot` 写成宽前缀。
 
@@ -74,6 +79,8 @@ npm run check:architecture   # 两者串起来
 理由：未用导出是存量技术债（132 个导出 + 49 个导出类型），一刀切成 error 会让门禁从第一天就是红的，最后大家学会绕过门禁。处理方向是逐步删导出，不是关规则。
 
 `entry` 里除了常规入口，必须列**运行时用 `spawn` 拉起的子进程入口**（`src/core/phase3-child-crash.ts` 等四个）。这些文件没有任何静态 `import` 指向它们，不列进 `entry` 就会被判成未用文件。
+
+`entry` 还显式包含 `tests/**/*.ts` 与 `scripts/**/*.ts`（2026-12-29 起）：它们经 `src/sync/*/index.ts` 消费的符号要计入「已使用」，否则 barrel 收口会产生假 unused 告警；不要把这俩 entry 当作冗余删掉。
 
 ## 7 与 CI 的关系
 

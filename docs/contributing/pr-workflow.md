@@ -1,6 +1,6 @@
 # PR 流程与正文写法（pr-workflow）
 
-> 定位：文档维护、版本与协作规范 ｜ 真源：scripts/ 与 .github/ ｜ 最后核对：2026-12-27
+> 定位：文档维护、版本与协作规范 ｜ 真源：scripts/ 与 .github/ ｜ 最后核对：2026-12-29
 
 本文件是 PR 规则与正文写法的唯一出处；正文骨架见 `.github/PULL_REQUEST_TEMPLATE.md`，可执行步骤见项目 skill `.dsh/skills/pr-submit/SKILL.md`。issue 与发版收尾见 `docs/agents/issue-tracker.md`、`.dsh/skills/issue-intake-response/SKILL.md`。
 
@@ -69,6 +69,7 @@
 - 先查当前分支是否已有 open PR：有就更新，不重复创建。
 - 多行正文写入文件（`.tmp/` 已被 git 忽略），创建或更新统一用 `--body-file`；不要用 `gh api -f body=@file`（它不读文件）。
 - 创建或更新后回读 PR，核对四段正文、标题与 base / head；查看 checks 并如实报告 PASS / FAIL / pending；不 merge。
+- **checks 等待口径**：macOS 是观察期、不是 required gate（见 `DEVELOPERS.md`「CI 门禁」），提 PR 流程不等待 macOS；只等 ubuntu / windows 等必需 checks，结果如实记 PASS / FAIL / pending。
 - 精确命令顺序、回读字段与汇报格式见 skill `pr-submit`。
 
 ## 5 issue 与 CHANGELOG 收尾
