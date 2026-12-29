@@ -28,6 +28,16 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🗑️ 移除 · Removed
+
+- **彻底移除旧版同步（v1）引擎、路由与界面**：统一收口为单一对象级同步架构并扁平化同步模块目录，同步保留本机历史快照的恢复与撤销读取能力。
+  **Removed legacy sync v1 engine, routes, and UI**: consolidated onto the single object-level sync architecture with a flattened sync module layout while preserving local snapshot reading for restore and undo.
+
+### 🐛 修复 · Fixed
+
+- **修复依赖锁文件缺少两个会话相关条目导致的全新环境安装失败**（`#270`）。
+  **Fixed clean-install failures caused by two missing session package entries in the dependency lockfile** (`#270`).
+
 ## [0.20.0] - 2026-12-29
 
 > **多 Git 托管方预设、私有仓库选择器与凭据复用加固**：内置常见 Git 托管方预设并将「从我的仓库中选择」面板扩展至 GitCode / Gitee / GitLab，同时彻底修复 partial clone 懒取引发的系统 GCM 凭据弹窗与非 GitHub 仓库的误报提示。

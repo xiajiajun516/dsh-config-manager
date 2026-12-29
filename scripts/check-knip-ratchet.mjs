@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_UNUSED_EXPORTS = 115;
-const MAX_UNUSED_TYPES = 104;
+const MAX_UNUSED_TYPES = 103;
 
 const knipBin = resolve(ROOT, 'node_modules/knip/bin/knip.js');
 let stdout = '';
