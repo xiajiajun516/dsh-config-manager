@@ -421,6 +421,11 @@ export interface PluginsFacade {
 
 export interface WorkspaceFacade {
   listRecords(): Promise<WorkspaceRecord[]>;
+  /**
+   * 列举工作区并显式报告无法解析主目录的孤立/损坏记录（不抛错、不静默丢失）。
+   * 导出侧优先调用此方法，避免单个失效工作区中断整份备份。
+   */
+  listRecordsWithWarnings?(): Promise<{ records: WorkspaceRecord[]; warnings: string[] }>;
   writeRecord(record: WorkspaceRecord): Promise<void>;
   removeRecord?(id: string): Promise<void>;
   /**

@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🐛 修复 · Fixed
+
+- **修复 DSH 0.4.0+ 工作区导出缺少目录路径导致无法恢复自己备份的问题，并对孤立工作区与旧版损坏包给出明确提示**：导出工作区及会话回退归位时现在能从新工作区结构解析主目录；遇到无法解析目录的孤立或损坏工作区会跳过并记录明确告警，不再中断整份备份；导入缺少目录路径的旧版损坏备份时也会直接提示需要升级后重新导出（`#260`）。
+  **Fixed DSH 0.4.0+ workspace exports losing directory paths (which blocked restoring self-generated backups), with clear warnings for orphaned workspaces and older broken archives**: workspace export and session fallback attachment now resolve main directories from the new workspace layout; orphaned or unresolvable workspaces are skipped with explicit warnings instead of aborting the entire backup; importing older backups missing workspace paths now explains clearly that you need to upgrade and re-export (`#260`).
+
 ## [0.19.3] - 2026-12-27
 
 > **离线与宿主插件数据安全扫描对齐**：使离线备份对插件数据目录的符号链接、Windows Junction 与单文件区域处理与宿主导出完全对齐。

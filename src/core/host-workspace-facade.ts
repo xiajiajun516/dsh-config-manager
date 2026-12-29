@@ -7,66 +7,26 @@
 import type { MsgFunc } from './messages.ts'
 import { zhMsg } from './messages.ts'
 import { readService, type ServiceGetter } from './host-service.ts'
+import {
+  resolveWorkspacePath,
+  type WorkspaceEnvironmentStoreLike,
+  type WorkspacePathEntryLike,
+} from './host-session-shapes.ts'
 import type { WorkspaceFacade } from './types.ts'
 import type { WorkspaceRecord } from '../schema/types.ts'
 
-interface WorkspaceEnvironmentLike {
-  readonly resources?: readonly { readonly kind?: unknown; readonly path?: unknown }[]
-}
-
-interface WorkspaceEnvironmentStoreLike {
-  mainDirectory?(id: unknown): string
-  get?(id: unknown): WorkspaceEnvironmentLike | undefined
-}
-
-interface WorkspaceListItemLike {
+interface WorkspaceListItemLike extends WorkspacePathEntryLike {
   id: unknown
-  /** DSH v2：直接挂在 Workspace 上；v3 已移除 */
-  path?: unknown
-  /** DSH v3（0.4.0+）：默认环境 id，主目录经 registry.environments 解析 */
-  defaultEnvironmentId?: unknown
   title: string
   sessionIds: readonly unknown[]
   createdAt: string
   updatedAt: string
 }
 
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() !== ''
-}
-
-function resolveWorkspacePath(
-  environments: WorkspaceEnvironmentStoreLike | null | undefined,
-  entry: WorkspaceListItemLike,
-): { path: string } | { cause?: unknown } {
-  // v2 兼容：优先使用直接携带的非空字符串 path
-  if (isNonEmptyString(entry.path)) return { path: entry.path }
-  let cause: unknown
-  // v3（DSH 0.4.0+）：主目录迁入 environments[*].resources[0]，优先调官方 mainDirectory(id)
-  if (isNonEmptyString(entry.defaultEnvironmentId) && environments != null) {
-    if (typeof environments.mainDirectory === 'function') {
-      try {
-        const dir = environments.mainDirectory(entry.defaultEnvironmentId)
-        if (isNonEmptyString(dir)) return { path: dir }
-      } catch (error) {
-        cause = error
-      }
-    }
-    if (typeof environments.get === 'function') {
-      try {
-        const resources = environments.get(entry.defaultEnvironmentId)?.resources
-        const first = Array.isArray(resources) ? resources[0] : undefined
-        if (first !== undefined && first.kind === 'dir' && isNonEmptyString(first.path)) {
-          return { path: first.path }
-        }
-      } catch (error) {
-        if (cause === undefined) cause = error
-      }
-    }
-  }
-  // 保留 legacy 空串 path 行为（仅在无 v3 defaultEnvironmentId 且无解析错误时兜底）
-  if (entry.path === '' && cause === undefined && entry.defaultEnvironmentId === undefined) return { path: '' }
-  return cause === undefined ? {} : { cause }
+function formatWorkspacePathFailure(id: string, cause: unknown): string {
+  const base = `workspace '${id}' has no path and defaultEnvironmentId could not be resolved`
+  if (cause === undefined) return base
+  return `${base}: ${cause instanceof Error ? cause.message : String(cause)}`
 }
 
 export class DshWorkspaceFacade implements WorkspaceFacade {
@@ -106,7 +66,7 @@ export class DshWorkspaceFacade implements WorkspaceFacade {
       const id = String(w.id)
       const resolved = resolveWorkspacePath(registry.environments, w)
       if (!('path' in resolved)) {
-        const message = `workspace '${id}' has no path and defaultEnvironmentId could not be resolved`
+        const message = formatWorkspacePathFailure(id, resolved.cause)
         throw resolved.cause !== undefined ? new Error(message, { cause: resolved.cause }) : new Error(message)
       }
       return {
@@ -118,6 +78,33 @@ export class DshWorkspaceFacade implements WorkspaceFacade {
         updatedAt: w.updatedAt,
       }
     })
+  }
+
+  async listRecordsWithWarnings(): Promise<{ records: WorkspaceRecord[]; warnings: string[] }> {
+    const registry = this.registry()
+    if (!registry) return { records: [], warnings: [] }
+    const records: WorkspaceRecord[] = []
+    const warnings: string[] = []
+    for (const w of registry.list()) {
+      const id = String(w.id)
+      const resolved = resolveWorkspacePath(registry.environments, w)
+      if (!('path' in resolved)) {
+        warnings.push(this.msg('host.workspaceSkippedUnresolvable', {
+          id,
+          reason: formatWorkspacePathFailure(id, resolved.cause),
+        }))
+        continue
+      }
+      records.push({
+        id,
+        path: resolved.path,
+        title: w.title,
+        sessionIds: [...w.sessionIds].map(String),
+        createdAt: w.createdAt,
+        updatedAt: w.updatedAt,
+      })
+    }
+    return { records, warnings }
   }
 
   async writeRecord(record: WorkspaceRecord): Promise<void> {

@@ -7,7 +7,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { DshSessionStoreFacade } from '../src/adapters/host/session-store-facade.ts';
 import { DshWorkspaceFacade } from '../src/core/host-workspace-facade.ts';
+import { makeMsg } from '../src/core/messages.ts';
 import { WorkspacesAdapter } from '../src/adapters/workspaces.ts';
 import { makeContext, makeImportContext } from '../src/adapters/test-helpers.ts';
 import type { HostContext, WorkspaceFacade } from '../src/core/types.ts';
@@ -156,18 +158,18 @@ test('issue #260: 旧版 v2 workspace（直接带 path）导出、validate 与�
   assert.deepEqual(created, [{ path: 'C:\\Users\\alice\\projects\\legacy', title: 'Legacy' }]);
 });
 
-test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）在导出与 validate 两侧均被拒绝', async () => {
+test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）在 listRecords 严格抛错、在 export 显式告警跳过、在 validate 给出可行动提示', async () => {
   const adapter = new WorkspacesAdapter();
 
-  // 1) 宿主侧：既无 path 也无 defaultEnvironmentId → 拒绝，不默默产出缺 path 的包
+  // 1) 宿主侧：既无 path 也无 defaultEnvironmentId → listRecords() 仍 fail-fast 抛错
   const missingBoth = hostWithFacade({
     list: () => [
       { id: 'ws-broken', title: 'Broken', sessionIds: [], createdAt: NOW, updatedAt: NOW },
     ],
   });
-  await assert.rejects(() => adapter.export(missingBoth.ctx, { includeSecrets: false }), /ws-broken/);
+  await assert.rejects(() => missingBoth.facade.listRecords(), /ws-broken/);
 
-  // 2) 宿主侧：v3 defaultEnvironmentId 指向不存在的环境 → 拒绝并保留原始 cause
+  // 2) 宿主侧：v3 defaultEnvironmentId 指向不存在的环境 → listRecords() 拒绝并保留原始 cause
   const unknownEnvCause = new Error('ENVIRONMENT_UNKNOWN');
   const unknownEnv = hostWithFacade({
     environments: {
@@ -179,7 +181,7 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
     ],
   });
   await assert.rejects(
-    () => adapter.export(unknownEnv.ctx, { includeSecrets: false }),
+    () => unknownEnv.facade.listRecords(),
     (err: unknown) => err instanceof Error && /ws-orphan/.test(err.message) && err.cause === unknownEnvCause,
   );
 
@@ -189,7 +191,7 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
       { id: 'ws-no-env', defaultEnvironmentId: 'env-1', title: 'NoEnv', sessionIds: [], createdAt: NOW, updatedAt: NOW },
     ],
   });
-  await assert.rejects(() => adapter.export(noEnvStore.ctx, { includeSecrets: false }), /ws-no-env/);
+  await assert.rejects(() => noEnvStore.facade.listRecords(), /ws-no-env/);
 
   const nullEnvStore = hostWithFacade({
     environments: null,
@@ -197,7 +199,7 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
       { id: 'ws-null-env', defaultEnvironmentId: 'env-1', title: 'NullEnv', sessionIds: [], createdAt: NOW, updatedAt: NOW },
     ],
   });
-  await assert.rejects(() => adapter.export(nullEnvStore.ctx, { includeSecrets: false }), /ws-null-env/);
+  await assert.rejects(() => nullEnvStore.facade.listRecords(), /ws-null-env/);
 
   // 4) 宿主侧：path 为空串但同时带损坏的 v3 defaultEnvironmentId → 抛错并保留 cause（不吞成 ''）
   const emptyPathCause = new Error('ENVIRONMENT_UNKNOWN_EMPTY_PATH');
@@ -211,7 +213,7 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
     ],
   });
   await assert.rejects(
-    () => adapter.export(emptyPathBrokenV3.ctx, { includeSecrets: false }),
+    () => emptyPathBrokenV3.facade.listRecords(),
     (err: unknown) => err instanceof Error && /ws-empty-v3/.test(err.message) && err.cause === emptyPathCause,
   );
 
@@ -221,7 +223,7 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
       { id: 'ws-ws-path', path: '   ', title: 'WsPath', sessionIds: [], createdAt: NOW, updatedAt: NOW },
     ],
   });
-  await assert.rejects(() => adapter.export(whitespacePath.ctx, { includeSecrets: false }), /ws-ws-path/);
+  await assert.rejects(() => whitespacePath.facade.listRecords(), /ws-ws-path/);
 
   const whitespaceV3 = hostWithFacade({
     environments: {
@@ -232,7 +234,7 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
       { id: 'ws-ws-v3', defaultEnvironmentId: 'env-1', title: 'WsV3', sessionIds: [], createdAt: NOW, updatedAt: NOW },
     ],
   });
-  await assert.rejects(() => adapter.export(whitespaceV3.ctx, { includeSecrets: false }), /ws-ws-v3/);
+  await assert.rejects(() => whitespaceV3.facade.listRecords(), /ws-ws-v3/);
 
   // 6) 宿主侧：v3 环境 resources[0] 缺 kind、为非 dir 资源（即使后续含 dir）、或 resources 非数组 → 拒绝
   const missingKind = hostWithFacade({
@@ -243,7 +245,7 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
       { id: 'ws-no-kind', defaultEnvironmentId: 'env-1', title: 'NoKind', sessionIds: [], createdAt: NOW, updatedAt: NOW },
     ],
   });
-  await assert.rejects(() => adapter.export(missingKind.ctx, { includeSecrets: false }), /ws-no-kind/);
+  await assert.rejects(() => missingKind.facade.listRecords(), /ws-no-kind/);
 
   const nonDirFirst = hostWithFacade({
     environments: {
@@ -253,7 +255,7 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
       { id: 'ws-remote', defaultEnvironmentId: 'env-1', title: 'Remote', sessionIds: [], createdAt: NOW, updatedAt: NOW },
     ],
   });
-  await assert.rejects(() => adapter.export(nonDirFirst.ctx, { includeSecrets: false }), /ws-remote/);
+  await assert.rejects(() => nonDirFirst.facade.listRecords(), /ws-remote/);
 
   const nonArrayResources = hostWithFacade({
     environments: {
@@ -263,18 +265,54 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
       { id: 'ws-non-array', defaultEnvironmentId: 'env-1', title: 'NonArray', sessionIds: [], createdAt: NOW, updatedAt: NOW },
     ],
   });
-  await assert.rejects(() => adapter.export(nonArrayResources.ctx, { includeSecrets: false }), /ws-non-array/);
+  await assert.rejects(() => nonArrayResources.facade.listRecords(), /ws-non-array/);
 
-  // 7) 导入侧 validate()：缺少 path 的备份条目（含 0.19.3 损坏产物及无 path 的 v3 原始形状）仍被拒绝
+  // 7) 导出侧 export()：混合健康与孤立工作区时跳过损坏项并发出明确 warning，其余健康记录仍能导出并通过 validate()
+  const mixed = hostWithFacade({
+    environments: {
+      mainDirectory: (id: string) => {
+        if (id === 'env-ok') return 'C:\\Users\\alice\\projects\\healthy';
+        throw new Error('ENVIRONMENT_MISSING');
+      },
+    },
+    list: () => [
+      { id: 'ws-ok', defaultEnvironmentId: 'env-ok', title: 'Healthy', sessionIds: ['s-ok'], createdAt: NOW, updatedAt: NOW },
+      { id: 'ws-orphan', defaultEnvironmentId: 'env-gone', title: 'Orphan', sessionIds: ['s-orphan'], createdAt: NOW, updatedAt: NOW },
+    ],
+  });
+  const exportedMixed = await adapter.export(mixed.ctx, { includeSecrets: false });
+  const persistedMixed = roundTripJson(exportedMixed.data);
+  assert.equal(persistedMixed.workspaces.length, 1);
+  assert.equal(persistedMixed.workspaces[0]?.id, 'ws-ok');
+  assert.equal(persistedMixed.workspaces[0]?.path, 'C:\\Users\\alice\\projects\\healthy');
+  assert.equal(exportedMixed.counts.workspaces, 1);
+  assert.ok(exportedMixed.warnings.some((w) => w.includes('ws-orphan') && w.includes('ENVIRONMENT_MISSING')));
+  const mixedValidation = await adapter.validate(persistedMixed);
+  assert.equal(mixedValidation.valid, true, JSON.stringify(mixedValidation.issues));
+
+  // 8) 导入侧 validate()：缺少 path 的备份条目（含 0.19.3 损坏产物及无 path 的 v3 原始形状）仍被拒绝并给出可行动提示
   const brokenLegacyExport = {
     version: 1,
     workspaces: [
       { id: 'ws-broken', title: 'Broken', sessionIds: ['s-1'], createdAt: NOW, updatedAt: NOW },
     ],
   } as unknown as WorkspacesSection;
-  const v1 = await adapter.validate(brokenLegacyExport);
-  assert.equal(v1.valid, false);
-  assert.ok(v1.issues.some((issue) => issue.path === 'workspaces[]' && issue.severity === 'error'));
+  const v1Zh = await adapter.validate(brokenLegacyExport);
+  assert.equal(v1Zh.valid, false);
+  assert.ok(v1Zh.issues.some((issue) =>
+    issue.path === 'workspaces[]'
+    && issue.severity === 'error'
+    && issue.message.includes('ws-broken')
+    && issue.message.includes('DSH 0.4.0+'),
+  ));
+  const v1En = await adapter.validate(brokenLegacyExport, makeMsg('en'));
+  assert.equal(v1En.valid, false);
+  assert.ok(v1En.issues.some((issue) =>
+    issue.path === 'workspaces[]'
+    && issue.severity === 'error'
+    && issue.message.includes('ws-broken')
+    && issue.message.includes('re-export'),
+  ));
 
   const rawV3WithoutPath = {
     version: 1,
@@ -284,5 +322,64 @@ test('issue #260: 非法记录（既无 v2 path 也无有效 v3 环境解析）�
   } satisfies WorkspacesSection;
   const v2 = await adapter.validate(rawV3WithoutPath);
   assert.equal(v2.valid, false);
-  assert.ok(v2.issues.some((issue) => issue.path === 'workspaces[]' && issue.severity === 'error'));
+  assert.ok(v2.issues.some((issue) =>
+    issue.path === 'workspaces[]'
+    && issue.severity === 'error'
+    && issue.message.includes('ws-v3-raw'),
+  ));
+
+  // 9) 其他畸形记录（非对象 / path 类型错误）仍沿用 workspaceIdentity 校验
+  const badShape = {
+    version: 1,
+    workspaces: [
+      { id: 'ws-bad-path', path: 123, sessionIds: [] },
+    ],
+  } as unknown as WorkspacesSection;
+  const v3 = await adapter.validate(badShape);
+  assert.equal(v3.valid, false);
+  assert.ok(v3.issues.some((issue) =>
+    issue.path === 'workspaces[]'
+    && issue.severity === 'error'
+    && issue.message.includes('workspace 记录必须含字符串 id 与 path'),
+  ));
+});
+
+test('issue #260: session-store-facade 同目录 fallback 兼容 DSH v3 workspace（无 resolveByPath）', async () => {
+  const attached: string[] = [];
+  const cwd = process.cwd();
+  const ws = {
+    id: 'ws-v3-fallback',
+    defaultEnvironmentId: 'env-1',
+    sessionIds: [] as string[],
+    async attachSession(sessionId: string): Promise<void> {
+      attached.push(sessionId);
+      this.sessionIds.push(sessionId);
+    },
+  };
+  const registry = {
+    environments: {
+      mainDirectory: (id: string) => (id === 'env-1' ? cwd : ''),
+    },
+    list: () => [ws],
+  };
+  const sessions = {
+    get: (id: string) => ({ header: { id, cwd } }),
+  };
+  const facade = new DshSessionStoreFacade(
+    {
+      get: (name: string) => {
+        if (name === 'workspaceRegistry') return registry;
+        if (name === 'sessions') return sessions;
+        return undefined;
+      },
+    },
+    cwd,
+  );
+  const res = await (facade as unknown as {
+    attachChildToParentWorkspace(parentId: string, childId: string): Promise<{ ok: boolean; reason: string; workspaceId?: string }>;
+  }).attachChildToParentWorkspace('parent-1', 'child-1');
+  assert.equal(res.ok, true);
+  assert.equal(res.reason, 'attached');
+  assert.equal(res.workspaceId, 'ws-v3-fallback');
+  assert.deepEqual(attached, ['child-1']);
 });
