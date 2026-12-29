@@ -18,7 +18,9 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const V2_ROOT = join(import.meta.dirname, '..', 'src', 'sync', 'v2');
+const V2_ROOT = join(import.meta.dirname, '..', 'src', 'sync');
+/** 共享传输层目录（git/s3/webdav/gist）不属于对象级引擎，其自身 gcBlobStore 历史方法不在此守卫面内。 */
+const LEGACY_TRANSPORT_DIRS = new Set(['git', 's3', 'webdav', 'gist']);
 
 /** v1 的 GC 入口名 + 常见的「按引用集删对象」命名，任一出现即视为 v2 引入了 GC。 */
 const GC_ENTRY_PATTERN = /\b(gcBlobStore|gcBlob|gcObjects|deleteBlob|deleteObject|pruneBlob|sweepBlob)\s*\(/;
@@ -26,6 +28,7 @@ const GC_ENTRY_PATTERN = /\b(gcBlobStore|gcBlob|gcObjects|deleteBlob|deleteObjec
 function listSources(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (dir === V2_ROOT && entry.isDirectory() && LEGACY_TRANSPORT_DIRS.has(entry.name)) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       out.push(...listSources(full));

@@ -227,7 +227,7 @@ test('S-03：工作副本损坏（.git/HEAD 非法）→ 隔离重建并报告 w
 
 function childScript(): string {
   const providerUrl = new URL('./git-provider.ts', import.meta.url).href;
-  const transportUrl = new URL('../../git/git-transport.ts', import.meta.url).href;
+  const transportUrl = new URL('../git/git-transport.ts', import.meta.url).href;
   return `
 import { GitProvider } from ${JSON.stringify(providerUrl)};
 import { defaultGitExec } from ${JSON.stringify(transportUrl)};

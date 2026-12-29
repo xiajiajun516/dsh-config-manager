@@ -47,8 +47,6 @@ export const DEFAULT_ISOLATED_ALLOWLIST = new Set([
   'src/client/sync/sync-api.test.ts',
   'src/ui/i18n.test.ts',
   'tests/client/api-restore.test.ts',
-  // 4/4 次跨分片运行中，含 autosync-scheduler.test.ts 的分片均在末尾挂起退出；单独隔离验证。
-  'src/sync/autosync-scheduler.test.ts',
 ]);
 
 /** 静态相对权重（用于 LPT 先放重文件，降低尾延迟；随 --profile 实测调优）。 */

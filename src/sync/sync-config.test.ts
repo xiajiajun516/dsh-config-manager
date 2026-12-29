@@ -524,12 +524,11 @@ test('t33/B7 源码守卫：宿主侧两处源码不再手写通道数组/裸通
   }
   const allTpl = tplModes.join(String.fromCharCode(10))
   assert.deepEqual(bad, [], '宿主侧两处源码都不得再手写通道判定/枚举（应消费 channelOf / parseSyncChannel / SYNC_CHANNELS）:' + String.fromCharCode(10) + bad.join(String.fromCharCode(10)))
-  // 正向断言：确实接上了单一来源（否则上面可能因「什么都没写」而假绿）
+  // 正向断言：确实接上了单一来源（v1 引擎移除后，宿主侧由 route-support.ts 消费 parseSyncChannel / SYNC_CHANNELS）
   assert.ok(
-    allTpl.includes('channelOf')
-    && allTpl.includes('parseSyncChannel')
+    allTpl.includes('parseSyncChannel')
     && allTpl.includes('SYNC_CHANNELS'),
-    '宿主侧必须从 ./sync/sync-config.ts 导入单一来源 API（channelOf / parseSyncChannel / SYNC_CHANNELS）',
+    '宿主侧必须从 ./sync/sync-config.ts 导入单一来源 API（parseSyncChannel / SYNC_CHANNELS）',
   )
   assert.ok(
     allTpl.includes('for (const channel of SYNC_CHANNELS)') || allTpl.includes('SYNC_CHANNELS.map('),

@@ -220,7 +220,7 @@ test('C6 守卫：路由组只能在请求处理函数内构造同步引擎（�
     });
   }
   assert.deepEqual(offenders, [], '同步引擎必须在 endpoint 处理函数内构造: ' + offenders.join(', '));
-  assert.ok(calls >= 10, '至少要扫到路由组里的引擎构造点（防扫描失效）: ' + calls);
+  assert.equal(calls, 0, 'v1 makeSyncEngine 已从路由组彻底移除: ' + calls);
 });
 
 /* ---------------- sessions（可选分区）与「最新 N 个」上限 ---------------- */

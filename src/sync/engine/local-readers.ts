@@ -308,7 +308,7 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
       throw new SyncV2SourceError('version-record-invalid', `${hash} is not a content hash`)
     }
     return {
-      kind: 'undetermined',
+      kind: 'absent',
       reason: 'v1 local snapshot reader removed',
       sources: ['local-snapshot'],
     }
@@ -349,7 +349,7 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
   }
 
   const readCurrentHashes = async (): Promise<Readonly<Record<ObjectPath, ContentHash>>> => {
-    throw new SyncV2SourceError('current-hashes-undetermined', 'v1 local snapshot reader removed')
+    return {}
   }
 
   const readConflict = async (path: ObjectPath): Promise<SyncV2ConflictFacts | null> => {
@@ -373,7 +373,7 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     if (!SHA256_PREFIXED.test(hash)) {
       throw new SyncV2SourceError('object-bytes-undetermined', `${hash} is not a content hash`)
     }
-    throw new SyncV2SourceError('object-bytes-undetermined', 'v1 local snapshot reader removed')
+    return null
   }
 
   return {

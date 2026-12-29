@@ -89,7 +89,7 @@ async function closeChild(child: ReturnType<typeof spawn>): Promise<{ stdout: st
 function crashClaimWorkerSource(): string {
   return `
 import { join } from 'node:path'
-import { PersistentTaskQueue } from '${moduleUrl('sync/v2/state/task-queue.ts')}'
+import { PersistentTaskQueue } from '${moduleUrl('sync/state/task-queue.ts')}'
 const syncDir = process.argv[2]
 const queue = new PersistentTaskQueue({ dir: join(syncDir, 'v2') })
 await queue.enqueue({ kind: 'sync', groupId: 'default', providerId: 'p1', priority: 1, idempotencyKey: 'crash-running', payload: { sectionId: 'settings', trigger: 'manual' } })
@@ -104,9 +104,9 @@ function cancelRunnerWorkerSource(): string {
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { EnvironmentLockManager } from '${moduleUrl('utils/env-lock.ts')}'
-import { createSyncV2LockScope } from '${moduleUrl('sync/v2/coordinator/lock-scope.ts')}'
-import { createSyncV2RunCoordinator } from '${moduleUrl('sync/v2/coordinator/run-coordinator.ts')}'
-import { enqueueSyncTask } from '${moduleUrl('sync/v2/engine/runner.ts')}'
+import { createSyncV2LockScope } from '${moduleUrl('sync/coordinator/lock-scope.ts')}'
+import { createSyncV2RunCoordinator } from '${moduleUrl('sync/coordinator/run-coordinator.ts')}'
+import { enqueueSyncTask } from '${moduleUrl('sync/engine/runner.ts')}'
 const syncDir = process.argv[2]
 const objectsDir = join(syncDir, 'objects')
 await mkdir(objectsDir, { recursive: true })
@@ -152,7 +152,7 @@ process.stdout.write('OUTCOME:' + JSON.stringify(outcome) + '\\n')
 
 function cancelRequesterWorkerSource(): string {
   return `
-import { createSyncV2RunCoordinator } from '${moduleUrl('sync/v2/coordinator/run-coordinator.ts')}'
+import { createSyncV2RunCoordinator } from '${moduleUrl('sync/coordinator/run-coordinator.ts')}'
 const syncDir = process.argv[2]
 const taskId = process.argv[3]
 const coordinator = createSyncV2RunCoordinator({

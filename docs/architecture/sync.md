@@ -165,7 +165,7 @@ git 通道另维护一个**只读派生视图** `latest/`（issue #141，契约 
 - `src/sync/webdav/webdav-conditional-write.test.ts`、`src/sync/s3/s3-conditional-write.test.ts`：条件写头与 412/409 语义。
 - `src/sync/git/git-transport.test.ts`：latest/ 派生视图（同一次提交内生成、与快照逐文件一致、二次 push 不产生新 commit、加密不写、out-of-order 不回退、远端删掉后读路径不报错且可重建、存量 sparse cone 自动补齐、删快照时视图一并移除）。
 - 已移除的 `autosync-scheduler` v1 测试、`src/sync/sync-state.test.ts`、`src/sync/merge.test.ts`、`src/sync/sync-selection.test.ts`、`src/sync/blob-store.test.ts`。
-- 端到端与路由：已移除的 `e2e-sync-apply` 测试（apply-items 路径）、`tests/e2e/plugin-data-migration.test.ts`、`tests/route/sync-rollback-route.test.ts`、`tests/route/sync-download-route.test.ts`、`tests/route/sync-workdir-reset-route.test.ts`、`tests/route/sync-snapshot-delete-route.test.ts`。
+- 端到端与路由：已移除的 `e2e-sync-apply` 测试（apply-items 路径）、`tests/e2e/plugin-data-migration.test.ts`、`tests/route/sync-rollback-route.test.ts`、已移除的 `sync-download-route` 测试、`tests/route/sync-workdir-reset-route.test.ts`、已移除的 `sync-snapshot-delete-route` 测试。
 - 档案：`src/profiles/dsh-profile-manager.test.ts`、`src/profiles/dsh-profile-incomplete-copy.test.ts`（标记契约，`:176`）、`src/profiles/dsh-profile-launcher.test.ts`。
 
 ## 10. 维护提示

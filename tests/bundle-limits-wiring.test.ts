@@ -61,8 +61,8 @@ test('bundle-limits: 注入点 ①Analyzer/Importer —— 三个自产包入口
   const calls = (index.match(/makeImporter\((?:BUNDLE_ZIP_LIMITS)?\)/g) ?? []).sort();
   assert.deepEqual(
     calls,
-    ['makeImporter(BUNDLE_ZIP_LIMITS)', 'makeImporter(BUNDLE_ZIP_LIMITS)', 'makeImporter(BUNDLE_ZIP_LIMITS)'],
-    '备份包的 analyze / plan / 同步引擎（importer: …）都必须传限额——远端快照也是本插件 writeZip 的产物，走同一个 Importer',
+    ['makeImporter(BUNDLE_ZIP_LIMITS)', 'makeImporter(BUNDLE_ZIP_LIMITS)'],
+    '备份包的 analyze / plan 都必须传限额（v1 同步引擎已移除）',
   );
   // consult 的 dry-run 判的就是本插件产物（export-zip / remote-snapshot），必须与执行端点同限额；
   // market 的 dry-run 仍然是外部来源，必须裸调（⇒ DEFAULT）

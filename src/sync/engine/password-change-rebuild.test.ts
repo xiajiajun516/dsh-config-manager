@@ -510,7 +510,7 @@ test('T6：生产 runtime 创建路径唯一，index/assemble 不再注入 makeL
   const indexSrc = await readFile(join(root, 'src', 'index.ts'), 'utf8')
   const hostAutosyncSrc = await readFile(join(root, 'src', 'host', 'autosync-wiring.ts'), 'utf8')
   const hostSrc = `${indexSrc}\n${hostAutosyncSrc}`
-  const assembleSrc = await readFile(join(root, 'src', 'sync', 'v2', 'engine', 'assemble.ts'), 'utf8')
+  const assembleSrc = await readFile(join(root, 'src', 'sync', 'engine', 'assemble.ts'), 'utf8')
   assert.equal(hostSrc.includes('makeLazySyncV2Groups'), false, 'index.ts / host 不得再引用第二套 runtime 缓存')
   assert.equal(assembleSrc.includes('makeLazySyncV2Groups'), false, 'assemble.ts 不得再转出第二套 runtime 缓存')
   assert.equal(hostAutosyncSrc.includes('createSyncV2RunHost('), true, '生产 host 入口必须走协调器封装')
