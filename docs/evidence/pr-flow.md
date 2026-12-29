@@ -40,34 +40,19 @@
 
 ## 3. 卡点判断（按影响排序）
 
-1. **合入门禁未强制**：`main` 无分支保护（`GET .../branches/main/protection` → 404 `Branch not protected`）、`allow_auto_merge=false`、`delete_branch_on_merge=false`。结果：21 个 PR 中 6 个没等必需检查就合入、2 个在必需检查红时合入；`#269` 直接导致 v0.20.0 首次发布失败。**这是唯一能同时解释「失败发布 + 改 tag + 红 PR 被合入」的根因**，需要在仓库设置侧开启（不是代码改动）。
+1. **合入门禁未强制**：周期内 `main` 无分支保护（`GET .../branches/main/protection` → 404 `Branch not protected`）、`allow_auto_merge=false`、`delete_branch_on_merge=false`。结果：21 个 PR 中 6 个没等必需检查就合入、2 个在必需检查红时合入；`#269` 直接导致 v0.20.0 首次发布失败。**这是唯一能同时解释「失败发布 + 改 tag + 红 PR 被合入」的根因**，需要在仓库设置侧开启（不是代码改动）；2026-12-29 已按用户决定开软门禁，见 §4。
 2. **macOS 观察项污染必经信号**：项目规则已写明 macOS 不是 required gate（`docs/contributing/pr-workflow.md` §4），但它仍挂在 `ci.yml` 的 `pull_request` / `push` 矩阵里；runner 容量不足时 job 15 分钟后 cancelled，整个 run 记为 `failure`。73 次 run 里 12 次（16.4%）的红灯全部由它造成，且每次要等 15 分钟；PR 上「绿/红」信号与必需两平台脱节。
 3. **批量合入 + 连续推送取消 main 验证**：33 次 push run 中 21 次被 `concurrency` 取消；批量合入（`#254`–`#258` 在 2 分钟内落地）让每个 PR 的绿灯失去意义，失败定位只能靠事后追补。配合卡点 1，直接推送还绕过了 PR 流程。
 4. **评审退化为 CI 单点**：20 / 21 个 PR 无 review、无评论，最大 315 文件的 `#253` 与 112 文件的 `#271` 均在无 review 下 5–12 分钟合入。这是质量风险线索而非耗时卡点；在强制必需检查之后，建议对 `Blast Radius: medium/high` 或 >50 文件的 PR 增加一条人工 review 记录，而不是增加一道会拖慢流程的自动检查。
 
-## 4. 已实施与待决策
+## 4. 已实施与仓库设置
 
-- **已实施（本轮，worktree `pr-flow-analysis`）**：把 macOS 观察项从 `ci.yml` 拆出为独立 `.github/workflows/ci-macos.yml`（仅 `schedule` 与 `workflow_dispatch`，仍 `uses` 共享 `.github/actions/verify`），`ci.yml` 只保留 ubuntu + windows 硬门禁；同步契约测试与流程文档。**效果口径**：PR / 主干 run 不再因 macOS runner 未接管而变红（本轮可消除 12 / 73 次 15 分钟红灯），macOS 结果改为夜间收集，不再阻塞或污染合入信号。
-- **待用户决策（仓库设置，不在代码内）**：对 `main` 开启分支保护，required checks 设为 `Typecheck / Test / Build (ubuntu-latest)` 与 `Typecheck / Test / Build (windows-latest)`；开启 `allow_auto_merge`（减少绿灯后 2.7–46.7 分钟的人工等待）与 `delete_branch_on_merge`。参考请求体：
-
-```json
-{
-  "required_status_checks": {
-    "strict": true,
-    "checks": [
-      { "context": "Typecheck / Test / Build (ubuntu-latest)" },
-      { "context": "Typecheck / Test / Build (windows-latest)" }
-    ]
-  },
-  "enforce_admins": false,
-  "required_pull_request_reviews": null,
-  "restrictions": null
-}
-```
-
-  （`gh api -X PUT repos/xiajiajun516/dsh-config-manager/branches/main/protection --input <file>`；开启前需确认是否允许直接推送 `main`，若保留直接推送通道，上述 30 个直接提交不会被拦，卡点 1 只能部分缓解。）
-
-- **候补（未做）**：macOS runner 长期容量不足时把 `ci-macos.yml` 的 `runs-on` 换成 `macos-26-intel` 并观察；批量合入改为按 PR 顺序逐个启用 auto-merge，避免多次连续 push 取消 main 验证。
+- **已实施（本轮，分支 `chore/pr-flow-optimization`）**：把 macOS 观察项从 `ci.yml` 拆出为独立 `.github/workflows/ci-macos.yml`（仅 `schedule` 与 `workflow_dispatch`，仍 `uses` 共享 `.github/actions/verify`），`ci.yml` 只保留 ubuntu + windows 硬门禁；同步契约测试与流程文档。**效果口径**：PR / 主干 run 不再因 macOS runner 未接管而变红（本轮可消除 12 / 73 次 15 分钟红灯），macOS 结果改为夜间收集，不再阻塞或污染合入信号。
+- **仓库设置（2026-12-29 用户决定，已落地，不在代码内）**：
+  - `main` 分支保护：required status checks = `Typecheck / Test / Build (ubuntu-latest)` + `Typecheck / Test / Build (windows-latest)`，`strict=false`；不要求 review（`required_pull_request_reviews=null`），`enforce_admins=false` —— **保留直接推送 `main` 的通道**。代价如实写：管理员仍可绕过必需检查，因此对账号本人这是**软门禁**，之前 6 个早于绿灯的合入只能降低概率、不能硬拦；要硬拦需 `enforce_admins=true`（会同时堵住直推）。
+  - `delete_branch_on_merge=true`：合并后自动删分支。
+  - `allow_auto_merge=false`（按用户决定保持关闭）：绿灯后仍需人工点合入，2.7–46.7 分钟的等待不会自动消失。
+- **候补（未做）**：macOS runner 长期容量不足时把 `ci-macos.yml` 的 `runs-on` 换成 `macos-26-intel` 并观察；需要缩短绿灯后等待时再评估是否逐 PR 手动合入并避免连续推送取消 main 验证。
 
 ## 5. 验证锚点
 
