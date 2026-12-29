@@ -201,6 +201,13 @@ export interface Manifest {
   sections: Record<SectionId, boolean>;
   security: {
     containsSecrets: boolean;
+    /**
+     * `security/secrets.enc` 是否真正内嵌了非空 `.credentials.yaml` 原文。
+     * - `true`：已加密写入非空（去空白后）凭据明文；
+     * - `false`：仅加密容器但未导出凭据，或源机 `.credentials.yaml` 不存在 / 仅含空白；
+     * - 缺省：旧包或未加密导出（导入侧回退为 `containsSecrets === true` 判定）。
+     */
+    credentialsEmbedded?: boolean;
     encrypted: boolean;
     encryption: EncryptionInfo | null;
   };

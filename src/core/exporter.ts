@@ -489,6 +489,7 @@ export class Exporter {
     // #164：containsSecrets 以**最终落包字节**为准 —— 文件类分区里被脱敏 / 被排除的凭据也算
     // 「本包处理过秘密」，不能让含明文 JWT 的包自称 false。
     let containsSecrets = secretsHandledInFileSections;
+    let credentialsEmbedded: boolean | undefined;
     let encrypted = false;
     let encryption: Manifest['security']['encryption'] = null;
 
@@ -608,7 +609,7 @@ export class Exporter {
 
     // secrets.enc：有加密提供者即生成。includeSecrets=true 时加密真实的凭据原文；
     // 只勾选加密（不导出密钥）时加密空内容占位，备份仍标记 encrypted（导入需密码），
-    // 但绝不把凭据值放进去（containsSecrets 保持 false；安全不变量不破）。
+    // 但绝不把凭据值放进去（containsSecrets 不因此置 true；credentialsEmbedded=false）。
     if (this.encryption) {
       const credentialsFile = path.join(this.ctx.homeDir, '.credentials.yaml');
       let plaintext: string;
@@ -617,17 +618,28 @@ export class Exporter {
           const raw = await this.ctx.fs.readFile(credentialsFile);
           plaintext = Buffer.from(raw).toString('utf8');
         } catch (err) {
-          warnings.push(this.msg('export.credentialsReadFailed', { reason: err instanceof Error ? err.message : String(err) }));
+          const code = (err as NodeJS.ErrnoException | null)?.code;
+          if (code !== 'ENOENT') {
+            throw new Error(this.msg('export.credentialsReadFailedFatal', {
+              reason: err instanceof Error ? err.message : String(err),
+            }));
+          }
+          plaintext = '';
+        }
+        if (plaintext.trim() === '') {
+          warnings.push(this.msg('export.credentialsMissing'));
           plaintext = '';
         }
       } else {
         plaintext = '';
       }
+      const hasCredentialsPlaintext = includeSecrets && plaintext.trim() !== '';
+      credentialsEmbedded = hasCredentialsPlaintext;
       const result = await this.encryption.encrypt(plaintext);
       entries.push({ name: 'security/secrets.enc', data: result.blob });
       encryption = result.info;
       // 只置 true、绝不回写 false：文件类分区的脱敏结论不能被「未勾选密钥」覆盖。
-      if (includeSecrets && plaintext !== '') containsSecrets = true;
+      if (hasCredentialsPlaintext) containsSecrets = true;
       encrypted = true;
     }
 
@@ -663,6 +675,7 @@ export class Exporter {
       arch: this.ctx.arch,
       sections: sectionFlags,
       containsSecrets,
+      ...(credentialsEmbedded !== undefined ? { credentialsEmbedded } : {}),
       encrypted,
       encryption,
       exportedAt: this.now().toISOString(),
@@ -684,6 +697,7 @@ export class Exporter {
       sections: Object.keys(sectionFlags).filter((k) => sectionFlags[k as SectionId]),
       redactedFields: redactedHits.length,
       containsSecrets,
+      ...(credentialsEmbedded !== undefined ? { credentialsEmbedded } : {}),
       encrypted,
       vaultRefreshed,
     });

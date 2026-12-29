@@ -441,12 +441,14 @@ export class Analyzer {
   }
 
   /**
-   * e2e-F1 的第二道门（**不得放宽**）：归档声明携带凭据值（`containsSecrets=true` —— 导出侧只在
-   * 凭据原文非空时才置位，见 exporter.ts:449）却一条 ref 都解不出来时，必须显式告警：
-   * 「读不到 ≠ 没有凭据」。没给密码的情形由安全阀拒绝（`import.encryptedPasswordRequired`），不重复告警。
+   * e2e-F1 的第二道门（**不得放宽**）：归档声明 `security/secrets.enc` 内嵌了凭据原文
+   * （新包看 `credentialsEmbedded === true`；旧包缺省时回退 `containsSecrets === true`）
+   * 却一条 ref 都解不出来时，必须显式告警：「读不到 ≠ 没有凭据」。
+   * 没给密码的情形由安全阀拒绝（`import.encryptedPasswordRequired`），不重复告警。
    */
   private secretsPayloadWarnings(manifest: Manifest, decrypted: Map<string, string> | undefined): string[] {
-    if (manifest.security.containsSecrets !== true) return [];
+    const secretsInArchive = manifest.security.credentialsEmbedded ?? (manifest.security.containsSecrets === true);
+    if (!secretsInArchive) return [];
     if (decrypted === undefined || decrypted.size > 0) return [];
     return [this.msg('import.secretsPayloadEmpty')];
   }
@@ -647,7 +649,7 @@ export class Analyzer {
       dependencyIssues,
       encrypted: manifest.security.encrypted,
       credentials: {
-        inArchive: manifest.security.containsSecrets === true,
+        inArchive: manifest.security.credentialsEmbedded ?? (manifest.security.containsSecrets === true),
         refs,
         satisfied,
       },
