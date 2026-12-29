@@ -14,14 +14,9 @@
  *
  * 生成结果一律过 `validateManifestV2`（model/ 层的唯一校验器），不在这里另写一套规则。
  */
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../contracts.ts';
-import type { ManifestV2, ObjectEntry, ProviderCapability } from '../contracts.ts';
-import { assertObjectPath, validateManifestV2 } from '../model/manifest.ts';
+import { assertObjectPath } from '../model/manifest.ts';
 import type { SectionId } from '../../../schema/types.ts';
 import type { HomeBaseResolution } from './home-base.ts';
-
-/** v2 清单生成用到的通道能力：读一份对象清单至少要能 list + read。 */
-const MIGRATION_CAPABILITIES: readonly ProviderCapability[] = ['list', 'read'];
 
 /**
  * 把 v1 的裸 sha256 hex（`hashSection` 的产物）或已带前缀的字符串统一成 `sha256:<64 hex>`。
@@ -45,41 +40,6 @@ export function joinObjectPath(base: string, relativePath: string): string {
   const joined = normBase === '' ? normRel : `${normBase}/${normRel}`;
   assertObjectPath(joined, 'migrate.objectPath');
   return joined;
-}
-
-export interface MigratedManifestInput {
-  readonly groupId: string;
-  readonly deviceId: string;
-  readonly providerId: string;
-  readonly createdAt: string;
-  readonly objects: readonly ObjectEntry[];
-  readonly sections: Readonly<Record<string, { hash: string; objectCount: number; encrypted: boolean }>>;
-}
-
-/**
- * 组一份**新的** generation=1 清单（v2 首个 generation 只能从 1 起，`parentGeneration=null`）。
- *
- * 不提供 generation 参数是刻意的：迁移出来的清单若允许指定 generation，就能凭参数跳过连续性
- * 约束（R-11：generation 必须与祖先内容一一对应），而迁移没有任何 v2 祖先可继承。
- */
-export function buildMigratedManifest(input: MigratedManifestInput): ManifestV2 {
-  const objects: Record<string, ObjectEntry> = {};
-  for (const entry of input.objects) objects[entry.path] = entry;
-  const candidate: ManifestV2 = {
-    schema: MANIFEST_V2_SCHEMA,
-    schemaVersion: MANIFEST_V2_VERSION,
-    groupId: input.groupId,
-    providerId: input.providerId,
-    deviceId: input.deviceId,
-    createdAt: input.createdAt,
-    generation: 1,
-    parentGeneration: null,
-    objects,
-    tombstones: {},
-    sections: input.sections as ManifestV2['sections'],
-    capabilitiesUsed: [...MIGRATION_CAPABILITIES],
-  };
-  return validateManifestV2(candidate);
 }
 
 export interface ManifestSourceOptions {

@@ -17,7 +17,6 @@
  *  - 墓碑不触发本机删除：把「对端删了」升级成「本机也删」需要一个不可回滚的破坏性动作，
  *    本次不实现（保留信息可见，不代用户删数据）。
  */
-import { sha256Hex } from '../utils/hashing.ts';
 import { isEncryptedSections } from './transport.ts';
 import type { SectionData, SectionId } from '../schema/types.ts';
 import type { SyncSnapshotMeta, SyncTransport } from './transport.ts';
@@ -118,11 +117,6 @@ export function sessionUnitIdsOfSection(section: unknown): string[] {
     if (unit !== null && !out.includes(unit)) out.push(unit);
   }
   return out;
-}
-
-/** 内容哈希（用于报告/去重；调用方需要时可对单元清单取指纹）。 */
-export function unitSetFingerprint(units: readonly string[]): string {
-  return sha256Hex([...units].sort().join('\n'));
 }
 
 /* ---------------- SYN-02：墓碑跨设备继承（远端 → 本机 → 下一份快照） ---------------- */

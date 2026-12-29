@@ -126,15 +126,6 @@ export async function enqueueItems(
   return current;
 }
 
-/** 把整组合并后的 autoApply 项（失败回滚后）入队 */
-export async function enqueueAutoAppliedOnFailure(
-  stateDir: string,
-  items: Omit<ReviewQueueItem, 'id' | 'decidedAt' | 'decision'>[],
-  fsx: Pick<typeof fs, 'readFile' | 'writeFile' | 'rename' | 'stat' | 'mkdir'> = fs,
-): Promise<ReviewQueue> {
-  return enqueueItems(stateDir, items, undefined, fsx);
-}
-
 /** 用户对某条 item 做了决策（keepLocal / useRemote / skip）；未找到抛错。 */
 export async function resolveItem(
   stateDir: string,
