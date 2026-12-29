@@ -28,7 +28,6 @@ import type { BackupScheduler } from '../sync/backup-scheduler.ts'
 import type { GitWorkDirFacts } from '../sync/git/git-transport.ts'
 import type { DeviceFlowStore, GitHubAuthClient } from '../sync/github-auth.ts'
 import type { SyncConfig, SyncTransportType } from '../sync/sync-config.ts'
-import type { SyncEngine } from '../sync/sync-engine.ts'
 import type { SyncScope } from '../sync/sync-scope.ts'
 import type { SyncSelection, SyncSelectionMode } from '../sync/sync-selection.ts'
 import type { SyncSessionStore } from '../sync/sync-session.ts'
@@ -89,7 +88,6 @@ export type RouteEnvInferred = {
   makeImporter: (limits?: ZipSafetyLimits) => Importer
   makeMarketReader: () => GitMarketReader
   makeRecoveryExecutors: (runId: string) => RecoveryExecutorFns
-  makeSyncEngine: (cfg: SyncConfig, engineOpts?: { optInSections?: readonly SectionId[] }) => SyncEngine
   marketBootAutoRefreshed: { value: boolean }
   marketCacheIndex: (url: string) => string
   marketDir: string

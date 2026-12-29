@@ -3,7 +3,7 @@
  *
  * 只清理「可重建 / 一次性」的缓存与临时文件，绝不触碰用户数据与安全网：
  *   - tmpDir 下**整块**可回收的暂存产物（upload-* / market-* / publish-* / decrypted-* /
- *     export-plain-* 等导入/导出/市场暂存、SyncEngine 遗留的 dsh-sync-pull-* 临时目录、
+ *     export-plain-* 等导入/导出/市场暂存、历史遗留的 dsh-sync-pull-* 临时目录、
  *     以及原子写半成品 `*.tmp` / `.dshcm.*`）——保留期内文件不删
  *     （自动清理沿用保留期，供「刷新恢复导入」等跨请求流程继续消费；手动清理忽略保留期）；
  *   - exportsDir 下过期的导出产物 `.zip`（导出时用户已通过浏览器下载/另存到本地，

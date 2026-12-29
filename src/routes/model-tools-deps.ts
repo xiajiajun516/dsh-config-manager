@@ -16,8 +16,7 @@ import type { RunRegistry } from '../core/run-registry.ts'
 import type { Importer } from '../core/importer.ts'
 import type { ModelToolsDeps } from '../core/model-tools.ts'
 import type { SectionId } from '../schema/types.ts'
-import type { SyncConfig, SyncTransportType } from '../sync/sync-config.ts'
-import type { SyncEngine } from '../sync/sync-engine.ts'
+import type { SyncTransportType } from '../sync/sync-config.ts'
 import type { ZipSafetyLimits } from '../utils/zip.ts'
 
 export interface AgentToolDepsInput {
@@ -26,7 +25,6 @@ export interface AgentToolDepsInput {
   exportsDir: string
   snapshotsDir: string
   syncDir: string
-  makeSyncEngine: (cfg: SyncConfig, opts?: { optInSections?: readonly SectionId[] }) => SyncEngine
   /** 宿主侧按 DSH credentials 槽位读取（值只在内存里过一手）。 */
   resolveSyncPassword: (ref: string) => Promise<string | undefined>
   /** 槽位引用构造（ENCRYPT / DECRYPT + 通道），与 /sync/apply-items 同源。 */
@@ -48,7 +46,6 @@ export function createAgentToolDeps(input: AgentToolDepsInput): ModelToolsDeps {
     exportsDir: input.exportsDir,
     snapshotsDir: input.snapshotsDir,
     syncDir: input.syncDir,
-    makeSyncEngine: input.makeSyncEngine,
     ...(input.runs === undefined ? {} : { runs: input.runs }),
     ...(input.exporterVersion === undefined ? {} : { exporterVersion: input.exporterVersion }),
     ...(input.scanner === undefined ? {} : { scanner: input.scanner }),

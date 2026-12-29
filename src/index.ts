@@ -130,7 +130,6 @@ import type { GitWorkDirFacts } from './sync/git/git-transport.ts'
 import { rebuildWorkdirChecked } from './sync/workdir/rebuild-guard.ts'
 import { V2GitWorkDir } from './sync/workdir/v2-workdir.ts'
 import { DeviceFlowStore, GitHubAuthClient } from './sync/github-auth.ts'
-import { SyncEngine } from './sync/sync-engine.ts'
 import { SyncSessionStore } from './sync/sync-session.ts'
 import type { AutoSyncScheduler } from './sync/autosync-scheduler.ts'
 import { readBackupSchedule } from './sync/backup-schedule-config.ts'
@@ -505,7 +504,6 @@ export type { ParseSyncBodyDeps } from './routes/route-support.ts'
 function makeRoutes(deps: RoutesDeps<ConfigManagerHostContext, CredentialProvider>): {
   routes: WebRoute[]
   scheduler: AutoSyncScheduler
-  makeSyncEngine: (cfg: SyncConfig, engineOpts?: { optInSections?: readonly SectionId[] }) => SyncEngine
   profileRuntime: DshProfileRuntimeRegistry
   /** agent 工具面（D3/D5/D6）：装配见 routes/model-tools-deps.ts，与路由同一批依赖来源。 */
   agentToolDeps: ReturnType<typeof createAgentToolDeps>
@@ -625,13 +623,8 @@ function makeRoutes(deps: RoutesDeps<ConfigManagerHostContext, CredentialProvide
     selectionOptInSections,
   } = createSyncSelectionCache(syncDir, credentials, syncScope)
 
-  /** 构造 SyncEngine：按 transport 分支构造对应传输（git → GitTransport；webdav → WebDavTransport）。
-   *  同步范围（sections）来自持久化分区选择：advanced 模式 → 只处理勾选分区，
-   *  自动同步（merge/apply/push 全链路）与手动 push 共用此配置。
-   *  opts.optInSections：本次显式放行的可选分区集合 —— 用户驱动的手动 push/pull 传
-   *  「选择里勾的全部可选分区」，自动同步只传 'auto' 档（sessions 绝不悄悄下行/上行）。 */
   /**
-   * git 通道的工作副本根（`<dataDir>/sync/work`）——**唯一**决定路径的地方：
+   * git 通道的工作副本根（`<dataDir>/sync/v2/work`）——**唯一**决定路径的地方：
    * 同步引擎与「工作副本自检/重建」（issue #79）必须指向同一个目录，否则用户重建了 A 而同步在跑 B。
    */
   const v2GitWorkDir = join(syncDir, 'v2', 'work')
@@ -639,40 +632,6 @@ function makeRoutes(deps: RoutesDeps<ConfigManagerHostContext, CredentialProvide
   const makeV2GitWorkDir = (repoUrl: string, subdir?: string, branch?: string): V2GitWorkDir => new V2GitWorkDir({
     repoUrl, ...(subdir === undefined ? {} : { subdir }), ...(branch === undefined ? {} : { branch }), workDir: v2GitWorkDir, credentials: { getToken: getGitToken }, msg,
   })
-
-  const makeSyncEngine = (cfg: SyncConfig, engineOpts: { optInSections?: readonly SectionId[] } = {}): SyncEngine => {
-    const transport = createHostSyncTransport({
-      cfg,
-      syncDir,
-      credentials,
-      syncScope,
-      webdavTimeoutMs: WEBDAV_TIMEOUT_MS,
-      msg,
-    })
-    const channel: SyncTransportType = channelOf(cfg)
-    const selection = selectionCache[channel] ?? defaultSyncSelection()
-    const sections = effectiveSections(selection)
-    return new SyncEngine({
-      ctx: host,
-      transport,
-      stateDir: syncDir,
-      adapters,
-      importer: makeImporter(BUNDLE_ZIP_LIMITS),
-      localSnapshotsDir: join(syncDir, 'snapshots'),
-      zipDir: tmpDir,
-      msg,
-      ...(sections === undefined ? {} : { sections }),
-      // M1（G-09 接线）/ #165：同步引擎必须拿到**强化**扫描器 —— 不传就是 `defaultSecretScanner()`，
-      // 它没有 `scanText`，文件类分区会被整文件排除（或更早：静默不扫描 ⇒ 明文 token 推上远端）。
-      // 与 HTTP 导出路由 / config_backup / 定时备份共用同一个实例（见 secretScanner 构造处）。
-      ...(deps.scanner === undefined ? {} : { scanner: deps.scanner }),
-      // issue #132/#152：两个插件环境开关（授权删 / 恢复时装，方向相反、缺省各自归一）；self 守卫防同步把自己删掉
-      deletePlugins: selection.deletePlugins, installPlugins: selection.installPlugins, selfPluginName: PLUGIN_NPM_PACKAGE, ...(selection.pluginDataInclude === undefined ? {} : { pluginDataInclude: selection.pluginDataInclude }), ...(selection.pluginAssetsInclude === undefined ? {} : { pluginAssetsInclude: selection.pluginAssetsInclude }), ...(selection.customDataInclude === undefined ? {} : { customDataInclude: selection.customDataInclude }),
-      ...(engineOpts.optInSections?.length ? { optInSections: engineOpts.optInSections } : {}),
-      // m-retention：远端裁剪与本地备份共用 GFS 策略（缺省最近 10 个，每次 prune 重读 ⇒ 改完即时生效）。
-      retentionPolicy: () => retentionPolicyProvider(),
-    })
-  }
 
   const syncSessions = new SyncSessionStore()
   const {
@@ -695,8 +654,6 @@ function makeRoutes(deps: RoutesDeps<ConfigManagerHostContext, CredentialProvide
     runtimePort: deps.runtimePort,
     syncV2LockScope,
     selectionCache,
-    selectionOptInSections,
-    makeSyncEngine,
   })
   // P1-B：调度器不再在 makeRoutes 内同步 start —— 由 apply() 在「启动 recovery 分类完成后、仅 NORMAL」时启动。
 
@@ -739,7 +696,7 @@ function makeRoutes(deps: RoutesDeps<ConfigManagerHostContext, CredentialProvide
   function makeRouteEnv() {
     return buildRouteEnv({
       adapters, backupScheduler, buildMarketSummary, credentials, dataDir, exportsDir, githubAuth, githubClientId, githubClientSecret,
-      githubFlows, history, host, itemCached, knownSyncSectionIds, makeImporter, makeMarketReader, makeRecoveryExecutors, makeSyncEngine,
+      githubFlows, history, host, itemCached, knownSyncSectionIds, makeImporter, makeMarketReader, makeRecoveryExecutors,
       marketBootAutoRefreshed, marketCacheIndex, marketDir, marketCacheItemDir, marketStarCache, marketWorkDir, meGitHubRest, meService,
       meTokenProvider, msg, prepareSync, pluginVersion: PLUGIN_VERSION, profileLauncher, profileRuntime, profiles, pruneStagedMarketZips,
       readCachedIndexObj, recoveryOrchestrator, resolveSyncPassword, bootSafetyAudit, cancelDecisionTimeoutMs: CANCEL_DECISION_TIMEOUT_MS,
@@ -1118,10 +1075,9 @@ function makeRoutes(deps: RoutesDeps<ConfigManagerHostContext, CredentialProvide
   return {
     routes: routesList,
     scheduler,
-    makeSyncEngine,
     profileRuntime: routeEnv.profileRuntime,
     agentToolDeps: createAgentToolDeps({
-      host, adapters, exportsDir, snapshotsDir, syncDir, makeSyncEngine,
+      host, adapters, exportsDir, snapshotsDir, syncDir,
       resolveSyncPassword, syncPasswordRef, selectionOptInSections, makeImporter, roots, runs,
       ...(deps.scanner === undefined ? {} : { scanner: deps.scanner }),
       exporterVersion: PLUGIN_VERSION,

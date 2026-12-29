@@ -12,13 +12,11 @@ import { appendCurrentOperationLog, updateCurrentOperation } from '../core/run-r
 import type { ConfigAdapter, HostContext } from '../core/types.ts'
 import { PLUGIN_NPM_PACKAGE } from '../core/update-check.ts'
 import { DshProfileLauncher, DshProfileManager, DshProfileRuntimeRegistry } from '../profiles/index.ts'
-import type { SectionId } from '../schema/types.ts'
 import { AutoSyncScheduler } from '../sync/autosync-scheduler.ts'
 import { GistTransport } from '../sync/gist/gist-transport.ts'
 import { GitTransport } from '../sync/git/git-transport.ts'
 import { S3Transport } from '../sync/s3/s3-transport.ts'
 import {
-  channelOf,
   cloudSecretRef,
   GIST_PROVIDER,
   isGistConfig,
@@ -27,7 +25,6 @@ import {
   type SyncConfig,
   type SyncTransportType,
 } from '../sync/sync-config.ts'
-import type { SyncEngine } from '../sync/sync-engine.ts'
 import { appendAutosyncEntry } from '../sync/sync-history.ts'
 import { effectiveSections, type SyncSelection } from '../sync/sync-selection.ts'
 import type { SyncScope } from '../sync/sync-scope.ts'
@@ -64,8 +61,6 @@ export interface HostAutosyncWiringDeps {
   runtimePort?: () => number | null
   syncV2LockScope: ReturnType<typeof configureSyncV2QueueLocks>
   selectionCache: Partial<Record<SyncTransportType, SyncSelection>>
-  selectionOptInSections: (channel: SyncTransportType, onlyAuto?: boolean) => SectionId[]
-  makeSyncEngine: (cfg: SyncConfig, engineOpts?: { optInSections?: readonly SectionId[] }) => SyncEngine
 }
 
 export function createHostAutosyncWiring(deps: HostAutosyncWiringDeps) {
@@ -82,8 +77,6 @@ export function createHostAutosyncWiring(deps: HostAutosyncWiringDeps) {
     runtimePort,
     syncV2LockScope,
     selectionCache,
-    selectionOptInSections,
-    makeSyncEngine,
   } = deps
 
   const profiles = new DshProfileManager({
@@ -140,7 +133,6 @@ export function createHostAutosyncWiring(deps: HostAutosyncWiringDeps) {
   const scheduler = new AutoSyncScheduler({
     syncDir,
     host,
-    makeSyncEngine: (cfg: SyncConfig) => makeSyncEngine(cfg, { optInSections: selectionOptInSections(channelOf(cfg), true) }),
     runV2Round: makeHostV2AutosyncRunner({
       syncDir,
       runHost: syncV2Run.autoRoundHost,

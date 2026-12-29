@@ -277,8 +277,8 @@ type AutosyncDetectOutcome =
 export interface AutoSyncSchedulerOptions {
   syncDir: string;
   host: { log: Logger };
-  /** 注入 SyncEngine 构造器：按 SyncConfig 构造对应通道的引擎（git/webdav）。 */
-  makeSyncEngine: (cfg: SyncConfig) => SyncEngine;
+  /** 注入 SyncEngine 构造器：已废弃（Batch 4 随 v1 引擎整体移除），仅兼容未迁移的单测。 */
+  makeSyncEngine?: (cfg: SyncConfig) => SyncEngine;
   /** 消息翻译器 */
   msg: MsgFunc;
   runs: RunRegistry;
@@ -367,7 +367,7 @@ export interface AutoSyncSchedulerOptions {
 export class AutoSyncScheduler {
   private readonly syncDir: string;
   private readonly host: { log: Logger };
-  private readonly makeSyncEngine: (cfg: SyncConfig) => SyncEngine;
+  private readonly makeSyncEngine?: (cfg: SyncConfig) => SyncEngine;
   private readonly runs: RunRegistry;
   private readonly now: () => Date;
   private readonly readConfig: (channel: SyncTransportType) => Promise<AutosyncConfig>;
@@ -1712,6 +1712,18 @@ export class AutoSyncScheduler {
       return { kind: 'skip', result };
     }
 
+    if (!this.makeSyncEngine) {
+      return {
+        kind: 'skip',
+        result: {
+          status: 'skipped',
+          direction: 'none',
+          skipReason: 'disabled',
+          historyId,
+          consecutiveFailures: 0,
+        },
+      };
+    }
     const engine = this.makeSyncEngine(syncCfg!);
 
     // 加密快照检测：远端最新快照为加密 → 自动同步无密码无法解密 → 整体跳过，

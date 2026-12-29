@@ -106,7 +106,7 @@ export interface McpConnectorExport {
   /**
    * 这批连接**状态**的时间戳（内容派生：最晚的 updatedAt/createdAt，无时间戳则固定纪元值）。
    *
-   * 为什么不是「导出当刻」：同步的「本地有无改动」直接哈希这份载荷（SyncEngine.hasLocalChanges），
+   * 为什么不是「导出当刻」：同步的「本地有无改动」直接哈希这份载荷，
    * 基线也取自同一份载荷；写 now() 会让 hash 每轮都变 ⇒ 每轮轮询都真推一次空快照。
    * 本字段没有任何读取方（导入只认 connections / oauthConnections），因此取内容派生值不丢信息。
    */

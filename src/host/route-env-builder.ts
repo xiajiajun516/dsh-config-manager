@@ -31,8 +31,7 @@ import type { BackupScheduler } from '../sync/backup-scheduler.ts'
 import type { createPrepareSync } from '../sync/config-issue-reporting.ts'
 import type { GitWorkDirFacts } from '../sync/git/git-transport.ts'
 import type { RetentionPolicy } from '../sync/retention-policy.ts'
-import type { SyncConfig, SyncTransportType } from '../sync/sync-config.ts'
-import type { SyncEngine } from '../sync/sync-engine.ts'
+import type { SyncTransportType } from '../sync/sync-config.ts'
 import type { SyncPasswordViews, SyncScopeCredentialPort } from '../sync/sync-scope-boot.ts'
 import type { SyncScope } from '../sync/sync-scope.ts'
 import type { SyncSelection } from '../sync/sync-selection.ts'
@@ -106,7 +105,6 @@ export interface RouteEnvBuilderDeps<TCredentials extends SyncScopeCredentialPor
   makeImporter: (limits?: ZipSafetyLimits) => Importer
   makeMarketReader: () => GitMarketReader
   makeRecoveryExecutors: (runId: string) => RecoveryExecutorFns
-  makeSyncEngine: (cfg: SyncConfig, engineOpts?: { optInSections?: readonly SectionId[] }) => SyncEngine
   marketBootAutoRefreshed: { value: boolean }
   marketCacheIndex: (url: string) => string
   marketDir: string
@@ -178,7 +176,7 @@ export function buildRouteEnv<TCredentials extends SyncScopeCredentialPort>(deps
   const {
     adapters, backupScheduler, buildMarketSummary, credentials, dataDir, exportsDir,
     githubAuth, githubClientId, githubClientSecret, githubFlows, history, host, itemCached,
-    knownSyncSectionIds, makeImporter, makeMarketReader, makeRecoveryExecutors, makeSyncEngine,
+    knownSyncSectionIds, makeImporter, makeMarketReader, makeRecoveryExecutors,
     marketBootAutoRefreshed, marketCacheIndex, marketDir, marketCacheItemDir, marketStarCache,
     marketWorkDir, meGitHubRest, meService, meTokenProvider, msg, prepareSync, pluginVersion,
     profileLauncher, profileRuntime, profiles, pruneStagedMarketZips, readCachedIndexObj,
@@ -210,7 +208,6 @@ export function buildRouteEnv<TCredentials extends SyncScopeCredentialPort>(deps
     makeImporter,
     makeMarketReader,
     makeRecoveryExecutors,
-    makeSyncEngine,
     marketBootAutoRefreshed,
     marketCacheIndex,
     marketDir,

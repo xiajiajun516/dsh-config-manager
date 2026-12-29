@@ -3,9 +3,7 @@
  *
  * 为什么必须串行化同一个工作副本：
  * 一个工作副本会被**多个互不知情的消费者**同时驱动 —— 同一进程里自动同步持着
- * withMutationLock 跑 engine.push，而 GUI 的只读路由（/sync/snapshots-list、
- * /sync/download、/sync/pull…）各自 makeSyncEngine 后直接 transport.list()，
- * 根本不参与那把锁；多开 DSH 实例（desktop + web）共用同一 sync/work 时更是跨进程。
+ * withMutationLock 运行，而其他只读自检或跨进程 DSH 实例（desktop + web）也可能共用同一工作目录。
  * market 侧同理：市场读取（GitMarketReader.ensureRepo）与市场上传（GitFileWriter.writeFiles）
  * 都会驱动同一个 market 工作副本，两者互不知情。
  *

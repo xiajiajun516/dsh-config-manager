@@ -14,7 +14,7 @@
  *
  * 设计遵循 AGENTS.md 铁律：
  *   - 所有业务逻辑为可独立测试的纯编排函数（createModelTools），
- *     复用 src/core 已解耦引擎（Exporter / restore / SyncEngine / Importer），不重复实现；
+ *     复用 src/core 已解耦引擎（Exporter / restore / Importer），不重复实现；
  *   - React / HTTP 壳不参与；本文件是「引擎侧编排」，不放浏览器 src/ui/；
  *   - ctx.tools 服务用可选读取（ctx.get）守卫：未组合 tools 的部署不注册、不崩溃。
  *
@@ -40,12 +40,10 @@ import { listSnapshots, planRestore, restore as executeRestore } from './restore
 import { probeRestoreResume, runRestoreWithResume } from './restore-resume.ts'
 import type { RestorePlan, RestoreReport } from './restore.ts'
 import type { RestoreJournalPort } from './restore-wal.ts'
-import type { ApplyMergeResolutionsReport, MergePreview, MergeResolution, SyncEngine } from '../sync/sync-engine.ts'
 import { createEncryptionProvider } from '../security/encryption.ts'
 import { SECTION_IDS } from '../schema/config.ts'
 import type { SectionId } from '../schema/types.ts'
-import { parseSyncChannel, readFullSyncConfig, readSyncConfigFor, SYNC_CHANNELS } from '../sync/sync-config.ts'
-import type { SyncConfig, SyncConfigIssue, SyncTransportType } from '../sync/sync-config.ts'
+import type { SyncTransportType } from '../sync/sync-config.ts'
 import type {
   ConfigAdapter,
   HostContext,
@@ -64,7 +62,7 @@ import type { RunRegistry } from './run-registry.ts'
 import { formatDateStamp } from '../utils/time.ts'
 import { isSameOrChild } from '../utils/paths.ts'
 import { restorePlanFingerprint } from './restore-plan-fingerprint.ts'
-import { importPlanFingerprint, ModelPlanStore, syncMergeFingerprint } from './model-tool-plans.ts'
+import { importPlanFingerprint, ModelPlanStore } from './model-tool-plans.ts'
 
 /* ------------------------------------------------------------ 依赖与类型 */
 
@@ -82,12 +80,6 @@ export interface ModelToolsDeps {
   snapshotsDir: string
   /** 同步状态目录（$DSH_HOME/dsh-config-manager/sync） */
   syncDir: string
-  /**
-   * SyncEngine 工厂（git/webdav 按配置分支构造传输；与 host 路由同一来源）。
-   * D5：agent 侧按工具决定 optInSections —— 推送 / 拉取 / 预览 / 合并一律带用户放行的 'auto' 档，
-   * 再剔除 sessions（与 docs/architecture/agent-tools.md 的工具面口径同一份事实）。
-   */
-  makeSyncEngine: (cfg: SyncConfig, opts?: { optInSections?: readonly SectionId[] }) => SyncEngine
   /** 插件版本（manifest.exporter.version） */
   exporterVersion?: string
   /**
@@ -137,53 +129,6 @@ async function snapshotDirExists(deps: ModelToolsDeps, snapshotId: string): Prom
 /** SECTION_IDS 白名单过滤（未知/非法分区 id 丢弃，与 host 路由语义一致）。 */
 function filterSectionIds(ids: readonly string[]): SectionId[] {
   return ids.filter((id): id is SectionId => (SECTION_IDS as readonly string[]).includes(id))
-}
-
-/**
- * SEC-03：把「读侧被白名单丢弃的配置」翻成一句可执行的补充说明。
- * 只挑本通道的 issue —— git 地址被拒不该出现在 webdav 的错误里。
- */
-function describeConfigIssues(issues: readonly SyncConfigIssue[], channel: SyncTransportType): string {
-  const own = issues.filter((issue) => issue.channel === channel)
-  if (own.length === 0) return ''
-  return own.map((issue) => `config issue ${issue.code} (${issue.channel}): ${issue.message}`).join('; ')
-}
-
-/** 解析同步目标（通道 + 配置）：channel 缺省取已配置的活动通道（git/webdav），未配置则抛可操作错误。 */
-async function resolveSyncTarget(
-  deps: ModelToolsDeps,
-  channel?: SyncTransportType,
-): Promise<{ cfg: SyncConfig; channel: SyncTransportType }> {
-  // SEC-03：两处读取都收集 issues —— 否则「地址被安全校验拒掉」会被报成
-  // 「sync-config.json 缺失或损坏」，让模型/用户反复重填同一个被拒地址。
-  const issues: SyncConfigIssue[] = []
-  // 未显式指定通道 → 取已配置的活动通道（唯一判定口径 parseSyncChannel；缺省 git）
-  const full = channel === undefined ? await readFullSyncConfig(deps.syncDir, issues) : null
-  const ch: SyncTransportType = channel ?? parseSyncChannel(full?.transport) ?? 'git'
-  const cfg = await readSyncConfigFor(deps.syncDir, ch, issues)
-  if (cfg === null) {
-    const base = engineMsg('core.modelTools.syncChannelNotConfigured', { channel: ch })
-    const detail = describeConfigIssues(issues, ch)
-    // 无 issue = 真的没配（保持原文案）；有 issue = 说清成因，绝不吞掉
-    throw new Error(detail === '' ? base : `${base} — ${detail}`)
-  }
-  return { cfg, channel: ch }
-}
-
-/**
- * 解析同步引擎（推送 / 拉取）。
- * D5：与 preview/apply 同一口径 —— 引擎构造期必须拿到用户放行的 'auto' 档可选分区，
- * 否则显式传 mcp 会在 pushTargets 里被判成非 portable 并 skipNonPortable（issue #138 ④）。
- */
-async function resolveEngine(
-  deps: ModelToolsDeps,
-  channel?: SyncTransportType,
-): Promise<{ engine: SyncEngine; channel: SyncTransportType }> {
-  const target = await resolveSyncTarget(deps, channel)
-  return {
-    engine: deps.makeSyncEngine(target.cfg, { optInSections: agentOptInSections(deps, target.channel) }),
-    channel: target.channel,
-  }
 }
 
 /* ------------------------------------------------------------ 结构化结论与摘要 */
@@ -301,39 +246,7 @@ function summarizeImportResult(result: ImportResult): JsonValue {
   }
 }
 
-/**
- * 合并预览摘要：**不下发** localPreview / remotePreview / ancestorPreview 三列 ——
- * 那是给 GUI 做逐键对比用的分段文本（每段 ≤2KiB），对模型只是噪声且可能带真实配置片段。
- * 只给路径 + 冲突种类 + 原因，模型据此向用户转述「哪些分区要人裁决」。
- */
-function summarizeMergePreview(preview: MergePreview): JsonValue {
-  return {
-    snapshotId: preview.snapshotId,
-    hasAncestor: preview.hasAncestor,
-    summary: preview.summary,
-    sections: preview.sections.map((section) => ({
-      id: section.id,
-      decision: section.decision,
-      conflictCount: section.conflictCount,
-      ...(section.autoMerged === undefined ? {} : { autoMerged: section.autoMerged }),
-      conflicts: section.conflicts.map((conflict) => ({
-        path: conflict.path,
-        kind: conflict.kind,
-        ...(conflict.reason === undefined ? {} : { reason: conflict.reason }),
-      })),
-    })),
-    ...(preview.message === undefined ? {} : { message: preview.message }),
-    ...(preview.reason === undefined ? {} : { reason: preview.reason }),
-  }
-}
-
 /* ------------------------------------------------------------ 裁决值归一（D5/D6） */
-
-const MERGE_ACTIONS = ['keepLocal', 'useRemote', 'useMerged', 'skip'] as const
-
-function isMergeAction(value: string): value is MergeResolution['action'] {
-  return (MERGE_ACTIONS as readonly string[]).includes(value)
-}
 
 const ITEM_RESOLUTIONS = ['keepCurrent', 'useImported', 'review'] as const
 
@@ -544,11 +457,8 @@ export function createModelTools(deps: ModelToolsDeps) {
       }
     },
 
-    /**
-     * 手动推送同步（写远端）。密钥绝不明文进通道：
-     * D4 起 includeSecrets 恒 false —— agent 传 true 直接拒绝（模型无权让凭据值上行）。
-     */
-    async syncPush(input: {
+    /** 手动推送同步（v1 引擎已下线，返回明确不可用错误）。 */
+    async syncPush(_input: {
       channel?: SyncTransportType
       sections?: SectionId[]
       encrypt?: boolean
@@ -556,217 +466,56 @@ export function createModelTools(deps: ModelToolsDeps) {
       password?: string
       force?: boolean
     }): Promise<JsonValue> {
-      // D4：agent 永不触发凭据上行。参数保留在 schema 只为给出**可读的拒绝**，
-      // 而不是让模型猜「为什么 includeSecrets 没生效」。
-      if (input.includeSecrets === true) {
-        return failure(
-          'include-secrets-forbidden',
-          'core.modelTools.errIncludeSecrets',
-          'core.modelTools.nextRetryWithoutSecrets',
-          false,
-        )
-      }
-      const { engine, channel } = await resolveEngine(deps, input.channel)
-      const sections = input.sections === undefined ? undefined : filterSectionIds(input.sections)
-      const encrypt = input.encrypt === true
-      // D3：密码来源优先级 = 已保存的 DSH credentials 槽位 → 入参 password（deprecated）→ 缺失即拒绝。
-      // 顺序刻意：模型不该把明文密码写进工具入参（那会进会话历史）；已存槽位才是常态来源。
-      const stored = encrypt ? await deps.syncPassword?.('ENCRYPT', channel) : undefined
-      const password = stored ?? (input.password === undefined || input.password === '' ? undefined : input.password)
-      if (encrypt && password === undefined) {
-        return failure(
-          'sync-password-missing',
-          'core.modelTools.errSyncPasswordMissing',
-          'core.modelTools.nextSaveSyncPassword',
-          true,
-          { channel },
-        )
-      }
-      // Phase 2 锁：push 写远端 + 本地散文件 + sync-state，属 GLOBAL mutation。
-      // Step 3 P0-A：外部 push 记 intent journal（crash 后不可证明 → NEEDS_ATTENTION，不自动重推）。
-      const doPush = () => engine.push({
-        ...(sections === undefined ? {} : { sections }),
-        ...(encrypt ? { encrypt: true, includeSecrets: false, password: password ?? '' } : {}),
-        ...(input.force === true ? { force: true } : {}),
-        // 空数组 = 连磁盘待裁决一起扣（issue #146）：agent 的手动推送与 GUI 同口径，
-        // 否则「跑一次 push 工具」就能把用户挂着未裁决的分区整块覆盖掉。
-        skipSections: [],
-      })
-      const report = await runTrackedMutation(
-        deps.runs,
-        deps.host.mutationLock,
-        { op: 'model-sync-push', isBlocked: () => deps.host.safeModeIsBlocked?.() ?? false },
-        async (lockCtx) => {
-          if (deps.host.phase3Recovery !== undefined && lockCtx !== null) {
-            const r = await deps.host.phase3Recovery.runExternalIntent({
-              operationType: 'model-sync-push',
-              lockCtx,
-              intent: { adapter: 'sync', ref: input.channel ?? 'default', kind: 'Push' },
-              fn: doPush,
-            })
-            return r.result
-          }
-          return doPush()
-        },
-        failureOfOkResult,
-      )
       return {
-        ok: report.ok,
-        snapshotId: report.snapshotId,
-        sections: report.sections,
-        warnings: report.warnings,
-        // 前置检测拒绝（远端已被别的设备推进）不是通道故障：必须显式透传，
-        // 否则模型会把它当成「推送成功但内容为空」继续往下走。
-        ...(report.conflict === true ? { conflict: true } : {}),
-        ...(report.adoptedBase === undefined ? {} : { adoptedBase: report.adoptedBase }),
-        // issue #140：内容与远端最新一致 ⇒ 引擎什么都没写（不 upload、不建目录）。
-        // 不透传的话模型会把「ok:true + snapshotId」读成「又推了一份新快照」。
-        ...(report.skipped === 'unchanged'
-          ? { skipped: 'unchanged' as const, adoptedSnapshotId: report.adoptedSnapshotId ?? report.snapshotId }
-          // issue #146：目标分区全被未裁决冲突扣下 ⇒ 一个分区都没推，绝不读成「推成功」
-          : report.skipped === 'all-conflicted'
-            ? { skipped: 'all-conflicted' as const }
-            // issue 152：全被「上一轮没落地」扣下同样是「零推送成功」，模型不得读成「已推送」
-            : report.skipped === 'all-unlanded'
-              ? { skipped: 'all-unlanded' as const }
-              // issue #158：未落地守卫按设计拒绝 —— 不是冲突、也不是通道故障，模型必须拿到成因才不至于重试到底
-              : report.skipped === 'unlanded-dropped'
-                ? { skipped: 'unlanded-dropped' as const }
-                : {}),
-        ...(report.message === undefined ? {} : { message: report.message }),
-        ...(encrypt ? { passwordSource: stored === undefined ? 'argument' : 'stored' } : {}),
+        ok: false,
+        code: 'sync-v1-removed',
+        message: 'sync v1 engine has been removed; use sync v2 UI/routes instead',
+        retryable: false,
+        nextAction: 'use-sync-v2',
       }
     },
 
-    /** 拉取差异预览（零写入：只下载 + analyze + plan 出差异报告）。解密密码同样优先取已存槽位（D3）。 */
-    async syncPull(input: {
+    /** 拉取差异预览（v1 引擎已下线，返回明确不可用错误）。 */
+    async syncPull(_input: {
       channel?: SyncTransportType
       snapshotId?: string
       strategy?: 'merge' | 'replace' | 'skipExisting'
       password?: string
     }): Promise<JsonValue> {
-      const { engine, channel } = await resolveEngine(deps, input.channel)
-      const strategy = input.strategy === 'replace' || input.strategy === 'skipExisting' ? input.strategy : 'merge'
-      const stored = await deps.syncPassword?.('DECRYPT', channel)
-      const password = stored ?? (input.password === undefined || input.password === '' ? undefined : input.password)
-      const report = await engine.pull({
-        strategy,
-        ...(input.snapshotId === undefined || input.snapshotId === '' ? {} : { snapshotId: input.snapshotId }),
-        ...(password === undefined ? {} : { password }),
-      })
       return {
-        ok: report.ok,
-        snapshotId: report.snapshotId,
-        needsReview: report.needsReview,
-        changes: report.changes.map((c) => ({
-          id: c.id,
-          adapter: c.adapter,
-          kind: c.kind,
-          description: c.description,
-          severity: c.severity,
-        })),
-        ...(report.message === undefined ? {} : { message: report.message }),
+        ok: false,
+        code: 'sync-v1-removed',
+        message: 'sync v1 engine has been removed; use sync v2 UI/routes instead',
+        retryable: false,
+        nextAction: 'use-sync-v2',
       }
     },
 
-    /* ---------------- D5：三方合并（落地开放，sessions 永久排除） ---------------- */
+    /* ---------------- D5：三方合并（v1 引擎已下线） ---------------- */
 
-    /**
-     * 三方合并预览（只读）：下载远端快照 + 分类 + 出裁决清单，零写入。
-     * 返回的 planId 是这份预览的指纹：config_sync_apply 必须带回来，落地前在锁内重跑预览比对。
-     * 刻意不下发 localPreview / remotePreview / ancestorPreview —— 那是 GUI 逐键对比用的分段文本。
-     */
-    async syncPreview(input: { channel?: SyncTransportType; snapshotId?: string; password?: string }): Promise<JsonValue> {
-      const { cfg, channel } = await resolveSyncTarget(deps, input.channel)
-      // D5：只按用户放行的 'auto' 档分区建引擎；sessions 已在 agentOptInSections 里永久剔除。
-      const engine = deps.makeSyncEngine(cfg, { optInSections: agentOptInSections(deps, channel) })
-      const stored = await deps.syncPassword?.('DECRYPT', channel)
-      const password = stored ?? (input.password === undefined || input.password === '' ? undefined : input.password)
-      const opts = {
-        ...(input.snapshotId === undefined || input.snapshotId === '' ? {} : { snapshotId: input.snapshotId }),
-        ...(password === undefined ? {} : { password }),
+    /** 三方合并预览（v1 引擎已下线，返回明确不可用错误）。 */
+    async syncPreview(_input: { channel?: SyncTransportType; snapshotId?: string; password?: string }): Promise<JsonValue> {
+      return {
+        ok: false,
+        code: 'sync-v1-removed',
+        message: 'sync v1 engine has been removed; use sync v2 UI/routes instead',
+        retryable: false,
+        nextAction: 'use-sync-v2',
       }
-      const preview = await engine.previewMerge(opts)
-      const planId = syncMergeFingerprint(preview)
-      plans.set('sync-merge', planId, {
-        channel,
-        ...(input.snapshotId === undefined ? {} : { snapshotId: input.snapshotId }),
-      })
-      return { ok: preview.ok, planId, preview: summarizeMergePreview(preview) }
     },
 
-    /**
-     * 落地三方合并：必须带 config_sync_preview 返回的 planId（缺失/过期 → plan-*，零写入）。
-     * 锁内重跑预览比对指纹 —— 预览后远端或本机变了就拒绝，不把旧裁决硬套到新盘面。
-     */
-    async syncApply(input: {
+    /** 落地三方合并（v1 引擎已下线，返回明确不可用错误）。 */
+    async syncApply(_input: {
       planId: string
       resolutions: { id: string; action: string }[]
       password?: string
     }): Promise<JsonValue> {
-      const record = plans.get(input.planId)
-      if (record === undefined || record.kind !== 'sync-merge') {
-        return failure('plan-expired', 'core.modelTools.errPlanExpired', 'core.modelTools.nextRepreview', true)
-      }
-      const channel = parseSyncChannel(record.payload.channel ?? '')
-      if (channel === null || channel === undefined) {
-        return failure('plan-expired', 'core.modelTools.errPlanExpired', 'core.modelTools.nextRepreview', true)
-      }
-      const resolutions: MergeResolution[] = []
-      for (const entry of input.resolutions) {
-        if (!isMergeAction(entry.action)) {
-          return failure(
-            'invalid-resolution',
-            'core.modelTools.errInvalidResolution',
-            'core.modelTools.nextFixResolution',
-            true,
-            { action: entry.action },
-          )
-        }
-        resolutions.push({ id: entry.id as SectionId, action: entry.action })
-      }
-      const { cfg } = await resolveSyncTarget(deps, channel)
-      const engine = deps.makeSyncEngine(cfg, { optInSections: agentOptInSections(deps, channel) })
-      const stored = await deps.syncPassword?.('DECRYPT', channel)
-      const password = stored ?? (input.password === undefined || input.password === '' ? undefined : input.password)
-      const snapshotId = record.payload.snapshotId
-      const opts = {
-        ...(snapshotId === undefined || snapshotId === '' ? {} : { snapshotId }),
-        ...(password === undefined ? {} : { password }),
-      }
-      type ApplyOutcome =
-        | { kind: 'changed' }
-        | { kind: 'ok'; report: ApplyMergeResolutionsReport; ignored: string[] }
-      const outcome: ApplyOutcome = await runTrackedMutation(
-        deps.runs,
-        deps.host.mutationLock,
-        { op: 'model-sync-apply', target: channel, isBlocked: () => deps.host.safeModeIsBlocked?.() ?? false },
-        async (): Promise<ApplyOutcome> => {
-          const fresh = await engine.previewMerge(opts)
-          if (syncMergeFingerprint(fresh) !== input.planId) return { kind: 'changed' }
-          const known = new Set(fresh.sections.map((section) => section.id))
-          const decisions = resolutions.filter((resolution) => known.has(resolution.id))
-          const ignored = resolutions
-            .filter((resolution) => !known.has(resolution.id))
-            .map((resolution) => resolution.id as string)
-          const report = await engine.applyMergeResolutions(decisions, opts)
-          return { kind: 'ok', report, ignored }
-        },
-      )
-      if (outcome.kind === 'changed') {
-        return failure('plan-changed', 'core.modelTools.errPlanChanged', 'core.modelTools.nextRepreview', true)
-      }
-      plans.delete(input.planId)
-      const report = outcome.report
       return {
-        ok: report.ok,
-        applied: report.applied,
-        restoreId: report.restoreId,
-        rolledBack: report.rolledBack,
-        ...(report.rollbackFull === undefined ? {} : { rollbackFull: report.rollbackFull }),
-        warnings: report.warnings,
-        pendingConflicts: report.pendingConflicts,
-        ...(outcome.ignored.length === 0 ? {} : { ignoredResolutions: outcome.ignored }),
+        ok: false,
+        code: 'sync-v1-removed',
+        message: 'sync v1 engine has been removed; use sync v2 UI/routes instead',
+        retryable: false,
+        nextAction: 'use-sync-v2',
       }
     },
 

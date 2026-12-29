@@ -10,10 +10,10 @@
 - [x] 更新 `scripts/run-tests.mjs` 并通过 `fsm.test.ts` / `sync-group.test.ts` / `snapshot-objects.test.ts` / `local-readers.test.ts` / `check-layout.mjs --fail`
 
 ## Batch 2：下线 v1 同步路由与外部 `SyncEngine` 调用方
-- [ ] 盘点 `src/routes/sync.ts` 端点清单（区分通用配置/备份/授权 vs 纯 v1 同步执行）
-- [ ] 移除 `src/index.ts`、`src/host/{autosync-wiring,route-env-builder}.ts` 中 `makeSyncEngine` / `SyncEngine` 注入，收口至 v2 运行时
-- [ ] 清理 `src/core/*`、`src/routes/{consult,context,model-tools-deps}.ts`、`src/utils/workdir-lock.ts` 的 `SyncEngine` 引用
-- [ ] 下线纯 v1 同步执行路由并通过 Batch 2 验证
+- [x] 盘点 `src/routes/sync.ts` 全部 26 个端点并经用户确认（保留 15 个，下线 B 类 7 个 + C 类 4 个）
+- [x] 移除 `src/index.ts`、`src/host/{autosync-wiring,route-env-builder}.ts` 中 `makeSyncEngine` / `SyncEngine` 注入，收口至 v2 运行时
+- [x] 清理 `src/core/*`、`src/routes/{consult,context,model-tools-deps}.ts`、`src/utils/workdir-lock.ts` 的 `SyncEngine` 引用
+- [x] 下线纯 v1 同步执行路由及远端快照/探测路由（共 11 个）并通过 Batch 2 验证
 
 ## Batch 3：下线旧 v1 前端同步流程
 - [ ] 盘点 `src/client/sync/`（52 个非 `v2/` 文件），区分通用配置 UI 与 v1 执行 UI

@@ -19,8 +19,7 @@ import type { ImportDecisions, ImportPlan } from './types.ts'
 
 /**
  * 指纹只消费三方合并预览的这几个字段 —— 这里用结构化最小类型声明，
- * 而不是 import `../sync/sync-engine.ts` 的 MergePreview：
- * core 不得反向依赖 sync 层（架构边界），且指纹只需要「结论 + 冲突位置」。
+ * 避免 core 反向依赖 sync 层（架构边界），且指纹只需要「结论 + 冲突位置」。
  */
 interface MergePreviewShape {
   readonly ok: boolean

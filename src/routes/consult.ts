@@ -8,7 +8,6 @@
 import { endpoint, readJsonBody, writeJson } from './kit.ts'
 import { engineMsg } from './messages.ts'
 import { isENOENT } from '../utils/guards.ts'
-import { redact } from '../security/redaction.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { isControlledPath, withImportReadTimeout } from './route-support.ts'
@@ -20,8 +19,7 @@ import { computeConsultReport } from '../core/migration-consult.ts'
 import type { ConsultSourceData, ConsultSourceRef, MigratabilityResult } from '../core/migration-consult.ts'
 import { isValidSnapshotId, planRestore } from '../core/restore.ts'
 import type { SectionId } from '../schema/types.ts'
-import fs from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 /**
  * routes-R1（t47）：受控区**内**的读失败也必须结构化 —— 此前 fs 原文会原样回给浏览器
@@ -47,8 +45,6 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
   const {
     host,
     makeImporter,
-    makeSyncEngine,
-    prepareSync,
     roots,
     snapshotsDir,
     msg,
@@ -56,8 +52,8 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
   return [
     // ------------------------------------------------------ consult
     // Phase 7：迁移前咨询（只读健康评分 + 建议）。POST，loopback fence。
-    // 对 4 种可迁移源（export-zip / local-snapshot / remote-snapshot / profile）生成
-    // 统一咨询报告。**只读**：不写配置/快照/journal；临时 ZIP 用 try/finally 立即清理。
+    // 对 3 种本地可迁移源（export-zip / local-snapshot / profile）生成统一咨询报告。
+    // remote-snapshot 已随 sync v1 引擎下线。
     endpoint({ path: '/api/dsh-config-manager/consult', methods: ['POST'] }, async (req, res) => {
       try {
         const body = await readJsonBody(req)
@@ -68,7 +64,11 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
           writeJson(res, 400, { error: engineMsg('route.consult.typeAndIdRequired') })
           return
         }
-        if (!['export-zip', 'local-snapshot', 'remote-snapshot', 'profile'].includes(type)) {
+        if (type === 'remote-snapshot') {
+          writeJson(res, 400, { error: 'remote-snapshot consult has been removed with sync v1', code: 'consult-remote-removed' })
+          return
+        }
+        if (!['export-zip', 'local-snapshot', 'profile'].includes(type)) {
           writeJson(res, 400, { error: engineMsg('route.consult.unknownType', { type: String(type) }) })
           return
         }
@@ -153,35 +153,6 @@ export function consultRoutes(env: RoutesEnv): WebRoute[] {
           // 整包只过一遍：融合分析先跑（同时把条目摘要与文件分区文本扫完），随后用同一个归档读
           // manifest / 校验表 / 分区 JSON。两段背压同在这一次 withImportReadTimeout 里。
           data = await withImportReadTimeout(loadZipSource(id), msg)
-        } else if (type === 'remote-snapshot') {
-          // 用持久化 sync 配置构建引擎，下载快照 → 临时 ZIP → 读取（try/finally 清理）。
-          //
-          // ⚠️ 必须把**请求体**转交给 prepareSync：它解析的是 body（transport + 地址），
-          // 传 {} 会以 `repoUrl is required` 失败（真机反馈：远端快照的「迁移前咨询」不能用）。
-          // 客户端为此带上 transport 与 repoUrl/url（与 /sync/snapshots-list 同一份payload来源）。
-          const syncCfg = await prepareSync({
-            ...(typeof body?.['transport'] === 'string' ? { transport: body['transport'] } : {}),
-            ...(typeof body?.['repoUrl'] === 'string' ? { repoUrl: body['repoUrl'] } : {}),
-            ...(typeof body?.['url'] === 'string' ? { url: body['url'] } : {}),
-          })
-          const engine = makeSyncEngine(syncCfg)
-          const preview = await engine.preview({ snapshotId: ref.snapshotId ?? id })
-          if (!preview.ok || preview.zipPath === '') {
-            // t53：上游（git/webdav）失败文本可能含**远端 URL / 路径** —— 与 t47 的 consultSourceFailure
-            // 同一口径：响应体只给结构化码 + 固定文案，**绝不回显原始 message**；细节只进日志（过 redact）。
-            const detail = typeof preview.message === 'string' ? preview.message : ''
-            if (detail !== '') {
-              console.warn('[dsh-config-manager] consult remote-snapshot preview failed: ' + redact(detail))
-            }
-            writeJson(res, 400, { error: engineMsg('route.consult.remoteUnavailable'), code: 'consult-remote-unavailable' })
-            return
-          }
-          try {
-            // 临时 ZIP 的路径要到 preview 之后才知道，所以融合分析在这里按需首次启动；整包同样只过一遍。
-            data = await withImportReadTimeout(loadZipSource(preview.zipPath), msg)
-          } finally {
-            await fs.rm(dirname(preview.zipPath), { recursive: true, force: true }).catch(() => undefined)
-          }
         } else if (type === 'local-snapshot') {
           if (!isValidSnapshotId(id)) {
             writeJson(res, 400, { error: engineMsg('route.consult.invalidSnapshotId') })

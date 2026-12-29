@@ -1,70 +1,35 @@
 /**
- * 路由组：远程同步（状态 / 配置 / UI 偏好 / 推送 / 拉取 / GitHub device flow / 历史 / 一键同步 / 自动同步 / 分区选择 / 回滚）。
+ * 路由组：远程同步（状态 / 配置 / UI 偏好 / 工作副本自救 / GitHub device flow / 仓库选择 / 历史 / 自动同步 / 分区选择 / 回滚）。
  *
  * W1（host-entry#F-02/#F-03）：路由只在这里声明一次 —— endpoint({ path, methods }, handler) 的
  * path/methods 就是唯一声明处；围栏、方法判定与顶层异常处理由 src/routes/kit.ts 在注册点统一提供。
  */
 
 import { endpoint, queryParam, requireJsonObject, readJsonBody, writeJson, writeJsonError, writeMutationError } from './kit.ts'
-import { EnvironmentLockUnavailableError, runWithMutationLock } from '../utils/env-lock.ts'
+import { runWithMutationLock } from '../utils/env-lock.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { FileSnapshotStore } from '../core/index.ts'
 import { rollback as performRollback } from '../core/rollback.ts'
-import type { ImportPlan, PathMapping, PlanItem } from '../core/types.ts'
-
-/**
- * 解析请求体里的**用户路径映射**（issue #45 跨机同步）。
- *
- * 形状不符的条目一律丢弃（不可信输入不猜）：oldPrefix 必须非空、newPrefix 必须是字符串；
- * appliesTo 只收四个合法目标，缺省/非法 = 通配（与导入向导同一语义）。
- * 自动重定基（导出机 home → 本机 home）由 Importer 依快照 manifest.sourceHome 自行生成，
- * 排在用户映射之前生效，这里只负责用户手填的那部分。
- */
-function extractPathMappings(body: Record<string, unknown>): PathMapping[] {
-  const raw = body['pathMappings']
-  if (!Array.isArray(raw)) return []
-  const out: PathMapping[] = []
-  for (const entry of raw) {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
-    const rec = entry as Record<string, unknown>
-    const oldPrefix = rec['oldPrefix']
-    const newPrefix = rec['newPrefix']
-    if (typeof oldPrefix !== 'string' || oldPrefix === '') continue
-    if (typeof newPrefix !== 'string') continue
-    const targets = Array.isArray(rec['appliesTo']) ? rec['appliesTo'] : []
-    const appliesTo = targets.filter(
-      (v): v is PathMapping['appliesTo'][number] =>
-        v === 'workspaces' || v === 'mcp' || v === 'pluginConfig' || v === 'skills',
-    )
-    out.push({ oldPrefix, newPrefix, appliesTo })
-  }
-  return out
-}
-import { REVIEW_KINDS, ROUTE_TIMEOUT_MS, SyncRouteError, buildAutosyncStatus, buildAutosyncStatusByChannel, credentialRef, extractSyncSections, extractSyncSessions, isAutosyncInterval, isGitHubAuthMissing, isToolchainChangeItem, legacyPendingMergeVisible, planToConfirmItems, syncScopeOrDefault, withTimeout, writeSyncRouteError } from './route-support.ts'
+import { SyncRouteError, buildAutosyncStatus, buildAutosyncStatusByChannel, credentialRef, isAutosyncInterval, isGitHubAuthMissing, legacyPendingMergeVisible, syncScopeOrDefault, withTimeout, writeSyncRouteError } from './route-support.ts'
 import { GitHubApiError } from '../market/github-repos.ts'
 import type { SectionId } from '../schema/types.ts'
 import { redact } from '../security/redaction.ts'
 import { shouldRunOnEnable, readAutosyncConfig, writeAutosyncConfig, clampRemoteCheckMs, clearLastRunResult } from '../sync/autosync-config.ts'
 import { normalizeAutoApplySections } from '../sync/auto-apply-sections.ts'
-import { isValidExportFileName } from '../sync/backup-files.ts'
 import { DeviceFlowStore } from '../sync/github-auth.ts'
 import { createGitHostRepoAdapter, createGitHubRepoAdapter, GitHostRepoError, parseSupportedGitRepoHost, resolveGitHostId } from '../sync/git/repo-adapter.ts'
 import { channelOf, clearSyncChannel, isWebDavConfig, listCloudConfiguredProviders, parseSyncChannel, readFullSyncConfig, writeSyncConfig, gistChannelView, s3ChannelView, cloudSecretRef, S3_COMPAT_PROVIDERS, GIST_PROVIDER } from '../sync/sync-config.ts'
 import type { CloudS3ChannelView, CloudGistChannelView, CloudSecretWriter, FullSyncConfig, SyncConfig, SyncConfigIssue, SyncTransportType } from '../sync/sync-config.ts'
-import { SyncEngine } from '../sync/sync-engine.ts'
-import { isProbeUnsupported } from '../sync/transport.ts'
-import type { ApplyItemsReport } from '../sync/sync-engine.ts'
 import { readSyncHistory } from '../sync/sync-history.ts'
 import { readBackupSchedule } from '../sync/backup-schedule-config.ts'
 import { SYNC_SELECTION_SCHEMA_VERSION, normalizeCustomDataInclude, normalizePluginAssetsInclude, normalizePluginDataInclude, normalizeSessionsInclude, normalizeSessionsLimit, seedCustomDataIncludeFromBackup, seedPluginAssetsIncludeFromBackup, seedPluginDataIncludeFromBackup, writeSyncSelection } from '../sync/sync-selection.ts'
 import type { SyncSelection, SyncSelectionMode } from '../sync/sync-selection.ts'
 import { loadSyncState } from '../sync/sync-state.ts'
-import { resolveSessionFormatDisposition, sessionFormatAbortResponse } from './session-format.ts'
 import { readUiPrefs, updateUiPrefs } from '../sync/ui-prefs.ts'
 import type { UiPrefsChannel } from '../sync/ui-prefs.ts'
 import fs from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 /**
  * webdav 通道的子对象状态（只有 webdav 通道下发；git → undefined）。
@@ -159,16 +124,12 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
     githubClientSecret,
     githubFlows,
     host,
-    knownSyncSectionIds,
-    makeSyncEngine,
     meGitHubRest,
     meTokenProvider,
     msg,
     prepareSync,
-    resolveSyncPassword,
     scheduler,
     selectionCache,
-    selectionOptInSections,
     selectionView,
     selectionViewByChannel,
     syncCredentialsByChannelView,
@@ -176,9 +137,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
     syncRootDir,
     syncPasswordConfigured,
     syncSectionCatalog,
-    syncSessions,
     syncWorkDir,
-    tmpDir,
     tryAppendHistory,
     withMutationGate,
   } = env
@@ -196,50 +155,6 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
   const cloudSecrets: CloudSecretWriter = {
     set: async (ref, value) => { await credentials.set(credentialRef(ref), value) },
     has: async (ref) => (await credentials.describe(credentialRef(ref))).configured,
-  }
-  /**
-   * T-ui-merge：合并预览 / 合并执行共用的引擎选项。
-   *
-   * 解密密码口径与 /sync/sync 完全一致：请求体优先，其次已保存的 DECRYPT 凭据
-   * （passwordRef('DECRYPT', channel)，已按档案作用域）。密码只存在于内存，绝不写进响应 / 日志 / 同步文件；
-   * 明文快照根本不会被解密（引擎只在 manifest.encrypted 时才用密码）。
-   */
-  const mergeEngineOptions = async (
-    body: Record<string, unknown>,
-    syncCfg: SyncConfig,
-  ): Promise<{ snapshotId?: string; password?: string; pathMappings?: PathMapping[] }> => {
-    const snapshotId = typeof body['snapshotId'] === 'string' && body['snapshotId'] !== '' ? body['snapshotId'] : undefined
-    const savedDecryptPassword = await resolveSyncPassword(passwordRef('DECRYPT', channelOf(syncCfg)))
-    const decryptPassword = typeof body['decryptPassword'] === 'string' && body['decryptPassword'] !== ''
-      ? body['decryptPassword']
-      : savedDecryptPassword
-    const pathMappings = extractPathMappings(body)
-    return {
-      ...(snapshotId === undefined ? {} : { snapshotId }),
-      ...(decryptPassword === undefined ? {} : { password: decryptPassword }),
-      ...(pathMappings.length === 0 ? {} : { pathMappings }),
-    }
-  }
-  /**
-   * 合并裁决清单解析（T-ui-merge）。**粒度 = 分区 id**（冻结口径，不做 'id::path' 复合 id）。
-   *
-   * 非法条目直接丢弃 —— 引擎按「未裁决」处理，该分区进 pendingConflicts，界面会如实显示；
-   * 这样既不需要新增宿主文案键，也不会因为客户端字段拼错而静默写坏别的分区。
-   */
-  const extractMergeResolutions = (body: Record<string, unknown>): Array<{ id: SectionId; action: 'keepLocal' | 'useRemote' | 'useMerged' | 'skip' }> => {
-    const raw = body['resolutions']
-    if (!Array.isArray(raw)) return []
-    const out: Array<{ id: SectionId; action: 'keepLocal' | 'useRemote' | 'useMerged' | 'skip' }> = []
-    for (const entry of raw) {
-      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
-      const rec = entry as Record<string, unknown>
-      const id = rec['id']
-      const action = rec['action']
-      if (typeof id !== 'string' || id === '') continue
-      if (action !== 'keepLocal' && action !== 'useRemote' && action !== 'useMerged' && action !== 'skip') continue
-      out.push({ id: id as SectionId, action })
-    }
-    return out
   }
   /**
    * /sync/status 的取值体。
@@ -519,160 +434,6 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
         if (!writeMutationError(res, host, error)) writeSyncRouteError(res, error)
       }
     }),
-    // ------------------------------------------------------ sync/push
-    // m-sync-ui：推送（导出 portable 分区 → 提交私有仓库 → 更新 sync-state）。
-    // token 可选：非空先写入 DSH credentials；成功则记忆仓库配置（回填表单用）。
-    // sections 可选（高级/自定义导出）：只推送勾选的分区；缺省 = 默认模式全部推荐分区。
-    endpoint({ path: '/api/dsh-config-manager/sync/push', methods: ['POST'] }, withMutationGate('sync-push', async (req, res) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncCfg = await prepareSync(body)
-        const pushChannel: SyncTransportType = channelOf(syncCfg)
-        const sections = extractSyncSections(body, knownSyncSectionIds)
-        // pluginData / pluginAssets 区域白名单：请求体显式提供则优先；否则若缓存未播种且本轮带该分区，从定时备份复制一次（D1）
-        const bodyPluginDataInclude = Array.isArray(body['pluginDataInclude'])
-          ? normalizePluginDataInclude(body['pluginDataInclude'])
-          : undefined
-        const bodyPluginAssetsInclude = Array.isArray(body['pluginAssetsInclude'])
-          ? normalizePluginAssetsInclude(body['pluginAssetsInclude'])
-          : undefined
-        const bodyCustomDataInclude = Array.isArray(body['customDataInclude'])
-          ? normalizeCustomDataInclude(body['customDataInclude'])
-          : undefined
-        const needSeedData = bodyPluginDataInclude === undefined && sections !== undefined && sections.includes('pluginData')
-        const needSeedAssets = bodyPluginAssetsInclude === undefined && sections !== undefined && sections.includes('pluginAssets')
-        const needSeedCustomData = bodyCustomDataInclude === undefined && sections !== undefined && sections.includes('customData')
-        if (needSeedData || needSeedAssets || needSeedCustomData) {
-          const cachedSel = selectionCache[pushChannel]
-          if (cachedSel !== undefined && ((needSeedData && cachedSel.pluginDataInclude === undefined) || (needSeedAssets && cachedSel.pluginAssetsInclude === undefined) || (needSeedCustomData && cachedSel.customDataInclude === undefined))) {
-            const backup = await readBackupSchedule(syncRootDir).catch(() => undefined)
-            let seeded = cachedSel
-            if (needSeedData) seeded = seedPluginDataIncludeFromBackup(seeded, backup?.includeItems?.pluginData)
-            if (needSeedAssets) seeded = seedPluginAssetsIncludeFromBackup(seeded, backup?.includeItems?.pluginAssets)
-            if (needSeedCustomData) seeded = seedCustomDataIncludeFromBackup(seeded, backup?.includeItems?.customData)
-            selectionCache[pushChannel] = seeded
-            await writeSyncSelection(syncDir, pushChannel, seeded).catch(() => undefined)
-          }
-        }
-        // 用户驱动的推送：放行持久化选择里勾选的可选分区（mcp / sessions / pluginData），否则它们按非 portable 跳过
-        const engine = makeSyncEngine(syncCfg, { optInSections: selectionOptInSections(pushChannel) })
-        const snapshotId =
-          typeof body['snapshotId'] === 'string' && body['snapshotId'] !== '' ? body['snapshotId'] : undefined
-        // 加密快照选项：encrypt=true 时携带密码（仅内存传输，绝不落盘/落日志）；
-        // includeSecrets=true 由 engine 强制要求 encrypt（密钥绝不明文进同步通道）
-        const encrypt = body['encrypt'] === true
-        const includeSecrets = body['includeSecrets'] === true
-        const encryptPassword =
-          typeof body['encryptPassword'] === 'string' && body['encryptPassword'] !== ''
-            ? body['encryptPassword']
-            : undefined
-        // 已保存的加密密码兜底（DSH credentials；用户不必每次重输）。请求体里的密码优先，
-        // 因为那是用户此刻输入的覆盖值；两者都没有 → 交给 engine 报「加密需要密码」。
-        const effectiveEncryptPassword = encryptPassword ?? await resolveSyncPassword(passwordRef('ENCRYPT', pushChannel))
-        // sessions 的导出参数（「最新 N 个」/ 逐会话点名）；**放行**由引擎的 optInSections 决定
-        const sessions = extractSyncSessions(body)
-        const sessionsOpt = sections !== undefined && sections.includes('sessions') && sessions !== undefined
-          ? { sessions }
-          : {}
-        const pluginDataOpt = {
-          ...(bodyPluginDataInclude !== undefined ? { pluginDataInclude: bodyPluginDataInclude } : {}),
-          ...(bodyPluginAssetsInclude !== undefined ? { pluginAssetsInclude: bodyPluginAssetsInclude } : {}),
-          ...(bodyCustomDataInclude !== undefined ? { customDataInclude: bodyCustomDataInclude } : {}),
-        }
-        // issue #140：强制推送（GUI 等价入口，agent 侧早已有 force）。缺省 false = 内容与远端
-        // 最新快照一致时不新建快照（引擎返回 skipped:'unchanged'）；true 时即使一致也新建。
-        const force = body['force'] === true
-        // P0-②：push 前只读预览（body.preview === true → 不写远端，只返回「将推送什么」）
-        const preview = body['preview'] === true
-        // 分支调用以保证 withTimeout 的泛型结果类型正确（SyncPushReport | SyncPushPreview）
-        const report = preview
-          ? await withTimeout(
-              engine.previewPush({
-                ...(sections === undefined ? {} : { sections }),
-                ...sessionsOpt,
-                ...pluginDataOpt,
-                ...(encrypt || includeSecrets ? { encrypt: true, includeSecrets } : {}),
-                // 空数组 = 连磁盘上的历史待裁决一起扣下（issue #146：预览与实推必须同口径，
-                // 否则「没得推」的预览会漏掉「其实还挂着冲突」这一事实）。
-                skipSections: [],
-              }),
-              ROUTE_TIMEOUT_MS,
-              msg('host.syncPushTimeout'),
-            )
-          : await withTimeout(
-              engine.push({
-                ...(snapshotId === undefined ? {} : { snapshotId }),
-                ...(sections === undefined ? {} : { sections }),
-                ...sessionsOpt,
-                ...pluginDataOpt,
-                ...(encrypt || includeSecrets ? { encrypt: true, includeSecrets, password: effectiveEncryptPassword ?? '' } : {}),
-                ...(force ? { force: true } : {}),
-                // 手动推送同样扣下仍在等裁决的分区（issue #146）：本机没合完就整分区上行，
-                // 正是「远端 30 个插件被压回 26 个」的成因。force 时引擎自己短路，不受影响。
-                skipSections: [],
-              }),
-              ROUTE_TIMEOUT_MS,
-              msg('host.syncPushTimeout'),
-            )
-        await writeSyncConfig(syncDir, syncCfg, cloudSecrets)
-        writeJson(res, 200, report)
-      } catch (error) {
-        writeSyncRouteError(res, error)
-      }
-    })),
-    // ------------------------------------------------------ sync/pull
-    // m-sync-ui：拉取差异预览（只读：list/download → 转临时 ZIP → Importer 分析出计划摘要）。
-    // 绝不直接写配置、绝不执行导入（executeImportPlan 由上层按用户确认驱动）。
-    endpoint({ path: '/api/dsh-config-manager/sync/pull', methods: ['POST'] }, async (req, res) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncCfg = await prepareSync(body)
-        // 用户驱动的拉取：放行持久化选择里勾选的**全部**可选分区（自动同步只放行 'auto' 档）
-        const engine = makeSyncEngine(syncCfg, { optInSections: selectionOptInSections(channelOf(syncCfg)) })
-        const strategy =
-          body['strategy'] === 'replace' || body['strategy'] === 'skipExisting' ? body['strategy'] : 'merge'
-        const snapshotId =
-          typeof body['snapshotId'] === 'string' && body['snapshotId'] !== '' ? body['snapshotId'] : undefined
-        // 解密密码：请求体 > 已保存（DSH credentials）。明文快照根本不会被解密
-        // （engine.prepareSnapshot 只在 manifest.encrypted 时才用密码），因此「未加密备份
-        // 不会误用密码」是引擎层保证，而不是靠这里猜。密码仅内存，绝不落盘/落日志。
-        const savedDecryptPassword = await resolveSyncPassword(passwordRef('DECRYPT', channelOf(syncCfg)))
-        const decryptPassword =
-          typeof body['decryptPassword'] === 'string' && body['decryptPassword'] !== ''
-            ? body['decryptPassword']
-            : savedDecryptPassword
-        // 用户路径映射（跨机同步）：与自动重定基叠加，排在自动规则之后生效
-        const pathMappings = extractPathMappings(body)
-        const report = await withTimeout(
-          engine.pull({
-            strategy,
-            ...(snapshotId === undefined ? {} : { snapshotId }),
-            ...(decryptPassword === undefined ? {} : { password: decryptPassword }),
-            ...(pathMappings.length === 0 ? {} : { pathMappings }),
-          }),
-          ROUTE_TIMEOUT_MS,
-          msg('host.syncPullTimeout'),
-        )
-        // W4（S6）：pull 只读预览不进全局锁，但末尾回写 sync-config.json 必须受 GLOBAL 锁 + SAFE MODE 保护；
-        // 被锁/阻断时记录警告并跳过回写，绝不绕锁覆写配置，同时仍返回只读 pull 预览。
-        try {
-          await runWithMutationLock(
-            host?.mutationLock,
-            { op: 'sync-pull-config', target: syncDir, isBlocked: () => host?.safeModeIsBlocked?.() ?? false },
-            async () => { await writeSyncConfig(syncDir, syncCfg, cloudSecrets) },
-          )
-        } catch (lockErr) {
-          if (lockErr instanceof EnvironmentLockUnavailableError) {
-            host?.log?.warn?.(`sync/pull skipped writeSyncConfig under lock/safe-mode: ${lockErr.message}`)
-          } else {
-            throw lockErr
-          }
-        }
-        writeJson(res, 200, report)
-      } catch (error) {
-        writeSyncRouteError(res, error)
-      }
-    }),
     // -------------------------------------------------- sync/github/start
     // m-github-oauth：发起 GitHub OAuth device flow。请求 GitHub 取设备码，宿主登记
     // （flowId → device_code 只存内存），返回 UI 展示用的 user_code + 授权页 URL。
@@ -941,375 +702,6 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
         writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
       }
     }),
-    // ------------------------------------------------------ sync/probe
-    // cloud-sync 借鉴项 ②：**只读**连通性自检（凭据 / 端点 / 目标容器 / 目录可达），
-    // 供 UI「测试连接」按钮拿到可直接展示的结论（例如 S3 兼容端点该把 region 填成哪个值）。
-    // 只探**已保存**的通道配置（走与 push/pull 同一条配置路径，绝不拿表单里未保存的值去发请求）。
-    // 远端唯一写副作用 = webdav 幂等 MKCOL 补齐上级目录（那正是它要修的故障：目录不存在）。
-    // 失败一律 200 + ok:false —— 「测试连接」是**预期会失败**的诊断动作，用 5xx 表达会被 UI
-    // 当成基础设施故障；文案由通道层本地化并脱敏后原样带回。
-    endpoint({ path: '/api/dsh-config-manager/sync/probe', methods: ['POST'] }, async (req, res) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncCfg = await prepareSync(body)
-        const engine = makeSyncEngine(syncCfg, { optInSections: selectionOptInSections(channelOf(syncCfg)) })
-        const result = await engine.probe()
-        writeJson(res, 200, {
-          ok: true,
-          transport: channelOf(syncCfg),
-          message: result.message,
-          ...(result.hint !== undefined ? { hint: result.hint } : {}),
-          ...(result.snapshotCount !== undefined ? { snapshotCount: result.snapshotCount } : {}),
-          ...(result.createdCollections !== undefined && result.createdCollections.length > 0
-            ? { createdCollections: result.createdCollections }
-            : {}),
-        })
-      } catch (error) {
-        // 「该通道不提供自检」是**能力边界**（git 通道按 fast-forward 语义自证），不是故障：
-        // 用稳定错误码标记，界面据此按中性提示渲染，绝不显示成「操作失败」。
-        writeJson(res, 200, {
-          ok: false,
-          error: error instanceof Error ? error.message : String(error),
-          ...(isProbeUnsupported(error) ? { unsupported: true } : {}),
-        })
-      }
-    }),
-    // ------------------------------------------------------ sync/download
-    // 「拉取即导入」：把远端快照**落地成本机 ZIP** 并返回路径，供导入向导消费。
-    // 与 /sync/pull 的分工：pull 只做只读差异预览（临时 ZIP 用完即删）；
-    // 本路由把 ZIP 留在**受控暂存区 tmpDir**（与 /upload 同区；导入向导按既有约定消费它）。
-    // **必须落在 isControlledPath 认得的根里**：/analyze、/plan、/execute 都按 roots 校验 zipPath，
-    // 落到 syncDir 下会被 400 挡回（真机 bug：产物库「拉取」进导入页报
-    // 'zipPath is required and must reference a staged backup'）。
-    // 同步目录本身也**刻意**不是暂存根 —— 那里放的是同步配置 / 状态 / 历史，不对外暴露。
-    // 只读远端：不改远端、不动同步基线（基线只在 apply 之后推进）。
-    endpoint({ path: '/api/dsh-config-manager/sync/download', methods: ['POST'] }, async (req, res) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncCfg = await prepareSync(body)
-        const engine = makeSyncEngine(syncCfg, { optInSections: selectionOptInSections(channelOf(syncCfg)) })
-        const snapshotId = typeof body['snapshotId'] === 'string' && body['snapshotId'] !== '' ? body['snapshotId'] : undefined
-        // 可选落地文件名（产物库「下载」要给用户一个可辨识的名字，而不是固定的 snapshot.zip）。
-        // 不安全的名字直接 400 而不是「静默换名」：它会进 path.join(dir, name)，白名单是唯一防线。
-        const name = typeof body['name'] === 'string' ? body['name'] : undefined
-        if (name !== undefined && !isValidExportFileName(name)) {
-          writeJson(res, 400, { error: 'name must be a .zip file name (no path separators)' })
-          return
-        }
-        const savedDecryptPassword = await resolveSyncPassword(passwordRef('DECRYPT', channelOf(syncCfg)))
-        const decryptPassword =
-          typeof body['decryptPassword'] === 'string' && body['decryptPassword'] !== ''
-            ? body['decryptPassword']
-            : savedDecryptPassword
-        const result = await withTimeout(
-          engine.downloadSnapshot({
-            dir: tmpDir,
-            ...(snapshotId === undefined ? {} : { snapshotId }),
-            ...(name === undefined ? {} : { name }),
-            ...(decryptPassword === undefined ? {} : { password: decryptPassword }),
-          }),
-          ROUTE_TIMEOUT_MS,
-          msg('host.syncPullTimeout'),
-        )
-        writeJson(res, 200, { ok: true, zipPath: result.path, snapshotId: result.snapshotId })
-      } catch (error) {
-        writeSyncRouteError(res, error)
-      }
-    }),
-    // ------------------------------------------------------ sync/snapshot-delete
-    // 产物库「远端快照 → 删除」（2026-10-04 用户要求）：**只删远端这一份**，不动本机配置与同步基线
-    // （语义与边界见 SyncEngine.deleteSnapshot）。与 /backup-files/delete、/snapshots/delete 同类，
-    // 是破坏性写动作 → 过 mutation gate：并发写入被明确挡成 423，而不是两次写入互相踩。
-    // 远端不存在视为成功（transport 契约），所以重复点删除不会报错。
-    endpoint({ path: '/api/dsh-config-manager/sync/snapshot-delete', methods: ['POST'] }, withMutationGate('sync-snapshot-delete', async (req, res) => {
-      const body = await requireJsonObject(req)
-      try {
-        const rawId = body['snapshotId']
-        const snapshotId = typeof rawId === 'string' ? rawId.trim() : ''
-        if (snapshotId === '') {
-          writeJson(res, 400, { error: 'snapshotId is required' })
-          return
-        }
-        const syncCfg = await prepareSync(body)
-        const engine = makeSyncEngine(syncCfg)
-        const deleted = await withTimeout(engine.deleteSnapshot(snapshotId), ROUTE_TIMEOUT_MS, msg('host.syncPullTimeout'))
-        // 远端孤儿 blob 回收被放弃时要能看见（RV1-F3）：空数组 = 本轮什么都没被放弃。
-        writeJson(res, 200, { ok: true, snapshotId, warnings: deleted.warnings })
-      } catch (error) {
-        writeSyncRouteError(res, error)
-      }
-    })),
-    // ------------------------------------------------------ sync/snapshots-list
-    // m-sync-v2：远端历史快照列表（供「选择历史快照」下拉）。
-    endpoint({ path: '/api/dsh-config-manager/sync/snapshots-list', methods: ['POST'] }, async (req, res) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncCfg = await prepareSync(body)
-        const engine = makeSyncEngine(syncCfg)
-        const metas = await withTimeout(
-          engine.listSnapshots(),
-          ROUTE_TIMEOUT_MS,
-          msg('host.syncPullTimeout'),
-        )
-        const snapshots = [...metas]
-          .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
-          .map((m) => ({
-            id: m.id,
-            createdAt: m.createdAt,
-            sectionCount: m.manifest.sectionIds.length,
-            platform: m.manifest.platform,
-            dshVersion: m.manifest.dshVersion,
-            // cloud-sync 借鉴项 ⑥：**推送方设备身份**（写在快照 manifest 里；旧快照没有 → 字段不出现）。
-            // 只回名字与稳定 id（都是本机自己写上去的展示信息，非秘密）；缺字段时绝不回空串占位，
-            // 让界面能如实区分「旧快照没有这个字段」与「设备名是空的」。
-            ...(typeof m.manifest.deviceName === 'string' && m.manifest.deviceName !== ''
-              ? { deviceName: m.manifest.deviceName }
-              : {}),
-            ...(typeof m.manifest.deviceId === 'string' && m.manifest.deviceId !== ''
-              ? { deviceId: m.manifest.deviceId }
-              : {}),
-          }))
-        const state = await loadSyncState(syncDir)
-        // issue #59：把「远端有但读不出来」的快照如实回传（绝不静默跳过）——
-        // 否则用户看到的是「push 报成功但列表为空」这种矛盾状态，无从自查。
-        const unreadable = engine.unreadableSnapshots()
-        writeJson(res, 200, {
-          ok: true,
-          snapshots,
-          currentSnapshotId: state.lastSnapshotId === '' ? undefined : state.lastSnapshotId,
-          ...(unreadable.length === 0 ? {} : { unreadable: unreadable.map((u) => ({ file: u.file, reason: u.reason })) }),
-        })
-      } catch (error) {
-        writeSyncRouteError(res, error)
-      }
-    }),
-    // ------------------------------------------------------ sync/sync
-    // m-sync-v2：一键同步第一步 —— 拉取 → 差异确认会话（内存登记临时 ZIP + ImportPlan）。
-    endpoint({ path: '/api/dsh-config-manager/sync/sync', methods: ['POST'] }, async (req, res) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncCfg = await prepareSync(body)
-        // 用户驱动的一键同步：放行持久化选择里勾选的**全部**可选分区（自动同步只放行 'auto' 档）
-        const engine = makeSyncEngine(syncCfg, { optInSections: selectionOptInSections(channelOf(syncCfg)) })
-        const snapshotId = typeof body['snapshotId'] === 'string' && body['snapshotId'] !== '' ? body['snapshotId'] : undefined
-        // 解密密码：请求体 > 已保存（DSH credentials）。明文快照根本不会被解密
-        // （engine.prepareSnapshot 只在 manifest.encrypted 时才用密码），因此「未加密备份
-        // 不会误用密码」是引擎层保证，而不是靠这里猜。密码仅内存，绝不落盘/落日志。
-        const savedDecryptPassword = await resolveSyncPassword(passwordRef('DECRYPT', channelOf(syncCfg)))
-        const decryptPassword =
-          typeof body['decryptPassword'] === 'string' && body['decryptPassword'] !== ''
-            ? body['decryptPassword']
-            : savedDecryptPassword
-        // 用户路径映射（跨机同步）：随 plan 一起进同步会话，apply-items 复用同一份 plan
-        const pathMappings = extractPathMappings(body)
-        const preview = await withTimeout(
-          engine.preview({
-            ...(snapshotId === undefined ? {} : { snapshotId }),
-            ...(decryptPassword === undefined ? {} : { password: decryptPassword }),
-            ...(pathMappings.length === 0 ? {} : { pathMappings }),
-          }),
-          ROUTE_TIMEOUT_MS,
-          msg('host.syncPullTimeout'),
-        )
-        if (!preview.ok || preview.plan === null || preview.analysis === null) {
-          writeJson(res, 200, { ok: false, syncSessionId: '', snapshotId: preview.snapshotId, items: [], needsReview: false, compatibility: 'unsupported', message: preview.message ?? msg('route.syncPreviewFailed'), reason: preview.reason })
-          return
-        }
-        // T1：abort 处置在**预览阶段**就阻断（此刻仍零写入：临时 ZIP 与内存会话都还没登记）。
-        const disposition = await resolveSessionFormatDisposition(syncDir, body['sessionFormatDisposition'])
-        const blocked = sessionFormatAbortResponse(preview.plan, disposition, msg)
-        if (blocked !== null) {
-          writeJson(res, 409, blocked)
-          return
-        }
-        const syncSessionId = syncSessions.set({
-          zipPath: preview.zipPath,
-          plan: preview.plan,
-          analysis: preview.analysis,
-          snapshotId: preview.snapshotId,
-          // issue #107 补漏：只记布尔（远端是否加密），不存密码 ——
-          // apply-items 另一次请求时据此决定祖先副本落密文还是不落，绝不落明文。
-          encrypted: preview.encrypted === true,
-          config: syncCfg,
-          // issue #38：随加密快照迁移的凭据（仅内存；apply-items 时写回本机）。
-          // 绝不进响应体：下面只回 items/needsReview 等非敏感字段。
-          credentials: preview.credentials,
-        })
-        const items = planToConfirmItems(preview.plan)
-        const needsReview = items.some((i) => REVIEW_KINDS.has(i.kind) || isToolchainChangeItem(i))
-  || preview.analysis.pathIssues.length > 0
-        writeJson(res, 200, {
-          ok: true,
-          syncSessionId,
-          snapshotId: preview.snapshotId,
-          items,
-          needsReview,
-          compatibility: preview.analysis.compatibility,
-          // T1：把「读不了的会话」结构化回传（缺省 = 本机版本无法判定/没有这类会话）——
-          // 同步确认页据此渲染三选一，并把这些单元默认不勾选。可选字段：旧客户端忽略。
-          sessionFormats: preview.analysis.sessionFormats ?? null,
-        })
-      } catch (error) {
-        writeSyncRouteError(res, error)
-      }
-    }),
-    // ------------------------------------------------------ sync/apply-items
-    // m-sync-v2：一键同步第二步 —— 按用户对差异项的逐项决策执行导入。
-    endpoint({ path: '/api/dsh-config-manager/sync/apply-items', methods: ['POST'] }, withMutationGate('sync-apply', async (req, res, lockCtx, journalCtx) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncSessionId = typeof body['syncSessionId'] === 'string' ? body['syncSessionId'] : ''
-        const session = syncSessions.get(syncSessionId)
-        if (session === undefined) {
-          writeJson(res, 400, { error: msg('route.syncSessionExpired') })
-          return
-        }
-        // T1：abort 处置在**应用前**再判一次（客户端可能绕过 preview 直接 apply，或预览后改了处置）。
-        // 此刻仍在 mutation gate 内但**尚未写任何东西**，提前 return 保证 abort 的零写入语义。
-        const applyDisposition = await resolveSessionFormatDisposition(syncDir, body['sessionFormatDisposition'])
-        const applyBlocked = sessionFormatAbortResponse(session.plan, applyDisposition, msg)
-        if (applyBlocked !== null) {
-          writeJson(res, 409, applyBlocked)
-          return
-        }
-        const adoptions = Array.isArray(body['adoptions']) ? body['adoptions'] : []
-        // 需求 2：允许手动一键同步关掉整体回滚（缺省 true = 既有行为；false ⇒ 分区级部分落地）
-        const applyRollbackOnError = typeof body['rollbackOnError'] === 'boolean' ? body['rollbackOnError'] : true
-        // 构造子计划（仅含采纳项）
-        const byId = new Map<string, { adopt: boolean; resolution?: string }>()
-        for (const a of adoptions as Array<Record<string, unknown>>) {
-          if (typeof a?.['itemId'] !== 'string') continue
-          byId.set(a['itemId'], { adopt: a['adopt'] === true, resolution: typeof a['resolution'] === 'string' ? a['resolution'] : undefined })
-        }
-        // 构造子计划（仅含采纳项）。同步冲突决策 useRemote → 核心 importer 的
-        // useImported（item 转成 Update，applyOne 才会真正写远端值），
-        // keepLocal/skip 从子计划剔除（keepCurrent/skip 语义：不写）。
-        // 与导入恢复向导（ConflictList keepCurrent/useImported）的决策语义完全一致。
-        const subItems: PlanItem[] = session.plan.items.flatMap((item) => {
-          const d = byId.get(item.id)
-          if (d === undefined || !d.adopt) return []
-          // Conflict 项必须有 resolution；keepLocal/skip 不写入本地 → 剔除
-          if (item.kind === 'Conflict') {
-            if (d.resolution === undefined) throw new SyncRouteError(msg('route.syncConflictResolutionRequired', { id: item.id }))
-            if (d.resolution === 'keepLocal' || d.resolution === 'skip') return []
-            // useRemote → 转成 Update 计划项（镜像 analyzer.applyItemResolution 的
-            // useImported 分支），applyOne 才会把远端值真正写进本地。
-            const c = (item as { conflict?: { itemId?: string } }).conflict
-            return [{
-              ...item,
-              kind: 'Update' as const,
-              severity: 'info' as const,
-              conflict: { itemId: c?.itemId ?? item.id, resolution: 'useImported' as const, decidedBy: 'item' as const },
-            } as PlanItem]
-          }
-          return [item]
-        })
-        const subPlan: ImportPlan = {
-          ...session.plan,
-          items: subItems,
-        }
-        // 消费会话（同一 session 只允许一次 apply-items）
-        syncSessions.delete(syncSessionId)
-        // issue #107 补漏：加密快照经「pull / 一键同步」落地时，祖先副本也必须落**密文**。
-        // 密码来源与 /sync/sync 同口径（请求体 > 已存本机凭据），仅本次内存使用；
-        // 拿不到密码就 `suppressAncestor` —— 宁可不留祖先（下轮两方合并），也绝不落明文副本。
-        const applyDecryptPassword = typeof body['decryptPassword'] === 'string' && body['decryptPassword'] !== ''
-          ? body['decryptPassword']
-          : await resolveSyncPassword(passwordRef('DECRYPT', channelOf(session.config)))
-        const ancestorOpts = session.encrypted !== true
-          ? {}
-          : applyDecryptPassword !== undefined && applyDecryptPassword !== ''
-            ? { ancestorPassword: applyDecryptPassword }
-            : { suppressAncestor: true }
-        let engine: SyncEngine
-        let report: ApplyItemsReport
-        try {
-          engine = makeSyncEngine(session.config)
-          report = await engine.applyItems(session.zipPath, subPlan, {
-            onItem: (info) => { /* 进度可选：runs 已由 applyItems 内部处理 */ },
-            snapshotBinding: journalCtx,
-            // P0-7 收尾：把本会话拉取到的**远端**快照 id 透传下去，作为 sync-state 的远端基线指针
-            //（不传则一键同步后 lastSnapshotId 停在空串，自动同步要多跑一轮 list+download+merge 才收敛）
-            remoteSnapshotId: session.snapshotId,
-            // issue #38：把会话里的凭据 Map 交给 credentials adapter 写回本机（仅内存）
-            ...(session.credentials !== undefined ? { credentials: session.credentials } : {}),
-            // issue #107 补漏：祖先副本密文 / 不落（见上面 ancestorOpts）
-            ...ancestorOpts,
-            // 需求 2：关掉整体回滚 ⇒ 分区级部分落地（partial-apply.ts），干净落地的分区照常上行
-            rollbackOnError: applyRollbackOnError,
-          })
-        } finally {
-          // 用完再清理临时 ZIP（此前在 applyItems 读取前就删除 → ENOENT：无法读取备份文件）
-          await fs.rm(dirname(session.zipPath), { recursive: true, force: true }).catch(() => { /* 尽力清理临时 ZIP */ })
-        }
-        // 需求 2：partial = 关了整体回滚且真有分区落地（applied 只含干净落地分区，未落地另列）
-        const partialLanded = report.partial === true
-        const historyError = await tryAppendHistory({
-          kind: 'sync-apply',
-          result: report.ok ? 'success' : 'failed',
-          sections: Array.isArray(report.applied) ? report.applied.filter((s): s is string => typeof s === 'string') : subItems.map((i) => (i as { adapter?: string }).adapter).filter((s): s is string => typeof s === 'string' && s !== ''),
-          operationId: journalCtx?.operationId,
-          snapshotId: report.restoreId ?? undefined,
-          source: 'api',
-          // issue #56：历史如实区分「全部成功 / 部分成功（N 项未生效）」——
-          // 此前 ok:true 一律写「N 项」+ 无 error，用户在历史里看到的就是一次干净的成功。
-          summary: msg('route.syncApplySummary', {
-            count: Array.isArray(report.applied) ? report.applied.length : subItems.length,
-            // 需求 2：关掉整体回滚后「N 项已落地、其余未落地」必须说清，不能与整批回滚混为一谈
-            status: report.rolledBack === true
-              ? (report.rollbackFull === false ? msg('route.syncRollbackIncomplete') : msg('route.syncRolledBack'))
-              : partialLanded ? msg('route.syncKeptLanded', { count: report.applied.length }) : '',
-            ineffective: report.ineffective.length > 0 ? msg('route.syncIneffectiveSuffix', { count: report.ineffective.length }) : '',
-          }),
-          error: partialLanded || (!report.ok && report.ineffective.length > 0)
-            ? msg('route.syncApplyPartial')
-            : report.ok ? undefined : msg('route.syncApplyFailed'),
-        })
-        // 两个分支只差 historyWriteError：响应体抽成一份，避免 partial 字段只补到一边
-        const applyResponse = {
-          ok: report.ok,
-          applied: report.applied,
-          skipped: report.skipped ?? [],
-          needsRestart: report.needsRestart === true,
-          warnings: report.warnings,
-          restoreId: report.restoreId,
-          rolledBack: report.rolledBack,
-          // 诚实性（2026-10）：整体回滚是否完整（false = 有项没恢复，失败项已并入 warnings）
-          ...(report.rollbackFull === undefined ? {} : { rollbackFull: report.rollbackFull }),
-          failed: report.failed,
-  // issue #176：本轮保留的插件与原因（缺省 = 这一轮没跑插件判据 ⇒ 界面整节不出现）
-  ...(report.pluginRemovalSkipped === undefined ? {} : { pluginRemovalSkipped: report.pluginRemovalSkipped }),
-  ...(report.pluginRemovalConflicts === undefined ? {} : { pluginRemovalConflicts: report.pluginRemovalConflicts }),
-          // issue #56：未生效项（warning）单独回传，界面据此把「成功」降级为「部分成功」
-          ineffective: report.ineffective,
-          // 需求 2：部分落地事实（applied 只含干净落地分区、未落地分区另列），界面据此区分「整批回滚」
-          ...(partialLanded ? { partial: true } : {}),
-          ...(report.unlandedSections === undefined ? {} : { unlandedSections: report.unlandedSections }),
-          result: report.result,
-        }
-        writeJson(res, 200, historyError === undefined ? applyResponse : { ...applyResponse, historyWriteError: historyError })
-      } catch (error) {
-        writeSyncRouteError(res, error)
-      }
-    }, { deferredSnapshot: true })),
-    // ------------------------------------------------------ sync/cancel
-    // m-sync-v2：取消 / 清理差异确认会话（丢弃临时 ZIP，零副作用）。
-    endpoint({ path: '/api/dsh-config-manager/sync/cancel', methods: ['POST'] }, async (req, res) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncSessionId = typeof body['syncSessionId'] === 'string' ? body['syncSessionId'] : ''
-        if (syncSessionId !== '') {
-          const session = syncSessions.get(syncSessionId)
-          if (session !== undefined) {
-            await fs.rm(dirname(session.zipPath), { recursive: true, force: true }).catch(() => { /* 尽力清理临时 ZIP */ })
-          }
-          syncSessions.delete(syncSessionId)
-        }
-        writeJson(res, 200, { ok: true })
-      } catch (error) {
-        writeSyncRouteError(res, error)
-      }
-    }),
     // ------------------------------------------------------ sync/autosync
     // m-sync-v2：自动同步配置读写（按通道：开关 + 兜底间隔 + 启动阈值 + realtime 监听/远端轮询
     // + 自动应用等级 + 冲突策略 + 运行状态）。
@@ -1424,7 +816,7 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
     }),
     // ------------------------------------------------------ sync/selection
     // m-sync-selection：保存同步分区选择（按通道：git/webdav 各自的模式 + 勾选分区）。
-    // 持久化到 sync-selection.json；自动同步调度器与手动 push 共用（makeSyncEngine 注入）。
+    // 持久化到 sync-selection.json；供自动同步调度器与 sync v2 读写共用。
     // sections 元素必须是可同步（portable）分区 id；mode 非法 → 回退 default。
     endpoint({ path: '/api/dsh-config-manager/sync/selection', methods: ['POST'] }, async (req, res) => {
       const body = await requireJsonObject(req)
@@ -1575,49 +967,6 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
         writeJson(res, 200, historyError === undefined ? payload : { ...payload, historyWriteError: historyError })
       } catch (error) {
         writeJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
-      }
-    })),
-    // ------------------------------------------------------ sync/merge-preview
-    // T-ui-merge：远程合并**只读**预览（三方合并 + 冲突清单 + 摘要）。
-    // 零写入 ⇒ 不过 mutation gate、也不登记同步会话（临时 ZIP 由引擎内部用完即清）；
-    // 解密密码只走内存，响应体不含任何凭据值。
-    endpoint({ path: '/api/dsh-config-manager/sync/merge-preview', methods: ['POST'] }, async (req, res) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncCfg = await prepareSync(body)
-        const engine = makeSyncEngine(syncCfg, { optInSections: selectionOptInSections(channelOf(syncCfg)) })
-        const opts = await mergeEngineOptions(body, syncCfg)
-        const preview = await withTimeout(
-          engine.previewMerge(opts),
-          ROUTE_TIMEOUT_MS,
-          msg('host.syncPullTimeout'),
-        )
-        writeJson(res, 200, preview)
-      } catch (error) {
-        writeSyncRouteError(res, error)
-      }
-    }),
-    // ------------------------------------------------------ sync/apply-merge
-    // T-ui-merge：按**分区级**裁决执行合并（写动作 ⇒ mutation gate 'sync-merge-apply'）。
-    // 响应直接透传引擎报告（字段与 /sync/apply-items 同风格）：其中 pendingConflicts =
-    // 执行后仍待裁决的分区 —— skip 不推进同步基线，界面必须如实说明「下次同步仍会出现」。
-    endpoint({ path: '/api/dsh-config-manager/sync/apply-merge', methods: ['POST'] }, withMutationGate('sync-merge-apply', async (req, res, _lockCtx, journalCtx) => {
-      const body = await requireJsonObject(req)
-      try {
-        const syncCfg = await prepareSync(body)
-        const engine = makeSyncEngine(syncCfg, { optInSections: selectionOptInSections(channelOf(syncCfg)) })
-        const resolutions = extractMergeResolutions(body)
-        const opts = await mergeEngineOptions(body, syncCfg)
-        // snapshotBinding：与 /sync/apply-items 同口径把 journal 绑定面交给引擎（审计 P0-23），
-        // restoreId 与事务日志因此同源，异常路径下回滚入口拿到的也是同一份快照。
-        const report = await withTimeout(
-          engine.applyMergeResolutions(resolutions, { ...opts, ...(journalCtx !== undefined ? { snapshotBinding: journalCtx } : {}) }),
-          ROUTE_TIMEOUT_MS,
-          msg('host.syncPullTimeout'),
-        )
-        writeJson(res, 200, report)
-      } catch (error) {
-        writeSyncRouteError(res, error)
       }
     })),
   ]
