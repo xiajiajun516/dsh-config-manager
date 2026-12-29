@@ -13,6 +13,7 @@
  * 可靠性姿态（DSH 内部存储，格式可能变）：**只读、尽力而为、绝不抛错** —— 任何读取/解析失败
  * 都退化成空索引，导出与预览照常工作（选择器退回「显示目录名」的旧行为）。不认识的形状一律忽略。
  */
+import { asRecord } from '../utils/guards.ts';
 import type { ExportUnit, HostContext, SessionParentRelation } from './types.ts';
 
 const SESSION_PROJCACHE = 'storages/session_projcache.json';
@@ -65,12 +66,6 @@ async function readJsonSafe(ctx: HostContext, rel: string): Promise<unknown> {
   } catch {
     return null;
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
 }
 
 /**

@@ -25,6 +25,7 @@
  * 纪律：本文件 **不产出任何用户可见文案**（只回字典键）；**不 import node 模块、不 import src/core**；
  * 不 import React（React 壳在 ChatEntryView.tsx，便于本文件在 node --test 下零依赖直跑）。
  */
+import { asRecord } from '../../utils/guards.ts'
 import type { ReactNode } from 'react'
 import type { RollbackPointPort, RollbackPointSummary } from '../../ui/rollback-view.ts'
 import { findPointForTurn } from '../rollback/rollback-entry-view.ts'
@@ -124,10 +125,6 @@ export interface ChatNodeOwnerProps {
   openFile?: unknown
   /** skill 打开器。 */
   openSkill?: unknown
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null
 }
 
 /** 该节点的 kind（`user` / `steering` / …）；读不到回 null。 */

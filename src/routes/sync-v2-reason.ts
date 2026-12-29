@@ -10,6 +10,7 @@
  * 白名单认不出，于是被说成 `state-unreadable` —— 用户看到「读不出」而不是「太慢」，
  * 这两句话的处置方向完全相反（前者要查权限/盘面，后者只要再点一次）。
  */
+import { asRecord } from '../utils/guards.ts'
 import type { SyncV2UnavailableReason } from '../ui/sync-v2/availability.ts'
 import { WithTimeoutError } from './route-support.ts'
 import { redact } from '../security/redaction.ts'
@@ -36,10 +37,6 @@ export const LEGACY_TIMEOUT_MESSAGES: readonly string[] = [
 const SAFE_CODE = /^(?:[A-Z][A-Z0-9_]{2,31}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$/
 
 /** 安全读取「像错误对象」的记录视图；非对象（string / null / 数字 / undefined）返回 null。 */
-function asRecord(error: unknown): Record<string, unknown> | null {
-  return typeof error === 'object' && error !== null ? error as Record<string, unknown> : null
-}
-
 /** 读一个非空字符串字段（trim 后为空 = 没有）。getter 抛错或类型不符一律当「没有」。 */
 function textValue(value: unknown): string | null {
   try {

@@ -8,6 +8,7 @@
  * 输出对齐设计稿 §10.2 的分类：按严重级分组，每行给会话 id / 问题码 / 版本 / 体积 / 归属。
  * --json 给机器可读结果（CI / 定时任务断言用）。
  */
+import { formatBytes } from './web/page.ts';
 import { scanSessionHealth } from '../utils/session-health-scan.ts';
 import type { SessionHealthRow, SessionHealthSeverity } from '../core/session-health.ts';
 import { SESSION_HEALTH_SEVERITIES } from '../core/session-health.ts';
@@ -36,13 +37,6 @@ const SEVERITY_TAG: Record<SessionHealthSeverity, string> = {
 };
 
 /** 人类可读体积（与 UI 同阈值；CLI 不引 UI 模块，保持 core/utils 依赖面）。 */
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return String(bytes) + ' B';
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KiB';
-  if (bytes < 1024 * 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MiB';
-  return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GiB';
-}
-
 function describeRow(row: SessionHealthRow): string {
   const parts = [SEVERITY_TAG[row.severity], row.unitId];
   if (row.version !== undefined) parts.push('v' + String(row.version));

@@ -11,6 +11,7 @@ import path from 'node:path'
 
 import { readSafeModeMarkerSync, safeModeMarkerPath } from '../core/phase3-host.ts'
 import { parseRuntimeRecord, RUNTIME_STALE_MS } from '../profiles/dsh-profile-runtime.ts'
+import { pathExists } from '../utils/atomic-write.ts'
 import { EnvironmentLockManager, OWNERSHIP_FILE } from '../utils/env-lock.ts'
 
 
@@ -133,11 +134,4 @@ export async function readLockState(locksDir: string): Promise<LockReport> {
     : { locksDir, present: true, state: inspection.state, detail: inspection.detail }
 }
 
-async function pathExists(target: string): Promise<boolean> {
-  try {
-    await fsp.stat(target)
-    return true
-  } catch {
-    return false
-  }
-}
+

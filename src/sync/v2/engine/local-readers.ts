@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isENOENT } from '../../../utils/guards.ts'
+import { isENOENT, isRecord as isPlainObject } from '../../../utils/guards.ts'
 
 import type { ContentHash, ObjectPath } from '../contracts.ts'
 import { SNAPSHOT_MANIFEST_FILE } from '../../layout.ts'
@@ -106,10 +106,6 @@ interface SnapshotSummary {
 }
 
 const SHA256_PREFIXED = /^sha256:[0-9a-f]{64}$/
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** 只接受能解析成 ISO 时间点的字符串；解析不了就是「不知道」（`null`），不是 epoch 0。 */
 function asIsoTimestamp(raw: unknown): string | null {

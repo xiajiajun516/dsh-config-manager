@@ -5,6 +5,7 @@
  * 保存的该版本对象字节（随机键、经同一加密/分块栈写入，按明文 hash 去重复用）。
  * 旧文件是裸 `ManifestV2` —— 读取端继续兼容（只可列出，旧版本对象字节不一定可取回）。
  */
+import { isRecord as isPlainObject } from '../../../utils/guards.ts';
 import type { ManifestV2, ObjectPath } from '../contracts.ts';
 import { readManifestV2 } from './manifest.ts';
 
@@ -33,10 +34,6 @@ export interface DecodedHistoryArchive {
 export type HistoryArchiveDecode =
   | { readonly kind: 'ok'; readonly archive: DecodedHistoryArchive }
   | { readonly kind: 'corrupt'; readonly reason: string };
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 export function encodeHistoryArchive(manifest: ManifestV2, archiveKeys: ReadonlyMap<ObjectPath, string>): Uint8Array {
   const objects: Record<string, HistoryArchiveObjectEntry> = {};

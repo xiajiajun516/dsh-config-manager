@@ -18,6 +18,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
+import { pathExists } from '../utils/atomic-write.ts';
 import { verifyBackupZip } from '../core/backup-verify.ts';
 import { writeForeignBundle } from '../foreign/bundle.ts';
 import {
@@ -125,15 +126,6 @@ function randomHex4(): string {
   const bytes = new Uint8Array(4);
   globalThis.crypto.getRandomValues(bytes);
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function pathExists(p: string): Promise<boolean> {
-  try {
-    await fsp.stat(p);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

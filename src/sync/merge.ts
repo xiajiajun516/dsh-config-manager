@@ -29,7 +29,7 @@
  * 勾选的分区，可选分区（sessions/mcp）未勾选时为缺失。因此分区级缺失不判删除冲突；
  * 文件级（FilesSection 内的 relativePath）才是真正的删除语义，那里按 modify/delete 判冲突。
  */
-import { bytesEqual as sameBytes } from '../utils/guards.ts';
+import { bytesEqual as sameBytes, isRecord as isPlainObject } from '../utils/guards.ts';
 import type { FilesSection, SectionData, SectionId } from '../schema/types.ts';
 import { CONTENT_ADDRESSED_SECTIONS } from './companion-sections.ts';
 import { hashSection } from './sync-state.ts';
@@ -98,10 +98,6 @@ function deepEqual(a: unknown, b: unknown): boolean {
   for (let i = 0; i < ak.length; i++) if (ak[i] !== bk[i]) return false;
   for (const k of ak) if (!deepEqual(ao[k], bo[k])) return false;
   return true;
-}
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
 /** 与 sync-state 的判定保持一致（鸭子类型）：{ version: 1, files: [...] }。 */

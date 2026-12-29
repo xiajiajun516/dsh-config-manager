@@ -20,6 +20,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { atomicWriteFile } from '../utils/atomic-write.ts';
+import { isENOENT as isEnoent } from '../utils/guards.ts';
 import { maskHighEntropy, redact } from '../security/redaction.ts';
 import { engineMsg } from './messages-core.ts';
 
@@ -281,10 +282,6 @@ export interface JournalIo {
 }
 
 /** 只有「确实不存在」才算空目录；权限/路径类型（EACCES / ENOTDIR）等错误必须抛给调用方（P3-5）。 */
-function isEnoent(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
-}
-
 const defaultIo: JournalIo = {
   async mkdir(d, o) { await fs.mkdir(d, o); },
   async readFileText(p) { return (await fs.readFile(p, 'utf8')).toString(); },

@@ -16,6 +16,7 @@ import path from 'node:path';
 import { zhMsg } from '../../core/messages.ts';
 import { maskSyncSecret as maskSecret } from '../transport.ts';
 import type { MsgFunc } from '../../core/messages.ts';
+import { pathExists } from '../../utils/atomic-write.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../utils/workdir-lock.ts';
 import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../git/credential-auth.ts';
 import {
@@ -127,15 +128,6 @@ function bareUrl(url: string): string {
     return parsed.toString();
   } catch {
     return url;
-  }
-}
-
-async function pathExists(target: string): Promise<boolean> {
-  try {
-    await fs.stat(target);
-    return true;
-  } catch {
-    return false;
   }
 }
 

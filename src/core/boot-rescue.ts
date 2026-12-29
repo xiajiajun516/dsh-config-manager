@@ -34,6 +34,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { atomicWriteFile } from '../utils/atomic-write.ts';
+import { isENOENT as isEnoent, isRecord as isPlainObject } from '../utils/guards.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { engineMsg } from './messages-core.ts';
 
@@ -131,14 +132,6 @@ function resolveBackupPath(backupDir: string, recorded: string): string {
 }
 
 /* ---------------------------------------------------------------- 小工具 */
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isEnoent(err: unknown): boolean {
-  return isPlainObject(err) && err['code'] === 'ENOENT';
-}
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

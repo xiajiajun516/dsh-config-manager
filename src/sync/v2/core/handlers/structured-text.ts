@@ -19,6 +19,7 @@
  *    行级合并会按行对齐，注释跟着行移动：改动区域附近的注释可能错位甚至丢失，
  *    这是降级本身的代价，由 strategy 串如实告知，而不是假装结构化。
  */
+import { isRecord as isPlainObject } from '../../../../utils/guards.ts';
 import { JSON_SCHEMA, dump, load } from 'js-yaml';
 import type { MergeHandler, MergeOutcome, ObjectPath } from '../../contracts.ts';
 import { mergeJsonValues } from '../../../text-merge.ts';
@@ -85,10 +86,6 @@ function loadYaml(text: string): YamlLoad | YamlLoadFailure {
 
 function dumpYaml(value: unknown): string {
   return dump(value, { schema: JSON_SCHEMA, lineWidth: -1, noRefs: true });
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function hasOwn(obj: Record<string, unknown>, key: string): boolean {

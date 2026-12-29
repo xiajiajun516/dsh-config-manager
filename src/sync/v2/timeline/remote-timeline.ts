@@ -14,6 +14,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
+import { pathExists } from '../../../utils/atomic-write.ts'
 import { withWorkdirLock } from '../../../utils/workdir-lock.ts'
 import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts'
 import { defaultGitExec, type GitExecFn } from '../../git/git-transport.ts'
@@ -190,15 +191,6 @@ function summarizeManifestVersion(
     encrypted,
     generation: manifest.generation,
     source,
-  }
-}
-
-async function pathExists(target: string): Promise<boolean> {
-  try {
-    await fs.stat(target)
-    return true
-  } catch {
-    return false
   }
 }
 

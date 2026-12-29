@@ -19,6 +19,8 @@
  * · 服务缺失 / 形态不符 / 调用抛错统统是**降级**（返回结构化结果），绝不打挂插件装配。
  */
 
+import { asRecord } from '../../utils/guards.ts'
+
 /** DSH 右侧栏的 tab 正文位（keyed）。 */
 export const ROLLBACK_DIFF_SLOT = 'sidebar.right.pane.tab'
 /**
@@ -35,10 +37,6 @@ export const ROLLBACK_DIFF_TAB_ID = 'config-manager.rollback-diff'
 export const ROLLBACK_DIFF_TAB_KIND = 'cm-rollback-diff'
 /** 资源地址前缀（DSH 只认 dsh-resource:// 方案）。 */
 export const ROLLBACK_DIFF_ADDRESS_PREFIX = 'dsh-resource://cm-rollback-diff/'
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : null
-}
 
 function safeDecode(part: string): string | null {
   try {

@@ -16,6 +16,8 @@
  *  - 缺共同祖先（ancestor === undefined）→ ok:false：由上层按整文件冲突处理，本模块不猜。
  */
 
+import { isRecord as isPlainObject } from '../utils/guards.ts';
+
 /** 文本判定与文本合并的缺省字节上限：1 MiB。超限一律按「太大不合并」处理。 */
 export const TEXT_MERGE_MAX_BYTES = 1024 * 1024;
 
@@ -106,10 +108,6 @@ function decodeUtf8(bytes: Uint8Array): string {
 // ---------------------------------------------------------------------------
 // JSON 结构化三方合并
 // ---------------------------------------------------------------------------
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function hasOwn(obj: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key);

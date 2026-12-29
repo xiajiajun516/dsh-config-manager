@@ -9,6 +9,7 @@
  *
  * 退避参数取计划 §6.4：base 1s × 2^n、max 1h、抖动 ±20%、`attempts >= 8 → dead`。
  */
+import { asRecord } from '../../../utils/guards.ts';
 import type { SyncTask } from '../contracts.ts';
 
 /** 失败分类。分类决定「能不能用同一份输入再试一次」。 */
@@ -75,11 +76,6 @@ const CONFLICT_HINTS = [
 ] as const;
 const INTEGRITY_HINTS = ['integrity', 'mismatch', 'corrupt', 'checksum', 'bad-hash'] as const;
 const UNSUPPORTED_HINTS = ['unsupported', 'not-implemented', 'not-supported', 'capability'] as const;
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'object' || value === null) return null;
-  return value as Record<string, unknown>;
-}
 
 function readString(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];

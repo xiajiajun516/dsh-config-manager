@@ -17,7 +17,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { errnoCodeOf, isENOENT } from '../../../utils/guards.ts';
+import { errnoCodeOf, isENOENT, isRecord as isPlainObject } from '../../../utils/guards.ts';
 import { sha256Hex } from '../../../utils/hashing.ts';
 import { SECTION_FILE_PREFIXES, SECTION_IDS, SECTION_JSON_PATHS } from '../../../schema/section-registry.ts';
 import type { SectionData, SectionId } from '../../../schema/types.ts';
@@ -45,10 +45,6 @@ const V1_SNAPSHOT_DIR_PREFIX = 'sync-';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function asSectionId(value: string): SectionId | null {

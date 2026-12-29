@@ -27,6 +27,7 @@
  *     的前置会造成循环依赖 —— 确认只在 `confirmOnSubmit`（点按钮那一刻）置位，而按钮又被
  *     未确认禁用 ⇒ 主按钮永久禁用、整个回退功能不可用（真机截图实证）。确认门本身一字未松。
  */
+import { asRecord } from '../../utils/guards.ts'
 import { redact } from '../../security/redaction.ts'
 import {
   ROLLBACK_CODE_UNKNOWN_KEY,
@@ -754,10 +755,6 @@ export async function openChildSession(
 /** 惰取可选客户端服务的宽读取口：`ctx` 只被当作「有 get(key) 的对象」。 */
 export interface OptionalServiceReader {
   get: (key: string) => unknown
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : null
 }
 
 /**

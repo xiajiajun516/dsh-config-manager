@@ -20,6 +20,7 @@
  * **不提供任何写回 v1 的函数**。v1 清单里没有逐对象 hash，因此无法从它推出 v2 的 `objects`；
  * 迁移必须重新扫描本机内容（由 WS-A 的扫描阶段完成），本文件不编造对象条目。
  */
+import { isRecord as isPlainObject } from '../../../utils/guards.ts';
 import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION, SYNC_V2_MAX_OBJECT_BYTES } from '../contracts.ts';
 import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath, ProviderCapability } from '../contracts.ts';
 import { SECTION_IDS } from '../../../schema/section-registry.ts';
@@ -127,10 +128,6 @@ class InvalidManifest extends Error {
 
 function fail(code: ManifestCorruptReason, detail: string): never {
   throw new InvalidManifest(code, detail);
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function hasOwn(obj: Record<string, unknown>, key: string): boolean {

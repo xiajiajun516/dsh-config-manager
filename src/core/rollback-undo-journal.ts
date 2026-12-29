@@ -26,7 +26,7 @@ import fs from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 
-import { atomicWriteFile, syncFileHandle } from '../utils/atomic-write.ts'
+import { atomicWriteFile, pathExists, syncFileHandle } from '../utils/atomic-write.ts'
 import { isENOENT, isRecord } from '../utils/guards.ts'
 import { sha256Hex } from '../utils/hashing.ts'
 
@@ -507,15 +507,6 @@ async function readCurrentDefault(target: string): Promise<Uint8Array | null> {
   } catch (error) {
     if (isENOENT(error)) return null
     throw error
-  }
-}
-
-async function pathExists(target: string): Promise<boolean> {
-  try {
-    await fs.stat(target)
-    return true
-  } catch {
-    return false
   }
 }
 

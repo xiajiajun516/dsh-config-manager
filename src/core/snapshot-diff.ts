@@ -17,6 +17,7 @@
  */
 import fs from 'node:fs/promises';
 
+import { isENOENT as isEnoent } from '../utils/guards.ts';
 import { diffLines, splitLines, type DiffHunk } from '../utils/line-diff.ts';
 import { blobAbs, homeAbs, type RestoreActionKind, type RestorePlan } from './restore.ts';
 import { zhMsg } from './messages.ts';
@@ -95,10 +96,6 @@ interface SideRead {
 const ABSENT: SideRead = { exists: false, bytes: 0, text: '', binary: false, oversized: false, unreadable: false };
 
 /** 该 errno 是否等于「路径真的不存在」（其余 = 存在但拿不到，绝不能当作不存在）。 */
-function isEnoent(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'ENOENT';
-}
-
 /**
  * 「存在但读不出」的唯一形态（目录 / 无权限 / 被占用 / stat 抛非 ENOENT）。
  * 与 ABSENT（真的不存在）严格区分：判成不存在会让预览把改不了的文件显示成「新增」（审计 P2-6）。

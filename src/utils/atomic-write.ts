@@ -484,3 +484,13 @@ export async function writeHostFile(
     ...(options?.symlink !== undefined ? { symlink: options.symlink } : {}),
   });
 }
+
+/** 路径是否存在（任何 stat 失败按不存在处理，仅用于非结论性判断）。 */
+export async function pathExists(p: string): Promise<boolean> {
+  try {
+    await fs.stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
