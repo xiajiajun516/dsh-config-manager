@@ -27,7 +27,7 @@
 
 - 标题与提交信息同风格：`type(scope): 摘要` 或 `type: 摘要`；摘要用中文，命令与错误串保留原文。issue 号不强制写进标题。
 - 正文骨架固定四段（`.github/PULL_REQUEST_TEMPLATE.md`）：Summary、Evidence、Spec / Plan、Merge Danger。不放开场白，不用「见 diff」代替；每段都填，确实不适用就写「无」。
-- 领域概念用本仓词汇；词表规则见 `docs/agents/domain.md`（当前没有 `GLOSSARY.md`，按 `docs/` 既有写法）。
+- 领域概念用本仓词汇；词表规则见 `docs/agents/domain.md` 与根 `GLOSSARY.md`。
 
 ### 3.1 Summary
 
