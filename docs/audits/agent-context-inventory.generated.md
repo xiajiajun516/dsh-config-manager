@@ -10,8 +10,8 @@
 | 技能（按需加载） | 8 | 37253 | 10933 |
 | 根目录长文（按需打开） | 2 | 68351 | 19282 |
 | 根指令里提到过（按需打开） | 1 | 8743 | 2490 |
-| 无人点名（只有主动搜索才会打开） | 72 | 1852460 | 533953 |
-| **合计** | 84 | — | 567342 |
+| 无人点名（只有主动搜索才会打开） | 72 | 1852422 | 533941 |
+| **合计** | 84 | — | 567330 |
 
 根指令 `AGENTS.md`：2419 B ≈ 684 token（占无条件上下文 100%）。
 
@@ -76,7 +76,7 @@
 | `docs/contracts/plugin-data-reserved-root.md` | 无人点名（只有主动搜索才会打开） | 8261 | 2458 | 82 | 7 | 21 |
 | `docs/contracts/custom-data.md` | 无人点名（只有主动搜索才会打开） | 7906 | 2324 | 51 | 5 | 29 |
 | `docs/architecture/architecture-guardrails.md` | 无人点名（只有主动搜索才会打开） | 7735 | 2237 | 100 | 8 | 2 |
-| `docs/contributing/pr-workflow.md` | 无人点名（只有主动搜索才会打开） | 7692 | 2254 | 95 | 7 | 45 |
+| `docs/contributing/pr-workflow.md` | 无人点名（只有主动搜索才会打开） | 7654 | 2242 | 95 | 7 | 45 |
 | `docs/evidence/foreign-import.md` | 无人点名（只有主动搜索才会打开） | 7566 | 2151 | 85 | 7 | 10 |
 | `docs/architecture/sync-rules.md` | 无人点名（只有主动搜索才会打开） | 7339 | 2160 | 37 | 2 | 20 |
 | `docs/architecture/sessions-import-export-rules.md` | 无人点名（只有主动搜索才会打开） | 7229 | 2160 | 32 | 1 | 22 |
