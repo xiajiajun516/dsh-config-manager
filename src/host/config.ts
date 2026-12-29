@@ -24,7 +24,7 @@ export interface Config {
 }
 
 /**
- * 本文件保留的 7 条路由的路径（其余 92 条声明在 `src/routes/*.ts`）。
+ * 本文件保留的 7 条路由的路径（其余 93 条声明在 `src/routes/*.ts`）。
  */
 export const API = {
   status: '/api/dsh-config-manager/status',
