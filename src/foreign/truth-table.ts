@@ -20,7 +20,8 @@
  */
 import type { ForeignEvidenceKind, ForeignSourceId } from './types.ts';
 import type { ForeignPlatform } from './platform-paths.ts';
-import { joinFor } from './platform-paths.ts';
+import { joinFor, normalizePlatform } from './platform-paths.ts';
+import { engineMsg } from './messages.ts';
 
 /** 一个环境变量覆盖的真值（mode 决定它是替换默认根还是与之并列，逐源不同） */
 export interface TruthEnvKey {
@@ -456,3 +457,25 @@ export const FOREIGN_TRUTH_TABLES: readonly ForeignTruthTableEntry[] = [
     dynamic: '<projectKey>/<session>/session.jsonl.zstd（v0 无后缀；vN 带 .vN）；**逐字节直通**',
   },
 ];
+
+/** 按 id 取真值表条目（找不到即装配期抛错） */
+export function truthEntryOf(id: ForeignSourceId, detailed = false): ForeignTruthTableEntry {
+  const found = FOREIGN_TRUTH_TABLES.find((entry) => entry.id === id);
+  if (found === undefined) {
+    throw new Error(engineMsg(detailed ? 'foreign.truthTableMissingSourceDetailed' : 'foreign.truthTableMissingSource', { id }));
+  }
+  return found;
+}
+
+/** 取证强度只从真值表派生 */
+export function truthEvidenceOf(id: ForeignSourceId): ForeignEvidenceKind {
+  return truthEntryOf(id).evidence;
+}
+
+/** 按真值表展开默认探测位置（仅替换 `<home>` 令牌） */
+export function probePathsFromTruth(
+  id: ForeignSourceId,
+  opts: { readonly homeDir: string; readonly platform: string },
+): readonly string[] {
+  return truthEntryOf(id).defaults[normalizePlatform(opts.platform)].map((t) => t.split('<home>').join(opts.homeDir));
+}

@@ -21,11 +21,10 @@
  * history.jsonl 仍不读（请求历史，不是会话转录；读了就是造垃圾会话）。
  */
 import fs from 'node:fs/promises';
-import type { Dirent } from 'node:fs';
 import path from 'node:path';
 
 // 共享遍历器与本文件私有的 walkFiles（带文件内容）同名 → 显式别名，避免静默用错那一个
-import { dirWalkSkips, resolveLimit, walkFiles as walkTree, type DirWalkStats } from './session-read.ts';
+import { dirWalkSkips, hasSkillMd, listDirSafe, readTextSafe, resolveLimit, statOrNull, walkFiles as walkTree, walkSkillFiles as walkFiles, type DirWalkStats } from './session-read.ts';
 import { parseCodexRollout } from './codex.ts';
 import type { ForeignLimitOverrides, ForeignSkip } from './types.ts';
 import type { CodexInput, CodexSessionInput, CodexSkillInput } from './codex.ts';
@@ -511,72 +510,6 @@ export function parseTomlSubset(text: string): TomlParseResult {
 
 /* ================= 读盘 ================= */
 
-async function statOrNull(p: string) {
-  try {
-    return await fs.stat(p);
-  } catch {
-    return null;
-  }
-}
-
-async function readTextSafe(p: string, max: number): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile() || st.size > max) return null;
-  try {
-    return await fs.readFile(p, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
-/** 递归收集一个技能目录下的普通文件（不跟随符号链接；条目数与单文件字节都有上限） */
-async function walkFiles(
-  root: string,
-  start: string,
-  maxFiles: number,
-  maxBytes: number,
-  stats?: DirWalkStats,
-): Promise<{ relativePath: string; data: Uint8Array }[]> {
-  const out: { relativePath: string; data: Uint8Array }[] = [];
-  const stack: string[] = [start];
-  while (stack.length > 0 && out.length < maxFiles) {
-    const cur = stack.pop();
-    if (cur === undefined) break;
-    let dirents: Dirent[];
-    try {
-      dirents = await fs.readdir(cur, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const d of dirents) {
-      // t36：条数触顶不再静默 —— 置标志，由调用方推 max-skill-files-reached。
-      if (out.length >= maxFiles) { if (stats !== undefined) stats.truncatedFiles = true; break; }
-      const full = path.join(cur, d.name);
-      if (d.isSymbolicLink()) continue;
-      if (d.isDirectory()) { stack.push(full); continue; }
-      if (!d.isFile()) continue;
-      const st = await statOrNull(full);
-      if (st === null) continue;
-      if (st.size > maxBytes) {
-        if (stats !== undefined) stats.tooLargeCount = (stats.tooLargeCount ?? 0) + 1;
-        continue;
-      }
-      try {
-        const data = await fs.readFile(full);
-        out.push({ relativePath: path.relative(root, full).split(path.sep).join('/'), data });
-      } catch {
-        // 单个文件读不到就不带：该技能的成员数会随之少一个，用户在计数上看得见
-      }
-    }
-  }
-  return out;
-}
-
-async function hasSkillMd(dir: string): Promise<boolean> {
-  const st = await statOrNull(path.join(dir, 'SKILL.md'));
-  return st !== null && st.isFile();
-}
-
 interface SkillLimits { maxFiles: number; maxBytes: number; maxSkills: number }
 
 /**
@@ -596,15 +529,8 @@ async function readSkillsLevel(
   stats?: DirWalkStats & { truncated?: boolean },
 ): Promise<void> {
   if (depth > MAX_SKILL_DEPTH) return;
-  let dirents: Dirent[];
-  try {
-    dirents = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  const dirs = dirents
-    .filter((d) => d.isDirectory() && !d.isSymbolicLink() && !d.name.startsWith('.'))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const dirs = (await listDirSafe(dir))
+    .filter((d) => d.isDirectory() && !d.isSymbolicLink() && !d.name.startsWith('.'));
   for (const d of dirs) {
     // 技能数触顶绝不静默（audit-foreign F4）：置标志，由调用方推一条 source-unreadable。
     if (out.length >= limits.maxSkills) { if (stats !== undefined) stats.truncated = true; return; }

@@ -40,13 +40,13 @@
  * 读不到一律记账不抛、结果排序确定。路径函数**显式收 platform**（joinFor）。
  */
 import { createHash } from 'node:crypto';
-import fs from 'node:fs/promises';
 
 import { isRecord } from '../utils/guards.ts';
 import { joinFor, normalizePlatform } from './platform-paths.ts';
 import {
   irBump,
   irEarlier,
+  irParseJsonToolInput as kimiToolInput,
   irSafeTime,
   irStr,
   irTextBlock,
@@ -55,7 +55,7 @@ import {
   parseJsonlObjects,
 } from './session-ir.ts';
 import type { IrBlock, IrParseStats, IrTimeMs } from './session-ir.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, isFile, listDirNames, statOrNull } from './session-read.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, isFile, listDirNames, readJsonSafe, readTextGuarded } from './session-read.ts';
 import { firstUserText, flattenText, genericBlocksOf } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
 import type { ForeignSkip } from './types.ts';
@@ -116,42 +116,10 @@ export function md5Hex(text: string): string {
   return createHash('md5').update(text, 'utf8').digest('hex');
 }
 
-/** 读一个文件（大小闸门在前，绝不截断）；空文件 / 超限 / 读失败都变成稳定机器码 */
-async function readTextGuarded(
-  p: string,
-  label: string,
-  maxBytes: number,
-  findings: ForeignSkip[],
-): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return null;
-  if (st.size > maxBytes) {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
-    return null;
-  }
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
-    return null;
-  }
-  if (text.trim() === '') {
-    findings.push({ code: 'source-empty-file', origin: label });
-    return null;
-  }
-  return text;
-}
-
 /** 静默读 JSON（读不到 / 畸形 = undefined；状态文件是**辅助**信息，不单独产码） */
 async function readJsonSoft(p: string, maxBytes: number): Promise<unknown> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile() || st.size === 0 || st.size > maxBytes) return undefined;
-  try {
-    return JSON.parse(await fs.readFile(p, 'utf8'));
-  } catch {
-    return undefined;
-  }
+  const r = await readJsonSafe(p, maxBytes);
+  return r.ok ? r.value : undefined;
 }
 
 
@@ -274,21 +242,6 @@ export function kimiUserInputText(value: unknown): string {
   }
   if (isRecord(value) && typeof value['text'] === 'string') return value['text'].trim();
   return '';
-}
-
-/** 工具入参：字符串若是 JSON 就解析（旧代次 function.arguments 是 JSON 字符串） */
-function kimiToolInput(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        return JSON.parse(trimmed);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return raw;
 }
 
 /** 工具结果文本：output 优先；为空回退 message（对模型的说明文本），避免空结果吞信息 */

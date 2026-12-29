@@ -29,7 +29,7 @@ import type { ForeignPlatform } from './platform-paths.ts';
 import { isFile, listDirSafe, parseJsonlText, readJsonSafe, readTextSafe, statOrNull } from './session-read.ts';
 import { flattenText } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock, irTextBlock, isSafeIrId } from './session-ir.ts';
+import { irBump, irEarlier, irFirstTime as firstTimeIn, irParseJsonToolInput as grokToolInput, irSafeTime, irStr, irToolCallBlock, irToolResultBlock, irTextBlock, isSafeIrId } from './session-ir.ts';
 import type { IrBlock, IrTimeMs, IrToolResultBlock } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
 import type { ForeignSkip } from './types.ts';
@@ -79,14 +79,6 @@ function firstStringIn(rec: Record<string, unknown>, keys: readonly string[]): s
   return undefined;
 }
 
-function firstTimeIn(rec: Record<string, unknown>, keys: readonly string[]): number | undefined {
-  for (const key of keys) {
-    const t = irSafeTime(rec[key]);
-    if (t !== undefined) return t;
-  }
-  return undefined;
-}
-
 /**
  * 目录名 → cwd：encodeURIComponent(cwd) 的逆变换（可逆，故不是「猜」）。
  * 解不出 / 解出来不是目标平台的绝对路径 → undefined（宁可不给，也不落一条错 cwd 的会话）。
@@ -103,21 +95,6 @@ export function grokCwdFromDirName(name: string, platform: ForeignPlatform): str
 }
 
 /* ---------------- chat_history.jsonl 解析（真实 {type,…} 形状） ---------------- */
-
-/** 工具入参：字符串是 JSON 就解析（与 session-source.ts 的 toolInputOf 同口径；合成器会再 JSON.stringify） */
-function grokToolInput(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        return JSON.parse(trimmed);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return raw;
-}
 
 interface GrokContent {
   readonly blocks: IrBlock[];

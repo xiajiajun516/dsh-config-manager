@@ -38,8 +38,7 @@ import { readCursor } from './read-cursor.ts';
 import { readHermes, resolveHermesHome } from './read-hermes.ts';
 import { normalizePlatform, roamingAppDataDir, xdgDataHome } from './platform-paths.ts';
 import { engineMsg } from './messages.ts';
-import { FOREIGN_TRUTH_TABLES } from './truth-table.ts';
-import type { ForeignTruthTableEntry } from './truth-table.ts';
+import { truthEntryOf, truthEvidenceOf as evidenceOf } from './truth-table.ts';
 /* ---- 档 B 24 个会话类来源的装配点（每一条自带 wiring，经 sessionSourceOf 收口）---- */
 import { createChatgptSource } from './chatgpt.ts';
 import { createClineSource } from './cline.ts';
@@ -66,7 +65,7 @@ import { createWorkbuddySource } from './workbuddy.ts';
 import { createZcodeSource } from './zcode.ts';
 import { createZedSource } from './zed.ts';
 import type {
-  ForeignConflictPolicy, ForeignEvidenceKind, ForeignSkip, ForeignSkipCode, ForeignSourceId,
+  ForeignConflictPolicy, ForeignSkip, ForeignSkipCode, ForeignSourceId,
 } from './types.ts';
 
 /* ---------------- 来源 id 词表 ---------------- */
@@ -343,23 +342,6 @@ async function probeTree(
 /* ---------------- 真值表派生（evidence / probePaths 的单一事实源） ---------------- */
 
 /**
- * 按 id 取真值表条目。**找不到就装配期炸**（与 ForeignSourceError 同口径：宁可炸，
- * 也不让某个来源悄悄少一份取证声明）。
- */
-function truthEntryOf(id: ForeignSourceId): ForeignTruthTableEntry {
-  const found = FOREIGN_TRUTH_TABLES.find((entry) => entry.id === id);
-  if (found === undefined) {
-    throw new Error(engineMsg('foreign.truthTableMissingSourceDetailed', { id }));
-  }
-  return found;
-}
-
-/** 该来源的取证强度（如实体现在真值表里；此处只取用，不再判断一次） */
-function evidenceOf(id: ForeignSourceId): ForeignEvidenceKind {
-  return truthEntryOf(id).evidence;
-}
-
-/**
  * 该来源的静态探测位置：真值表的令牌模板按 `opts` 的平台真值展开。
  *
  * 与 `truth-table.ts` 的 `expandTruthTemplate` 的区别：那个用**合成探测值**（护栏离线比对
@@ -368,7 +350,7 @@ function evidenceOf(id: ForeignSourceId): ForeignEvidenceKind {
  * 未识别的令牌原样保留（护栏随即变红，绝不静默给出错路径）。
  */
 function probePathsOf(id: ForeignSourceId): (opts: ForeignProbeOptions) => readonly string[] {
-  const entry = truthEntryOf(id);
+  const entry = truthEntryOf(id, true);
   return (opts) => {
     const platform = normalizePlatform(opts.platform);
     const appdata = roamingAppDataDir(platform, opts.homeDir, opts.env);

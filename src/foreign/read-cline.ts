@@ -26,7 +26,7 @@ import type { ForeignPlatform } from './platform-paths.ts';
 import { isFile, listDirNames, listFileNames, readJsonSafe, statOrNull } from './session-read.ts';
 import { firstUserText, genericBlocksOf } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { irEarlier, irBump, irSafeTime } from './session-ir.ts';
+import { irEarlier, irBump, irFirstTime, irSafeTime } from './session-ir.ts';
 import { pickString, pickTime, prefixCounts } from './read-opencode.ts';
 import { openSqliteReadOnlyEx } from './sqlite.ts';
 import type { SqliteHandle } from './sqlite.ts';
@@ -150,12 +150,7 @@ function clineTitleOf(value: unknown): string | undefined {
 
 /** 记录时间（只在**顶层**取；秒/毫秒/RFC3339 自适应） */
 function clineTimeOf(value: unknown): number | undefined {
-  if (!isRecord(value)) return undefined;
-  for (const key of TIME_KEYS) {
-    const t = irSafeTime(value[key]);
-    if (t !== undefined) return t;
-  }
-  return undefined;
+  return isRecord(value) ? irFirstTime(value, TIME_KEYS) : undefined;
 }
 
 /** 角色归一（role 形态 + Cline 的 say|ask 形态 + 通用 type 形态；不认识的一律计数） */

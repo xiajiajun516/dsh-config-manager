@@ -26,7 +26,7 @@
  */
 import { envValue, joinFor, normalizePlatform } from './platform-paths.ts';
 import type { ForeignPlatform } from './platform-paths.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock, parseJsonlObjects } from './session-ir.ts';
+import { irBump, irEarlier, irParseJsonToolInput as vibeToolInput, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock, parseJsonlObjects } from './session-ir.ts';
 import type { IrBlock, IrParseStats, IrTimeMs } from './session-ir.ts';
 import { isDirectory, isFile, listDirNames, readJsonSafe, readTextSafe, statOrNull } from './session-read.ts';
 import { firstUserText } from './session-source.ts';
@@ -119,17 +119,6 @@ function vibeTextOf(content: unknown): string {
   }
   if (isRecord(content) && typeof content['text'] === 'string') return content['text'];
   return '';
-}
-
-/** 工具入参：字符串若是 JSON 就解析（源侧两种形态并存） */
-function vibeToolInput(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try { return JSON.parse(trimmed); } catch { return raw; }
-    }
-  }
-  return raw;
 }
 
 /** images[] 无 IR 承载块（IrBlock 只有 text/tool_call/tool_result）→ 逐张计数 */

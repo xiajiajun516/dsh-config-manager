@@ -37,7 +37,7 @@ import {
 import type { WalkedFile } from './session-read.ts';
 import { firstUserText } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock, irTextBlock } from './session-ir.ts';
+import { irBump, irEarlier, irFirstTime as firstTimeIn, irParseJsonToolInput as reasonixToolInput, irStr, irToolCallBlock, irToolResultBlock, irTextBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
 import type { ForeignSkip } from './types.ts';
@@ -99,14 +99,6 @@ function firstStringIn(rec: Record<string, unknown>, keys: readonly string[]): s
   for (const key of keys) {
     const v = rec[key];
     if (typeof v === 'string' && v !== '') return v;
-  }
-  return undefined;
-}
-
-function firstTimeIn(rec: Record<string, unknown>, keys: readonly string[]): number | undefined {
-  for (const key of keys) {
-    const t = irSafeTime(rec[key]);
-    if (t !== undefined) return t;
   }
   return undefined;
 }
@@ -227,28 +219,7 @@ function reasonixUsageOf(raw: unknown): Record<string, number> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** 工具入参：字符串是 JSON 就解析（与 session-source.ts 的 toolInputOf 同口径；合成器会再 JSON.stringify） */
-function reasonixToolInput(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        return JSON.parse(trimmed);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return raw;
-}
-
-function recordTimeOf(rec: Record<string, unknown>, keys: readonly string[]): IrTimeMs | undefined {
-  for (const key of keys) {
-    const t = irSafeTime(rec[key]);
-    if (t !== undefined) return t;
-  }
-  return undefined;
-}
+const recordTimeOf = firstTimeIn;
 
 /**
  * 归一记录（不含 WAL 合并）：user / assistant（两代 tool_calls） / tool（结果配对）。

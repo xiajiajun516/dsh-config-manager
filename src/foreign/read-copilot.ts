@@ -19,11 +19,9 @@
  * logs / session-state / session-store.db / installed-plugins / ide）不在本期范围：不读、不报，
  * 绝不因此产出 sessions/workspaces 分区。
  */
-import fs from 'node:fs/promises';
-import type { Dirent } from 'node:fs';
 import path from 'node:path';
 
-import { dirWalkSkips, resolveLimit, type DirWalkStats } from './session-read.ts';
+import { dirWalkSkips, hasSkillMd, listDirSafe, readJsonSafe, readTextSafe, resolveLimit, statOrNull, walkSkillFiles as walkFiles, type DirWalkStats } from './session-read.ts';
 import type { ForeignLimitOverrides, ForeignSkip } from './types.ts';
 import type { CopilotInput, CopilotSkillInput } from './copilot.ts';
 
@@ -83,92 +81,6 @@ const DEFAULT_MAX_INSTRUCTION_FILES = 100;
 /** 指令文件是纯文本，单独给上限（正常只有几十 KB） */
 const INSTRUCTIONS_MAX_FILE = 1024 * 1024;
 
-async function statOrNull(p: string) {
-  try {
-    return await fs.stat(p);
-  } catch {
-    return null;
-  }
-}
-
-async function readTextSafe(p: string, max: number): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile() || st.size > max) return null;
-  try {
-    return await fs.readFile(p, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
-interface JsonRead { ok: boolean; value?: unknown; empty: boolean }
-
-async function readJsonSafe(p: string, max: number): Promise<JsonRead> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return { ok: false, empty: false };
-  if (st.size === 0) return { ok: false, empty: true };
-  if (st.size > max) return { ok: false, empty: false };
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    return { ok: false, empty: false };
-  }
-  try {
-    return { ok: true, value: JSON.parse(text), empty: false };
-  } catch {
-    return { ok: false, empty: false };
-  }
-}
-
-/** 递归收集一个技能目录下的普通文件（不跟随符号链接；条目数与单文件字节都有上限） */
-async function walkFiles(
-  root: string,
-  start: string,
-  maxFiles: number,
-  maxBytes: number,
-  stats?: DirWalkStats,
-): Promise<{ relativePath: string; data: Uint8Array }[]> {
-  const out: { relativePath: string; data: Uint8Array }[] = [];
-  const stack: string[] = [start];
-  while (stack.length > 0 && out.length < maxFiles) {
-    const cur = stack.pop();
-    if (cur === undefined) break;
-    let dirents: Dirent[];
-    try {
-      dirents = await fs.readdir(cur, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const d of dirents) {
-      // t36：条数触顶不再静默 —— 置标志，由调用方推 max-skill-files-reached。
-      if (out.length >= maxFiles) { if (stats !== undefined) stats.truncatedFiles = true; break; }
-      const full = path.join(cur, d.name);
-      if (d.isSymbolicLink()) continue;
-      if (d.isDirectory()) { stack.push(full); continue; }
-      if (!d.isFile()) continue;
-      const st = await statOrNull(full);
-      if (st === null) continue;
-      if (st.size > maxBytes) {
-        if (stats !== undefined) stats.tooLargeCount = (stats.tooLargeCount ?? 0) + 1;
-        continue;
-      }
-      try {
-        const data = await fs.readFile(full);
-        out.push({ relativePath: path.relative(root, full).split(path.sep).join('/'), data });
-      } catch {
-        // 单个文件读不到就不带：该技能的成员数会随之少一个，用户在计数上看得见
-      }
-    }
-  }
-  return out;
-}
-
-async function hasSkillMd(dir: string): Promise<boolean> {
-  const st = await statOrNull(path.join(dir, 'SKILL.md'));
-  return st !== null && st.isFile();
-}
-
 interface SkillLimits { maxFiles: number; maxBytes: number; maxSkills: number }
 
 /**
@@ -188,15 +100,8 @@ async function readSkillsLevel(
   stats?: DirWalkStats & { truncated?: boolean },
 ): Promise<void> {
   if (depth > 4) return;
-  let dirents: Dirent[];
-  try {
-    dirents = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  const dirs = dirents
-    .filter((d) => d.isDirectory() && !d.isSymbolicLink() && !d.name.startsWith('.'))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const dirs = (await listDirSafe(dir))
+    .filter((d) => d.isDirectory() && !d.isSymbolicLink() && !d.name.startsWith('.'));
   for (const d of dirs) {
     // 技能数触顶绝不静默（audit-foreign F4）：置标志，由调用方推一条 source-unreadable。
     if (out.length >= limits.maxSkills) { if (stats !== undefined) stats.truncated = true; return; }
@@ -218,15 +123,8 @@ async function readInstructionFiles(
   dir: string,
   maxFiles: number,
 ): Promise<{ name: string; text: string }[]> {
-  let dirents: Dirent[];
-  try {
-    dirents = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const files = dirents
-    .filter((d) => d.isFile() && !d.isSymbolicLink() && d.name.endsWith('.instructions.md'))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const files = (await listDirSafe(dir))
+    .filter((d) => d.isFile() && !d.isSymbolicLink() && d.name.endsWith('.instructions.md'));
   const out: { name: string; text: string }[] = [];
   for (const d of files) {
     if (out.length >= maxFiles) break;
@@ -264,9 +162,9 @@ export async function readCopilot(opts: CopilotReadOptions): Promise<CopilotRead
   const mcpRead = await readJsonSafe(mcpPath, maxFileBytes);
   if (mcpRead.ok) {
     input.mcpConfig = mcpRead.value;
-  } else if (mcpRead.empty) {
+  } else if (mcpRead.problem === 'empty') {
     findings.push({ code: 'source-empty-file', origin: 'mcp-config.json' });
-  } else if ((await statOrNull(mcpPath)) !== null) {
+  } else if (mcpRead.problem !== 'missing' && mcpRead.problem !== 'not-a-file') {
     unreadable.push('mcp-config.json');
     findings.push({ code: 'source-unreadable', origin: 'mcp-config.json', detail: 'json-error' });
   }

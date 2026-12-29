@@ -30,7 +30,6 @@
  * 读盘纪律：只读固定位置、不跟随符号链接、单文件有字节上限（超限即不读并报码，绝不截断）、
  * 读不到一律记账不抛、结果排序确定。路径函数**显式收 platform**（joinFor）。
  */
-import fs from 'node:fs/promises';
 
 import { isRecord } from '../utils/guards.ts';
 import { isAbsoluteFor, joinFor, normalizePlatform, sepFor } from './platform-paths.ts';
@@ -39,7 +38,7 @@ import {
   DEFAULT_MAX_FILE_BYTES,
   isDirectory,
   parseJsonlText,
-  statOrNull,
+  readTextGuarded,
   stemOf,
   walkFiles,
 } from './session-read.ts';
@@ -95,33 +94,6 @@ export interface PiSessionFile {
 export interface PiReadOptions extends RootProbeOptions {
   readonly maxFileBytes?: number | undefined;
   readonly maxSessionFiles?: number | undefined;
-}
-
-/** 读一个文件（大小闸门在前，绝不截断）；空文件 / 超限 / 读失败都变成稳定机器码 */
-async function readTextGuarded(
-  p: string,
-  label: string,
-  maxBytes: number,
-  findings: ForeignSkip[],
-): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return null;
-  if (st.size > maxBytes) {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
-    return null;
-  }
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
-    return null;
-  }
-  if (text.trim() === '') {
-    findings.push({ code: 'source-empty-file', origin: label });
-    return null;
-  }
-  return text;
 }
 
 /**

@@ -19,13 +19,12 @@
  * 单文件有字节上限（超限即**不读**并如实报码，绝不截断）、读不到一律记账不抛、结果排序确定。
  * 路径函数**显式收 platform**（joinFor），绝不在真值表里读运行时平台。
  */
-import fs from 'node:fs/promises';
 
 import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, statOrNull, stemOf } from './session-read.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, readTextGuarded, stemOf } from './session-read.ts';
 import { GENERIC_TRANSCRIPT_SHAPE, firstUserText, flattenText } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord, TranscriptShape } from './session-source.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
+import { irBump, irEarlier, irParseJsonToolInput as parseWorkbuddyArgs, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
 import type { ForeignSkip } from './types.ts';
@@ -70,33 +69,6 @@ export interface WorkbuddyReadOptions extends RootProbeOptions {
   readonly maxSessionFiles?: number | undefined;
 }
 
-/** 读一个文件（大小闸门在前，绝不截断）；空文件 / 超限 / 读失败都变成稳定机器码 */
-async function readTextGuarded(
-  p: string,
-  label: string,
-  maxBytes: number,
-  findings: ForeignSkip[],
-): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return null;
-  if (st.size > maxBytes) {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
-    return null;
-  }
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
-    return null;
-  }
-  if (text.trim() === '') {
-    findings.push({ code: 'source-empty-file', origin: label });
-    return null;
-  }
-  return text;
-}
-
 /* ---------------- ② 事件流解析（通用 shape 不承载的字段在这里补齐） ---------------- */
 
 const WORKBUDDY_USER_QUERY_RE = /<user_query>([\s\S]*?)<\/user_query>/;
@@ -136,21 +108,6 @@ function workbuddyResultText(output: unknown, providerData: Record<string, unkno
     }
   }
   return null;
-}
-
-/** 工具入参：字符串若是 JSON 就解析（合成期要写回 JSON 文本，传裸串会被二次编码） */
-function parseWorkbuddyArgs(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        return JSON.parse(trimmed);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return raw;
 }
 
 function workbuddyFirstString(rec: Record<string, unknown>, keys: readonly string[]): string | undefined {

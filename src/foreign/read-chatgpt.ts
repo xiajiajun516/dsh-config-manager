@@ -22,7 +22,7 @@ import type { ForeignPlatform } from './platform-paths.ts';
 import { readJsonSafe, statOrNull } from './session-read.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
 import { firstUserText } from './session-source.ts';
-import { irBump, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
+import { irBump, irParseJsonToolInput as parseToolArgs, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
 import type { ForeignSkip } from './types.ts';
@@ -143,21 +143,6 @@ function extractToolCalls(message: Record<string, unknown>): { readonly id: stri
     });
   }
   return out;
-}
-
-/** 工具入参：字符串若是 JSON 就解析（合成期要写回 JSON 文本，传裸串会被二次编码） */
-function parseToolArgs(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        return JSON.parse(trimmed);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return raw;
 }
 
 /** 消息正文的纯文本投影（**跳过工具调用载体 part**，否则 JSON 字符串会重复进正文） */

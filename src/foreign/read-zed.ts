@@ -44,7 +44,7 @@ import {
 } from './read-opencode.ts';
 import type { SqliteDeps, SqliteReadPart, SqliteSessionFile } from './read-opencode.ts';
 import type { SqliteHandle, SqliteRow } from './sqlite.ts';
-import { irBump, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
+import { irBump, irParseJsonToolInput as toolInputOfText, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { firstUserText } from './session-source.ts';
 import type { SessionReadOutcome, TranscriptRecord } from './session-source.ts';
@@ -153,19 +153,6 @@ export function zedFolderPaths(folderPaths: unknown, order: unknown): string[] {
 }
 
 /* ---------------- 内容块方言映射 ---------------- */
-
-/** `raw_input` / `input.value` 是原始 JSON 文本：能解析就解析，不能就原样 */
-function toolInputOfText(text: string): unknown {
-  const trimmed = text.trim();
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    try {
-      return JSON.parse(trimmed);
-    } catch {
-      return text;
-    }
-  }
-  return text;
-}
 
 /** v0.3.0 工具结果 content（`[{"Text":…}|{"Image":…}]`）→ 文本；图片只计数 */
 function v3ResultText(result: Record<string, unknown>, acc: ZedAcc): string {

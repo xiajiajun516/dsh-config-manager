@@ -27,11 +27,10 @@
  * 单文件有字节上限（超限即**不读**并如实报码，绝不截断）、读不到一律记账不抛、结果排序确定。
  * 路径函数**显式收 platform**（joinFor）——运行时平台的真值只在装配层兜底，绝不在这里读。
  */
-import fs from 'node:fs/promises';
 
 import { joinFor, normalizePlatform, sepFor } from './platform-paths.ts';
 import type { ForeignPlatform } from './platform-paths.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, statOrNull, stemOf } from './session-read.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, readTextGuarded, stemOf } from './session-read.ts';
 import { GENERIC_TRANSCRIPT_SHAPE, firstUserText, genericBlocksOf } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord, TranscriptShape } from './session-source.ts';
 import { irBump, irEarlier, irSafeTime, irStr, irToolResultBlock } from './session-ir.ts';
@@ -77,33 +76,6 @@ export interface QoderReadOptions extends RootProbeOptions {
   readonly maxFileBytes?: number | undefined;
   /** 本次最多收集多少条会话（缺省 500） */
   readonly maxSessionFiles?: number | undefined;
-}
-
-/** 读一个文件（大小闸门在前，绝不截断）；空文件 / 超限 / 读失败都变成稳定机器码 */
-async function readTextGuarded(
-  p: string,
-  label: string,
-  maxBytes: number,
-  findings: ForeignSkip[],
-): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return null;
-  if (st.size > maxBytes) {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
-    return null;
-  }
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
-    return null;
-  }
-  if (text.trim() === '') {
-    findings.push({ code: 'source-empty-file', origin: label });
-    return null;
-  }
-  return text;
 }
 
 /**

@@ -98,6 +98,50 @@ export async function readTextSafe(p: string, maxBytes: number = DEFAULT_MAX_FIL
   }
 }
 
+/** 读文本文件并按超限/读失败/空白文件记入 findings（同时返回 mtimeMs 供去重使用） */
+export async function readTextGuardedWithStat(
+  p: string,
+  label: string,
+  maxBytes: number,
+  findings: ForeignSkip[],
+): Promise<{ text: string; mtimeMs: number } | null> {
+  const st = await statOrNull(p);
+  if (st === null || !st.isFile()) return null;
+  if (st.size > maxBytes) {
+    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
+    return null;
+  }
+  let text: string;
+  try {
+    text = await fs.readFile(p, 'utf8');
+  } catch {
+    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
+    return null;
+  }
+  if (text.trim() === '') {
+    findings.push({ code: 'source-empty-file', origin: label });
+    return null;
+  }
+  return { text, mtimeMs: st.mtimeMs };
+}
+
+/** 读文本文件并按超限/读失败/空白文件记入 findings */
+export async function readTextGuarded(
+  p: string,
+  label: string,
+  maxBytes: number,
+  findings: ForeignSkip[],
+): Promise<string | null> {
+  const r = await readTextGuardedWithStat(p, label, maxBytes, findings);
+  return r === null ? null : r.text;
+}
+
+/** 判断目录下是否存在普通文件 `SKILL.md` */
+export async function hasSkillMd(dir: string): Promise<boolean> {
+  const st = await statOrNull(path.join(dir, 'SKILL.md'));
+  return st !== null && st.isFile();
+}
+
 /** 读 + 解析 JSON：**失败给出稳定原因**（0 字节与畸形必须能区分 —— 前者是空文件码，后者是解析错） */
 export type JsonReadResult =
   | { ok: true; value: unknown }
@@ -320,7 +364,7 @@ export async function probeConfiguredPaths(paths: readonly string[], homeDir: st
 interface SkillFile { relativePath: string; data: Uint8Array }
 
 /** 递归收集一个 skill 目录下的普通文件（不跟随符号链接；条目数与单文件字节都有上限） */
-async function walkSkillFiles(
+export async function walkSkillFiles(
   root: string,
   start: string,
   maxFiles: number,

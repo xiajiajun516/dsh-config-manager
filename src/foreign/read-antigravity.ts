@@ -21,11 +21,9 @@
  *  ② 0 字节 → source-empty-file（Antigravity 本机就是这种情形），随后**不解析、不产出任何分区**
  *  ③ JSON 解析失败 → source-unreadable(detail=json-error)
  */
-import fs from 'node:fs/promises';
-import type { Dirent } from 'node:fs';
 import path from 'node:path';
 
-import { readTextSafe, resolveLimit } from './session-read.ts';
+import { listDirSafe, readJsonSafe, readTextSafe, resolveLimit, statOrNull } from './session-read.ts';
 import { irBump, irEarlier, irSafeTime, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { firstUserText, recordIdOf } from './session-source.ts';
@@ -66,34 +64,6 @@ export interface AntigravityReadResult {
 }
 
 const DEFAULT_MAX_FILE = 8 * 1024 * 1024;
-
-async function statOrNull(p: string) {
-  try {
-    return await fs.stat(p);
-  } catch {
-    return null;
-  }
-}
-
-interface JsonRead { ok: boolean; value?: unknown; empty: boolean; present: boolean }
-
-async function readJsonSafe(p: string, max: number): Promise<JsonRead> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return { ok: false, empty: false, present: false };
-  if (st.size === 0) return { ok: false, empty: true, present: true };
-  if (st.size > max) return { ok: false, empty: false, present: true };
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    return { ok: false, empty: false, present: true };
-  }
-  try {
-    return { ok: true, value: JSON.parse(text), empty: false, present: true };
-  } catch {
-    return { ok: false, empty: false, present: true };
-  }
-}
 
 /* ---------------- 会话：brain/<convId>/.system_generated/logs/{transcript.jsonl,overview.txt} ---------------- */
 
@@ -416,12 +386,8 @@ async function readAnnotationTitle(root: string, id: string): Promise<string> {
  */
 async function readTaskMessages(messagesDir: string, maxBytes: number): Promise<Map<number, string>> {
   const out = new Map<number, string>();
-  let dirents: Dirent[];
-  try {
-    dirents = await fs.readdir(messagesDir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
+  const dirents = await listDirSafe(messagesDir);
+  if (dirents.length === 0) return out;
   for (const d of dirents) {
     if (!d.isFile() || d.isSymbolicLink() || !d.name.endsWith('.json')) continue;
     const text = await readTextSafe(path.join(messagesDir, d.name), maxBytes);
@@ -459,12 +425,8 @@ async function readAntigravityRoot(
 ): Promise<AgyRootRead> {
   const files: AntigravitySessionInput[] = [];
   const skipped: ForeignSkip[] = [];
-  let dirents: Dirent[];
-  try {
-    dirents = await fs.readdir(path.join(root, 'brain'), { withFileTypes: true });
-  } catch {
-    return { files, skipped, truncated: false };
-  }
+  const dirents = await listDirSafe(path.join(root, 'brain'));
+  if (dirents.length === 0) return { files, skipped, truncated: false };
   const names = dirents
     .filter((d) => d.isDirectory() && !d.isSymbolicLink() && AGY_SESSION_DIR_RE.test(d.name))
     .map((d) => d.name)
@@ -518,20 +480,19 @@ export async function readAntigravity(opts: AntigravityReadOptions): Promise<Ant
   for (const t of mcpTargets) {
     const full = path.join(geminiDir, t.rel);
     const read = await readJsonSafe(full, maxFileBytes);
-    if (!read.present) continue;
+    if (!read.ok && (read.problem === 'missing' || read.problem === 'not-a-file')) continue;
     paths.push(ANTIGRAVITY_GEMINI_DIR_NAME + '/' + t.rel);
-    if (read.empty) {
+    if (!read.ok && read.problem === 'empty') {
       // 本机真值就是 0 字节：报码、不解析、绝不产出空 mcp 分区（见 convertAntigravity）
       findings.push({ code: 'source-empty-file', origin: t.rel });
       continue;
     }
     if (read.ok) { t.assign(read.value); continue; }
     unreadable.push(path.join(ANTIGRAVITY_GEMINI_DIR_NAME, t.rel).split(path.sep).join('/'));
-    const size = (await statOrNull(full))?.size ?? 0;
     findings.push({
       code: 'source-unreadable',
       origin: t.rel,
-      detail: size > maxFileBytes ? 'too-large' : 'json-error',
+      detail: read.problem === 'too-large' ? 'too-large' : 'json-error',
     });
   }
 

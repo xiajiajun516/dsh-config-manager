@@ -15,11 +15,10 @@
  *  ④ 分类目录名与技能名只在内存里做映射，绝不参与写盘路径（写盘路径由翻译层按规定生成）
  */
 import fs from 'node:fs/promises';
-import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
 
-import { dirWalkSkips, listFileNames, resolveLimit, stemOf, type DirWalkStats } from './session-read.ts';
+import { dirWalkSkips, hasSkillMd, listDirSafe, listFileNames, readTextSafe, resolveLimit, statOrNull, stemOf, walkSkillFiles as walkFiles, type DirWalkStats } from './session-read.ts';
 import { openDetail, pickString, pickTime, sqliteGate, sqliteOpen, sqliteSkip } from './read-opencode.ts';
 import type { SqliteDeps } from './read-opencode.ts';
 import type { SqliteRow } from './sqlite.ts';
@@ -110,75 +109,6 @@ const DEFAULT_MAX_SKILLS = 500;
 /** SOUL.md 是纯文本身份文件，单独给上限（正常只有几百字节） */
 const SOUL_MAX_FILE = 1024 * 1024;
 
-async function statOrNull(p: string) {
-  try {
-    return await fs.stat(p);
-  } catch {
-    return null;
-  }
-}
-
-async function readTextSafe(p: string, max: number): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile() || st.size > max) return null;
-  try {
-    return await fs.readFile(p, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
-/** 递归收集一个目录下的普通文件（不跟随符号链接；条目数与单文件字节都有上限） */
-async function walkFiles(
-  root: string,
-  start: string,
-  maxFiles: number,
-  maxBytes: number,
-  stats?: DirWalkStats,
-): Promise<{ relativePath: string; data: Uint8Array }[]> {
-  const out: { relativePath: string; data: Uint8Array }[] = [];
-  const stack: string[] = [start];
-  while (stack.length > 0 && out.length < maxFiles) {
-    const cur = stack.pop();
-    if (cur === undefined) break;
-    let dirents: Dirent[];
-    try {
-      dirents = await fs.readdir(cur, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const d of dirents) {
-      // t36：条数触顶不再静默 —— 置标志，由调用方推 max-skill-files-reached。
-      if (out.length >= maxFiles) { if (stats !== undefined) stats.truncatedFiles = true; break; }
-      const full = path.join(cur, d.name);
-      if (d.isSymbolicLink()) continue;
-      if (d.isDirectory()) {
-        stack.push(full);
-        continue;
-      }
-      if (!d.isFile()) continue;
-      const st = await statOrNull(full);
-      if (st === null) continue;
-      if (st.size > maxBytes) {
-        if (stats !== undefined) stats.tooLargeCount = (stats.tooLargeCount ?? 0) + 1;
-        continue;
-      }
-      try {
-        const data = await fs.readFile(full);
-        out.push({ relativePath: path.relative(root, full).split(path.sep).join('/'), data });
-      } catch {
-        // 单个文件读不到就不带：该技能的成员数会随之少一个，用户在计数上看得见
-      }
-    }
-  }
-  return out;
-}
-
-async function hasSkillMd(dir: string): Promise<boolean> {
-  const st = await statOrNull(path.join(dir, 'SKILL.md'));
-  return st !== null && st.isFile();
-}
-
 /**
  * skills/ 的两层形态（本机实测：24 个分类，其中 5 个分类目录自己带 SKILL.md、19 个分类下挂技能目录）。
  *
@@ -195,12 +125,8 @@ async function readSkills(
   maxSkills: number,
   stats?: DirWalkStats & { truncated?: boolean },
 ): Promise<HermesSkillInput[]> {
-  let categories: Dirent[];
-  try {
-    categories = await fs.readdir(skillsDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+  const categories = await listDirSafe(skillsDir);
+  if (categories.length === 0) return [];
   const out: HermesSkillInput[] = [];
   // 技能数触顶绝不静默（audit-foreign F4）：置标志，由调用方推一条 source-unreadable。
   for (const c of categories) {
@@ -213,12 +139,7 @@ async function readSkills(
       if (files.length > 0) out.push({ name: c.name, files });
       continue;
     }
-    let subs: Dirent[];
-    try {
-      subs = await fs.readdir(catDir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
+    const subs = await listDirSafe(catDir);
     for (const s of subs) {
       if (out.length >= maxSkills) { if (stats !== undefined) stats.truncated = true; break; }
       if (!s.isDirectory() || s.isSymbolicLink()) continue;
@@ -235,12 +156,7 @@ async function readSkills(
 
 /** memories/ 下的记忆文件名（**只列名**；.lock 之类的伴随文件不算） */
 async function memoryFileNames(memoriesDir: string): Promise<string[]> {
-  let dirents: Dirent[];
-  try {
-    dirents = await fs.readdir(memoriesDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+  const dirents = await listDirSafe(memoriesDir);
   const out: string[] = [];
   for (const d of dirents) {
     if (!d.isFile() || d.isSymbolicLink()) continue;

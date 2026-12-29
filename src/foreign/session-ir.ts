@@ -649,3 +649,27 @@ export function irUsageOf(raw: unknown): IrUsage {
 function irTokenCount(v: unknown): number {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0;
 }
+
+/** 工具入参：字符串若是 JSON 对象/数组就解析，失败则原样保留（防止二次 JSON 编码） */
+export function irParseJsonToolInput(raw: unknown): unknown {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        return raw;
+      }
+    }
+  }
+  return raw;
+}
+
+/** 从一组候选时间字段中取第一个合法的毫秒时间戳 */
+export function irFirstTime(rec: Record<string, unknown>, keys: readonly string[]): IrTimeMs | undefined {
+  for (const key of keys) {
+    const t = irSafeTime(rec[key]);
+    if (t !== undefined) return t;
+  }
+  return undefined;
+}

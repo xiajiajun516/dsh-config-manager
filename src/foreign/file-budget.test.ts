@@ -130,20 +130,10 @@ test('A 行数闸门：豁免清单只允许放行真实存在且确实超线的
  *  `truth-table.ts`（kernel.ts / session-ir.ts 里的 "node:fs" 只出现在注释里）。
  */
 export const FOREIGN_FS_IMPORT_ALLOWLIST: readonly string[] = [
-  'read-antigravity.ts',
   'read-claude-code.ts',
   'read-codex.ts',
-  'read-continue.ts',
-  'read-copilot.ts',
   'read-cursor.ts',
-  'read-gemini.ts',
   'read-hermes.ts',
-  'read-kimi.ts',
-  'read-openclaw.ts',
-  'read-pi.ts',
-  'read-qoder.ts',
-  'read-qwen.ts',
-  'read-workbuddy.ts',
   'registry.ts',
   'session-read.ts',
   'sqlite.ts',

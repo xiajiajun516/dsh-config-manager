@@ -19,6 +19,7 @@ import { collectSessionSections } from './kernel.ts';
 import { foreignSourceLabelKey } from './source-modules.ts';
 import { probeConfiguredPaths } from './session-read.ts';
 import { envValue } from './platform-paths.ts';
+import { probePathsFromTruth, truthEvidenceOf } from './truth-table.ts';
 import type {
   ForeignEvidenceKind,
   ForeignImportResult,
@@ -36,8 +37,8 @@ import {
   irBump,
   irEarlier,
   irFallbackMessageId,
+  irFirstTime as firstTime,
   irMessage,
-  irSafeTime,
   irTextBlock,
   irTextOfBlocks,
   irToolCallBlock,
@@ -473,14 +474,6 @@ export function parseGenericJsonl(text: string, shape: TranscriptShape = GENERIC
   return { records, cwd, createdAt, title, raw, bad, ignored };
 }
 
-function firstTime(rec: Record<string, unknown>, keys: readonly string[]): IrTimeMs | undefined {
-  for (const key of keys) {
-    const t = irSafeTime(rec[key]);
-    if (t !== undefined) return t;
-  }
-  return undefined;
-}
-
 /** 首条用户文本前 80 字（折叠空白）——标题兜底口径与 Claude 一致 */
 export function firstUserText(records: readonly TranscriptRecord[]): string {
   for (const rec of records) {
@@ -612,4 +605,33 @@ export function sessionSourceOf<TFile extends { id: string }>(
       });
     },
   };
+}
+
+/** 由真值表派生 evidence（及默认 probePaths）与标准 draftOf 的简化装配入参 */
+export interface TruthSessionSourceWiring<TFile extends { id: string; parsed: ParsedTranscript }> {
+  readonly id: ForeignSourceId;
+  readonly provider?: string | undefined;
+  readonly probePaths?: ((opts: RootProbeOptions) => readonly string[]) | undefined;
+  readonly probeEnvKeys?: readonly string[] | undefined;
+  readonly probeSkips?: SessionSourceWiring<TFile>['probeSkips'];
+  readonly read: (opts: SessionSourceHostOptions) => Promise<SessionReadOutcome<TFile>>;
+  readonly draftOf?: SessionSourceWiring<TFile>['draftOf'];
+  readonly workspaceIdPrefix?: string | undefined;
+}
+
+/** 从 truth-table.ts 派生 evidence / 默认探测路径并装配会话类来源 */
+export function truthSessionSourceOf<TFile extends { id: string; parsed: ParsedTranscript }>(
+  wiring: TruthSessionSourceWiring<TFile>,
+): ForeignSource {
+  const provider = wiring.provider ?? wiring.id;
+  return sessionSourceOf<TFile>({
+    id: wiring.id,
+    evidence: truthEvidenceOf(wiring.id),
+    probePaths: wiring.probePaths ?? ((opts) => probePathsFromTruth(wiring.id, opts)),
+    ...(wiring.probeEnvKeys !== undefined ? { probeEnvKeys: wiring.probeEnvKeys } : {}),
+    ...(wiring.probeSkips !== undefined ? { probeSkips: wiring.probeSkips } : {}),
+    read: wiring.read,
+    draftOf: wiring.draftOf ?? ((file) => draftFromTranscript(file.id, file.parsed, provider)),
+    ...(wiring.workspaceIdPrefix !== undefined ? { workspaceIdPrefix: wiring.workspaceIdPrefix } : {}),
+  });
 }

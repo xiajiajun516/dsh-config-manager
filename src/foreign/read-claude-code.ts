@@ -25,11 +25,10 @@
  * 它反向静态 import 本文件的 readSkillUnits —— 静态依赖是单向的。
  */
 import fs from 'node:fs/promises';
-import type { Dirent } from 'node:fs';
 import path from 'node:path';
 
 import { isRecord } from '../utils/guards.ts';
-import { readSkillUnits, resolveLimit } from './session-read.ts';
+import { listDirSafe as listDirents, readJsonSafe, readSkillUnits, readTextSafe, resolveLimit, statOrNull } from './session-read.ts';
 export { readSkillUnits, type SkillDirReadOptions } from './session-read.ts';
 import type {
   ClaudeCodeInput,
@@ -89,52 +88,12 @@ const DETAIL_MAX_SESSIONS = 'max-sessions-reached';
 const DETAIL_MAX_PROJECTS = 'max-projects-reached';
 const DETAIL_SYMLINK = 'symlink-skipped';
 
-async function statOrNull(p: string) {
-  try {
-    return await fs.stat(p);
-  } catch {
-    return null;
-  }
-}
-
 /** lstat：**不跟随**符号链接（项目内直读文件必须先看它） */
 async function lstatOrNull(p: string) {
   try {
     return await fs.lstat(p);
   } catch {
     return null;
-  }
-}
-
-/** 目录条目（排序；三平台 readdir 顺序不同，排序让产物与测试确定） */
-async function listDirents(dir: string): Promise<Dirent[]> {
-  try {
-    const dirents = await fs.readdir(dir, { withFileTypes: true });
-    return dirents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  } catch {
-    return [];
-  }
-}
-
-interface JsonRead { ok: boolean; value?: unknown }
-
-async function readTextSafe(p: string, max: number): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile() || st.size > max) return null;
-  try {
-    return await fs.readFile(p, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
-async function readJsonSafe(p: string, max: number): Promise<JsonRead> {
-  const text = await readTextSafe(p, max);
-  if (text === null) return { ok: false };
-  try {
-    return { ok: true, value: JSON.parse(text) };
-  } catch {
-    return { ok: false };
   }
 }
 

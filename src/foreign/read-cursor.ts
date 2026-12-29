@@ -42,7 +42,7 @@ import * as yaml from 'js-yaml';
 
 import { isRecord } from '../utils/guards.ts';
 import { splitFrontmatter } from './kernel.ts';
-import { dirWalkSkips, isDirectory, listDirNames, listFileNames, resolveLimit, stemOf, type DirWalkStats } from './session-read.ts';
+import { dirWalkSkips, hasSkillMd, isDirectory, listDirNames, listFileNames, resolveLimit, statOrNull, stemOf, walkSkillFiles as walkFiles, type DirWalkStats } from './session-read.ts';
 import { irBump, irTextBlock, irToolCallBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { firstUserText } from './session-source.ts';
@@ -121,14 +121,6 @@ function ruleLabel(scope: CursorScope, name: string): string {
 }
 
 const MCP_LABEL: Readonly<Record<CursorScope, string>> = { user: 'mcp.json', project: 'project/.cursor/mcp.json' };
-
-async function statOrNull(p: string) {
-  try {
-    return await fs.stat(p);
-  } catch {
-    return null;
-  }
-}
 
 /* ---------------- ① 规则 frontmatter 分类（纯函数，可单测） ---------------- */
 
@@ -264,57 +256,6 @@ async function readRules(
 }
 
 /* ---------------- ④ skills/**​/SKILL.md（深层压平为叶子名） ---------------- */
-
-/** 递归收集一个技能目录下的普通文件（不跟随符号链接；条目数与单文件字节都有上限） */
-async function walkFiles(
-  root: string,
-  start: string,
-  maxFiles: number,
-  maxBytes: number,
-  stats?: DirWalkStats,
-): Promise<{ relativePath: string; data: Uint8Array }[]> {
-  const out: { relativePath: string; data: Uint8Array }[] = [];
-  const stack: string[] = [start];
-  while (stack.length > 0 && out.length < maxFiles) {
-    const cur = stack.pop();
-    if (cur === undefined) break;
-    let dirents: Dirent[];
-    try {
-      dirents = await fs.readdir(cur, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const d of dirents) {
-      // t36：条数触顶不再静默 —— 置标志，由调用方推 max-skill-files-reached。
-      if (out.length >= maxFiles) { if (stats !== undefined) stats.truncatedFiles = true; break; }
-      if (d.isSymbolicLink()) continue;
-      const full = path.join(cur, d.name);
-      if (d.isDirectory()) {
-        stack.push(full);
-        continue;
-      }
-      if (!d.isFile()) continue;
-      const st = await statOrNull(full);
-      if (st === null) continue;
-      if (st.size > maxBytes) {
-        if (stats !== undefined) stats.tooLargeCount = (stats.tooLargeCount ?? 0) + 1;
-        continue;
-      }
-      try {
-        const data = await fs.readFile(full);
-        out.push({ relativePath: path.relative(root, full).split(path.sep).join('/'), data });
-      } catch {
-        // 单文件读不到就不带：该技能的成员数随之少一个，用户在计数上看得见
-      }
-    }
-  }
-  return out;
-}
-
-async function hasSkillMd(dir: string): Promise<boolean> {
-  const st = await statOrNull(path.join(dir, 'SKILL.md'));
-  return st !== null && st.isFile();
-}
 
 async function findSkillUnits(
   skillsDir: string,

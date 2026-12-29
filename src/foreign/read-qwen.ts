@@ -28,13 +28,12 @@
  * 读盘纪律：只读固定位置、不跟随符号链接、单文件有字节上限（超限即不读并报码，绝不截断）、
  * 读不到一律记账不抛、结果排序确定。路径函数**显式收 platform**（joinFor）。
  */
-import fs from 'node:fs/promises';
 
 import { isRecord } from '../utils/guards.ts';
 import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock, parseJsonlObjects } from './session-ir.ts';
+import { irBump, irEarlier, irParseJsonToolInput as qwenToolInput, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock, parseJsonlObjects } from './session-ir.ts';
 import type { IrBlock, IrParseStats, IrTimeMs } from './session-ir.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, statOrNull, stemOf } from './session-read.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, readTextGuardedWithStat as readTextGuarded, stemOf } from './session-read.ts';
 import { firstUserText, flattenText } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
 import type { ForeignSkip } from './types.ts';
@@ -90,21 +89,6 @@ export function realQwenWorkspaceDir(directories: unknown): string | undefined {
     if (typeof d === 'string' && d !== '' && !/[\\/]\.qwenworkcn([\\/]|$)/i.test(d)) return d;
   }
   return undefined;
-}
-
-/** 工具入参：字符串若是 JSON 就解析（源侧两种形态并存） */
-function qwenToolInput(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        return JSON.parse(trimmed);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return raw;
 }
 
 /**
@@ -263,33 +247,6 @@ export function parseQwenJsonl(text: string): QwenParsedTranscript {
     ignored,
     sessionId,
   };
-}
-
-/** 读一个文件（大小闸门在前，绝不截断）；空文件 / 超限 / 读失败都变成稳定机器码 */
-async function readTextGuarded(
-  p: string,
-  label: string,
-  maxBytes: number,
-  findings: ForeignSkip[],
-): Promise<{ text: string; mtimeMs: number } | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return null;
-  if (st.size > maxBytes) {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
-    return null;
-  }
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
-    return null;
-  }
-  if (text.trim() === '') {
-    findings.push({ code: 'source-empty-file', origin: label });
-    return null;
-  }
-  return { text, mtimeMs: st.mtimeMs };
 }
 
 export async function readQwenSessions(opts: QwenReadOptions): Promise<SessionReadOutcome<QwenSessionFile>> {

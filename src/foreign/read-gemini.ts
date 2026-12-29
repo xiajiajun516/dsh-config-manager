@@ -30,13 +30,12 @@
  * 读盘纪律：只读固定位置、不跟随符号链接、单文件有字节上限（超限即不读并报码，绝不截断）、
  * 读不到一律记账不抛、结果排序确定。路径函数**显式收 platform**（joinFor）。
  */
-import fs from 'node:fs/promises';
 
 import { isRecord } from '../utils/guards.ts';
 import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
+import { irBump, irEarlier, irFirstTime, irSafeTime, irStr, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, statOrNull, stemOf, walkFiles } from './session-read.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, readTextGuarded, stemOf, walkFiles } from './session-read.ts';
 import { firstUserText, flattenText, genericBlocksOf, titleFromRecord } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
 import type { ForeignSkip } from './types.ts';
@@ -79,39 +78,8 @@ export type GeminiParseOutcome =
   | { readonly ok: true; readonly id: string | undefined; readonly parsed: ParsedTranscript }
   | { readonly ok: false; readonly problem: 'json-error' | 'not-an-object' | 'messages-not-array' };
 
-/** 读一个文件（大小闸门在前，绝不截断）；空文件 / 超限 / 读失败都变成稳定机器码 */
-async function readTextGuarded(
-  p: string,
-  label: string,
-  maxBytes: number,
-  findings: ForeignSkip[],
-): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return null;
-  if (st.size > maxBytes) {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
-    return null;
-  }
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
-    return null;
-  }
-  if (text.trim() === '') {
-    findings.push({ code: 'source-empty-file', origin: label });
-    return null;
-  }
-  return text;
-}
-
 function timeOf(rec: Record<string, unknown>): IrTimeMs | undefined {
-  for (const key of MESSAGE_TIME_KEYS) {
-    const t = irSafeTime(rec[key]);
-    if (t !== undefined) return t;
-  }
-  return undefined;
+  return irFirstTime(rec, MESSAGE_TIME_KEYS);
 }
 
 /**

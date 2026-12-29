@@ -35,7 +35,7 @@ import {
 } from './read-opencode.ts';
 import type { SqliteDeps, SqliteReadPart, SqliteSessionFile } from './read-opencode.ts';
 import type { SqliteHandle, SqliteRow } from './sqlite.ts';
-import { irBump, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
+import { irBump, irParseJsonToolInput as crushToolInput, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { firstUserText, flattenText, genericBlocksOf } from './session-source.ts';
 import type { SessionReadOutcome, TranscriptRecord } from './session-source.ts';
@@ -169,21 +169,6 @@ interface CrushAcc {
 
 function crushTextBlock(text: string): IrBlock {
   return { type: 'text', text };
-}
-
-/** tool_call.data.input 是**原始 JSON 字符串**（不是对象）→ 解析成对象，否则合成期会被再包一层引号 */
-function crushToolInput(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        return JSON.parse(trimmed);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return raw;
 }
 
 /** tool_result.data.content → 纯文本（字符串 / 块数组 / output；取不到返回空串，不虚构） */

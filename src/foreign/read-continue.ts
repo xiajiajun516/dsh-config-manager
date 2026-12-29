@@ -25,13 +25,12 @@
  * 读盘纪律：只读固定位置、不跟随符号链接、单文件有字节上限（超限即不读并报码，绝不截断）、
  * 读不到一律记账不抛、结果排序确定。路径函数**显式收 platform**（joinFor）。
  */
-import fs from 'node:fs/promises';
 
 import { isRecord } from '../utils/guards.ts';
 import { envValue, joinFor, normalizePlatform } from './platform-paths.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
+import { irBump, irEarlier, irFirstTime, irParseJsonToolInput as jsonishInput, irSafeTime, irStr, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, listFileNames, statOrNull, stemOf } from './session-read.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, listFileNames, readTextGuarded, stemOf } from './session-read.ts';
 import { firstUserText, flattenText, genericBlocksOf, titleFromRecord } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
 import type { ForeignSkip } from './types.ts';
@@ -89,33 +88,6 @@ export type ContinueParseOutcome =
   | { readonly ok: true; readonly id: string | undefined; readonly parsed: ParsedTranscript }
   | { readonly ok: false; readonly problem: 'json-error' | 'not-an-object' | 'history-not-array' };
 
-/** 读一个文件（大小闸门在前，绝不截断）；空文件 / 超限 / 读失败都变成稳定机器码 */
-async function readTextGuarded(
-  p: string,
-  label: string,
-  maxBytes: number,
-  findings: ForeignSkip[],
-): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return null;
-  if (st.size > maxBytes) {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
-    return null;
-  }
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
-    return null;
-  }
-  if (text.trim() === '') {
-    findings.push({ code: 'source-empty-file', origin: label });
-    return null;
-  }
-  return text;
-}
-
 function firstCwdOf(doc: Record<string, unknown>): string | undefined {
   for (const key of CWD_KEYS) {
     const v = irStr(doc[key]);
@@ -125,30 +97,7 @@ function firstCwdOf(doc: Record<string, unknown>): string | undefined {
 }
 
 function createdAtOf(doc: Record<string, unknown>): IrTimeMs | undefined {
-  for (const key of TIME_KEYS) {
-    const t = irSafeTime(doc[key]);
-    if (t !== undefined) return t;
-  }
-  return undefined;
-}
-
-/**
- * 工具入参：字符串若是 JSON 就解析（源侧两种形态并存 —— OpenAI 风格的 `function.arguments`
- * 是 JSON **字符串**，别家直接给对象）。口径与本仓 `session-source.ts` 的 toolInputOf 一致
- * （那份是私有的，此处保留一处等价实现；解析不了就原样传，绝不抛）。
- */
-function jsonishInput(raw: unknown): unknown {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        return JSON.parse(trimmed);
-      } catch {
-        return raw;
-      }
-    }
-  }
-  return raw;
+  return irFirstTime(doc, TIME_KEYS);
 }
 
 /** 一次工具调用的归一（id 允许为空串：源没给就照抄，绝不伪造） */
@@ -531,23 +480,8 @@ async function readIndex(
   maxBytes: number,
 ): Promise<Map<string, ContinueIndexEntry>> {
   const none = new Map<string, ContinueIndexEntry>();
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return none;
-  let text: string;
-  try {
-    if (st.size > maxBytes) {
-      findings.push({ code: 'source-unreadable', origin: CONTINUE_INDEX_NAME, detail: 'too-large' });
-      return none;
-    }
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    findings.push({ code: 'source-unreadable', origin: CONTINUE_INDEX_NAME, detail: 'read-error' });
-    return none;
-  }
-  if (text.trim() === '') {
-    findings.push({ code: 'source-empty-file', origin: CONTINUE_INDEX_NAME });
-    return none;
-  }
+  const text = await readTextGuarded(p, CONTINUE_INDEX_NAME, maxBytes, findings);
+  if (text === null) return none;
   try {
     return continueIndexOf(JSON.parse(text));
   } catch {
