@@ -54,6 +54,77 @@ export async function clearDirContents(dir: string): Promise<void> {
 }
 
 /**
+ * 非交互 git 子进程环境变量（禁用终端提示、askpass 与 Windows GCM 弹窗）。
+ * 所有由插件 spawn 的 git 子进程都应合并此对象，避免回退到系统 Git Credential Manager。
+ */
+export const NON_INTERACTIVE_GIT_ENV: Readonly<Record<string, string>> = Object.freeze({
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_ASKPASS: '',
+  GCM_INTERACTIVE: 'never',
+});
+
+/**
+ * 按托管方主机解析 HTTP Basic Auth 缺省用户名（issue #261）：
+ * - Bitbucket Cloud Access Token 固定要求 `x-token-auth`；
+ * - CNB（cnb.cool）Access Token 固定要求 `cnb`；
+ * - GitHub / GitCode / Gitee / GitLab 等使用缺省 `oauth2`（可由调用方覆盖）。
+ */
+export function credentialUsernameForRepoUrl(repoUrl: string, fallback = 'oauth2'): string {
+  let host: string;
+  try {
+    host = new URL(repoUrl).hostname.toLowerCase();
+  } catch {
+    return fallback;
+  }
+  if (host === 'bitbucket.org' || host.endsWith('.bitbucket.org')) return 'x-token-auth';
+  if (host === 'cnb.cool' || host.endsWith('.cnb.cool')) return 'cnb';
+  return fallback;
+}
+
+/**
+ * 向 `GIT_CONFIG_COUNT` 配置列表追加键值对（不覆盖已有 `GIT_CONFIG_KEY_*` / `GIT_CONFIG_VALUE_*`）。
+ * 若原 env 没有合法的 `GIT_CONFIG_COUNT`，从 0 开始计数。
+ */
+export function appendGitConfigEnv(
+  baseEnv: Record<string, string>,
+  pairs: ReadonlyArray<readonly [string, string]>,
+): Record<string, string> {
+  if (pairs.length === 0) return baseEnv;
+  const rawCount = baseEnv['GIT_CONFIG_COUNT'];
+  const parsed = rawCount === undefined ? 0 : Number.parseInt(rawCount, 10);
+  const start = Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
+  const out: Record<string, string> = { ...baseEnv };
+  pairs.forEach(([key, value], offset) => {
+    const index = start + offset;
+    out[`GIT_CONFIG_KEY_${String(index)}`] = key;
+    out[`GIT_CONFIG_VALUE_${String(index)}`] = value;
+  });
+  out['GIT_CONFIG_COUNT'] = String(start + pairs.length);
+  return out;
+}
+
+/**
+ * 构造 `http.<origin>.extraheader = Authorization: Basic ...` 的配置键值对（不含 `credential.helper=`）。
+ * 返回空数组 = 注入不了（repoUrl 不是合法 URL，或令牌为空）。
+ */
+export function credentialHeaderPairs(repoUrl: string, username: string, token: string): Array<[string, string]> {
+  if (token === '') return [];
+  let origin: string;
+  try {
+    const u = new URL(repoUrl);
+    // 只取 scheme://host[:port]/ 作作用域：路径无关（同主机全部仓库都用这份令牌）
+    origin = `${u.protocol}//${u.host}/`;
+  } catch {
+    return [];
+  }
+  const scopes = [origin];
+  if (origin.startsWith('http://')) scopes.push(`https://${origin.slice('http://'.length)}`);
+  // issue #224：部分远端（Gitee）对 scheme 大小写敏感，小写 basic 会被 401 拒绝；使用规范大小写。
+  const authorization = `Authorization: Basic ${Buffer.from(`${username}:${token}`, 'utf8').toString('base64')}`;
+  return scopes.map((scope) => [`http.${scope}.extraheader`, authorization]);
+}
+
+/**
  * 构造「用 HTTP 认证头代替 credential helper」的子进程环境变量。
  *
  * - 顺带把 `credential.helper` 置空：否则全局 `.gitconfig` 里配的 helper 仍会被调用并再次 cannot exec。
@@ -61,25 +132,7 @@ export async function clearDirContents(dir: string): Promise<void> {
  * - 返回空对象 = 注入不了（repoUrl 不是合法 URL，或令牌为空），调用方保持原有失败路径。
  */
 export function credentialHeaderEnv(repoUrl: string, username: string, token: string): Record<string, string> {
-  if (token === '') return {};
-  let origin: string;
-  try {
-    const u = new URL(repoUrl);
-    // 只取 scheme://host[:port]/ 作作用域：路径无关（同主机全部仓库都用这份令牌）
-    origin = `${u.protocol}//${u.host}/`;
-  } catch {
-    return {};
-  }
-  const scopes = [origin];
-  if (origin.startsWith('http://')) scopes.push(`https://${origin.slice('http://'.length)}`);
-  // issue #224：部分远端（Gitee）对 scheme 大小写敏感，小写 basic 会被 401 拒绝；使用规范大小写。
-  const authorization = `Authorization: Basic ${Buffer.from(`${username}:${token}`, 'utf8').toString('base64')}`;
-  const pairs: Array<[string, string]> = [['credential.helper', '']];
-  for (const scope of scopes) pairs.push([`http.${scope}.extraheader`, authorization]);
-  const env: Record<string, string> = { GIT_CONFIG_COUNT: String(pairs.length) };
-  pairs.forEach(([key, value], index) => {
-    env[`GIT_CONFIG_KEY_${String(index)}`] = key;
-    env[`GIT_CONFIG_VALUE_${String(index)}`] = value;
-  });
-  return env;
+  const headerPairs = credentialHeaderPairs(repoUrl, username, token);
+  if (headerPairs.length === 0) return {};
+  return appendGitConfigEnv({}, [['credential.helper', ''], ...headerPairs]);
 }

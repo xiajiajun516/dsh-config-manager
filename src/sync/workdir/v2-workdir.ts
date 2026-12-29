@@ -16,7 +16,7 @@ import path from 'node:path';
 import { zhMsg } from '../../core/messages.ts';
 import type { MsgFunc } from '../../core/messages.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../utils/workdir-lock.ts';
-import { credentialHeaderEnv } from '../git/credential-auth.ts';
+import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../git/credential-auth.ts';
 import {
   defaultGitExec,
   GitTransportError,
@@ -519,18 +519,20 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
       ? [...GIT_LOW_SPEED_ARGS, ...args, ...(args[0] === 'ls-remote' ? [] : ['--no-progress'])]
       : args;
     let token = '';
-    const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' };
-    if (
-      (isNetwork || opts.withCredential === true)
-      && /^https?:\/\//i.test(this.repoUrl)
-      && this.credentials !== undefined
-    ) {
+    const baseEnv: Record<string, string> = { ...NON_INTERACTIVE_GIT_ENV };
+    const pairs: Array<[string, string]> = [['credential.helper', '']];
+    if (/^https?:\/\//i.test(this.repoUrl) && this.credentials !== undefined) {
       const resolved = await this.credentials.getToken();
       if (typeof resolved === 'string' && resolved.trim() !== '') {
         token = resolved.trim();
-        Object.assign(env, credentialHeaderEnv(this.repoUrl, this.credentials.username ?? 'oauth2', token));
+        pairs.push(...credentialHeaderPairs(
+          this.repoUrl,
+          this.credentials.username ?? credentialUsernameForRepoUrl(this.repoUrl),
+          token,
+        ));
       }
     }
+    const env = appendGitConfigEnv(baseEnv, pairs);
     const result = await this.exec('git', finalArgs, {
       cwd: opts.cwd ?? this.workDir,
       timeoutMs: this.timeoutMs,

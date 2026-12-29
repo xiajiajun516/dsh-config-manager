@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { withWorkdirLock } from '../../../utils/workdir-lock.ts'
-import { credentialHeaderEnv } from '../../git/credential-auth.ts'
+import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts'
 import { defaultGitExec, type GitExecFn } from '../../git/git-transport.ts'
 import { normalizeGitSubdir, readSyncConfig, type SyncConfig } from '../../sync-config.ts'
 import { syncScopeFromDir } from '../../sync-scope.ts'
@@ -208,7 +208,10 @@ export type GitBlobReader = (workDir: string, spec: string, timeoutMs: number) =
 const defaultGitBlobReader: GitBlobReader = (workDir, spec, timeoutMs) => new Promise((resolve) => {
   const child = spawn('git', ['cat-file', 'blob', spec], {
     cwd: workDir,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+    env: appendGitConfigEnv(
+      { ...process.env as Record<string, string>, ...NON_INTERACTIVE_GIT_ENV },
+      [['credential.helper', '']],
+    ),
     stdio: ['ignore', 'pipe', 'ignore'],
   })
   const chunks: Buffer[] = []
@@ -244,7 +247,10 @@ function defaultGitBlobBatchReader(
   return new Promise((resolve) => {
     const child = spawn('git', ['cat-file', '--batch'], {
       cwd: workDir,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+      env: appendGitConfigEnv(
+        { ...process.env as Record<string, string>, ...NON_INTERACTIVE_GIT_ENV },
+        [['credential.helper', '']],
+      ),
       stdio: ['pipe', 'pipe', 'ignore'],
     })
     const chunks: Buffer[] = []
@@ -314,7 +320,7 @@ async function resolveReadableGitRef(
   workDir: string,
   branch: string,
 ): Promise<string | null> {
-  const env = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' }
+  const env = appendGitConfigEnv({ ...NON_INTERACTIVE_GIT_ENV }, [['credential.helper', '']])
   const remoteRef = `refs/remotes/origin/${branch}`
   const hasRemote = await exec('git', ['rev-parse', '--verify', '--quiet', remoteRef], {
     cwd: workDir,
@@ -340,13 +346,7 @@ async function tryFetchGitBranch(
   credentials?: GitProviderCredentials,
 ): Promise<void> {
   if (repoUrl === undefined || repoUrl.trim() === '') return
-  const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' }
-  if (/^https?:\/\//i.test(repoUrl) && credentials !== undefined) {
-    const token = await credentials.getToken().catch(() => undefined)
-    if (typeof token === 'string' && token.trim() !== '') {
-      Object.assign(env, credentialHeaderEnv(repoUrl, credentials.username ?? 'oauth2', token.trim()))
-    }
-  }
+  const env = await gitAuthEnv(repoUrl, credentials)
   await exec('git', [...GIT_LOW_SPEED_ARGS, 'fetch', '--no-progress', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], {
     cwd: workDir,
     timeoutMs: TIMELINE_GIT_TIMEOUT_MS,
@@ -358,14 +358,19 @@ async function gitAuthEnv(
   repoUrl: string | undefined,
   credentials: GitProviderCredentials | undefined,
 ): Promise<Record<string, string>> {
-  const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' }
+  const baseEnv: Record<string, string> = { ...NON_INTERACTIVE_GIT_ENV }
+  const pairs: Array<[string, string]> = [['credential.helper', '']]
   if (repoUrl !== undefined && /^https?:\/\//i.test(repoUrl) && credentials !== undefined) {
     const token = await credentials.getToken().catch(() => undefined)
     if (typeof token === 'string' && token.trim() !== '') {
-      Object.assign(env, credentialHeaderEnv(repoUrl, credentials.username ?? 'oauth2', token.trim()))
+      pairs.push(...credentialHeaderPairs(
+        repoUrl,
+        credentials.username ?? credentialUsernameForRepoUrl(repoUrl),
+        token.trim(),
+      ))
     }
   }
-  return env
+  return appendGitConfigEnv(baseEnv, pairs)
 }
 
 /**
@@ -405,7 +410,7 @@ async function resolveTimelineBranch(
   const head = await exec('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
     cwd: options.workDir,
     timeoutMs: TIMELINE_GIT_TIMEOUT_MS,
-    env: { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+    env: appendGitConfigEnv({ ...NON_INTERACTIVE_GIT_ENV }, [['credential.helper', '']]),
   })
   const name = head.code === 0 ? head.stdout.trim() : ''
   return name !== '' && name !== 'HEAD' ? name : undefined
@@ -446,7 +451,7 @@ export async function listGitV2Timeline(options: GitTimelineOptions): Promise<re
       const logRes = await exec(
         'git',
         ['log', `-n${String(limit)}`, `--format=%H${COMMIT_SEP}%aI`, ref, '--', manifestRel],
-        { cwd: options.workDir, timeoutMs: TIMELINE_GIT_TIMEOUT_MS, env: { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' } },
+        { cwd: options.workDir, timeoutMs: TIMELINE_GIT_TIMEOUT_MS, env: await gitAuthEnv(options.repoUrl, options.credentials) },
       )
       if (logRes.code !== 0) return []
 
@@ -561,7 +566,7 @@ export async function readGitV2ObjectBytes(
       const logRes = await exec(
         'git',
         ['log', `-n${String(limit)}`, '--format=%H', ref, '--', objRel],
-        { cwd: options.workDir, timeoutMs: TIMELINE_GIT_TIMEOUT_MS, env: { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' } },
+        { cwd: options.workDir, timeoutMs: TIMELINE_GIT_TIMEOUT_MS, env: await gitAuthEnv(options.repoUrl, options.credentials) },
       )
       if (logRes.code !== 0) return null
 

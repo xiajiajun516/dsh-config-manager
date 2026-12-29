@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { defaultGitExec, type GitExecFn } from '../../git/git-transport.ts';
-import { credentialHeaderEnv } from '../../git/credential-auth.ts';
+import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts';
 import {
   listConfiguredChannels,
   readFullSyncConfig,
@@ -87,10 +87,12 @@ async function makeRunGit(options: SyncV2NamespaceApiOptions, repoUrl: string): 
     const resolved = await options.credentials.resolve(scope.tokenRef).catch(() => undefined);
     if (typeof resolved?.value === 'string' && resolved.value.trim() !== '') token = resolved.value.trim();
   }
-  const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' };
+  const baseEnv: Record<string, string> = { ...NON_INTERACTIVE_GIT_ENV };
+  const pairs: Array<[string, string]> = [['credential.helper', '']];
   if (token !== undefined) {
-    Object.assign(env, credentialHeaderEnv(repoUrl, 'oauth2', token));
+    pairs.push(...credentialHeaderPairs(repoUrl, credentialUsernameForRepoUrl(repoUrl), token));
   }
+  const env = appendGitConfigEnv(baseEnv, pairs);
   return async (args, cwd) => await exec('git', args, {
     cwd,
     timeoutMs: options.timeoutMs ?? 120_000,

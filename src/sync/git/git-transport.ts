@@ -43,7 +43,7 @@ import type {
 import { parseJsonSafe } from '../../utils/json.ts';
 import { atomicWriteFile } from '../../utils/atomic-write.ts';
 import { quoteGitValue } from '../../utils/git-quote.ts';
-import { clearDirContents, credentialHeaderEnv, isEmptyDir, isCredentialExecFailure } from './credential-auth.ts';
+import { clearDirContents, credentialHeaderEnv, credentialUsernameForRepoUrl, isEmptyDir, isCredentialExecFailure, NON_INTERACTIVE_GIT_ENV } from './credential-auth.ts';
 import { SECTION_FILE_PREFIXES } from '../../schema/config.ts';
 import type { FilesSection, SectionData, SectionId } from '../../schema/types.ts';
 import { zhMsg } from '../../core/messages.ts';
@@ -563,9 +563,10 @@ export function createDefaultGitExec(deps: GitExecDeps = {}): GitExecFn {
   const timings: GitExecTimings = { ...DEFAULT_GIT_EXEC_TIMINGS, ...deps.timings };
 
   return async (cmd, args, opts) => await new Promise<GitExecResult>((resolve) => {
-    // issue #120：credential helper 走 shell 且本机没有可用 shell 时，改用 env 注入认证头重试 ——
-    // 追加在继承的 process.env 上（env 缺省 = 完全继承，不改变既有行为）
-    const env = opts.env === undefined ? undefined : { ...process.env, ...opts.env };
+    // issue #120 / #261：所有 git 子进程默认禁交互与 GCM；credential helper 失败时再追加认证头 env 重试。
+    const env = opts.env === undefined
+      ? { ...process.env, ...NON_INTERACTIVE_GIT_ENV }
+      : { ...process.env, ...NON_INTERACTIVE_GIT_ENV, ...opts.env };
     let stdout = '';
     let stderr = '';
     let bytes = 0;
@@ -838,7 +839,7 @@ export class GitTransport implements SyncTransport {
       retry: options.retry ?? {},
       exec: options.exec ?? defaultGitExec,
       author: options.author ?? DEFAULT_AUTHOR,
-      credentialUsername: options.credentialUsername ?? DEFAULT_CREDENTIAL_USERNAME,
+      credentialUsername: options.credentialUsername ?? credentialUsernameForRepoUrl(options.repoUrl, DEFAULT_CREDENTIAL_USERNAME),
     };
   }
 

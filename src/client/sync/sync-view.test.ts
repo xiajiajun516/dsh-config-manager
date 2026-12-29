@@ -13,7 +13,7 @@ import {
   computeSyncStatus, DEFAULT_SYNC_SESSIONS_LIMIT, defaultChannelSyncState, effectiveAutosyncCycleMs, encryptAutosyncNoticeKey, formatDateTime,
   formatIntervalDuration, formatLastSync, autosyncFailureMessage, autosyncSkipDetail,
   githubPollMessage, initialSyncSections, isManualOnlySyncSection, kindLabel, manualSyncOnlySectionIds, normalizeSessionsLimit, privateRepoHint,
-  pullReportView, pushReportView, presetById, presetIdForUrl, readStoredChannel, recommendedSyncSections,
+  pullReportView, pushReportView, GIT_HOST_PRESETS, gitHostPresetById, gitHostPresetIdForUrl, isGitHubRepoUrl, presetById, presetIdForUrl, readStoredChannel, recommendedSyncSections,
   severityLabel, summarizePullChanges, syncSectionGroups, syncSectionOptions, WEBDAV_PRESETS, writeStoredChannel,
   autoApplyEffectiveIds, autoApplyHiddenPicked, autoApplyOptionState, autoApplyScopeSummary, autoApplySelectableIds, autoApplyVisibleOptions,
   unlandedReasonText, isAutosyncUnavailable, failureDetailSuffix,
@@ -461,6 +461,43 @@ test('sync-view: formatIntervalDuration 输出真实剩余时长（不再把 <1 
   assert.equal(formatIntervalDuration(48 * 60 * 60 * 1000, zhUiT), '2 天')
   // 已到期/异常值兜底为 1 分钟，不出现 0 分钟
   assert.equal(formatIntervalDuration(0, zhUiT), '1 分钟')
+})
+
+/* ---------------------------------------------------------------- Git 托管方预设（issue #261） */
+
+test('sync-view: GIT_HOST_PRESETS 含自定义、GitHub 与固定用户名托管方，首项为自定义', () => {
+  assert.equal(GIT_HOST_PRESETS[0]?.id, 'custom')
+  const ids = GIT_HOST_PRESETS.map((p) => p.id)
+  assert.deepEqual(ids, ['custom', 'github', 'gitcode', 'gitee', 'gitlab', 'bitbucket', 'cnb'])
+  assert.equal(gitHostPresetById('gitcode').tokenHintKey, 'git.tokenHint.gitcode')
+  assert.equal(gitHostPresetById('gitee').tokenHintKey, 'git.tokenHint.gitee')
+  assert.equal(gitHostPresetById('gitlab').tokenHintKey, 'git.tokenHint.gitlab')
+  assert.equal(gitHostPresetById('bitbucket').tokenHintKey, 'git.tokenHint.bitbucket')
+  assert.equal(gitHostPresetById('cnb').tokenHintKey, 'git.tokenHint.cnb')
+  assert.equal(gitHostPresetById('unknown-host').id, 'custom')
+})
+
+test('sync-view: gitHostPresetIdForUrl / isGitHubRepoUrl 正确区分全部托管方', () => {
+  assert.equal(gitHostPresetIdForUrl(''), 'custom')
+  assert.equal(isGitHubRepoUrl(''), true, '空地址保留 GitHub 登录入口方便选仓')
+
+  assert.equal(gitHostPresetIdForUrl('https://github.com/user/repo.git'), 'github')
+  assert.equal(isGitHubRepoUrl('https://github.com/user/repo.git'), true)
+
+  const nonGitHubCases: ReadonlyArray<[string, string]> = [
+    ['https://gitcode.com/user/repo.git', 'gitcode'],
+    ['https://gitee.com/user/repo.git', 'gitee'],
+    ['https://gitlab.com/user/repo.git', 'gitlab'],
+    ['https://bitbucket.org/ws/repo.git', 'bitbucket'],
+    ['https://cnb.cool/user/repo.git', 'cnb'],
+    ['https://codeberg.org/user/repo.git', 'custom'],
+    ['https://codeup.aliyun.com/org/repo.git', 'custom'],
+    ['https://git.example.com/u/r.git', 'custom'],
+  ]
+  for (const [url, expectedId] of nonGitHubCases) {
+    assert.equal(gitHostPresetIdForUrl(url), expectedId, `${url} 应识别为 ${expectedId}`)
+    assert.equal(isGitHubRepoUrl(url), false, `${url} 绝不得误判为 GitHub`)
+  }
 })
 
 /* ---------------------------------------------------------------- WebDAV 预设 */
