@@ -95,8 +95,8 @@ capabilities:
     name: 同步 2.0 表驱动状态机
     summary: 冻结的合法状态转移表与纯函数状态机判定/续跑规划；禁止退化为散落 if-else。
     paths:
-      - src/sync/v2/contracts.ts
-      - src/sync/v2/core/fsm.ts
+      - src/sync/contracts.ts
+      - src/sync/core/fsm.ts
     exports:
       - LEGAL_TRANSITIONS
       - canTransition

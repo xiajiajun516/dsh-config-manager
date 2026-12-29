@@ -54,7 +54,6 @@ export const DEFAULT_ISOLATED_ALLOWLIST = new Set([
 /** 静态相对权重（用于 LPT 先放重文件，降低尾延迟；随 --profile 实测调优）。 */
 export const DEFAULT_FILE_WEIGHTS = new Map([
   ['src/core/rollback-point.test.ts', 36],
-  ['src/sync/sync-engine.test.ts', 16],
   ['src/core/rollback-ledger.test.ts', 24],
   ['src/adapters/sessions.test.ts', 28],
   ['src/core/backup-verify.test.ts', 14],

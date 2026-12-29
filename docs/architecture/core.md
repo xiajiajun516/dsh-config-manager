@@ -36,7 +36,7 @@ schema/ ──► 无运行时依赖（纯类型 + 常量）
 其中一部分是**可执行断言**、其余靠评审：`.dependency-cruiser.cjs` 扫描依赖图，禁止 `core` 依赖 React/client、
 `migrations` 依赖 `core`、`ui` 依赖 react、`client` 依赖 node 内置模块（规则 `client-no-node`）。
 `@deepseek-ai/*` 不止限 `src/index.ts` 与 `src/client/`：`routes/route-support.ts` → `@deepseek-ai/dsh-credentials` 在 `config/dependency-cruiser.cjs` 显式放行，
-另有 `KNOWN_VIOLATIONS` 白名单（`core/model-tools.ts` → `@deepseek-ai/cordis`、`@deepseek-ai/dsh-tools`、`../sync/已移除的 v1 `sync-engine`、
+另有 `KNOWN_VIOLATIONS` 白名单（`core/model-tools.ts` → `@deepseek-ai/cordis`、`@deepseek-ai/dsh-tools`、
 `../sync/sync-config.ts`；`market/view.ts` → `../ui/i18n.ts`），新增放行必须写进规则里并写理由。
 `client/` 对 `ui/`、`core/` 的值 import **没有**自动拦截，靠评审守住「业务逻辑在 `src/ui/`」这条线。
 改分层前先跑 `npm run arch:check`；想放宽分层必须同时改 `.dependency-cruiser.cjs` 的对应规则，并把理由与代价写进 §9。
@@ -58,7 +58,7 @@ schema/ ──► 无运行时依赖（纯类型 + 常量）
 | `src/core/` | 备份/快照/导入/恢复/回滚点/分析器等引擎 | 不碰 HTTP、不碰 React | `core/exporter.ts`、`core/restore.ts`、`core/rollback-point.ts` |
 | `src/adapters/` | 一个配置分区一个 adapter；`createAdapters()` 组装 | 不决定「导出什么策略」，只做分区读写 | `adapters/index.ts`、`adapters/file-collection.ts` |
 | `src/security/` | 加密、ZIP 安全、脱敏、完整性、容器形态 | 不理解业务语义 | `security/encryption.ts`、`security/zip-security.ts`、`security/container-kind.ts` |
-| `src/sync/` | 同步引擎、四传输、自动同步、三方合并 | 不直接改浏览器状态 | `sync/已移除的 v1 `sync-engine`、`sync/autosync-scheduler.ts` |
+| `src/sync/` | 单一同步引擎（原 v2 已扁平化）、四传输、自动同步、三方合并 | 不直接改浏览器状态 | `src/sync/engine/executor.ts`、`src/sync/autosync-scheduler.ts` |
 | `src/foreign/` | 外部 Agent（Claude Code 等）数据读写与迁移 | 不写本仓 `$DSH_HOME` 之外的自由路径 | `foreign/session-source.ts` |
 | `src/profiles/` | 隔离实例：复制、重链接、启动 | 不猜「看着像残留就删」 | `profiles/dsh-profile-manager.ts` |
 | `src/migrations/` | 数据版本迁移（被 core 调用，反向禁用） | 不 import core | `migrations/` |
@@ -82,7 +82,7 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
 | 备份导出 | `POST /export` | 与只读预览同口径（共用 `FileCollectionAdapter.collect()`）；明文临时 ZIP 在 `finally` 必删；定时备份复用同一 `Exporter`，恒 `includeSecrets:false`、不加密 | `docs/architecture/backup-restore.md` |
 | 导入应用 | `/upload` → `/decrypt-archive` → `/analyze` → `/plan` → `/execute` | 唯一会改用户数据的链路：过 mutation gate → 强制先建快照（路由只传 `snapshotBinding`，`createSnapshot` 在 `core/analyzer.ts`）→ `executeImportPlan()` 失败走 `core/rollback.ts` 补偿；`/upload` ≤256 MiB | `docs/architecture/backup-restore.md` |
 | 恢复 | `POST /restore` | `dryRun=true` 只 `planRestore()` 零写入；`planFingerprint` 不一致即 409 `plan-changed`；首个写之前落 journal（`core/restore-wal.ts`，删除类用 `ABSENT_FINGERPRINT` 哨兵）；只在逐项可证时续跑（`core/restore-resume.ts` 的 `judgeRestoreResume`），否则 423 `transaction-recovery-required`；三个入口只续自己的 operationType（GUI `restore` / CLI `cli-restore` / model `model-restore`） | `docs/architecture/recovery.md`、`docs/architecture/backup-restore.md` |
-| 同步 | `SyncEngine` + `Git/WebDav/S3/Gist` 四传输 + `AutoSyncScheduler` | merge 用 `state.ancestorId` 祖先副本 + 分区 hash 双基线，**无祖先不猜**；条件写能力四传输各不相同（git 非快进 / webdav 412 / s3 分方言：If-\* 或 OSS 的 forbid-overwrite / gist 明确不做） | `docs/architecture/sync.md` |
+| 同步 | `src/sync/` 对象级同步引擎 + `Git/WebDav/S3/Gist` 四传输 + `AutoSyncScheduler`（原 v1 `SyncEngine` 已移除） | merge 基于 `fsm.ts` 表驱动状态机与 `baseline`；条件写能力四传输各不相同（git 非快进 / webdav 412 / s3 分方言：If-\* 或 OSS 的 forbid-overwrite / gist 明确不做） | `docs/architecture/sync.md` |
 | 对话回退 | `turn/start` 留点 | 两态（工作区 + 会话）、台账一条一写、载荷内容寻址；回退 = fork + 归档原会话 + 归位 cwd，**不是**就地截断（运行中的 DSH 不重读磁盘） | `docs/architecture/recovery.md` |
 
 `/analyze`、`/plan`、`/execute` 三处对未解锁容器一律 400 `encrypted-container`（同一常量、同一文案键）。
@@ -94,7 +94,7 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
 | 备份导出 | `src/client/export/ExportView.tsx` | `src/routes/backup.ts` | `src/core/exporter.ts` | `node --test src/core/backup.test.ts` |
 | 导入应用 | `src/client/import/ImportWizardView.tsx` | `src/routes/import.ts` | `src/core/analyzer.ts`、`src/core/import-planning.ts` | `node --test src/core/analyzer-integrity.test.ts` |
 | 恢复 | `src/client/recovery/RecoveryPanel.tsx` | `src/routes/recovery.ts` | `src/core/restore.ts`、`src/core/restore-wal.ts` | `node --test src/routes/recovery.test.ts` |
-| 同步 | `src/client/sync/SyncPanel.tsx` | `src/routes/sync-v2.ts`、`src/routes/sync.ts` | 已移除的 v1 `sync-engine`、`src/sync/engine/executor.ts` | `node --test src/routes/sync-v2.test.ts` |
+| 同步 | `src/client/sync/SyncPanel.tsx` | `src/routes/sync-v2.ts`、`src/routes/sync.ts` | `src/sync/engine/executor.ts` | `node --test src/routes/sync-v2.test.ts` |
 | 对话回退 | `src/client/chat/RollbackReviewDialog.tsx`、`src/client/recovery/RecoveryPanel.tsx` | `src/routes/recovery.ts` | `src/core/rollback-point.ts`、`src/core/rollback-ledger.ts` | `node --test src/core/rollback-point.test.ts` |
 
 ## 6. 结构性事实（改动的成本来源）
@@ -104,7 +104,7 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
    `src/index.ts` 单向 import `buildRoutes()`，经 `makeRouteEnv()` 注入 `pluginVersion`/`starPromptRepoUrl`。加字段要同步改 `src/index.ts` 的
    `RouteEnvInferred`（手写字面类型）。**新增共享工具就放 route-support，别让组文件回指组合根**；守卫 `tests/route/route-support-cycle.test.ts`，
    修复史与验证方式 → `docs/known-issues/tech-debt.md` #1。
-2. **巨型文件**：当前受控巨型文件清单与实测上限以 `tests/file-size-ratchet.test.ts`（`CEILINGS` 与 `DEMOTED`）为唯一真源（含 `src/core/rollback-point.ts`、已移除的 v1 `sync-engine` 等；`src/adapters/plugin-data.ts`、`src/core/plugin-data-registry.ts`、`src/index.ts` 与 `src/client/run-store.ts` 已拆入子目录并纳入 `DEMOTED` 防回涨）。体量让「改一处要读多少」和 merge 冲突成本线性上升；
+2. **巨型文件**：当前受控巨型文件清单与实测上限以 `tests/file-size-ratchet.test.ts`（`CEILINGS` 与 `DEMOTED`）为唯一真源（含 `src/core/rollback-point.ts` 等；`src/adapters/plugin-data.ts`、`src/core/plugin-data-registry.ts`、`src/index.ts` 与 `src/client/run-store.ts` 已拆入子目录并纳入 `DEMOTED` 防回涨）。体量让「改一处要读多少」和 merge 冲突成本线性上升；
    拆分前必须先有对应回归测试，`tests/file-size-ratchet.test.ts` 只许下调上限（上调要在文件头写理由并同步 tech-debt）。
 3. **耦合中枢**（入度最高的模块，改动影响面最大）：`src/schema/types.ts`、`src/core/types.ts`、`src/client/client-types.ts`、`src/security/redaction.ts`、
    `src/foreign/types.ts`、`src/client/common/primitives/ui.tsx`、`src/utils/guards.ts`、`src/ui/i18n.ts`。改这些文件的代价不在实现，而在**必须全仓验证**。

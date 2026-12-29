@@ -29,6 +29,11 @@
   - 使用 `git mv` 将 `src/sync/v2/` 下其余 8 个子目录（`coordinator`、`core`、`engine`、`namespace`、`providers`、`security`、`state`、`timeline`）与 7 个根文件提升至 `src/sync/`，删除空 `src/sync/v2/`（共 224 个文件重命名，零重名冲突）。
   - 批量重写 243 个文件中 698 条相对 import、24 个文件中的路径字符串（0 条解析失败），补修被目录过滤漏掉的 `scripts/lib/eol-conflict-repair.ts` 与 6 个因目录上移一层需缩减 `../` 层级的测试文件（`REPO_ROOT` / `WORKER`）。
   - 更新 `scripts/check-layout.mjs` 棘轮表：`sync` 145 → 81、`sync/v2/engine` 82 → `sync/engine` 80、移除已达标的 `sync/v2/providers`（实测 40 ≤ 40）。
+- **Batch 6 已完成（文档与架构护栏收尾）**：
+  - 更新 `docs/architecture/capability-map.yaml` 中的 `src/sync/v2/{contracts,core/fsm}.ts` → `src/sync/{contracts,core/fsm}.ts`。
+  - 清理 `docs/architecture/{core,sync}.md` 中残留的 `SyncEngine` / `makeSyncEngine` / 破损反引号描述，确认 `AGENTS.md`、`config/knip.json`、`docs/index.md` 与 `docs/architecture/architecture-guardrails.md` 无失效路径。
+  - 从 `scripts/run-tests.mjs` 的 `DEFAULT_FILE_WEIGHTS` 移除已删除的 `src/sync/sync-engine.test.ts`。
+  - 重新生成 `docs/audits/agent-context-inventory.generated.md`（84 文件）。
 - **环境显性阻塞（不影响源码改动）**：
   - `npm ci` 失败，原因系 `main` 基线中 `package-lock.json` 与 `package.json` 不同步（缺少 `@deepseek-ai/dsh-session-data@0.4.0-alpha.1` 与 `@deepseek-ai/dsh-session-projection@0.4.0-alpha.1`），因此未修改 `package-lock.json`，全仓 `npm run typecheck` 待 lock 文件对齐后补跑。
 
@@ -42,6 +47,7 @@
 | Batch 3 客户端单测与守卫 | `node --test src/client/sync/sync-entry.test.ts src/client/sync/sync-view.test.ts src/client/sync/sync-view-v2.test.ts src/client/common/infra/compat-label.test.ts src/client/common/plan-text-redaction.test.ts src/client/css-layout-only-guard.test.ts src/client/sync/SyncSettingsView.test.ts src/client/sync/sync-sy01-sy06-sy07-sy09.test.ts` | PASS |
 | Batch 4 校验与回归 | `node scripts/check-layout.mjs --fail`、`node scripts/check-plans.mjs`、`node --test tests/file-size-ratchet.test.ts`、`node --test src/sync/v2/coordinator/{host-autosync,v2-autosync-round,remote-probe,sync-group}.test.ts src/sync/v2/core/fsm.test.ts src/sync/v2/engine/{snapshot-objects,local-readers}.test.ts` | PASS（52/52 + 3/3） |
 | Batch 5 校验与回归 | `node scripts/check-layout.mjs --fail`、`node scripts/check-plans.mjs`、`node --test tests/file-size-ratchet.test.ts`、核心 `src/sync/` 17 个测试文件回归 | PASS（layout 0 问题、plans OK、ratchet 3/3、回归 202/203，唯一失败 `autosync-v2-lock.test.ts` 为缺 `node_modules/js-yaml`） |
+| Batch 6 文档与护栏门禁 | `audit-agent-context --check`、`check-doc-paths`、`check-plans`、`check-skills`、`check-changelog`、`check-doc-versions`、`check-agents-budget`、`check-layout --fail`、`run-tests-runner.test.ts` | PASS（2,477 引用 0 缺失、84 文件库存一致、9/9 单测通过；`check-capability-map.mjs` 与 `check-design-format.mjs` 因缺 `js-yaml` 阻塞） |
 | `npm ci` / `npm run typecheck` / `npm run build` | `npm ci` | BLOCKED（`main` 基线 `package-lock.json` 缺 2 个 `@deepseek-ai/dsh-session-*` 条目） |
 
 ## 3 变更记录
@@ -50,6 +56,7 @@
 
 ## 4 遗留 / 下一步
 
-- 按 `task.md` 从 **Batch 6**（文档与架构护栏收尾）继续执行。
+- 全部 6 个 Batch 的代码、搬迁、测试清理、文档与护栏更新均已提交。
+- 待 `main` 基线对齐 `package-lock.json` 后，补跑依赖 `node_modules` 的最终验收：`npm ci`、`npm run check:all`、`npm run typecheck:tests`、`npm run build` + `node --test src/client/bundle-selfcontained.test.ts`、`npm test`。
 - Batch 4 遗留测试清理已完成：全仓 `src/`、`tests/`、`scripts/` 对 30 个已删 v1 `src/sync/*.ts` 文件的 import 已归零（仅 `src/core/model-tools.test.ts` 与 `src/adapters/plugins.test.ts` 因 worktree 缺 `node_modules/js-yaml` 待依赖安装后补跑；`src/core/engine-locale.test.ts` 中 1 条依赖 `js-yaml` 的用例同理）。
 - Batch 2 遗留说明：`src/core/messages.ts` 中的 `sync.missing*` 旧文案键与 `src/core/analyzer.ts` / `src/core/import-planning.ts` 中的 3 条历史注释暂未改动，待 Batch 4 删除 `sync-engine.ts` 时一并清理。

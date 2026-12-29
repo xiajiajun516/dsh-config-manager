@@ -31,5 +31,6 @@
 - [ ] 通过 `npm run build`、`bundle-selfcontained.test.ts`、`check:all`、`npm test`（BLOCKED：`main` 基线 `package-lock.json` 不同步导致 `npm ci` 失败；已跑通 `check-layout.mjs --fail`、`check-plans.mjs`、`file-size-ratchet.test.ts`（3/3）及核心 `src/sync/` 回归（202/203，唯一失败为缺 `js-yaml`））
 
 ## Batch 6：文档与架构护栏收尾
-- [ ] 更新 `docs/index.md`、`docs/architecture/architecture-guardrails.md`、`AGENTS.md`、`config/knip.json`、`scripts/check-layout.mjs`
-- [ ] 运行 `npm run audit:context`、`npm run check:docs`、`npm run check:all`、`npm run typecheck:tests`、`npm test`
+- [x] 核查并更新 `docs/architecture/capability-map.yaml`（`src/sync/v2/*` → `src/sync/*`）、`docs/architecture/{core,sync}.md` 残留反引号与 v1 描述、移除 `scripts/run-tests.mjs` 失效权重项 `src/sync/sync-engine.test.ts`（`AGENTS.md`、`config/knip.json`、`docs/index.md`、`architecture-guardrails.md` 均无失效引用）
+- [x] 重生 `docs/audits/agent-context-inventory.generated.md` 并跑通全部无外部依赖门禁（`audit-agent-context --check`、`check-doc-paths`、`check-plans`、`check-skills`、`check-changelog`、`check-doc-versions`、`check-agents-budget`、`check-layout --fail`、`run-tests-runner.test.ts` 9/9）
+- [ ] 运行依赖 `node_modules` 的门禁（`check-capability-map.mjs`、`check-design-format.mjs`、`npm run docs:lint`、`check:prose`、`check:all`、`typecheck:tests`、`build`、`npm test`）（BLOCKED：`main` 基线 `package-lock.json` 不同步导致 `npm ci` 失败）
