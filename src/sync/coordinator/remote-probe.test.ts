@@ -174,7 +174,6 @@ function makeScheduler(probe: (() => Promise<RemoteChangeProbeResult>) | undefin
   const scheduler = new AutoSyncScheduler({
     syncDir,
     host: { log: { level: 'info', debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined } },
-    makeSyncEngine: () => { throw new Error('v1 engine must not run'); },
     msg: (key) => key,
     runs,
     readConfig: async () => cfg,

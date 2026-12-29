@@ -32,7 +32,6 @@ import type { PathMapping, PlanItem, PlanItemKind, SessionFormatDisposition } fr
 import type { SectionId } from '../../schema/types.ts';
 // 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
 import type { SectionRiskTier } from '../../schema/section-registry.ts';
-import type { ConsultReport } from '../../core/migration-consult.ts';
 import { ConfigManagerApiError, getJson, getJsonAnswer, LONG_REQUEST_TIMEOUT_MS, postJson, postJsonAnswer, type JsonAnswer, type RequestOptions } from '../common/infra/http.ts';
 import { redact } from '../../security/redaction.ts';
 import { CONFIG_MANAGER_API, SYNC_API, SYNC_V2_API } from '../common/infra/routes.ts';

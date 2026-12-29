@@ -89,10 +89,6 @@ test('AutoSyncScheduler 注入 runV2Round 后：v2 基线存在不自抑、非 G
     const scheduler = new AutoSyncScheduler({
       syncDir,
       host: { log: { level: 'info', debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined } },
-      makeSyncEngine: () => {
-        v1Called += 1;
-        throw new Error('v1 engine must not be called for git when runV2Round is injected');
-      },
       msg: (key) => key,
       runs: new RunRegistry(),
       // 只让 git 通道参与启动轮，避免 webdav 启动轮与手动 runOnce 穿插造成时序噪声。

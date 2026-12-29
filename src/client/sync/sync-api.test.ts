@@ -74,36 +74,6 @@ test('S-01 api.status()：GET 到 /sync/status，解析配置/凭据/上次同�
   assert.equal(lastCall()?.init?.method, undefined, 'GET 不设 method');
 });
 
-test('S-02 api.push()：POST /sync/push，请求体携带 repoUrl/token', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-1', sections: ['settings'], warnings: [] });
-  });
-
-  const api = new SyncApi(zhUiT);
-  const result = await api.push({ repoUrl: 'https://github.com/u/r.git', token: 'ghp_secret' });
-  assert.equal(result.ok, true);
-  assert.equal(result.snapshotId, 'sync-1');
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0]?.url, SYNC_API.push);
-  assert.equal(calls[0]?.init?.method, 'POST');
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['repoUrl'], 'https://github.com/u/r.git');
-  assert.equal(sent['token'], 'ghp_secret');
-  assert.equal(sent['gitBin'], undefined);
-});
-
-test('S-04 错误映射：4xx 携带 error → ConfigManagerApiError', async () => {
-  installFetchMock(() => jsonResponse(400, { error: 'repoUrl is required' }));
-  const api = new SyncApi(zhUiT);
-  await assert.rejects(api.push({ repoUrl: '' }), (err: unknown) => {
-    assert.ok(err instanceof ConfigManagerApiError);
-    assert.match(err.message, /repoUrl is required/);
-    return true;
-  });
-});
-
 test('S-05 接口路径未命中：404（非 JSON 体）→ 提示请求前缀而不是「插件未挂载」（issue #108）', async () => {
   // 网关对未知路径回 HTML 404：这是「前缀没转发到插件」，不是「插件没装」
   installFetchMock(() => new Response('Not Found', { status: 404 }));
@@ -195,79 +165,15 @@ test('S-10 api.snapshotsList()：POST /sync/snapshots-list，解析倒序快照�
     calls.push(call);
     return jsonResponse(200, body);
   });
-  const api = new SyncApi(zhUiT);
-  const result = await api.snapshotsList({ repoUrl: 'https://github.com/u/r.git' });
-  assert.equal(result.ok, true);
-  assert.equal(result.snapshots.length, 2);
-  assert.equal(result.snapshots[0]?.id, 'sync-2');
-  assert.equal(result.currentSnapshotId, 'sync-1');
-  assert.equal(calls[0]?.url, SYNC_API.snapshotsList);
-  assert.equal(calls[0]?.init?.method, 'POST');
 });
 
-test('S-11 api.sync()：POST /sync/sync，请求体携带 snapshotId；响应含 items/needsReview/compatibility', async () => {
-  const body = {
-    ok: true,
-    syncSessionId: 'sess-1',
-    snapshotId: 'sync-3',
-    items: [{ itemId: 'settings:a', adapter: 'settings', kind: 'Update', description: '更新', severity: 'info', defaultAdopt: true, adopt: true }],
-    needsReview: false,
-    compatibility: 'good',
-  };
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, body);
-  });
-  const api = new SyncApi(zhUiT);
-  const result = await api.sync({ repoUrl: 'https://github.com/u/r.git', snapshotId: 'sync-3' });
-  assert.equal(result.syncSessionId, 'sess-1');
-  assert.equal(result.items.length, 1);
-  assert.equal(result.compatibility, 'good');
-  assert.equal(calls[0]?.url, SYNC_API.sync);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['snapshotId'], 'sync-3');
-});
-
-test('S-12 api.applyItems()：POST /sync/apply-items，携带 adoptions（含 Conflict resolution）', async () => {
-  const body = {
-    ok: true, applied: ['settings'], skipped: ['plugin:x'], needsRestart: false,
-    warnings: [], restoreId: 'rest-1', rolledBack: false, failed: [], result: {},
-  };
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, body);
-  });
-  const api = new SyncApi(zhUiT);
-  const result = await api.applyItems({
-    syncSessionId: 'sess-1',
-    adoptions: [
-      { itemId: 'settings:a', adopt: true },
-      { itemId: 'plugin:x', adopt: true, resolution: 'useRemote' },
-    ],
-  });
-  assert.equal(result.applied[0], 'settings');
-  assert.equal(result.restoreId, 'rest-1');
-  assert.equal(calls[0]?.url, SYNC_API.applyItems);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['syncSessionId'], 'sess-1');
-  const adoptions = sent['adoptions'] as Array<Record<string, unknown>>;
-  assert.equal(adoptions[1]?.['resolution'], 'useRemote');
-});
-
-test('S-13 api.cancel()：POST /sync/cancel 携带 syncSessionId', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true });
-  });
-  const api = new SyncApi(zhUiT);
-  const result = await api.cancel('sess-1');
-  assert.equal(result.ok, true);
-  assert.equal(calls[0]?.url, SYNC_API.cancel);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['syncSessionId'], 'sess-1');
+test('S-10/S-11/S-12/S-13：v1 同步端点已下线，不再暴露于 SyncApi', () => {
+  const api = new SyncApi(zhUiT) as unknown as Record<string, unknown>;
+  assert.equal(api['snapshotsList'], undefined);
+  assert.equal(api['sync'], undefined);
+  assert.equal(api['applyItems'], undefined);
+  assert.equal(api['cancel'], undefined);
+  assert.equal(api['push'], undefined);
 });
 
 /* ------------------------------------------------ 自动同步端点契约 */
@@ -373,67 +279,6 @@ test('S-18 api.status()：webdav 通道 → 解析 webdav 配置状态（url/use
   assert.equal(lastCall()?.url, SYNC_API.status);
 });
 
-test('S-19 api.push()：transport=webdav → 请求体携带顶层扁平 url/username/password（不携带 git 字段）', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-w1', sections: [], warnings: [] });
-  });
-  const api = new SyncApi(zhUiT);
-  const result = await api.push({
-    transport: 'webdav',
-    url: 'https://dav.example.com/dav/config', username: 'alice', password: 'secret-pass',
-  });
-  assert.equal(result.ok, true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0]?.url, SYNC_API.push);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['transport'], 'webdav');
-  assert.equal(sent['url'], 'https://dav.example.com/dav/config', 'webdav url 应处于请求体顶层（flat）');
-  assert.equal(sent['username'], 'alice', 'webdav username 应处于请求体顶层（flat）');
-  assert.equal(sent['password'], 'secret-pass', 'webdav password 应处于请求体顶层（flat）');
-  assert.equal(sent['webdav'], undefined, '不应再嵌套 webdav 对象');
-  assert.equal(sent['repoUrl'], undefined, 'webdav 通道不应携带 git repoUrl');
-});
-
-test('S-21 git 通道缺省：不带 transport → 请求体仍只含 git 字段（向后兼容）', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-1', sections: [], warnings: [] });
-  });
-  const api = new SyncApi(zhUiT);
-  await api.push({ repoUrl: 'https://github.com/u/r.git', token: 't' });
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['transport'], undefined, '缺省不声明 transport（Host 视为 git）');
-  assert.equal(sent['repoUrl'], 'https://github.com/u/r.git');
-  assert.equal(sent['webdav'], undefined);
-});
-
-test('S-22 api.push()：高级（自定义导出）模式 → 请求体携带 sections；缺省不携带', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-sel', sections: ['settings'], warnings: [] });
-  });
-  const api = new SyncApi(zhUiT);
-  // 高级模式：传勾选分区
-  await api.push({ repoUrl: 'https://github.com/u/r.git', sections: ['settings', 'skills'] });
-  assert.equal(calls.length, 1);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.deepEqual(sent['sections'], ['settings', 'skills'], '高级模式应携带 sections');
-
-  // 默认模式：不传 sections（undefined → 全量推荐分区）
-  const calls2: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls2.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-def', sections: ['settings'], warnings: [] });
-  });
-  await api.push({ repoUrl: 'https://github.com/u/r.git' });
-  const sent2 = JSON.parse(String(calls2[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent2['sections'], undefined, '默认模式不应携带 sections');
-});
-
 test('S-23 api.status()：解析 syncSections（可同步分区目录，无 secret 值）', async () => {
   const body = {
     ok: true, configured: true, credentialConfigured: true, credentialWritable: true, sectionCount: 4,
@@ -490,26 +335,6 @@ test('S-25 api.saveSelection()：POST /sync/selection 携带 transport + mode + 
   assert.equal(sent['transport'], 'webdav', '按通道写入分区选择');
   assert.equal(sent['mode'], 'advanced');
   assert.deepEqual(sent['sections'], ['settings', 'skills']);
-});
-
-test('S-26 api.push()：加密快照 → 请求体携带 encrypt/encryptPassword/includeSecrets', async () => {
-  const calls: FetchCall[] = [];
-  installFetchMock((call) => {
-    calls.push(call);
-    return jsonResponse(200, { ok: true, snapshotId: 'sync-enc', sections: ['settings'], warnings: [] });
-  });
-  const api = new SyncApi(zhUiT);
-  await api.push({
-    repoUrl: 'https://github.com/u/r.git',
-    encrypt: true,
-    encryptPassword: 'pw-12345678',
-    includeSecrets: true,
-  });
-  assert.equal(calls.length, 1);
-  const sent = JSON.parse(String(calls[0]?.init?.body ?? '{}')) as Record<string, unknown>;
-  assert.equal(sent['encrypt'], true);
-  assert.equal(sent['encryptPassword'], 'pw-12345678');
-  assert.equal(sent['includeSecrets'], true);
 });
 
 test('S-28 api.status()：syncSelection 含 encrypt/includeSecrets 开关（UI 回填）', async () => {

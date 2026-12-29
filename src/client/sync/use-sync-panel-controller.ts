@@ -20,7 +20,7 @@ import { formPatchFromStatus, markDirty, resetDirty } from './config-dirty.ts'
 import { clearedChannelFormFields, shouldDiscardSaveResult } from './config-clear-guard.ts'
 import {
   channelMapOf, channelStateMap, computeGithubLoginView, defaultChannelSyncState,
-  githubPollMessage, isClientChannel, pushDoneToastKey, pushReportView, readStoredChannel, sectionCountsOf,
+  githubPollMessage, isClientChannel, pushReportView, readStoredChannel, sectionCountsOf,
   initialSyncSections, normalizeSessionsLimit, syncSectionOptions, writeStoredChannel, SYNC_CHANNEL_ORDER,
   failureDetailSuffix, isAutosyncUnavailable, isGitHubRepoUrl,
 } from './sync-view.ts'
@@ -28,7 +28,7 @@ import type {
   ChannelSyncState, GithubLoginPhase, SyncChannel, SyncSectionOption,
 } from './sync-view.ts'
 import {
-  buildSelectionRequest, buildSyncChannelBody, buildSyncConfigBody, buildSyncPushBody,
+  buildSelectionRequest, buildSyncConfigBody,
   channelBackfillFromStatus, channelRemoteReady, encryptToggle,
   githubPollDecision, includeSecretsToggle, isGithubFlowInFlight, resolveInitialChannel,
   needsSessionInventory, saveQueueOnFlush, saveQueueOnRequest, saveQueueOnSettled, syncChannelSkeletonPlan, toggleSectionSelection,
@@ -359,7 +359,6 @@ export function useSyncPanelController(
   })
   const channelStateOf = (channel: SyncChannel = state.channel): ChannelSyncState => state.byChannel[channel]
   const patchChannelOf = (channel: SyncChannel, p: Partial<ChannelSyncState>): void => patchChannelState(channel, p)
-  const patchChannel = (p: Partial<ChannelSyncState>): void => patchChannelOf(state.channel, p)
   const chState: ChannelSyncState = channelStateOf()
 
   const sessionPickerNode: SelectionSection | undefined = sessionInv === undefined
@@ -494,12 +493,6 @@ export function useSyncPanelController(
     }
   }
 
-  const announceUnreadable = (unreadable: { file: string; reason: string }[] | undefined): void => {
-    if (unreadable !== undefined && unreadable.length > 0) {
-      toast.error(t('toast.snapshotsUnreadable', { n: String(unreadable.length) }))
-    }
-  }
-
   const loadSnapshots = async (
     urlOverride?: string,
     channelOverride?: SyncChannel,
@@ -605,7 +598,6 @@ export function useSyncPanelController(
     runStore.patchSyncPasswords({ token: stateRef.current.token, webdavPassword: stateRef.current.webdavPassword })
   }, [])
 
-  const payload = (): SyncPushPayload => buildSyncChannelBody(formOfSyncUiState(state))
   const buildConfigPayload = (s: SyncUiState): SyncPushPayload | null => buildSyncConfigBody(formOfSyncUiState(s))
 
   const doSaveConfig = async (payloadToSave: SyncPushPayload): Promise<void> => {
@@ -777,13 +769,6 @@ export function useSyncPanelController(
     dirtyRef.current = markDirty(dirtyRef.current, Object.keys(p))
     patch(p)
     scheduleConfigSave()
-  }
-
-  // P1-09：读 stateRef.current 与显式 channel，避免同 tick 切换通道后读到旧闭包串台。
-  const buildPushPayload = (channelOverride?: SyncChannel): SyncPushPayload & { encryptPassword?: string } => {
-    const s = stateRef.current
-    const ch = channelOverride ?? s.channel
-    return buildSyncPushBody({ ...formOfSyncUiState(s), channel: ch }, s.byChannel[ch])
   }
 
   const closePushPreview = (): void => { patch({ pushPreview: { preview: null, open: false } }) }

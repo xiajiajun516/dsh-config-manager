@@ -133,9 +133,6 @@ function filterSectionIds(ids: readonly string[]): SectionId[] {
 
 /* ------------------------------------------------------------ 结构化结论与摘要 */
 
-/** agent 侧永久排除的同步分区（sessions = 会话内容：路径/cwd/对话，绝不因一次工具调用被上下行）。 */
-const AGENT_EXCLUDED_SECTIONS: readonly SectionId[] = ['sessions']
-
 /**
  * 工具失败的统一形状：模型据此判断「能不能重试、下一步做什么」，不需要解析自然语言。
  * 成功路径保留各自业务字段（含 ok:true）。
@@ -164,11 +161,9 @@ function failure(
   }
 }
 
-/** agent 侧可用可选分区：用户放行的 'auto' 档 ∩ 非永久排除项（顺序不变，供引擎判档）。 */
-function agentOptInSections(deps: ModelToolsDeps, channel: SyncTransportType): SectionId[] {
-  const allowed = deps.optInSections?.(channel) ?? []
-  return allowed.filter((id) => !AGENT_EXCLUDED_SECTIONS.includes(id))
-}
+import { SYNC_CHANNELS } from '../sync/sync-config.ts'
+
+const MERGE_ACTIONS = ['keepLocal', 'useRemote', 'useMerged', 'skip'] as const
 
 /**
  * 导入 ZIP 必须落在受控根内：与 src/routes/route-support.ts 的 isControlledPath 同一判据

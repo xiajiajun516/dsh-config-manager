@@ -94,11 +94,6 @@ async function writeSnapshot(
   return { dir, hashes }
 }
 
-function expectOk(read: SnapshotObjectsRead): Extract<SnapshotObjectsRead, { kind: 'ok' }> {
-  assert.equal(read.kind, 'ok', 'should succeed, got ' + JSON.stringify(read))
-  return read as Extract<SnapshotObjectsRead, { kind: 'ok' }>
-}
-
 function failureCode(read: SnapshotObjectsRead): string {
   assert.equal(read.kind, 'error', 'should fail, got ' + JSON.stringify(read))
   return read.kind === 'error' ? read.code : ''

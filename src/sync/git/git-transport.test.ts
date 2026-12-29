@@ -152,7 +152,7 @@ async function encryptedSnapshot(overrides: Partial<SyncSnapshot> = {}): Promise
       { relativePath: 'coding.md', data: new Uint8Array(Buffer.from('# Coding\n', 'utf8')), contentHash: 'h1' },
     ],
   } as FilesSection;
-  const enc = { encrypted: { info: { alg: 'aes-256-gcm' as const, kdf: 'scrypt' as const, salt: 'AA==', iv: 'AA==', tag: 'AA==', params: { N: 16384, r: 8, p: 1 } }, data: 'AA==' } };
+  const enc = { encrypted: { info: { algorithm: 'aes-256-gcm' as const, kdf: 'scrypt' as const, kdfParams: { N: 16384, r: 8, p: 1, keyLength: 32 }, salt: 'AA==', iv: 'AA==', authTag: 'AA==', version: 1 }, data: 'AA==' } };
   return {
     ...base,
     id: 'snap-enc',

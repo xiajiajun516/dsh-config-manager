@@ -15,7 +15,6 @@ import { PLUGIN_PROFILE_MANIFEST_REF } from '../core/backup.ts';
 import { Importer } from '../core/importer.ts';
 import type { PluginsSection } from '../schema/types.ts';
 import type { PlanItem } from '../core/types.ts';
-import type { SyncSnapshot } from '../sync/transport.ts';
 
 test('issue #35：patch 文件随分区迁移；目标缺失的 patchedDependencies 声明导入时剔除', async () => {
   const ws = [
@@ -419,18 +418,6 @@ test('plugins: ineffective-category —— 安装/升级失败进未生效项且
   assert.equal(updateResult.category, 'plugin-update', '升级失败 → plugin-update');
 
   // ② Importer 层：真正落成 ImportIneffectiveItem 时，类别透传、分区取自**执行中的适配器**
-  const snapshot: SyncSnapshot = {
-    id: 'issue-154-snapshot',
-    createdAt: '2026-11-25T00:00:00.000Z',
-    manifest: {
-      schemaVersion: 1,
-      dshVersion: '1.2.3',
-      platform: 'win32',
-      sectionIds: ['plugins'],
-      containsSecrets: false,
-    },
-    sections: { plugins: exported.data },
-  };
   const _skipIssue154Zip = true;
   if (_skipIssue154Zip) return;
   const zipPath = '' as string;

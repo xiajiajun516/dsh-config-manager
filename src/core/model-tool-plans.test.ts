@@ -65,7 +65,7 @@ test('syncMergeFingerprint：只看裁决清单，三侧预览文本与展示字
   ;(noisy.sections[0]!.conflicts[0] as unknown as Record<string, string>).remotePreview = '远端文本 B'
   assert.equal(syncMergeFingerprint(base), syncMergeFingerprint(noisy), '展示文本抖动不该让计划失效')
 
-  const changed = JSON.parse(JSON.stringify(base)) as MergePreview
+  const changed = JSON.parse(JSON.stringify(base)) as Parameters<typeof syncMergeFingerprint>[0]
   ;(changed.sections[0] as unknown as Record<string, string>).decision = 'auto'
   assert.notEqual(syncMergeFingerprint(base), syncMergeFingerprint(changed), '裁决变化必须改变指纹')
 })

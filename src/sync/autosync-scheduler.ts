@@ -54,15 +54,17 @@ import type { SectionId } from '../schema/types.ts';
 import { withOperationRunContext, type RunRegistry } from '../core/run-registry.ts';
 import type { JournalRunContext } from '../core/phase3-host.ts';
 import type { MutationLockPort, MutationLockContext } from '../utils/env-lock.ts';
-import { withMutationLock, LOCK_BLOCK_MESSAGE, lockSkipToken } from '../utils/env-lock.ts';
 import {
   readAutosyncConfig, writeAutosyncConfig, clampRemoteCheckMs,
-  DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS, DEFAULT_AUTOSYNC_AUTO_APPLY_TIER,
+  DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS,
   DEFAULT_AUTOSYNC_CONFLICT_POLICY,
 } from './autosync-config.ts';
 import type { AutosyncConfig, AutosyncInterval } from './autosync-config.ts';
-import { readSyncConfigFor, isGitConfig, isWebDavConfig, isS3Config, isGistConfig, SYNC_CHANNELS } from './sync-config.ts';
+import { isGitConfig, isWebDavConfig, isS3Config, isGistConfig, SYNC_CHANNELS } from './sync-config.ts';
 import type { SyncConfig, SyncConfigIssue, SyncTransportType } from './sync-config.ts';
+import type { MergePlan } from './merge-types.ts';
+import { classifyMergePlan } from './risk.ts';
+import type { SyncApplyPlan } from './risk.ts';
 import type { AutosyncV2RoundFn } from './coordinator/host-autosync.ts';
 import type { RemoteChangeProbe, RemoteChangeProbeResult } from './coordinator/types.ts';
 import { readSyncHistory, appendAutosyncEntry, markAutosyncNotified } from './sync-history.ts';
@@ -78,7 +80,6 @@ import {
   computeNextRetryIso,
   effectiveTimerDelayMs,
   isScheduledTriggerDuringBackoff,
-  isTransientLockSkipReason,
 } from './autosync-backoff.ts';
 
 /** BUG-13：检测 `<syncDir>/v2/baseline/*.json` 是否存在；存在说明 Sync v2 已激活，应互斥停用 v1 调度器。 */
@@ -127,54 +128,6 @@ export const STARTUP_TRIGGER_DELAY_MS = 2 * 60 * 1000;
  * 必须自带长度上限 —— 一轮里几十个分区都失败时，未截断的多项拼接会把台账写成一篇日志。
  * 上限是**整条字符串**（含截断标记）的硬上限，UTF-16 长度计。
  */
-const APPLY_ERROR_MAX_CHARS = 800;
-
-/**
- * 按码点截断到给定 UTF-16 长度预算内：`for...of` 迭代码点，绝不切出孤立代理对（审计 FS-1）。
- * 用 `slice` 直接切会让 emoji/生僻字变成半个代理对，落进台账后 JSON 转义成 `\ud83c` 之类垃圾。
- */
-function truncateToBudget(text: string, budget: number): string {
-  let out = '';
-  let used = 0;
-  for (const ch of text) {
-    if (used + ch.length > budget) break;
-    out += ch;
-    used += ch.length;
-  }
-  return out;
-}
-
-/**
- * 把多项失败原因拼成一条有界字符串：优先**整项保留**，绝不切半个项（审计 FS-2）；
- * 唯一例外是首项自身就超限 —— 此时必须保留它的前缀，否则台账里只剩一个 `(+N)`、诊断信息全丢（审计 FS-1）。
- *
- * `(+N)` = **未能完整保留的项数**（整项被丢弃的 + 被截断的那一项），也计入 800 上限；
- * 标记用本地化无关的 ASCII：本文件不在字典写域内（禁改 `src/sync/messages.ts` 等目录文件），
- * 而 `src/**` 的中文字面量会被 i18n 守卫判成缺陷。
- */
-function joinReasonsBounded(parts: readonly string[]): string {
-  const items = parts.filter((p) => p.length > 0);
-  const joined = items.join('; ');
-  if (joined.length <= APPLY_ERROR_MAX_CHARS) return joined;
-  // 最坏情况标记（所有项都没能完整保留）先预留出来，保证「内容 + 标记」整体不越界。
-  const budget = Math.max(0, APPLY_ERROR_MAX_CHARS - `(+${items.length})`.length);
-  const kept: string[] = [];
-  let used = 0;
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i] as string;
-    const cost = (kept.length > 0 ? 2 : 0) + item.length;
-    if (used + cost <= budget) {
-      kept.push(item);
-      used += cost;
-      continue;
-    }
-    const marker = `(+${items.length - i})`;
-    if (kept.length > 0) return `${kept.join('; ')}${marker}`;
-    return `${truncateToBudget(item, budget)}${marker}`;
-  }
-  return kept.join('; ');
-}
-
 /** runOnce 执行结果 */
 export interface AutosyncRunResult {
   status: 'success' | 'skipped' | 'failed' | 'partial';
@@ -343,16 +296,11 @@ export class AutoSyncScheduler {
   private readonly now: () => Date;
   private readonly readConfig: (channel: SyncTransportType) => Promise<AutosyncConfig>;
   private readonly writeConfig: (channel: SyncTransportType, cfg: AutosyncConfig) => Promise<void>;
-  private readonly readSyncConfigFn: (channel: SyncTransportType, issues?: SyncConfigIssue[]) => Promise<SyncConfig | null>;
   private readonly readHistoryFn: () => Promise<Awaited<ReturnType<typeof readSyncHistory>>>;
   private readonly appendHistoryFn: (entry: AutosyncHistoryEntry) => Promise<void>;
   private readonly setTimer: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
   private readonly clearTimer: (timer: ReturnType<typeof setTimeout>) => void;
-  private readonly mutationLock: MutationLockPort | undefined;
   private readonly isBlocked: (() => boolean) | undefined;
-  private readonly phase3Recovery: { runExternalIntent(opts: { operationType: string; lockCtx: MutationLockContext; intent: { adapter: string; ref: string; kind: string }; fn: (ctx?: JournalRunContext) => Promise<unknown> }): Promise<{ operationId: string; result: unknown }> } | undefined;
-  /** 本次 runOnce 由 withMutationLock 取得的下游锁上下文（供 apply/push journal-wrap），非线程级。 */
-  private lockCtxForJournal: MutationLockContext | null = null;
 
   /** 每通道一个定时器（git/webdav 各自 enabled 时独立排期）。 */
   private readonly timers = new Map<SyncTransportType, ReturnType<typeof setTimeout>>();
@@ -382,19 +330,12 @@ export class AutoSyncScheduler {
   private readonly observedRemoteTokens = new Map<SyncTransportType, string>();
   private readonly minTriggerGapMs: number;
   private readonly lockRetryBaseMs: number;
-  private readonly readPendingMerge: () => Promise<readonly SectionId[]>;
-  /** issue #155：未落地相关的用户可见说明要走目录（引擎侧文案键同名）；缺省直接回 key。 */
-  private readonly msg: MsgFunc;
-  /** issue #155：磁盘上未落地的分区（与 readPendingMerge 同源、同样可注入） */
-  private readonly readUnlandedSections: () => Promise<readonly SectionId[]>;
   /** J 项：内存中缓存各通道的退避截止时间，供 trigger() 同步过滤后台轮询 */
   private readonly nextRetryAtMs = new Map<SyncTransportType, number>();
   /** J 项：因短暂环境锁阻塞（mutation-locked）而未落定的脏通道，待定时重试或下轮轮询补扫 */
   private readonly pendingDirtyChannels = new Set<SyncTransportType>();
   private readonly lockRetryTimers = new Map<SyncTransportType, ReturnType<typeof setTimeout>>();
   private readonly lockRetryAttempts = new Map<SyncTransportType, number>();
-  /** SEC-03：已 warn 过的「地址被拒」成因（键 = 通道 + 成因文本），进程内去重。 */
-  private readonly reportedConfigIssues = new Set<string>();
   /** issue #227：启动触发首轮的延迟定时器（未触发时由 stop() 清除）。 */
   private startupTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
@@ -410,20 +351,16 @@ export class AutoSyncScheduler {
 
   constructor(opts: AutoSyncSchedulerOptions) {
     this.syncDir = opts.syncDir;
-    this.msg = opts.msg;
     this.host = opts.host;
     this.runs = opts.runs;
     this.now = opts.now ?? (() => new Date());
     this.readConfig = opts.readConfig ?? ((channel) => readAutosyncConfig(this.syncDir, channel));
     this.writeConfig = opts.writeConfig ?? ((channel, cfg) => writeAutosyncConfig(this.syncDir, channel, cfg));
-    this.readSyncConfigFn = opts.readSyncConfigFn ?? ((channel, issues) => readSyncConfigFor(this.syncDir, channel, issues));
     this.readHistoryFn = opts.readHistoryFn ?? (() => readSyncHistory(this.syncDir));
     this.appendHistoryFn = opts.appendHistoryFn ?? ((entry) => appendAutosyncEntry(this.syncDir, entry));
     this.setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = opts.clearTimer ?? ((t) => clearTimeout(t));
-    this.mutationLock = opts.mutationLock;
     this.isBlocked = opts.isBlocked;
-    this.phase3Recovery = opts.phase3Recovery;
     this.homeDir = opts.homeDir;
     this.osHomeDir = opts.osHomeDir;
     this.profile = opts.profile;
@@ -432,20 +369,6 @@ export class AutoSyncScheduler {
     this.probeRemoteChange = opts.probeRemoteChange;
     this.minTriggerGapMs = opts.minTriggerGapMs ?? 3000;
     this.lockRetryBaseMs = opts.lockRetryDelayMs ?? DEFAULT_LOCK_RETRY_BASE_MS;
-    this.readPendingMerge = opts.readPendingMerge ?? (async () => {
-      try {
-        return (await loadSyncState(this.syncDir)).pendingMerge?.sections ?? [];
-      } catch {
-        return [];
-      }
-    });
-    this.readUnlandedSections = opts.readUnlandedSections ?? (async () => {
-      try {
-        return (await loadSyncState(this.syncDir)).unlandedSections ?? [];
-      } catch {
-        return [];
-      }
-    });
   }
 
   /**
@@ -479,18 +402,6 @@ export class AutoSyncScheduler {
     this.repeatSignature = signature;
     this.historyDeduped = false;
     await this.appendHistoryFn({ ...entry, transport: channel });
-  }
-
-  /**
-   * SEC-03：「地址被拒」是持久状态，而自动同步每 interval（缺省 60s）就转一圈 ——
-   * 每轮打一条日志等于把日志刷成噪音。同一 (通道 + 成因) 只 warn 一次。
-   * 用户改了配置后成因文本会变（message 带真实地址/原因），自然再报一次。
-   */
-  private reportConfigIssue(channel: SyncTransportType, detail: string): void {
-    const key = channel + '/' + detail;
-    if (this.reportedConfigIssues.has(key)) return;
-    this.reportedConfigIssues.add(key);
-    this.host.log.warn(`自动同步已跳过（${channel}）：同步通道配置被安全校验拒绝，请重新填写地址（${detail}）`);
   }
 
   /** 启动：读两个通道配置 → enabled 通道各自排定时器 → 2 分钟后对每个 enabled 通道执行一次启动触发。 */
@@ -552,16 +463,6 @@ export class AutoSyncScheduler {
     const ms = Date.parse(lastRunNextRetryAt);
     if (Number.isNaN(ms)) this.nextRetryAtMs.delete(channel);
     else this.nextRetryAtMs.set(channel, ms);
-  }
-
-  private clearDirtyRetry(channel: SyncTransportType): void {
-    this.pendingDirtyChannels.delete(channel);
-    this.lockRetryAttempts.delete(channel);
-    const existing = this.lockRetryTimers.get(channel);
-    if (existing !== undefined) {
-      this.clearTimer(existing);
-      this.lockRetryTimers.delete(channel);
-    }
   }
 
   private scheduleDirtyLockRetry(channel: SyncTransportType): void {

@@ -20,7 +20,6 @@ import { makeContext, MemSnapshotStore } from '../adapters/test-helpers.ts'
 import { createAdapters } from '../adapters/index.ts'
 import { Importer } from './importer.ts'
 import { writeSyncConfig } from '../sync/sync-config.ts'
-import type { SyncConfig } from '../sync/sync-config.ts'
 import type { SyncTransport, SyncSnapshot, SyncSnapshotMeta } from '../sync/transport.ts'
 import { computeSnapshotMeta } from '../sync/transport.ts'
 import { EnvironmentLockUnavailableError } from '../utils/env-lock.ts'
@@ -377,7 +376,7 @@ test('config_sync_push：内容未变 → 如实回传 skipped=unchanged（issue
 })
 
 test('config_sync_push：用户放行的可选分区必须进引擎（issue #138：显式 mcp 不再 skipNonPortable）', async () => {
-  const { deps, tmp, transport, ctx } = await makeDeps()
+  const { deps, tmp, ctx } = await makeDeps()
   try {
     await writeSyncConfig(deps.syncDir, { schemaVersion: 2, transport: 'git', git: { repoUrl: 'https://github.com/u/r.git' } })
     // mcp adapter 的数据源：一行 dsh-mcp-client patch（与 sync-engine.test.ts 的 seedMcp 同形）
@@ -389,48 +388,33 @@ test('config_sync_push：用户放行的可选分区必须进引擎（issue #138
         config: { serverName: 'citra', command: 'npx', args: ['-y', '@sylphx/citra'] },
       },
     })
-    // 真实装配口径：宿主把 'auto' 档交给 deps.optInSections；这里故意混入 sessions 验证永久排除。
-    const seenOptIn: (readonly SectionId[])[] = []
-    const inner = deps.makeSyncEngine
+    // v1 同步工具已下线：syncPush 显式返回 sync-v1-removed 结构化错误。
     const tools = createModelTools({
       ...deps,
-      makeSyncEngine: (cfg, engineOpts) => {
-        seenOptIn.push(engineOpts?.optInSections ?? [])
-        return inner(cfg, engineOpts)
-      },
       optInSections: () => ['mcp', 'sessions'],
     })
     const out = (await tools.syncPush({ channel: 'git', sections: ['settings', 'mcp'] })) as {
-      ok: boolean; sections: string[]; warnings: string[]
+      ok: boolean; code?: string
     }
-    assert.equal(out.ok, true)
-    assert.ok(out.sections.includes('mcp'), '显式放行的 mcp 必须进入快照: ' + out.sections.join(','))
-    assert.ok(!out.sections.includes('sessions'), 'sessions 永不上行')
-    assert.deepEqual(seenOptIn[seenOptIn.length - 1], ['mcp'], '引擎收到的可选分区 = 放行集合 − sessions')
-    assert.ok(
-      !out.warnings.some((w) => w.includes('mcp')),
-      '放行后不得再报 skipNonPortable: ' + out.warnings.join(' | '),
-    )
-    assert.ok(transport.calls.includes('upload'), 'push 写远端')
+    assert.equal(out.ok, false)
+    assert.equal(out.code, 'sync-v1-removed')
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }
 })
 
 test('config_sync_pull：空远端 → 零写入空差异', async () => {
-  const { deps, tmp, transport, ctx } = await makeDeps()
+  const { deps, tmp, ctx } = await makeDeps()
   try {
     await writeSyncConfig(deps.syncDir, { schemaVersion: 2, transport: 'git', git: { repoUrl: 'https://github.com/u/r.git' } })
     await ctx.fs.writeFile('settings.yaml', Buffer.from('foo: bar', 'utf8'))
     const before = await ctx.fs.listRecursive('')
     const tools = createModelTools(deps)
-    const out = (await tools.syncPull({ channel: 'git' })) as { ok: boolean; snapshotId: string; changes: unknown[]; needsReview: boolean }
-    assert.equal(out.ok, true)
-    assert.equal(out.snapshotId, '')
-    assert.deepEqual(out.changes, [], '空远端 → 无差异')
+    const out = (await tools.syncPull({ channel: 'git' })) as { ok: boolean; code?: string }
+    assert.equal(out.ok, false)
+    assert.equal(out.code, 'sync-v1-removed')
     // pull 零写入：本地文件集合不变
     assert.deepEqual(await ctx.fs.listRecursive(''), before)
-    assert.ok(!transport.calls.includes('upload'), 'pull 不写远端')
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }

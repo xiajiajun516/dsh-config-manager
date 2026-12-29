@@ -72,17 +72,6 @@ async function writeSnapshot(syncDir: string, fixture: SnapshotFixture): Promise
   }
 }
 
-/** 旧版「备份快照」（`core/backup.ts` 形态，顶层 schemaVersion/snapshotId/entryCount），v2 读入器应判 `foreign` 并跳过。 */
-async function writeForeignBackupSnapshot(syncDir: string, id: string): Promise<void> {
-  await writeJson(join(syncDir, 'snapshots', id, 'manifest.json'), {
-    schemaVersion: 1,
-    snapshotId: id,
-    entryCount: 1,
-    blobHashes: {},
-    metadataHash: 'deadbeef',
-  })
-}
-
 async function makeSyncDir(t: { after(fn: () => Promise<void>): void }): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'dcm-v2-local-readers-'))
   t.after(async () => {

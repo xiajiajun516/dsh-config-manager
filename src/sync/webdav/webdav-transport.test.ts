@@ -234,7 +234,7 @@ test('upload 快照级跳过：加密快照（sections 为空对象，无法明�
   for (const [id, data] of Object.entries(base.sections)) {
     plain[id as SectionId] = data as SectionData;
   }
-  const enc = { encrypted: { info: { alg: 'aes-256-gcm' as const, kdf: 'scrypt' as const, salt: 'AA==', iv: 'AA==', tag: 'AA==', params: { N: 16384, r: 8, p: 1 } }, data: 'AA==' } };
+  const enc = { encrypted: { info: { algorithm: 'aes-256-gcm' as const, kdf: 'scrypt' as const, kdfParams: { N: 16384, r: 8, p: 1, keyLength: 32 }, salt: 'AA==', iv: 'AA==', authTag: 'AA==', version: 1 }, data: 'AA==' } };
   const encSnap = sampleSnapshot({ sections: enc });
   const remoteMeta = computeSnapshotMeta(encSnap);
   assert.deepEqual(remoteMeta.sections, {}, '加密快照 meta.sections 应为空对象（密文无法明文比较）');

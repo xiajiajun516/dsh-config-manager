@@ -258,9 +258,6 @@ test('BUG-13：v2 激活时触发 onV2Active 停用 v1 调度器，git spec 带 
         log: { level: 'info', debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
       },
       runs: { register: () => undefined, isRunning: () => false } as never,
-      makeSyncEngine: () => {
-        throw new Error('v1 sync engine must not be constructed when v2 baseline exists')
-      },
       setTimer: () => {
         timerScheduled += 1
         return 1 as unknown as ReturnType<typeof setTimeout>

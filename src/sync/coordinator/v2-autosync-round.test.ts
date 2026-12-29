@@ -52,9 +52,6 @@ test('v2 自动轮失败/partial/成功/锁忙：history、连续失败、skipRe
           error: () => undefined,
         },
       },
-      makeSyncEngine: () => {
-        throw new Error('v1 engine must not be called when runV2Round is injected')
-      },
       msg: (key) => key,
       runs: new RunRegistry(),
       readConfig: async () => cfg,
@@ -216,9 +213,6 @@ test('M1：真实 host-autosync→AutoSyncScheduler：无变化轮等价 v1 空�
           error: () => undefined,
         },
       },
-      makeSyncEngine: () => {
-        throw new Error('v1 engine must not be called for v2 rounds')
-      },
       msg: (key) => key,
       runs: new RunRegistry(),
       readConfig: async () => cfg,
@@ -339,9 +333,6 @@ test('活动页同步可见性：运行中后台轮可见且带真实进度；�
           warn: () => undefined,
           error: () => undefined,
         },
-      },
-      makeSyncEngine: () => {
-        throw new Error('v1 engine must not be called for v2 rounds')
       },
       msg: (key) => key,
       runs,

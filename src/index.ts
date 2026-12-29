@@ -60,7 +60,6 @@ import {
   createHostMeService,
   createHostRecoveryWiring,
   createHostRollbackWiring,
-  createHostSyncTransport,
   createRouteAuditHelpers,
   createSyncSelectionCache,
   createWithMutationGate,
@@ -113,7 +112,6 @@ import { agentSessionFactsOf, registerRollbackCommand, type CommandServiceLike, 
 import { installAnchorFromProfileContext, resolveProfileDir } from './core/plugin-cli.ts'
 import { type CredentialsFacade, type DataDirHint, type ExportUnit, type FileSystemFacade, type HostContext, type ImportDecisions, type ImportPlan, type NamedNamespaceInfo, type NamespaceInfo, type PatchFileFacade, type PluginsFacade, type SessionFormatDisposition, type SessionStoreFacade, type SettingsFacade, type SkillDefinitionView, type SkillStoreFacade, type SkillSummaryView, type WorkspaceFacade } from './core/types.ts'
 import { mergeIdentityMigrationPreviews, type IdentityMigrationPreview } from './core/selection-model.ts'
-import { PLUGIN_NPM_PACKAGE } from './core/update-check.ts'
 import { createAdapters } from './adapters/index.ts'
 import { DshFileSystemFacade } from './adapters/host/fs-facade.ts'
 import { DshSessionStoreFacade } from './adapters/host/session-store-facade.ts'
@@ -138,15 +136,13 @@ import { DEFAULT_RETENTION_POLICY, selectPruneCandidatesByPolicy } from './sync/
 import type { PruneSelector } from './core/backup.ts'
 import { selectPruneCandidates } from './core/backup.ts'
 import { MigrationStore } from './core/migration-history.ts'
-import { channelOf, readFullSyncConfig } from './sync/sync-config.ts'
+import { readFullSyncConfig } from './sync/sync-config.ts'
+import { createPrepareSync } from './sync/config-issue-reporting.ts'
 import {
   resolveSessionFormatDisposition,
   sessionFormatAbortResponse,
   type SessionFormatAbortBody,
 } from './routes/session-format.ts'
-import type { SyncConfig, SyncTransportType } from './sync/sync-config.ts'
-import { createPrepareSync } from './sync/config-issue-reporting.ts'
-import { defaultSyncSelection, effectiveSections } from './sync/sync-selection.ts'
 import { createConfiguredSecretScanner } from './security/secret-scanner.ts'
 import { isFileSection, SECTION_IDS } from './schema/config.ts'; import { buildSyncSectionCatalog } from './schema/section-catalog.ts'
 import { stringifyJsonSafe } from './utils/json.ts'
@@ -487,9 +483,6 @@ export class ConfigManagerHostContext implements HostContext {
 /* ---------------------------------------------------------------- routes */
 
 
-/** WebDAV 单请求超时（ms）：慢速 WebDAV（如坚果云限速）上传大快照/读写索引
- * 需要比 git 通道更宽裕的窗口；错误消息会带上实际 ms，便于用户判断。 */
-const WEBDAV_TIMEOUT_MS = 120_000
 
 
 

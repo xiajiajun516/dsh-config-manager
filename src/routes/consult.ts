@@ -18,6 +18,7 @@ import { FileSnapshotStore, verifySnapshot } from '../core/index.ts'
 import { computeConsultReport } from '../core/migration-consult.ts'
 import type { ConsultSourceData, ConsultSourceRef, MigratabilityResult } from '../core/migration-consult.ts'
 import { isValidSnapshotId, planRestore } from '../core/restore.ts'
+import { redact } from '../security/redaction.ts'
 import type { SectionId } from '../schema/types.ts'
 import { join } from 'node:path'
 
