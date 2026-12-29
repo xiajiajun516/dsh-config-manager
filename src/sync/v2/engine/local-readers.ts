@@ -10,7 +10,6 @@
  * `sources.ts` 如实报 `version-restore-unavailable`，而不是在这里造一个假恢复器。
  */
 
-import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isENOENT, isRecord as isPlainObject } from '../../../utils/guards.ts'
@@ -19,8 +18,6 @@ import type { ContentHash, ObjectPath } from '../contracts.ts'
 import { SNAPSHOT_MANIFEST_FILE } from '../../layout.ts'
 import { loadSyncState } from '../../sync-state.ts'
 import { resolveHomeBase } from '../v1-compat/home-base.ts'
-import { asContentHash, joinObjectPath } from '../v1-compat/manifest-build.ts'
-import { readSnapshotFacts } from '../v1-compat/v1-snapshots.ts'
 import { SECTION_FILE_PREFIXES, SECTION_IDS, SECTION_JSON_PATHS } from '../../../schema/section-registry.ts'
 import type { SectionId } from '../../../schema/types.ts'
 import { SyncV2SourceError } from './sources.ts'
@@ -303,128 +300,18 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     return self.deviceName
   }
 
-  const jsonSectionOfPath = (path: ObjectPath): SectionId | null => {
-    for (const [sectionId, rel] of Object.entries(SECTION_JSON_PATHS)) {
-      if (rel === path) return sectionId as SectionId
-    }
-    return null
-  }
-
-  const readJsonFileFromSnapshot = async (
-    snapshotDir: string,
-    path: ObjectPath,
-    expectedHex: string,
-  ): Promise<Uint8Array | null> => {
-    let bytes: Uint8Array
-    try {
-      bytes = new Uint8Array(await readFile(join(snapshotDir, path)))
-    } catch (error) {
-      if (isENOENT(error)) return null
-      throw error
-    }
-    return sha256HexOf(bytes) === expectedHex ? bytes : null
-  }
-
   const resolveVersionEvidence = async (
-    path: ObjectPath,
+    _path: ObjectPath,
     hash: ContentHash,
   ): Promise<LocalVersionEvidenceResult> => {
     if (!SHA256_PREFIXED.test(hash)) {
       throw new SyncV2SourceError('version-record-invalid', `${hash} is not a content hash`)
     }
-    let dirNames: string[]
-    try {
-      dirNames = await listSnapshotDirs(snapshotsRoot)
-    } catch (error) {
-      return {
-        kind: 'undetermined',
-        reason: `local snapshots unreadable (${error instanceof Error ? error.message : String(error)})`,
-        sources: ['local-snapshot'],
-      }
+    return {
+      kind: 'undetermined',
+      reason: 'v1 local snapshot reader removed',
+      sources: ['local-snapshot'],
     }
-    const summaries: SnapshotSummary[] = []
-    const unreadableSummaries: { readonly id: string; readonly reason: string }[] = []
-    for (const name of dirNames) {
-      const read = await readSnapshotSummary(snapshotsRoot, name)
-      if (read.kind === 'ok') summaries.push(read.summary)
-      else if (read.kind === 'unreadable') unreadableSummaries.push({ id: name, reason: read.reason })
-    }
-    // 新的先看：常见情形是「刚才那一版」，命中即停。
-    summaries.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.id.localeCompare(b.id))
-
-    const jsonSection = jsonSectionOfPath(path)
-    const expectedHex = hash.slice('sha256:'.length)
-    let undetermined = unreadableSummaries.length
-    let firstUndetermined: string | null = unreadableSummaries.length > 0
-      ? `${unreadableSummaries[0]!.id}: ${unreadableSummaries[0]!.reason}`
-      : null
-    const undeterminedSources: string[] = unreadableSummaries.map((entry) => entry.id)
-    for (const summary of summaries) {
-      let facts: Awaited<ReturnType<typeof readSnapshotFacts>>
-      try {
-        facts = await readSnapshotFacts(summary.dir)
-      } catch (error) {
-        undetermined += 1
-        undeterminedSources.push(summary.id)
-        firstUndetermined ??= `${summary.id}: ${error instanceof Error ? error.message : String(error)}`
-        continue
-      }
-      if (facts.status !== 'ok') {
-        // `missing` = 刚扫到时目录已经没了（没信息）；`foreign` = 同目录里混着的旧版备份快照
-        // （schemaVersion/snapshotId 形态，本就不是 v1 同步快照，内容未知也不属于版本判定证据）。
-        // 其余（locked/corrupt/unreadable）才是「内容未知」——最后若没找到匹配，必须报未知，
-        // 绝不能报「这版不存在」（R-04）。
-        if (facts.status !== 'missing' && facts.status !== 'foreign') {
-          undetermined += 1
-          undeterminedSources.push(summary.id)
-          firstUndetermined ??= `${summary.id}: ${facts.status}`
-        }
-        continue
-      }
-      if (jsonSection !== null) {
-        if (facts.encrypted) {
-          undetermined += 1
-          undeterminedSources.push(summary.id)
-          firstUndetermined ??= `${summary.id}: encrypted`
-          continue
-        }
-        let matched: Uint8Array | null
-        try {
-          matched = await readJsonFileFromSnapshot(summary.dir, path, expectedHex)
-        } catch (error) {
-          undetermined += 1
-          undeterminedSources.push(summary.id)
-          firstUndetermined ??= `${summary.id}: ${error instanceof Error ? error.message : String(error)}`
-          continue
-        }
-        if (matched !== null) return { kind: 'proven', sourceId: summary.id }
-        continue
-      }
-      for (const file of facts.files) {
-        const base = resolveHomeBase(file.section)
-        if (typeof base !== 'string') continue
-        const normalized = asContentHash(file.contentHash)
-        if (normalized === null) continue
-        if (normalized !== hash) continue
-        let objectPath: string
-        try {
-          objectPath = joinObjectPath(base, file.relativePath)
-        } catch {
-          // 非安全相对路径 → 不可能是一个对象路径，跳过（不是「这版不存在」的结论依据）。
-          continue
-        }
-        if (objectPath === path) return { kind: 'proven', sourceId: summary.id }
-      }
-    }
-
-    if (undetermined > 0) {
-      return {
-        kind: 'undetermined',
-        reason: `${undetermined} local snapshot(s) unreadable (${firstUndetermined ?? 'unknown'})`,
-        sources: undeterminedSources,
-      }
-    }
-    return { kind: 'absent' }
   }
 
   const resolveVersion = async (path: ObjectPath, hash: ContentHash): Promise<boolean> => {
@@ -461,58 +348,8 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     return { section: 'pluginData', relativePath: path }
   }
 
-  const objectPathOf = (section: SectionId, relativePath: string): ObjectPath | null => {
-    const base = resolveHomeBase(section)
-    if (typeof base !== 'string') return null
-    try {
-      return joinObjectPath(base, relativePath)
-    } catch {
-      return null
-    }
-  }
-
-  const sortedSnapshotSummaries = async (): Promise<SnapshotSummary[]> => {
-    const summaries = await readSnapshotSummaries(snapshotsRoot)
-    // 新的先看：常见情形是「刚才那一版」，命中即停；同刻按 id 稳定排序。
-    summaries.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.id.localeCompare(b.id))
-    return summaries
-  }
-
-  const sha256HexOf = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
-
   const readCurrentHashes = async (): Promise<Readonly<Record<ObjectPath, ContentHash>>> => {
-    const summaries = await sortedSnapshotSummaries()
-    if (summaries.length === 0) {
-      throw new SyncV2SourceError('current-hashes-undetermined', 'no local snapshot to derive current hashes from')
-    }
-    let firstProblem: string | null = null
-    for (const summary of summaries) {
-      const facts = await readSnapshotFacts(summary.dir)
-      if (facts.status === 'missing') continue
-      if (facts.status !== 'ok' || facts.encrypted) {
-        // 加密快照的 sectionFacts 恒空：拿它算「当前 hash」会得到一份假的「本机什么都没有」。
-        firstProblem ??= `${summary.id}: ${facts.status === 'ok' ? 'encrypted' : facts.status}`
-        continue
-      }
-      const hashes: Record<ObjectPath, ContentHash> = {}
-      for (const file of facts.files) {
-        const objectPath = objectPathOf(file.section, file.relativePath)
-        if (objectPath === null) continue
-        const hash = asContentHash(file.contentHash)
-        if (hash === null) {
-          throw new SyncV2SourceError(
-            'current-hashes-undetermined',
-            `${summary.id}: ${file.section}/${file.relativePath} has no content hash`,
-          )
-        }
-        hashes[objectPath] = hash
-      }
-      return hashes
-    }
-    throw new SyncV2SourceError(
-      'current-hashes-undetermined',
-      `all local snapshots unreadable (${firstProblem ?? 'unknown'})`,
-    )
+    throw new SyncV2SourceError('current-hashes-undetermined', 'v1 local snapshot reader removed')
   }
 
   const readConflict = async (path: ObjectPath): Promise<SyncV2ConflictFacts | null> => {
@@ -532,64 +369,11 @@ export function createSyncV2LocalReaders(options: SyncV2LocalReadersOptions): Sy
     return null
   }
 
-  const readObjectBytes = async (path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> => {
+  const readObjectBytes = async (_path: ObjectPath, hash: ContentHash): Promise<Uint8Array | null> => {
     if (!SHA256_PREFIXED.test(hash)) {
       throw new SyncV2SourceError('object-bytes-undetermined', `${hash} is not a content hash`)
     }
-    const expectedHex = hash.slice('sha256:'.length)
-    const jsonSection = jsonSectionOfPath(path)
-    if (jsonSection !== null) {
-      const summaries = await sortedSnapshotSummaries()
-      let firstProblem: string | null = null
-      for (const summary of summaries) {
-        const facts = await readSnapshotFacts(summary.dir)
-        if (facts.status === 'missing' || facts.status === 'foreign') continue
-        if (facts.status !== 'ok' || facts.encrypted) {
-          firstProblem ??= `${summary.id}: ${facts.status === 'ok' ? 'encrypted' : facts.status}`
-          continue
-        }
-        const matched = await readJsonFileFromSnapshot(summary.dir, path, expectedHex)
-        if (matched !== null) return matched
-      }
-      if (firstProblem !== null) {
-        throw new SyncV2SourceError('object-bytes-undetermined', `local snapshots unreadable (${firstProblem})`)
-      }
-      return null
-    }
-    const location = locateObject(path)
-    if (location === null) return null
-    const prefix = SECTION_FILE_PREFIXES[location.section]
-    if (prefix === undefined) return null
-    const summaries = await sortedSnapshotSummaries()
-    let firstProblem: string | null = null
-    for (const summary of summaries) {
-      const facts = await readSnapshotFacts(summary.dir)
-      if (facts.status === 'missing' || facts.status === 'foreign') continue
-      if (facts.status !== 'ok' || facts.encrypted) {
-        firstProblem ??= `${summary.id}: ${facts.status === 'ok' ? 'encrypted' : facts.status}`
-        continue
-      }
-      const match = facts.files.find(
-        (file) =>
-          file.section === location.section
-          && file.relativePath === location.relativePath
-          && file.contentHash === expectedHex,
-      )
-      if (match === undefined) continue
-      const bytes = new Uint8Array(await readFile(join(summary.dir, prefix, location.relativePath)))
-      if (sha256HexOf(bytes) !== expectedHex) {
-        // 声明 hash 匹配、实际字节不匹配：加密落盘或快照损坏。绝不把密文/坏字节交出去。
-        throw new SyncV2SourceError(
-          'object-bytes-unusable',
-          `${summary.id}: ${path} bytes do not match the declared hash`,
-        )
-      }
-      return bytes
-    }
-    if (firstProblem !== null) {
-      throw new SyncV2SourceError('object-bytes-undetermined', `local snapshots unreadable (${firstProblem})`)
-    }
-    return null
+    throw new SyncV2SourceError('object-bytes-undetermined', 'v1 local snapshot reader removed')
   }
 
   return {

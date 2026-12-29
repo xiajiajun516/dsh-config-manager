@@ -77,7 +77,6 @@ export const DEFAULT_FILE_WEIGHTS = new Map([
   ['src/sync/v2/engine/eol-conflict-repair.test.ts', 6],
   ['src/routes/sync-v2.test.ts', 8],
   ['src/sync/v2/namespace/git.test.ts', 5],
-  ['src/sync/v2/providers/observe-git.test.ts', 5],
   ['tests/conformance/sync-v2-api.test.ts', 6],
   ['src/sync/v2/namespace/branch-wiring.test.ts', 5],
   ['src/sync/v2/engine/runtime.test.ts', 12],

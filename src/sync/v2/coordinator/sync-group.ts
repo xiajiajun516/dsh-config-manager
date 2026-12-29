@@ -17,7 +17,7 @@
 import type { ManifestV2, ProviderCapability, SyncPhase, SyncProvider, SyncTask } from '../contracts.ts';
 import { classifyError, planRetry } from './errors.ts';
 import type { ClassifiedFailure } from './errors.ts';
-import { createPhaseController } from './phase.ts';
+import { canTransition, IllegalPhaseTransitionError, planTransition } from '../core/fsm.ts';
 import { evaluateRemoteSafety } from './safety-gate.ts';
 import type { RemoteObservation, SafetyRefusal } from './safety-gate.ts';
 import { planItemKey } from './types.ts';
@@ -198,6 +198,20 @@ export function createSyncGroup(options: SyncGroupOptions): SyncGroup {
     };
     if (decision.nextAttemptAt !== undefined) plan.nextAttemptAt = decision.nextAttemptAt;
     return plan;
+  }
+
+  function createPhaseController(initial: SyncPhase = 'idle') {
+    let current = initial;
+    return {
+      get current(): SyncPhase {
+        return current;
+      },
+      to(next: SyncPhase): SyncPhase {
+        if (!canTransition(current, next)) throw new IllegalPhaseTransitionError(current, next);
+        current = planTransition(current, next).phase;
+        return current;
+      },
+    };
   }
 
   async function run(input: SyncRunInput): Promise<SyncRunResult> {

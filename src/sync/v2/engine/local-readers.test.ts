@@ -185,7 +185,7 @@ test('devices：manifest 坏掉必须抛错，不得静默当成「这台从没�
   })
 })
 
-test('versions：本机快照里 hash 与对象路径同时对上才算这一版存在', async (t) => {
+test('versions：v1 本地快照读取器已移除，统一返回 undetermined / 抛错', async (t) => {
   const syncDir = await makeSyncDir(t)
   await writeIdentity(syncDir, 'dev-a', 'workstation-a')
   const content = '# foo skill\n'
@@ -197,63 +197,34 @@ test('versions：本机快照里 hash 与对象路径同时对上才算这一版
   })
 
   const readers = createSyncV2LocalReaders({ syncDir, now: () => NOW })
-  assert.equal(await readers.resolveVersion('skills/foo/SKILL.md', sha256(content)), true, '真存在的版本要判 true')
-  assert.equal(await readers.resolveVersion('skills/foo/SKILL.md', sha256('# other\n')), false, '内容不同的 hash 不得判存在')
-  assert.equal(await readers.resolveVersion('skills/bar/SKILL.md', sha256(content)), false, '路径对不上不得判存在')
-})
-
-test('versions：加密快照让「没找到」变成「不知道」，必须抛错（R-04）', async (t) => {
-  const syncDir = await makeSyncDir(t)
-  await writeIdentity(syncDir, 'dev-a', 'workstation-a')
-  await writeSnapshot(syncDir, {
-    id: 'sync-locked',
-    createdAt: '2026-12-02T10:00:00.000Z',
-    deviceId: 'dev-a',
-    encrypted: true,
-  })
-  // 同目录里还混着旧版备份快照：跳过 foreign 不得把真正的 locked 一起吞掉
-  await writeForeignBackupSnapshot(syncDir, '02140d77-3ae9-4b1b-81a2-23609e2ec9fb')
-
-  const readers = createSyncV2LocalReaders({ syncDir, now: () => NOW })
+  assert.deepEqual(
+    await readers.resolveVersionEvidence('skills/foo/SKILL.md', sha256(content)),
+    {
+      kind: 'undetermined',
+      reason: 'v1 local snapshot reader removed',
+      sources: ['local-snapshot'],
+    },
+  )
   await assert.rejects(
-    readers.resolveVersion('skills/foo/SKILL.md', sha256('# foo\n')),
+    readers.resolveVersion('skills/foo/SKILL.md', sha256(content)),
     (error: Error) => {
-      assert.equal((error as { code?: unknown }).code, 'version-undetermined', '不得只靠 message 前缀')
-      assert.match(error.message, /^sync-v2-sources:version-undetermined: /)
-      assert.match(error.message, /sync-locked: locked/)
+      assert.equal((error as { code?: unknown }).code, 'version-undetermined')
       return true
     },
   )
-})
-
-test('versions：同目录里的旧版备份快照（foreign）不阻塞版本判定与本机字节读取', async (t) => {
-  const syncDir = await makeSyncDir(t)
-  await writeIdentity(syncDir, 'dev-a', 'workstation-a')
-  await writeSnapshot(syncDir, {
-    id: 'sync-1',
-    createdAt: '2026-12-02T10:00:00.000Z',
-    deviceId: 'dev-a',
-    files: { 'foo/SKILL.md': '# foo skill\n' },
-  })
-  // 真机现场：v1 同步快照旁边混着裸 uuid 的备份快照（schemaVersion/snapshotId 形态）
-  await writeForeignBackupSnapshot(syncDir, '02140d77-3ae9-4b1b-81a2-23609e2ec9fb')
-
-  const readers = createSyncV2LocalReaders({ syncDir, now: () => NOW })
-  const missing = sha256('# remote-only content\n')
-  assert.equal(
-    await readers.resolveVersion('skills/foo/SKILL.md', missing),
-    false,
-    '不存在于任何同步快照的版本应如实判 false，而不是被 foreign 拖成 undetermined',
+  await assert.rejects(
+    readers.readCurrentHashes(),
+    (error: Error) => {
+      assert.equal((error as { code?: unknown }).code, 'current-hashes-undetermined')
+      return true
+    },
   )
-  assert.equal(
-    await readers.readObjectBytes('skills/foo/SKILL.md', missing),
-    null,
-    '读不到这一版本机字节时返回 null，让调用方继续走 ledger / 远端兜底',
-  )
-  assert.equal(
-    await readers.readObjectBytes('config/settings.json', sha256('{"namespaces":{}}\n')),
-    null,
-    'JSON 分区同样不得被 foreign 备份快照拖成 object-bytes-undetermined',
+  await assert.rejects(
+    readers.readObjectBytes('skills/foo/SKILL.md', sha256(content)),
+    (error: Error) => {
+      assert.equal((error as { code?: unknown }).code, 'object-bytes-undetermined')
+      return true
+    },
   )
 })
 
@@ -267,39 +238,17 @@ test('versions：坏 hash 参数当场拒，不去扫盘', async (t) => {
   })
 })
 
-test('空目录：没有任何快照与身份时给出空设备表与 0 活跃，而不是抛错', async (t) => {
+test('空目录：没有任何快照与身份时给出空设备表与 0 活跃', async (t) => {
   const syncDir = await makeSyncDir(t)
   const readers = createSyncV2LocalReaders({ syncDir, now: () => NOW })
   assert.deepEqual(await readers.readDeviceRecords(), [])
   assert.equal(await readers.countActiveDevices(), 0)
-  assert.equal(await readers.resolveVersion('skills/foo/SKILL.md', sha256('x')), false, '没有快照 ⇒ 确实没有这一版')
-})
-
-test('resolveVersionEvidence：区分 proven(sourceId)/absent/undetermined(sources)，损坏快照不阻塞合法证明', async (t) => {
-  const syncDir = await makeSyncDir(t)
-  const content = '# foo skill\n'
-  await writeSnapshot(syncDir, {
-    id: 'sync-1',
-    createdAt: '2026-12-02T10:00:00.000Z',
-    deviceId: 'dev-a',
-    files: { 'foo/SKILL.md': content },
-  })
-  const readers = createSyncV2LocalReaders({ syncDir, now: () => NOW })
-  assert.ok(readers.resolveVersionEvidence !== undefined)
-  const evidence = readers.resolveVersionEvidence
-  const path = 'skills/foo/SKILL.md' as const
-  const proven = await evidence(path, sha256(content))
-  assert.deepEqual(proven, { kind: 'proven', sourceId: 'sync-1' })
-  assert.deepEqual(await evidence(path, sha256('other')), { kind: 'absent' })
-
-  const brokenDir = join(syncDir, 'snapshots', 'sync-broken')
-  await mkdir(brokenDir, { recursive: true })
-  await writeFile(join(brokenDir, 'manifest.json'), '{ broken', 'utf8')
-  const stillProven = await evidence(path, sha256(content))
-  assert.deepEqual(stillProven, { kind: 'proven', sourceId: 'sync-1' })
-  const undetermined = await evidence(path, sha256('missing-after-corrupt'))
-  assert.equal(undetermined.kind, 'undetermined')
-  if (undetermined.kind === 'undetermined') {
-    assert.ok(undetermined.sources.includes('sync-broken'))
-  }
+  assert.deepEqual(
+    await readers.resolveVersionEvidence('skills/foo/SKILL.md', sha256('x')),
+    {
+      kind: 'undetermined',
+      reason: 'v1 local snapshot reader removed',
+      sources: ['local-snapshot'],
+    },
+  )
 })

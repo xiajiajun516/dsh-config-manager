@@ -1,0 +1,35 @@
+# Task Checklist — 彻底移除 `sync v1`（方案 B）
+
+> Worktree：`D:\Projects\personal\dsh-config-manager-remove-sync-v1`
+> Branch：`refactor/remove-sync-v1`（基于 `main` @ `db60b8de`）
+
+## Batch 1：清理 v2 冗余模块 + 接线 `fsm.ts` + 移除 `v1-snapshots.ts`
+- [x] 删除 7 个冗余/未接线 v2 模块及对应测试（`observe-{git,s3,webdav}.ts`、`local-diff-deps.ts`、`security/{redaction,keyring}.ts`、`model/device-compat.ts`）
+- [x] 用 `src/sync/v2/core/fsm.ts` 替换 `src/sync/v2/coordinator/phase.ts` 并接入三项不变式
+- [x] 解绑 `local-readers.ts`、`snapshot-objects.ts` 并移除 `v1-compat/v1-snapshots.ts` 及测试
+- [x] 更新 `scripts/run-tests.mjs` 并通过 `fsm.test.ts` / `sync-group.test.ts` / `snapshot-objects.test.ts` / `local-readers.test.ts` / `check-layout.mjs --fail`
+
+## Batch 2：下线 v1 同步路由与外部 `SyncEngine` 调用方
+- [ ] 盘点 `src/routes/sync.ts` 端点清单（区分通用配置/备份/授权 vs 纯 v1 同步执行）
+- [ ] 移除 `src/index.ts`、`src/host/{autosync-wiring,route-env-builder}.ts` 中 `makeSyncEngine` / `SyncEngine` 注入，收口至 v2 运行时
+- [ ] 清理 `src/core/*`、`src/routes/{consult,context,model-tools-deps}.ts`、`src/utils/workdir-lock.ts` 的 `SyncEngine` 引用
+- [ ] 下线纯 v1 同步执行路由并通过 Batch 2 验证
+
+## Batch 3：下线旧 v1 前端同步流程
+- [ ] 盘点 `src/client/sync/`（52 个非 `v2/` 文件），区分通用配置 UI 与 v1 执行 UI
+- [ ] 移除仅服务 v1 路由的前端组件与接口引用，确保同步页完全走 v2 路由
+- [ ] 通过 `npm run build`、`bundle-selfcontained.test.ts`、`check:css`、`check:layout`
+
+## Batch 4：删除纯 v1 引擎源码与测试
+- [ ] 核查 `autosync-scheduler.ts` 的内部辅助依赖并保留所需模块
+- [ ] 确认零引用后删除分类 3（8 个）及纯 v1 内部文件（分类 4）与对应测试
+- [ ] 清理 `tests/file-size-ratchet.test.ts`、`scripts/run-tests.mjs`、`scripts/check-layout.mjs` 登记项并通过 `check:all` 与 `npm test`
+
+## Batch 5：目录扁平化与去 `v2` / `v1-compat` 命名
+- [ ] 迁移 `v1-compat/{home-base,manifest-build,types}.ts` 至 `src/sync/model/` 并删除 `v1-compat/`
+- [ ] 将 `src/sync/v2/*` 提升至 `src/sync/*` 并与共享底座/宿主通用模块整合，批量更新全部 import
+- [ ] 独立提交并通过 `npm run build`、`bundle-selfcontained.test.ts`、`check:all`、`npm test`
+
+## Batch 6：文档与架构护栏收尾
+- [ ] 更新 `docs/index.md`、`docs/architecture/architecture-guardrails.md`、`AGENTS.md`、`config/knip.json`、`scripts/check-layout.mjs`
+- [ ] 运行 `npm run audit:context`、`npm run check:docs`、`npm run check:all`、`npm run typecheck:tests`、`npm test`

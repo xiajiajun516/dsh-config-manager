@@ -150,13 +150,13 @@ test('snapshot-not-found：根在、快照不在 → snapshot-not-found（与挂
   }
 })
 
-test('snapshot-manifest-corrupt：manifest 是坏 JSON → corruption 码 + 成因', async () => {
+test('snapshot-manifest-corrupt：v1 快照读取器已移除，统一返回 v1-snapshots-removed', async () => {
   const workspace = await makeWorkspace()
   try {
     await writeSnapshot(workspace.snapshotsDir, { snapshotId: 'sync-broken', corruptManifest: true })
     const read = await listSnapshotObjects({ syncDir: workspace.syncDir, snapshotId: 'sync-broken' })
-    assert.equal(failureCode(read), 'snapshot-manifest-corrupt')
-    assert.ok(read.kind === 'error' && typeof read.detail === 'string' && read.detail !== '')
+    assert.equal(failureCode(read), 'snapshot-manifest-foreign')
+    assert.ok(read.kind === 'error' && read.detail === 'v1-snapshots-removed')
   } finally {
     await workspace.cleanup()
   }
@@ -176,101 +176,22 @@ test('snapshot-manifest-foreign：目录不是 v1 同步快照形状 → foreign
   }
 })
 
-test('snapshot-encrypted-locked：加密快照无密码 → 明确锁住，绝不回空清单', async () => {
+test('v1-snapshots-removed：旧本地快照目录统一返回不可用/不支持', async () => {
   const workspace = await makeWorkspace()
   try {
-    const dir = join(workspace.snapshotsDir, 'sync-locked')
-    await mkdir(dir, { recursive: true })
-    await writeFile(
-      join(dir, 'manifest.json'),
-      JSON.stringify({ id: 'sync-locked', createdAt: '2026-12-08T10:00:00.000Z', manifest: {}, sectionHashes: {} }),
-      'utf8',
-    )
-    await writeFile(
-      join(dir, 'sections.encrypted.json'),
-      JSON.stringify({ encrypted: { info: { format: 'aes-256-gcm' }, data: 'AAAA' } }),
-      'utf8',
-    )
-    const read = await listSnapshotObjects({ syncDir: workspace.syncDir, snapshotId: 'sync-locked' })
-    assert.equal(failureCode(read), 'snapshot-encrypted-locked')
-  } finally {
-    await workspace.cleanup()
-  }
-})
-
-/* ---------------------------------------------------------------- 成功态 */
-
-test('成功：给出 path → sha256:<64 hex>，按 path 稳定排序，且明文 JSON 分区直接进 objects', async () => {
-  const workspace = await makeWorkspace()
-  try {
-    const { hashes } = await writeSnapshot(workspace.snapshotsDir, { snapshotId: 'sync-ok' })
-    const read = expectOk(await listSnapshotObjects({ syncDir: workspace.syncDir, snapshotId: 'sync-ok' }))
-    assert.equal(read.data.snapshotId, 'sync-ok')
-    assert.equal(read.data.createdAt, '2026-12-08T10:00:00.000Z')
-
-    const paths = read.data.objects.map((object) => object.path)
-    assert.equal(paths.length, 3, 'two skill files + settings.json, got ' + JSON.stringify(paths))
-    assert.deepEqual([...paths].sort(), paths, 'objects must be sorted by path')
-    for (const object of read.data.objects) {
-      assert.match(object.hash, /^sha256:[0-9a-f]{64}$/, 'hash must be sha256:<64 hex>, got ' + object.hash)
+    await writeSnapshot(workspace.snapshotsDir, { snapshotId: 'sync-ok' })
+    const read = await listSnapshotObjects({ syncDir: workspace.syncDir, snapshotId: 'sync-ok' })
+    assert.equal(read.kind, 'error')
+    assert.equal(failureCode(read), 'snapshot-manifest-foreign')
+    if (read.kind === 'error') {
+      assert.equal(read.detail, 'v1-snapshots-removed')
     }
-    // 摘要与磁盘字节同源：用写进快照时的 sha256 对账（裸 hex 补 sha256: 前缀）
-    const byName = new Map(read.data.objects.map((object) => [object.path.split('/').pop() as string, object.hash]))
-    for (const [relativePath, hex] of Object.entries(hashes)) {
-      const name = relativePath.split('/').pop() as string
-      assert.equal(byName.get(name), 'sha256:' + hex, 'hash mismatch for ' + relativePath)
-    }
-    const settingsObj = read.data.objects.find((object) => object.path === 'config/settings.json')
-    assert.ok(settingsObj !== undefined, 'settings.json 必须作为对象列出供恢复勾选')
-    assert.equal(settingsObj.hash, 'sha256:' + sha256Of('{"a":1}'))
-    assert.equal(settingsObj.size, Buffer.byteLength('{"a":1}', 'utf8'))
-
-    assert.deepEqual(read.data.nonObjectSections, [])
-    assert.deepEqual(read.data.skipped, { redacted: 0, excluded: 0, other: 0 })
   } finally {
     await workspace.cleanup()
   }
 })
 
-test('脱敏 / 排除条目不进 objects（只计数）：恢复占位等于把占位写回本机', async () => {
-  const workspace = await makeWorkspace()
-  try {
-    await writeSnapshot(workspace.snapshotsDir, {
-      snapshotId: 'sync-redacted',
-      files: { 'a.md': 'alpha', 'b.md': 'beta', 'c.md': 'gamma' },
-      redacted: ['b.md'],
-      excluded: ['c.md'],
-      sectionIds: ['skills'],
-    })
-    const read = expectOk(await listSnapshotObjects({ syncDir: workspace.syncDir, snapshotId: 'sync-redacted' }))
-    assert.deepEqual(
-      read.data.objects.map((object) => object.path.split('/').pop()),
-      ['a.md'],
-      '只有未脱敏、未排除的那条进清单',
-    )
-    assert.deepEqual(read.data.skipped, { redacted: 1, excluded: 1, other: 0 })
-  } finally {
-    await workspace.cleanup()
-  }
-})
-
-test('空快照：objects 为空**但** kind=ok（「查过，确实没有」与「读不出」是两句话）', async () => {
-  const workspace = await makeWorkspace()
-  try {
-    await writeSnapshot(workspace.snapshotsDir, {
-      snapshotId: 'sync-empty',
-      files: {},
-      sectionIds: [],
-    })
-    const read = expectOk(await listSnapshotObjects({ syncDir: workspace.syncDir, snapshotId: 'sync-empty' }))
-    assert.deepEqual(read.data.objects, [])
-    assert.deepEqual(read.data.nonObjectSections, [])
-  } finally {
-    await workspace.cleanup()
-  }
-})
-
-test('snapshotsDir 显式覆盖时按覆盖值读（生产传 env.snapshotsDir）：同步根不在仍报 sync-root-missing', async () => {
+test('snapshotsDir 显式覆盖时：同步根不在仍报 sync-root-missing；存在则返回 v1-snapshots-removed', async () => {
   const workspace = await makeWorkspace()
   try {
     await writeSnapshot(workspace.snapshotsDir, { snapshotId: 'sync-override' })
@@ -280,18 +201,15 @@ test('snapshotsDir 显式覆盖时按覆盖值读（生产传 env.snapshotsDir�
       snapshotsDir: workspace.snapshotsDir,
       snapshotId: 'sync-override',
     })
-    // 同步根本身不在 → 忠实报「挂载不在」，而不是拿覆盖目录凑一个成功
     assert.equal(failureCode(missing), 'sync-root-missing')
 
     await mkdir(otherSyncDir, { recursive: true })
-    const ok = expectOk(
-      await listSnapshotObjects({
-        syncDir: otherSyncDir,
-        snapshotsDir: workspace.snapshotsDir,
-        snapshotId: 'sync-override',
-      }),
-    )
-    assert.equal(ok.data.objects.length, 3)
+    const removed = await listSnapshotObjects({
+      syncDir: otherSyncDir,
+      snapshotsDir: workspace.snapshotsDir,
+      snapshotId: 'sync-override',
+    })
+    assert.equal(failureCode(removed), 'snapshot-manifest-foreign')
   } finally {
     await workspace.cleanup()
   }
