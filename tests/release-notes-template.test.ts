@@ -122,7 +122,8 @@ test('F-9 workflow 契约：publish.yml 在 publish 之前 dry-run 渲染、并�
   assert.match(wf, /render-release-notes\.mjs "\$VERSION" \.github\/release-notes-template\.md \/tmp\/highlights\.md \/tmp\/auto-notes\.stub\.md/, '门禁步骤必须 dry-run 渲染模板')
   assert.match(wf, /render-release-notes\.mjs \\\n?\s*"\$GITHUB_REF_NAME"/, 'release 步骤必须用渲染器拼装描述')
   const guardAt = wf.indexOf('render-release-notes.mjs "$VERSION"')
-  const publishAt = wf.indexOf('npm publish --access public')
+  const publishMatch = /^\s*run:\s*npm publish\b.*--access public/m.exec(wf)
+  const publishAt = publishMatch?.index ?? -1
   assert.ok(guardAt > 0 && publishAt > guardAt, 'dry-run 必须在 npm publish 之前')
 })
 

@@ -166,7 +166,8 @@ test('G-10 真实仓库回归：已发布的 0.1.69 段仍符合模板（防规�
 test('G-11 workflow 契约：格式门禁在 npm publish 之前执行', () => {
   const wf = readFileSync(path.join(ROOT, '.github', 'workflows', 'publish.yml'), 'utf8')
   const guardAt = wf.indexOf('changelog-section.mjs check')
-  const publishAt = wf.indexOf('npm publish --access public')
+  const publishMatch = /^\s*run:\s*npm publish\b.*--access public/m.exec(wf)
+  const publishAt = publishMatch?.index ?? -1
   assert.ok(guardAt > 0, 'publish.yml 必须调用 changelog-section.mjs check')
   assert.ok(publishAt > guardAt, '格式门禁必须在 npm publish 之前')
 })
