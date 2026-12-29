@@ -512,6 +512,138 @@ function browserStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
 
 /* ---------------------------------------------------------------- WebDAV 预设 */
 
+/** 常见 Git 托管方预设：labelKey 展示名键 + 域名匹配 + url 模板 + placeholder + 可选令牌指引。 */
+export interface GitHostPreset {
+  id: string;
+  labelKey: SyncKey;
+  /** 自动识别用域名（精确匹配或子域后缀匹配） */
+  hosts: readonly string[];
+  /** 选中后填入 repoUrl 的模板（空串 = 不覆写 / 自定义） */
+  url: string;
+  /** 输入框占位示例 */
+  placeholder: string;
+  /** 令牌创建指引文案键（非 GitHub 托管方在令牌字段下方展示） */
+  tokenHintKey?: SyncKey;
+}
+
+/** 内置 Git 托管方预设（与 WEBDAV_PRESETS 同构；第一项为自定义）。 */
+export const GIT_HOST_PRESETS: readonly GitHostPreset[] = [
+  {
+    id: 'custom',
+    labelKey: 'git.preset.custom',
+    hosts: [],
+    url: '',
+    placeholder: 'https://git.example.com/user/private-repo.git',
+  },
+  {
+    id: 'github',
+    labelKey: 'git.preset.github',
+    hosts: ['github.com'],
+    url: '',
+    placeholder: 'https://github.com/user/private-repo.git',
+  },
+  {
+    id: 'gitcode',
+    labelKey: 'git.preset.gitcode',
+    hosts: ['gitcode.com'],
+    url: 'https://gitcode.com/<owner>/<repo>.git',
+    placeholder: 'https://gitcode.com/user/private-repo.git',
+    tokenHintKey: 'git.tokenHint.gitcode',
+  },
+  {
+    id: 'gitee',
+    labelKey: 'git.preset.gitee',
+    hosts: ['gitee.com'],
+    url: 'https://gitee.com/<owner>/<repo>.git',
+    placeholder: 'https://gitee.com/user/private-repo.git',
+    tokenHintKey: 'git.tokenHint.gitee',
+  },
+  {
+    id: 'gitlab',
+    labelKey: 'git.preset.gitlab',
+    hosts: ['gitlab.com'],
+    url: 'https://gitlab.com/<owner>/<repo>.git',
+    placeholder: 'https://gitlab.com/user/private-repo.git',
+    tokenHintKey: 'git.tokenHint.gitlab',
+  },
+  {
+    id: 'bitbucket',
+    labelKey: 'git.preset.bitbucket',
+    hosts: ['bitbucket.org'],
+    url: 'https://bitbucket.org/<workspace>/<repo>.git',
+    placeholder: 'https://bitbucket.org/workspace/private-repo.git',
+    tokenHintKey: 'git.tokenHint.bitbucket',
+  },
+  {
+    id: 'codeberg',
+    labelKey: 'git.preset.codeberg',
+    hosts: ['codeberg.org'],
+    url: 'https://codeberg.org/<owner>/<repo>.git',
+    placeholder: 'https://codeberg.org/user/private-repo.git',
+    tokenHintKey: 'git.tokenHint.codeberg',
+  },
+  {
+    id: 'cnb',
+    labelKey: 'git.preset.cnb',
+    hosts: ['cnb.cool'],
+    url: 'https://cnb.cool/<owner>/<repo>.git',
+    placeholder: 'https://cnb.cool/user/private-repo.git',
+    tokenHintKey: 'git.tokenHint.cnb',
+  },
+  {
+    id: 'codeup',
+    labelKey: 'git.preset.codeup',
+    hosts: ['codeup.aliyun.com'],
+    url: 'https://codeup.aliyun.com/<org>/<repo>.git',
+    placeholder: 'https://codeup.aliyun.com/org/private-repo.git',
+    tokenHintKey: 'git.tokenHint.codeup',
+  },
+];
+
+/** 默认 Git 托管方预设（自定义）。 */
+export const GIT_CUSTOM_HOST_PRESET_ID = 'custom';
+
+/** 按预设 id 取 Git 托管方 preset；未知 id → 自定义。 */
+export function gitHostPresetById(id: string): GitHostPreset {
+  return GIT_HOST_PRESETS.find((p) => p.id === id) ?? GIT_HOST_PRESETS[0]!;
+}
+
+/** 从 repoUrl 反推主机名（仅 http(s) URL；非法或本地路径 → null）。 */
+function hostOfRepoUrl(url: string): string | null {
+  const trimmed = url.trim();
+  if (trimmed === '') return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** 从已填 repoUrl 反推托管方预设 id（用于下拉回显）。 */
+export function gitHostPresetIdForUrl(url: string): string {
+  const host = hostOfRepoUrl(url);
+  if (host === null) return GIT_CUSTOM_HOST_PRESET_ID;
+  for (const preset of GIT_HOST_PRESETS) {
+    if (preset.hosts.some((h) => host === h || host.endsWith(`.${h}`))) {
+      return preset.id;
+    }
+  }
+  return GIT_CUSTOM_HOST_PRESET_ID;
+}
+
+/**
+ * 该 repoUrl 是否适用 GitHub OAuth / Device Flow / 仓库选择器：
+ * - 空串：尚未选仓，保留 GitHub 登录入口方便一键选仓；
+ * - github.com：适用；
+ * - 其他托管方或自定义域名：不适用（绝不拿它们的 PAT 去请求 api.github.com 或误报失效）。
+ */
+export function isGitHubRepoUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (trimmed === '') return true;
+  return gitHostPresetIdForUrl(trimmed) === 'github';
+}
+
 /** 常见 WebDAV 服务器预设：labelKey 展示名键 + url 模板（含 <占位> 待用户替换）。 */
 export interface WebDavPreset {
   id: string;

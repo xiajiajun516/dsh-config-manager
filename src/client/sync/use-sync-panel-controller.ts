@@ -24,7 +24,7 @@ import {
   channelMapOf, channelStateMap, computeGithubLoginView, defaultChannelSyncState,
   githubPollMessage, isClientChannel, pushDoneToastKey, pushReportView, readStoredChannel, sectionCountsOf,
   initialSyncSections, normalizeSessionsLimit, syncSectionOptions, writeStoredChannel, SYNC_CHANNEL_ORDER,
-  failureDetailSuffix, isAutosyncUnavailable,
+  failureDetailSuffix, isAutosyncUnavailable, isGitHubRepoUrl,
 } from './sync-view.ts'
 import type {
   ChannelSyncState, GithubLoginPhase, SyncChannel, SyncSectionOption,
@@ -640,7 +640,9 @@ export function useSyncPanelController(
         commit(next)
         dirtyRef.current = resetDirty()
         setSaveTick((n) => n + 1)
-        if (payloadToSave.transport === 'git' && saved.credentialConfigured) void validateGithub()
+        if (payloadToSave.transport === 'git' && saved.credentialConfigured && isGitHubRepoUrl(next.repoUrl)) {
+          void validateGithub()
+        }
       }
     } catch (err) {
       toast.error(t('toast.configSaveFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
@@ -758,6 +760,7 @@ export function useSyncPanelController(
   }
 
   const validateGithub = async (force = false): Promise<void> => {
+    if (!isGitHubRepoUrl(stateRef.current.repoUrl)) return
     if (force !== true && stateRef.current.githubSignedIn === true) return
     try {
       const res = await api.githubValidate()
@@ -770,6 +773,7 @@ export function useSyncPanelController(
   const openChannelDialogFor = (channel: SyncChannel): void => {
     switchChannel(channel)
     setChannelOpen(true)
+    if (channel === 'git' && !isGitHubRepoUrl(stateRef.current.repoUrl)) return
     const credMissing = channel === 'git' && stateRef.current.statusInfo?.credentialConfigured !== true
     if (stateRef.current.githubSignedIn === null || credMissing) void validateGithub(credMissing)
   }

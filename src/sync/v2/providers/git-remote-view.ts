@@ -15,6 +15,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { RemoteObjectRef } from '../contracts.ts';
 import type { ObjectListOutcome } from './listing.ts';
+import { appendGitConfigEnv, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts';
 
 /** 工作副本身份文件名（与 `work` 同在 `<syncDir>/v2/` 下）。 */
 export const WORK_IDENTITY_FILE = 'work-identity.json';
@@ -53,6 +54,7 @@ export interface GitBytesResult {
 export interface GitBytesOptions {
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  readonly env?: Record<string, string>;
 }
 
 /** 可注入的原始字节 git 执行器（测试注入用，缺省真实 `runGitBytes`）。 */
@@ -283,7 +285,7 @@ export function parseLsTreeZ(buf: Buffer): ParsedTree {
 export async function runGitBytes(
   workdir: string,
   args: readonly string[],
-  opts: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
+  opts: { readonly timeoutMs?: number; readonly signal?: AbortSignal; readonly env?: Record<string, string> } = {},
 ): Promise<GitBytesResult> {
   return await new Promise<GitBytesResult>((resolve) => {
     let settled = false;
@@ -308,11 +310,15 @@ export async function runGitBytes(
     const onAbort = (): void => killChild();
 
     try {
+      const mergedEnv = appendGitConfigEnv(
+        { ...process.env as Record<string, string>, ...NON_INTERACTIVE_GIT_ENV, ...opts.env },
+        opts.env?.['GIT_CONFIG_COUNT'] !== undefined ? [] : [['credential.helper', '']],
+      );
       child = spawn('git', [...args], {
         cwd: workdir,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' },
+        env: mergedEnv,
       });
     } catch (err) {
       resolve({ code: 1, stdout: Buffer.alloc(0), stderr: err instanceof Error ? err.message : String(err) });

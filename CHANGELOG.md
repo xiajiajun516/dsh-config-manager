@@ -28,7 +28,15 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🆕 新增 · Added
+
+- **Git 同步通道新增 GitCode、Gitee、GitLab、Bitbucket、Codeberg、CNB 与阿里云效 Codeup 默认托管方预设**：配置弹窗内可直接选择常见托管方并预填仓库地址模板，同时在令牌输入框旁展示对应平台的个人访问令牌创建指引（`#261`）。
+  **Added built-in Git hosting presets for GitCode, Gitee, GitLab, Bitbucket, Codeberg, CNB, and Alibaba Cloud Codeup**: you can now pick common hosts directly in the Git channel dialog to prefill repository URL templates and view host-specific personal access token guidance (`#261`).
+
 ### 🐛 修复 · Fixed
+
+- **修复已保存的 GitCode 等 HTTP(S) 访问令牌在后续同步时仍弹出系统凭据管理器并误报「GitHub 登录已失效」的问题**：所有插件发起的 git 子进程现在统一禁用交互提示与 GCM 弹窗，并在存在访问令牌时为全部子命令注入认证头，同时仅在 GitHub 仓库地址下检查与展示 GitHub 登录状态（`#261`）。
+  **Fixed saved GitCode and other HTTP(S) access tokens still triggering system Git Credential Manager prompts and false "GitHub sign-in invalid" banners during subsequent syncs**: all git subprocesses spawned by the plugin now disable interactive prompts and GCM, inject authorization headers for all commands when a token is configured, and only validate or show GitHub sign-in UI for GitHub repository URLs (`#261`).
 
 - **修复加密备份在未内嵌凭据或凭据文件为空时被导入误报「凭据清单为空」的问题，并在读取凭据文件出错时直接中止导出**：现在区分「文件分区处理过敏感内容」与「备份内嵌了凭据原文」两种状态，只加密不导出凭据或源机凭据文件缺失/为空时不再于导入阶段误报，同时在明确勾选包含凭据但读取凭据文件失败（如权限不足或被占用）时立即报错中止，避免产出残缺备份（`#265`）。
   **Fixed encrypted backups without embedded credentials (or with an empty credentials file) falsely warning that the credential payload could not be read on import, and failed fast when reading the credentials file errors during secret export**: the archive now distinguishes file-section secret handling from embedded credential plaintext, eliminating false warnings when credentials were intentionally excluded or absent/blank, while aborting exports that explicitly include secrets if reading the credentials file fails due to permissions, locking, or I/O errors (`#265`).

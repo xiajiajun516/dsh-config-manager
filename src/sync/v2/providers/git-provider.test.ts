@@ -412,6 +412,18 @@ test('HTTP(S) 远端网络命令经 GIT_CONFIG_COUNT 注入认证头，token 不
       envValues.some((v) => v.startsWith('Authorization: Basic ')),
       'HTTP(S) 网络命令必须通过 GIT_CONFIG_COUNT 注入 Basic 认证头',
     );
+    // issue #261：非网络命令（可能隐式触发 partial clone promisor 懒取）也必须禁 GCM 并注入认证头
+    const nonNetworkCall = calls.find((c) => c.args.includes('rev-parse'));
+    assert.ok(nonNetworkCall !== undefined, 'connect 应触发至少一条非网络 git 命令');
+    assert.equal(nonNetworkCall.env?.['GCM_INTERACTIVE'], 'never');
+    assert.equal(nonNetworkCall.env?.['GIT_TERMINAL_PROMPT'], '0');
+    assert.equal(nonNetworkCall.env?.['GIT_ASKPASS'], '');
+    assert.equal(nonNetworkCall.env?.['GIT_CONFIG_KEY_0'], 'credential.helper');
+    assert.equal(nonNetworkCall.env?.['GIT_CONFIG_VALUE_0'], '');
+    assert.ok(
+      Object.values(nonNetworkCall.env ?? {}).some((v) => v.startsWith('Authorization: Basic ')),
+      'HTTP(S) 非网络命令也必须注入 Basic 认证头（防止 reset/cat-file promisor 懒取弹 GCM）',
+    );
   } finally {
     resetWorkdirLockChainsForTest();
     await rm(workdir, { recursive: true, force: true });

@@ -15,7 +15,8 @@ import { SYNC_CREDENTIAL_REF, SYNC_WEBDAV_CREDENTIAL_REF } from './sync-api.ts'
 import type { SyncApi, SyncStatusResponse } from './sync-api.ts'
 import { SyncRepositoryPicker } from './SyncRepositoryPicker.tsx'
 import {
-  cloudIssueKey, cloudSecretRefName, presetById, presetIdForUrl, privateRepoHint,
+  cloudIssueKey, cloudSecretRefName, GIT_HOST_PRESETS, gitHostPresetById, gitHostPresetIdForUrl,
+  isGitHubRepoUrl, presetById, presetIdForUrl, privateRepoHint,
   S3_PROVIDER_LABEL_KEY, SYNC_CHANNEL_LABEL_KEY, WEBDAV_PRESETS,
 } from './sync-view.ts'
 import { GIST_LARGE_SECTION_HINT_KEY } from './sync-view.ts'
@@ -98,6 +99,13 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
   const cloudSecretRef = cloudSecretRefName(channel)
   /** 分支草稿是否非法（与后端 normalizeGitBranch 同规则）；非法时内联红字并停止自动保存。 */
   const gitBranchInvalid = channel === 'git' && !validateGitBranchInput(gitBranch).ok
+  const [gitPresetOverride, setGitPresetOverride] = useState<string | null>(null)
+  const inferredGitPreset = gitHostPresetIdForUrl(repoUrl)
+  const activeGitPreset = repoUrl.trim() === '' ? (gitPresetOverride ?? inferredGitPreset) : inferredGitPreset
+  const activeGitPresetMeta = gitHostPresetById(activeGitPreset)
+  const showGitHubAuth = isGitHubRepoUrl(repoUrl) && (repoUrl.trim() !== '' || activeGitPreset === 'github' || activeGitPreset === 'custom')
+  const activeGitTokenHintKey = activeGitPresetMeta.tokenHintKey
+  const activeGitPlaceholder = activeGitPresetMeta.placeholder
 
   /**
    * 静默自动保存的可见回执（四通道共用）：每来一个新的 saveTick 就闪一次「已保存」，SAVED_TICK_MS 后隐藏。
@@ -144,26 +152,46 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
       {channel === 'git' && (
         <>
           <span className={css.groupLabel}>{t('config.title')}</span>
-          {/* 仓库选择器：选择已有私有仓库 / 新建私有仓库（手填地址仍保留在下方 —— ssh、
-              本地路径、不在列表里的仓库都得能填） */}
-          <SyncRepositoryPicker
-            open={open}
-            api={api}
-            t={t}
-            repoUrl={repoUrl}
-            signedIn={githubSignedIn}
-            busy={busy}
-            onPick={(cloneUrl) => { onFormChange({ repoUrl: cloneUrl }) }}
-          />
+          {/* Git 托管方预设（custom / GitHub / GitCode）：不改持久化 schema，以 repoUrl 为唯一真值 */}
+          <div className={css.controlRow}>
+            <Select
+              value={activeGitPreset}
+              disabled={busy}
+              ariaLabel={t('git.hostPreset')}
+              onChange={(next) => {
+                setGitPresetOverride(next)
+                const preset = gitHostPresetById(next)
+                if (preset.url !== '' && gitHostPresetIdForUrl(repoUrl) !== next) {
+                  onFormChange({ repoUrl: preset.url })
+                } else if (next === 'github' && !isGitHubRepoUrl(repoUrl)) {
+                  onFormChange({ repoUrl: '' })
+                }
+              }}
+              options={GIT_HOST_PRESETS.map((preset) => ({ value: preset.id, label: t(preset.labelKey) }))}
+            />
+          </div>
+          {/* 仓库选择器：仅 GitHub 托管方适用（手填地址仍保留在下方 —— ssh、本地路径、不在列表里的仓库都得能填） */}
+          {showGitHubAuth && (
+            <SyncRepositoryPicker
+              open={open}
+              api={api}
+              t={t}
+              repoUrl={repoUrl}
+              signedIn={githubSignedIn}
+              busy={busy}
+              onPick={(cloneUrl) => { onFormChange({ repoUrl: cloneUrl }) }}
+            />
+          )}
           <div className={css.field}>
             <span className={css.fieldLabel} title={t('config.repoUrlHint')}>{t('config.repoUrl')}</span>
             <input aria-label={t('config.repoUrl')}
               type="text"
               className={css.input}
               value={repoUrl}
-              placeholder="https://github.com/user/private-repo.git"
+              placeholder={activeGitPlaceholder}
               disabled={busy}
               onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                setGitPresetOverride(null)
                 onFormChange({ repoUrl: e.target.value }) // 改动自动保存（防抖；关闭设置页不丢输入）
               }}
             />
@@ -217,10 +245,11 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
                 onFormChange({ token: e.target.value })
               }}
             />
+            {activeGitTokenHintKey !== undefined && <div className={css.hint}>{t(activeGitTokenHintKey)}</div>}
           </div>
 
-          {/* GitHub OAuth 登录（device flow）：弹窗内仅 git 通道显示；已登录（token 有效）时整块隐藏 */}
-          {githubSignedIn === false && (
+          {/* GitHub OAuth 登录（device flow）：仅 GitHub 托管方（或未填地址时）显示，避免非 GitHub token 误报失效 */}
+          {showGitHubAuth && githubSignedIn === false && (
             <>
               {statusInfo?.credentialConfigured === true && (
                 <Banner kind="warn">{t('github.tokenInvalid')}</Banner>

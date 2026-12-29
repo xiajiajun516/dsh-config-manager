@@ -43,7 +43,7 @@ import { hashBytes } from '../core/handlers/conflict.ts';
 import { classifyNetworkErrorText, isSyncTransportError, SyncTransportError } from '../../transport.ts';
 import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitAuthor, GitExecFn } from '../../git/git-transport.ts';
-import { credentialHeaderEnv } from '../../git/credential-auth.ts';
+import { appendGitConfigEnv, credentialHeaderPairs, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts';
 import { resolveGitV2Namespace } from '../namespace/git.ts';
 import type { GitV2NamespaceResolution } from '../namespace/git.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../../utils/workdir-lock.ts';
@@ -1529,9 +1529,11 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
       '-c', 'core.quotepath=false',
       'ls-tree', ...(recursive ? ['-r'] : []), '-l', '-z', oid, '--', pathArg,
     ];
+    const { env } = await this.buildGitEnv();
     const res = await this.execBytes(this.workdir, args, {
       ...(this.timeoutMs === undefined ? {} : { timeoutMs: this.timeoutMs }),
       ...(this.signal === undefined ? {} : { signal: this.signal }),
+      env,
     });
     if (res.code !== 0) throw this.gitFailure('ls-tree', res.stderr);
     return parseLsTreeZ(res.stdout);
@@ -1605,12 +1607,14 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     if (lookup.size !== null && lookup.size > SYNC_V2_MAX_OBJECT_BYTES) {
       throw this.objectTooLarge(lookup.size);
     }
+    const { env } = await this.buildGitEnv();
     const res = await this.execBytes(
       this.workdir,
       ['-c', 'protocol.ext.allow=never', 'cat-file', 'blob', lookup.oid],
       {
         ...(this.timeoutMs === undefined ? {} : { timeoutMs: this.timeoutMs }),
         ...(this.signal === undefined ? {} : { signal: this.signal }),
+        env,
       },
     );
     if (res.code !== 0) throw this.gitFailure('cat-file', res.stderr);
@@ -2087,7 +2091,29 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     return res;
   }
 
-  /** 执行 git（网络子命令自动加低速上限，按需注入 HTTP 认证头；extraEnv 供临时 index 等使用）。 */
+  /**
+   * 构造非交互 git 子进程环境变量（issue #261）：
+   * - 恒禁交互与 GCM，并把 `credential.helper=` 追加到 `GIT_CONFIG_COUNT`（不覆盖已有配置）；
+   * - 只要远端是 http(s) 且已保存非空 token，**所有** git 命令（含 `reset --hard`、`cat-file` 等
+   *   可能隐式触发 partial clone promisor 懒取的命令）都注入 `Authorization: Basic` 头。
+   */
+  private async buildGitEnv(
+    extraEnv?: Record<string, string>,
+  ): Promise<{ env: Record<string, string>; token: string }> {
+    let token = '';
+    const baseEnv: Record<string, string> = { ...NON_INTERACTIVE_GIT_ENV, ...extraEnv };
+    const pairs: Array<[string, string]> = [['credential.helper', '']];
+    if (this.repoUrl !== undefined && /^https?:\/\//i.test(this.repoUrl) && this.credentials !== undefined) {
+      const resolved = await this.credentials.getToken();
+      if (typeof resolved === 'string' && resolved.trim() !== '') {
+        token = resolved.trim();
+        pairs.push(...credentialHeaderPairs(this.repoUrl, this.credentials.username ?? 'oauth2', token));
+      }
+    }
+    return { env: appendGitConfigEnv(baseEnv, pairs), token };
+  }
+
+  /** 执行 git（网络子命令自动加低速上限，全部子命令禁交互并按需注入 HTTP 认证头）。 */
   private async git(
     args: string[],
     extraEnv?: Record<string, string>,
@@ -2101,19 +2127,11 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
     const finalArgs = isNetwork
       ? [...GIT_LOW_SPEED_ARGS, ...args, ...(subcommand === 'ls-remote' ? [] : ['--no-progress'])]
       : args;
-    let token = '';
-    const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', ...extraEnv };
-    if (isNetwork && this.repoUrl !== undefined && /^https?:\/\//i.test(this.repoUrl) && this.credentials !== undefined) {
-      const resolved = await this.credentials.getToken();
-      if (typeof resolved === 'string' && resolved.trim() !== '') {
-        token = resolved.trim();
-        Object.assign(env, credentialHeaderEnv(this.repoUrl, this.credentials.username ?? 'oauth2', token));
-      }
-    }
+    const { env, token } = await this.buildGitEnv(extraEnv);
     const result = await this.exec('git', finalArgs, {
       cwd: cwdOverride ?? this.workdir,
       timeoutMs: this.timeoutMs,
-      // 非交互：不让 git 在无终端环境下卡在凭据提示上（v1 同口径）
+      // 非交互：不让 git 在无终端环境下卡在凭据提示或 GCM 弹窗上
       env,
     });
     if (result.code !== 0 && isNetwork) {
