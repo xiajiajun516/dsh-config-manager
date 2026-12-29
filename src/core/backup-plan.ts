@@ -675,6 +675,7 @@ export interface FinalizeBackupArchiveInput {
   readonly arch: string;
   readonly sections: Record<SectionId, boolean>;
   readonly containsSecrets: boolean;
+  readonly credentialsEmbedded?: boolean;
   readonly encrypted: boolean;
   readonly encryption: Manifest['security']['encryption'];
   readonly exportedAt?: string;
@@ -700,6 +701,7 @@ export function finalizeBackupEntries(input: FinalizeBackupArchiveInput): {
     arch: input.arch,
     sections: input.sections,
     containsSecrets: input.containsSecrets,
+    ...(input.credentialsEmbedded !== undefined ? { credentialsEmbedded: input.credentialsEmbedded } : {}),
     encrypted: input.encrypted,
     encryption: input.encryption,
     ...(input.exportedAt !== undefined ? { exportedAt: input.exportedAt } : {}),

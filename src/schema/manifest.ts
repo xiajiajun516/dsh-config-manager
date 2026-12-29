@@ -19,6 +19,8 @@ export interface BuildManifestInput {
   arch: string;
   sections: Record<SectionId, boolean>;
   containsSecrets: boolean;
+  /** `security/secrets.enc` 是否内嵌了非空凭据原文（缺省 = 旧包/未加密导出） */
+  credentialsEmbedded?: boolean;
   encrypted: boolean;
   encryption: Manifest['security']['encryption'];
   exportedAt?: string; // 测试可注入固定时间
@@ -47,6 +49,7 @@ export function buildManifest(input: BuildManifestInput): Manifest {
     sections: input.sections,
     security: {
       containsSecrets: input.containsSecrets,
+      ...(input.credentialsEmbedded !== undefined ? { credentialsEmbedded: input.credentialsEmbedded } : {}),
       encrypted: input.encrypted,
       encryption: input.encryption,
     },
@@ -226,6 +229,13 @@ export function validateManifest(m: unknown): ManifestIssue[] {
     issues.push({ path: 'security', message: schemaMsg('schema.securityMissing'), severity: 'error' });
   } else {
     if (typeof security['containsSecrets'] !== 'boolean') issues.push({ path: 'security.containsSecrets', message: schemaMsg('schema.containsSecretsMustBeBoolean'), severity: 'error' });
+    if (security['credentialsEmbedded'] !== undefined && typeof security['credentialsEmbedded'] !== 'boolean') {
+      issues.push({
+        path: 'security.credentialsEmbedded',
+        message: schemaMsg('schema.sectionDataInvalid', { section: 'manifest.security', issues: 'credentialsEmbedded' }),
+        severity: 'warning',
+      });
+    }
     if (typeof security['encrypted'] !== 'boolean') issues.push({ path: 'security.encrypted', message: schemaMsg('schema.encryptedMustBeBoolean'), severity: 'error' });
     const enc = security['encryption'];
     if (enc !== null && (typeof enc !== 'object' || enc === undefined)) {

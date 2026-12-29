@@ -30,6 +30,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🐛 修复 · Fixed
 
+- **修复加密备份在未内嵌凭据或凭据文件为空时被导入误报「凭据清单为空」的问题，并在读取凭据文件出错时直接中止导出**：现在区分「文件分区处理过敏感内容」与「备份内嵌了凭据原文」两种状态，只加密不导出凭据或源机凭据文件缺失/为空时不再于导入阶段误报，同时在明确勾选包含凭据但读取凭据文件失败（如权限不足或被占用）时立即报错中止，避免产出残缺备份（`#265`）。
+  **Fixed encrypted backups without embedded credentials (or with an empty credentials file) falsely warning that the credential payload could not be read on import, and failed fast when reading the credentials file errors during secret export**: the archive now distinguishes file-section secret handling from embedded credential plaintext, eliminating false warnings when credentials were intentionally excluded or absent/blank, while aborting exports that explicitly include secrets if reading the credentials file fails due to permissions, locking, or I/O errors (`#265`).
 - **目标 profile 尚未安装声明插件时，对应的插件数据导入计划现在会提示需先安装该插件并跳过写入，不再笼统标为 `Error`**：导入 `pluginData` / `pluginAssets` 时若识别到对应插件尚未安装，相关条目会标为依赖缺失告警（不写入目标、不触发回滚），并直接指明需要安装的插件名；若插件已安装但声明路径已变更，也会给出明确提示（`#264`）。
   **When a target profile has not installed the plugin declaring backup data, those plugin-data import items now warn that you need to install the plugin first instead of reporting generic `Error` items**: missing plugins are classified as dependency warnings (zero writes, no rollback trigger) naming the plugin to install, and changed declarations report a dedicated message (`#264`).
 - **修复 DSH 0.4.0+ 工作区导出缺少目录路径导致无法恢复自己备份的问题，并对孤立工作区与旧版损坏包给出明确提示**：导出工作区及会话回退归位时现在能从新工作区结构解析主目录；遇到无法解析目录的孤立或损坏工作区会跳过并记录明确告警，不再中断整份备份；导入缺少目录路径的旧版损坏备份时也会直接提示需要升级后重新导出（`#260`）。
