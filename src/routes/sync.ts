@@ -49,6 +49,7 @@ import { shouldRunOnEnable, readAutosyncConfig, writeAutosyncConfig, clampRemote
 import { normalizeAutoApplySections } from '../sync/auto-apply-sections.ts'
 import { isValidExportFileName } from '../sync/backup-files.ts'
 import { DeviceFlowStore } from '../sync/github-auth.ts'
+import { createGitHubRepoAdapter } from '../sync/git/repo-adapter.ts'
 import { channelOf, clearSyncChannel, isWebDavConfig, listCloudConfiguredProviders, parseSyncChannel, readFullSyncConfig, writeSyncConfig, gistChannelView, s3ChannelView, cloudSecretRef, S3_COMPAT_PROVIDERS, GIST_PROVIDER } from '../sync/sync-config.ts'
 import type { CloudS3ChannelView, CloudGistChannelView, CloudSecretWriter, FullSyncConfig, SyncConfig, SyncConfigIssue, SyncTransportType } from '../sync/sync-config.ts'
 import { SyncEngine } from '../sync/sync-engine.ts'
@@ -804,8 +805,9 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
     // 而 gate 在 SAFE MODE 下会直接拒绝，会把「选仓库」变成不可用功能。
     endpoint({ path: '/api/dsh-config-manager/sync/github/repositories', methods: ['GET', 'POST'] }, async (req, res) => {
       try {
+        const repoAdapter = createGitHubRepoAdapter(meGitHubRest)
         if (req.method === 'GET') {
-          const repos = await meGitHubRest.listRepos()
+          const repos = await repoAdapter.listPrivateRepos()
           writeJson(res, 200, { ok: true, repos })
           return
         }
@@ -816,12 +818,11 @@ export function syncRoutes(env: RoutesEnv): WebRoute[] {
           return
         }
         const description = typeof body?.['description'] === 'string' ? body['description'].trim() : ''
-        // private 恒为 true（宿主强制）：同步仓库必须私有，public 会把配置内容公开。
-        // 客户端**不能**通过 body 把它改成公开 —— 安全约束落在宿主侧，不依赖 UI。
-        const repo = await meGitHubRest.createRepo(name, {
-          private: true,
-          ...(description !== '' ? { description } : {}),
-        })
+        // private 恒为 true（由适配器层与宿主双重强制）：同步仓库必须私有，public 会把配置内容公开。
+        const repo = await repoAdapter.createPrivateRepo(
+          name,
+          description !== '' ? { description } : undefined,
+        )
         writeJson(res, 200, { ok: true, repo })
       } catch (error) {
         const status = isGitHubAuthMissing(error) ? 401 : 500
