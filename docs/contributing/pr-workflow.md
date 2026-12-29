@@ -69,7 +69,7 @@
 - 先查当前分支是否已有 open PR：有就更新，不重复创建。
 - 多行正文写入文件（`.tmp/` 已被 git 忽略），创建或更新统一用 `--body-file`；不要用 `gh api -f body=@file`（它不读文件）。
 - 创建或更新后回读 PR，核对四段正文、标题与 base / head；查看 checks 并如实报告 PASS / FAIL / pending；不 merge。
-- **checks 等待口径**：macOS 是观察期、不是 required gate（见 `DEVELOPERS.md`「CI 门禁」），提 PR 流程不等待 macOS；只等 ubuntu / windows 等必需 checks，结果如实记 PASS / FAIL / pending。
+- **checks 等待口径**：PR 上只有 ubuntu / windows 两个必需 checks；macOS 已拆到独立的 `ci-macos.yml`（仅夜间定时 + 手动触发，见 `DEVELOPERS.md`「CI 门禁」与 `docs/evidence/pr-flow.md`），不在 PR 上运行，提 PR 流程也不等待它。结果如实记 PASS / FAIL / pending。
 - 精确命令顺序、回读字段与汇报格式见 skill `pr-submit`。
 
 ## 5 issue 与 CHANGELOG 收尾

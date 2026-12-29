@@ -27,10 +27,10 @@
 
 ## CI 平台矩阵与 tests 类型检查（下移自 AGENTS.md §🧪 命令）
 
-- **CI 是平台矩阵**（2026-09）：`.github/workflows/ci.yml` 的 `verify` 在 **ubuntu + windows + macOS** 跑同一套阶梯
+- **CI 是平台矩阵**（2026-09 起；2026-12-29 调整）：`.github/workflows/ci.yml` 的 `verify` 在 **ubuntu + windows** 跑同一套阶梯
   （阶梯本体在 `.github/actions/verify/action.yml`，composite 的每个 run 步骤都显式 `shell: bash` —— PowerShell 的 `mkdir` 没有 `-p`；`fail-fast: false`）——全仓 32 处
-  非测试 `process.platform` 分支此前只被 ubuntu 覆盖。**macOS 是观察期**（`experimental: true` +
-  job 级 `continue-on-error`）：连续 1~2 次绿灯后删掉那一行即变硬门禁（不做长期「允许失败」）。详见 `DEVELOPERS.md`。
+  非测试 `process.platform` 分支此前只被 ubuntu 覆盖。**macOS 不再进入 PR / 主干门禁**，改由独立的 `.github/workflows/ci-macos.yml`
+  （仅 `schedule` + `workflow_dispatch`，同一份共享 action）观察；直接在 ci.yml 的矩阵里用 `experimental: true` + job 级 `continue-on-error` 挡不住 runner 未接管导致的 cancelled → 整个 run 仍记 failure（见下方 2026-12-29 记录）。详见 `DEVELOPERS.md` 与 `docs/evidence/pr-flow.md`。
 - **`tests/**` 的类型检查是独立一条命令**（`tsconfig.tests.json`）：根 config 只 include `src/**`，历史上 228 个测试文件长期在类型检查之外（实测曾积压 43 条错误，已修完并接进 CI）。改动测试后请跑 `npm run typecheck:tests`。
 
 ## 构建与测试的 TEMP 口径：`TEMP`/`TMP` 只给 build / install，不给 test（2026-11-01 实测）
@@ -56,10 +56,10 @@
 - **手法**：`git worktree add .tmp/wt-head HEAD`，再给新树接依赖：`node -e "require('node:fs').symlinkSync('<repo>/node_modules','<repo>/.tmp/wt-head/node_modules','junction')"` —— MSYS 里 `cmd //c mklink /J` 的 `/J` 会被参数转换吞掉（只剩 cmd 横幅，junction 建不出来）。
 - **判据**：`git status --porcelain` 出现别人的 `M`/`??` 时，既不要把共享树的红灯当成自己改动的结论，也不要为了跑绿去删改别人的在途文件；改动归属只看「`git diff` 是否为空 + 该文件是否在 HEAD 里」。
 
-## macOS arm64 托管 runner 容量不足会取消未开跑的 job（2026-12-14，待处理）
+## macOS arm64 托管 runner 容量不足会取消未开跑的 job（2026-12-14 登记，2026-12-29 处理）
 
 - **现象**：PR #181 的 CI（run `49390108549`，commit `655f4ff8`）里 ubuntu / windows 的 `Typecheck / Test / Build` 均成功；`macos-latest` 的 job 一直 `queued`，约 15 分钟后变成 `completed/cancelled`，`runner_name` 为空、没有任何 step 执行记录。前一次 run `49385803681` 的 macOS job 也是同一形态（20:31:57Z 开始、20:46:58Z cancelled）。
 - **判据**：该 macOS job 的 check-run annotations 原文为 `The job was not acquired by Runner of type hosted even after multiple attempts` 与 `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.`；同一时间 GitHub Actions 状态页没有事故记录。`.github/workflows/ci.yml` 的 macOS 矩阵项是 `experimental: true` + `continue-on-error: ${{ matrix.experimental == true }}` —— 这是平台没给机器，不是测试红，也不是 workflow 语法错误。
 - **已尝试**：对 run `49390108549` 的 macOS job 用 `POST /repos/xiajiajun516/dsh-config-manager/actions/jobs/<id>/rerun` 重跑两次，均在等待 15 分钟后再次 cancelled，始终没有 `runner_name`。
 - **本次处理**：不再等待，PR #181 在 ubuntu / windows 绿灯下合并（merge commit `a4ec6aaf`）。**macOS 分支本轮没有任何真机验证，不要写成已通过。**
-- **待处理（后续做）**：runner 容量恢复后对 `main` 补跑一次 macOS CI；或临时把 macOS 矩阵换成 `macos-26-intel`（x64）先跑通，再切回 `macos-latest`。若 arm64 长期不可用，需要评估是否永久使用 Intel 标签，并同步调整 `experimental` 的退场条件。
+- **后续（2026-12-29 更新）**：该形态在 12-27～29 周期内又出现 12 次（73 次 run 中 16.4%，见 `docs/evidence/pr-flow.md`），决定不再让 macOS 参与 PR / 主干的结论：移入独立的 `ci-macos.yml`（仅 `schedule` + `workflow_dispatch`）。若夜间仍持续拿不到 runner，再把该 workflow 的 `runs-on` 临时换成 `macos-26-intel`（x64）观察。
