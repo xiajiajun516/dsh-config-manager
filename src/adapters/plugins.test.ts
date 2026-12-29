@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BUNDLE_DECLARE_CATEGORY, PluginsAdapter } from './plugins.ts';
-import { projectApplyReport } from '../sync/plugin-removals.ts';
+import { projectApplyReport } from '../sync/index.ts';
 import { engineMsg, setEngineLocale } from '../core/engine-locale.ts';
 import { McpAdapter } from './mcp.ts';
 import { makeContext, makeImportContext, MemSnapshotStore } from './test-helpers.ts';

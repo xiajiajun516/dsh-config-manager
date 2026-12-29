@@ -56,9 +56,9 @@ import {
 import { isSectionId, SECTION_REGISTRY } from '../schema/section-registry.ts'
 import type { SectionId } from '../schema/types.ts'
 import { redact } from '../security/redaction.ts'
-import type { ContentHash, ObjectPath, SyncTask } from '../sync/contracts.ts'
-import { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS, decodeUndoTxCursor } from '../sync/view-types.ts'
-import type { CancelDecision, TaskControlResult } from '../sync/repair-contracts.ts'
+import type { ContentHash, ObjectPath, SyncTask } from '../sync/index.ts'
+import { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS, decodeUndoTxCursor } from '../sync/index.ts'
+import type { CancelDecision, TaskControlResult } from '../sync/index.ts'
 import {
   SYNC_V2_STATE_DIRNAME,
   SYNC_V2_TASKS_FILE,
@@ -85,28 +85,28 @@ import {
   projectUndoApplyResult,
   projectUndoPlan,
 } from '../ui/sync-v2/read-models.ts'
-import { listSnapshotObjects } from '../sync/engine/snapshot-objects.ts'
-import type { SnapshotObjectsFailureCode } from '../sync/engine/snapshot-objects.ts'
+import { listSnapshotObjects } from '../sync/engine/index.ts'
+import type { SnapshotObjectsFailureCode } from '../sync/engine/index.ts'
 import {
   diffCacheFingerprint,
   readDiffCache,
   writeDiffCache,
-} from '../sync/state/diff-cache.ts'
-import type { HostCredentialPort } from '../sync/engine/host-diff.ts'
+} from '../sync/state/index.ts'
+import type { HostCredentialPort } from '../sync/engine/index.ts'
 import {
   isRemoteV2VersionId,
   listHostRemoteV2Timeline,
   parseArchiveVersionId,
   parseGitVersionId,
   readHostRemoteV2VersionObjects,
-} from '../sync/timeline/remote-timeline.ts'
-import { isSafeFailureSummary, sanitizeFailureSummary } from '../sync/engine/port.ts'
-import type { SyncV2EnginePort } from '../sync/engine/port.ts'
-import { resolveObjectPath } from '../sync/engine/object-path-resolver.ts'
-import { parseSyncChannel, runWithSyncChannel } from '../sync/sync-config.ts'
-import type { SyncTransportType } from '../sync/sync-config.ts'
+} from '../sync/timeline/index.ts'
+import { isSafeFailureSummary, sanitizeFailureSummary } from '../sync/engine/index.ts'
+import type { SyncV2EnginePort } from '../sync/engine/index.ts'
+import { resolveObjectPath } from '../sync/engine/index.ts'
+import { parseSyncChannel, runWithSyncChannel } from '../sync/index.ts'
+import type { SyncTransportType } from '../sync/index.ts'
 import { currentOperationRunId, updateCurrentOperation, type RunRegistry } from '../core/run-registry.ts'
-import { createSyncV2ConflictStore } from '../sync/state/conflict-store.ts'
+import { createSyncV2ConflictStore } from '../sync/state/index.ts'
 import {
   SyncV2SpaceCleanupError,
   applySyncV2LedgerCleanup,
@@ -114,7 +114,7 @@ import {
   previewSyncV2LedgerCleanup,
   previewSyncV2LedgerWipe,
   readSyncV2LedgerSpace,
-} from '../sync/space-maintenance.ts'
+} from '../sync/index.ts'
 import {
   SyncV2NamespaceError,
   applySyncV2BaselineReset,
@@ -123,8 +123,8 @@ import {
   previewSyncV2NamespaceMigration,
   readSyncV2Namespace,
   type SyncV2NamespaceApiOptions,
-} from '../sync/namespace/api.ts'
-import type { SyncV2NamespaceChannel } from '../sync/namespace/types.ts'
+} from '../sync/namespace/index.ts'
+import type { SyncV2NamespaceChannel } from '../sync/namespace/index.ts'
 
 /**
  * 本组用到的 env 成员：`syncDir` 与写门这一件。

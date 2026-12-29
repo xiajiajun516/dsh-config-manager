@@ -16,10 +16,10 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { createSnapshotFs, joinFs } from '../sync/fs.ts';
-import type { SnapshotFs } from '../sync/fs.ts';
+import { createSnapshotFs, joinFs } from '../sync/index.ts';
+import type { SnapshotFs } from '../sync/index.ts';
 import { validateMarketRepoUrl } from './url.ts';
-import type { GitExecResult } from '../sync/git/git-transport.ts';
+import type { GitExecResult } from '../sync/git/index.ts';
 import { zhMsg } from '../core/messages.ts';
 import type { MsgFunc } from '../core/messages.ts';
 import { assertSafeItemId } from './types.ts';

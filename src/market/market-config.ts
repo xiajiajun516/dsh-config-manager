@@ -13,7 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseJsonSafe, stringifyJsonSafe } from '../utils/json.ts';
 import { atomicWriteFile } from '../utils/atomic-write.ts';
-import { validateRepoUrl } from '../sync/sync-config.ts';
+import { validateRepoUrl } from '../sync/index.ts';
 
 export const MARKET_CONFIG_FILE = 'market-config.json';
 export const MARKET_CONFIG_SCHEMA_VERSION = 1;

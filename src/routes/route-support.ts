@@ -38,14 +38,14 @@ import type { RestoreActionKind } from '../core/restore.ts'
 export type { RestoreActionKind, RestorePlan, RestoreReport } from '../core/restore.ts'
 export type { RestoreResumeHint } from '../core/restore-resume.ts'
 export type { RestoreJournalPort, RestoreWalHandle, RestoreWalSettleStatus } from '../core/restore-wal.ts'
-import type { SyncConfig, SyncTransportType } from '../sync/sync-config.ts'
-import { GIST_PROVIDER, cloudSecretRef, isS3CompatProvider, isWebDavConfig, normalizeGitBranch, normalizeGitSubdir, parseSyncChannel, validateCloudChannelInput, validateRepoUrl, validateWebDavUrl } from '../sync/sync-config.ts'
-import { DEFAULT_AUTOSYNC_AUTO_APPLY_TIER, DEFAULT_AUTOSYNC_CONFLICT_POLICY, DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS, lastRunFailureMessage, readAllAutosyncConfigs, readAutosyncConfig } from '../sync/autosync-config.ts'
-import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, AutosyncRunStatus } from '../sync/autosync-config.ts'
-import { SYNC_CHANNELS } from '../sync/sync-config.ts'
-import { readV2UnlandedLedger } from '../sync/state/unlanded-store.ts'
-import { normalizeSessionsInclude } from '../sync/sync-selection.ts'
-import { loadSyncState } from '../sync/sync-state.ts'
+import type { SyncConfig, SyncTransportType } from '../sync/index.ts'
+import { GIST_PROVIDER, cloudSecretRef, isS3CompatProvider, isWebDavConfig, normalizeGitBranch, normalizeGitSubdir, parseSyncChannel, validateCloudChannelInput, validateRepoUrl, validateWebDavUrl } from '../sync/index.ts'
+import { DEFAULT_AUTOSYNC_AUTO_APPLY_TIER, DEFAULT_AUTOSYNC_CONFLICT_POLICY, DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS, lastRunFailureMessage, readAllAutosyncConfigs, readAutosyncConfig } from '../sync/index.ts'
+import type { AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, AutosyncRunStatus } from '../sync/index.ts'
+import { SYNC_CHANNELS } from '../sync/index.ts'
+import { readV2UnlandedLedger } from '../sync/state/index.ts'
+import { normalizeSessionsInclude } from '../sync/index.ts'
+import { loadSyncState } from '../sync/index.ts'
 import { isSameOrChild } from '../utils/paths.ts'
 import { parseZip, BUNDLE_ZIP_LIMITS } from '../utils/zip.ts'
 
@@ -57,7 +57,7 @@ import { parseZip, BUNDLE_ZIP_LIMITS } from '../utils/zip.ts'
 import {
   SYNC_CREDENTIAL_REF,
   SYNC_WEBDAV_CREDENTIAL_REF,
-} from '../sync/sync-scope.ts'
+} from '../sync/index.ts'
 // 这两个名字本文件内也在用（`parseSyncBody` 拼槽位），所以走「本地绑定 + 导出」，
 // 而不是 `export … from`：后者不创建本地绑定，`noUnusedLocals` 会把上面的 import 判成没用。
 export { SYNC_CREDENTIAL_REF, SYNC_WEBDAV_CREDENTIAL_REF }
@@ -67,7 +67,7 @@ export {
   scopedSyncRef,
   syncPasswordRef,
   syncScopeOrDefault,
-} from '../sync/sync-scope.ts'
+} from '../sync/index.ts'
 
 /* 路由基础设施（loopback 围栏 / writeJson / readJsonBody / queryParam / endpoint / 错误映射）
  * 已收敛到 src/routes/kit.ts —— 全仓只有那一份实现。 */

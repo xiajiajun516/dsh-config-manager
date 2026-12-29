@@ -23,14 +23,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { validateRepoUrl } from '../sync/sync-config.ts';
+import { validateRepoUrl } from '../sync/index.ts';
 import { atomicWriteFile } from '../utils/atomic-write.ts';
 import { quoteGitValue } from '../utils/git-quote.ts';
 import { withWorkdirLock, WorkdirLockError } from '../utils/workdir-lock.ts';
 import { fastForwardFetchArgs, fastForwardMergeArgs, isMissingRemoteRefError, parseCurrentBranch } from '../utils/git-fast-forward.ts';
 import { marketMsg } from './messages-market.ts';
-import type { GitAuthor, GitCredentialProvider, GitExecFn, GitExecResult } from '../sync/git/git-transport.ts';
-import { clearDirContents, credentialHeaderEnv, isEmptyDir, isCredentialExecFailure } from '../sync/git/credential-auth.ts';
+import type { GitAuthor, GitCredentialProvider, GitExecFn, GitExecResult } from '../sync/git/index.ts';
+import { clearDirContents, credentialHeaderEnv, isEmptyDir, isCredentialExecFailure } from '../sync/git/index.ts';
 
 const execFileAsync = promisify(execFile);
 

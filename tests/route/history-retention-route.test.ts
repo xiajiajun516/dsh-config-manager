@@ -18,7 +18,7 @@ import { historyRoutes } from '../../src/routes/history.ts'
 import { routeSpecOf } from '../../src/routes/kit.ts'
 import type { WebRoute } from '../../src/routes/kit.ts'
 import { MigrationStore } from '../../src/core/migration-history.ts'
-import { readUiPrefs } from '../../src/sync/ui-prefs.ts'
+import { readUiPrefs } from '../../src/sync/index.ts'
 
 const BASE = '/api/dsh-config-manager/history'
 const RETENTION = '/api/dsh-config-manager/history/retention'

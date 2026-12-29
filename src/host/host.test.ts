@@ -13,7 +13,7 @@ import {
   slugOf,
 } from './index.ts'
 import { zhMsg } from '../core/messages.ts'
-import { syncScopeFor } from '../sync/sync-scope.ts'
+import { syncScopeFor } from '../sync/index.ts'
 
 test('host/dsh-plugins-facade: slugOf & patchRowActivates handle scoped and insert-block rows', () => {
   assert.equal(slugOf('@scope/my-plugin'), 'scope-my-plugin')

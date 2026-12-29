@@ -21,22 +21,22 @@ import { test } from 'node:test';
 
 import { makeContext } from '../src/adapters/test-helpers.ts';
 import type { ConfigAdapter, HostContext } from '../src/core/types.ts';
-import type { ManifestV2, ObjectPath, ProviderCapability, RemoteObjectRef, SyncProvider } from '../src/sync/contracts.ts';
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/contracts.ts';
-import { hashBytes } from '../src/sync/core/handlers/conflict.ts';
-import { writeManifestV2 } from '../src/sync/model/manifest.ts';
-import { createSectionExecutor, pathBelongsToSection } from '../src/sync/engine/executor.ts';
-import type { LocalSectionSource } from '../src/sync/engine/executor.ts';
-import { makeSectionSurfaceOf } from '../src/sync/engine/section-scan.ts';
-import { createLazyHostDiffSource } from '../src/sync/engine/host-diff.ts';
-import { makeSyncV2Runtime } from '../src/sync/engine/runtime.ts';
-import { classifyRemoteDiff } from '../src/sync/engine/diff-source.ts';
-import { observeRemote, SYNC_V2_MANIFEST_KEY } from '../src/sync/providers/observe.ts';
-import type { DetailedLister } from '../src/sync/engine/executor.ts';
-import { WebDavProvider } from '../src/sync/providers/webdav-provider.ts';
-import { createSyncV2ConflictStore } from '../src/sync/state/conflict-store.ts';
-import { listOk } from '../src/sync/providers/listing.ts';
-import { SyncTransportError } from '../src/sync/transport.ts';
+import type { ManifestV2, ObjectPath, ProviderCapability, RemoteObjectRef, SyncProvider } from '../src/sync/index.ts';
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/index.ts';
+import { hashBytes } from '../src/sync/core/handlers/index.ts';
+import { writeManifestV2 } from '../src/sync/model/index.ts';
+import { createSectionExecutor, pathBelongsToSection } from '../src/sync/engine/index.ts';
+import type { LocalSectionSource } from '../src/sync/engine/index.ts';
+import { makeSectionSurfaceOf } from '../src/sync/engine/index.ts';
+import { createLazyHostDiffSource } from '../src/sync/engine/index.ts';
+import { makeSyncV2Runtime } from '../src/sync/engine/index.ts';
+import { classifyRemoteDiff } from '../src/sync/engine/index.ts';
+import { observeRemote, SYNC_V2_MANIFEST_KEY } from '../src/sync/providers/index.ts';
+import type { DetailedLister } from '../src/sync/engine/index.ts';
+import { WebDavProvider } from '../src/sync/providers/index.ts';
+import { createSyncV2ConflictStore } from '../src/sync/state/index.ts';
+import { listOk } from '../src/sync/providers/index.ts';
+import { SyncTransportError } from '../src/sync/index.ts';
 
 function bytesOf(text: string): Uint8Array {
   return new TextEncoder().encode(text);

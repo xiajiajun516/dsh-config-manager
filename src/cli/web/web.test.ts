@@ -38,7 +38,7 @@ import type { LockReport, RescuePaths, RescueStatus, RestorePlanView } from '../
 import type { SessionHealthScanResult } from '../../utils/session-health-scan.ts'
 import { DISK_USAGE_AREAS, type DiskUsageReport } from '../../core/disk-usage.ts'
 import type { SnapshotMeta } from '../../core/restore.ts'
-import type { BackupFileMeta } from '../../sync/backup-files.ts'
+import type { BackupFileMeta } from '../../sync/index.ts'
 
 const silentIo = { log: () => undefined, error: () => undefined }
 

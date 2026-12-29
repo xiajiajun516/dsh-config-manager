@@ -21,8 +21,8 @@
 import type { ConfigAdapter, HostContext } from '../../core/types.ts';
 import type { SectionId } from '../../schema/types.ts';
 import { isFileSection, jsonPathOf, SECTION_IDS } from '../../schema/section-registry.ts';
-import { applyJsonSectionPayload } from './apply/json-apply.ts';
-export { applyJsonSectionPayload } from './apply/json-apply.ts';
+import { applyJsonSectionPayload } from './apply/index.ts';
+export { applyJsonSectionPayload } from './apply/index.ts';
 import type { ContentHash, DeviceId, ManifestV2, MergeConflictReason, ObjectEntry, ObjectPath, RemoteObjectRef, SyncProvider } from '../contracts.ts';
 import { conflictTargetHashOf } from '../view-types.ts';
 import type {
@@ -50,8 +50,8 @@ import type { FileSystemFacade } from '../../core/types.ts';
 import { createTargetSafetyChecker } from '../../utils/target-safety.ts';
 import { isReservedInternalRel, normalizePath } from '../../utils/paths.ts';
 import { createDefaultHandlerChain, mergeObject } from '../core/merge.ts';
-import { applySyncV2PluginRemovals } from './apply/plugin-policy.ts';
-import type { SyncV2PluginPolicy, SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/plugin-policy.ts';
+import { applySyncV2PluginRemovals } from './apply/index.ts';
+import type { SyncV2PluginPolicy, SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/index.ts';
 import { createLocalScanner } from './scan.ts';
 import type { LocalScanSectionSurface } from './scan.ts';
 import {

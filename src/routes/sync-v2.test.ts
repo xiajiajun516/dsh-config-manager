@@ -30,21 +30,21 @@ import { routeSpecOf } from './kit.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
 import { SyncV2NotFoundError } from '../ui/sync-v2/availability.ts'
-import { SYNC_V2_DIFF_CLASSES } from '../sync/view-types.ts'
+import { SYNC_V2_DIFF_CLASSES } from '../sync/index.ts'
 import type { SyncV2EnginePort } from './sync-v2.ts'
-import type { SyncTask } from '../sync/contracts.ts'
-import { createSyncV2Engine } from '../sync/engine/port.ts'
-import { createSyncV2DiffSource } from '../sync/engine/diff-source.ts'
+import type { SyncTask } from '../sync/index.ts'
+import { createSyncV2Engine } from '../sync/engine/index.ts'
+import { createSyncV2DiffSource } from '../sync/engine/index.ts'
 import { RunRegistry, trackOperation } from '../core/run-registry.ts'
-import { createSyncV2ConflictStore } from '../sync/state/conflict-store.ts'
-import { createSyncV2Ledger } from '../sync/state/ledger.ts'
-import { SyncTransportError } from '../sync/transport.ts'
-import { writeSyncConfig } from '../sync/sync-config.ts'
-import { currentSyncChannel } from '../sync/sync-config.ts'
-import { createBaselineStore } from '../sync/engine/baseline-store.ts'
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../sync/contracts.ts'
-import type { RemoteObjectRef, SyncProvider } from '../sync/contracts.ts'
-import type { ProviderSpec } from '../sync/providers/provider-factory.ts'
+import { createSyncV2ConflictStore } from '../sync/state/index.ts'
+import { createSyncV2Ledger } from '../sync/state/index.ts'
+import { SyncTransportError } from '../sync/index.ts'
+import { writeSyncConfig } from '../sync/index.ts'
+import { currentSyncChannel } from '../sync/index.ts'
+import { createBaselineStore } from '../sync/engine/index.ts'
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../sync/index.ts'
+import type { RemoteObjectRef, SyncProvider } from '../sync/index.ts'
+import type { ProviderSpec } from '../sync/providers/index.ts'
 
 /* ------------------------------------------------------------------ 工具 */
 
@@ -1012,7 +1012,7 @@ test('POST /run：有失败任务时 handler 内落 failed 并写失败分区与
 })
 
 test('POST /run：运行时抛 channel-unconfigured → 503，detail 是原因码而不是英文长句', async () => {
-  const { SyncTransportError } = await import('../sync/transport.ts')
+  const { SyncTransportError } = await import('../sync/index.ts')
   const run = {
     enqueue: async () => {
       throw new SyncTransportError('no sync channel configured', {

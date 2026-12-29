@@ -50,8 +50,8 @@
  */
 import type { ApplyResult, HostContext, ImportContext, PlanItem } from '../core/types.ts';
 import type { FilesSection } from '../schema/types.ts';
-import type { AutosyncConfig } from '../sync/autosync-config.ts';
-import type { BackupScheduleConfig } from '../sync/backup-schedule-config.ts';
+import type { AutosyncConfig } from '../sync/index.ts';
+import type { BackupScheduleConfig } from '../sync/index.ts';
 import type { RecursiveListing } from '../utils/recursive-walk.ts';
 import { sectionMeta } from '../schema/section-registry.ts';
 import { SELF_CONFIG_FILES } from '../schema/backup-specs.ts';

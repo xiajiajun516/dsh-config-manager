@@ -14,11 +14,11 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { GitExecFn, GitExecResult } from '../../src/sync/git/git-transport.ts';
-import type { GitBytesExecFn, GitBytesOptions, GitBytesResult } from '../../src/sync/providers/git-remote-view.ts';
-import { createProvider } from '../../src/sync/providers/provider-factory.ts';
-import type { ProviderSpec } from '../../src/sync/providers/provider-factory.ts';
-import type { SyncProvider } from '../../src/sync/contracts.ts';
+import type { GitExecFn, GitExecResult } from '../../src/sync/git/index.ts';
+import type { GitBytesExecFn, GitBytesOptions, GitBytesResult } from '../../src/sync/providers/index.ts';
+import { createProvider } from '../../src/sync/providers/index.ts';
+import type { ProviderSpec } from '../../src/sync/providers/index.ts';
+import type { SyncProvider } from '../../src/sync/index.ts';
 
 interface GitBlobObj {
   readonly type: 'blob';

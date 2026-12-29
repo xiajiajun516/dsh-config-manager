@@ -14,25 +14,25 @@
  */
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { hashBytes } from '../../src/sync/core/handlers/conflict.ts';
-import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath } from '../../src/sync/contracts.ts';
+import { hashBytes } from '../../src/sync/core/handlers/index.ts';
+import type { ContentHash, ManifestV2, ObjectEntry, ObjectPath } from '../../src/sync/index.ts';
 import type { SectionId } from '../../src/schema/types.ts';
-import { readManifestV2, writeManifestV2 } from '../../src/sync/model/manifest.ts';
-import { createSyncV2ConflictStore } from '../../src/sync/state/conflict-store.ts';
-import { baselineOriginFor, createBaselineStore, originBaselinePath } from '../../src/sync/engine/baseline-store.ts';
-import { advanceLocalBaseline, buildRemoteManifest, projectSectionDigest } from '../../src/sync/engine/landed-baseline.ts';
-import type { LandedObjectRecord } from '../../src/sync/coordinator/types.ts';
-import { GitProvider } from '../../src/sync/providers/git-provider.ts';
-import type { GitExecFn } from '../../src/sync/git/git-transport.ts';
-import type { GitBytesExecFn } from '../../src/sync/providers/git-remote-view.ts';
+import { readManifestV2, writeManifestV2 } from '../../src/sync/model/index.ts';
+import { createSyncV2ConflictStore } from '../../src/sync/state/index.ts';
+import { baselineOriginFor, createBaselineStore, originBaselinePath } from '../../src/sync/engine/index.ts';
+import { advanceLocalBaseline, buildRemoteManifest, projectSectionDigest } from '../../src/sync/engine/index.ts';
+import type { LandedObjectRecord } from '../../src/sync/coordinator/index.ts';
+import { GitProvider } from '../../src/sync/providers/index.ts';
+import type { GitExecFn } from '../../src/sync/git/index.ts';
+import type { GitBytesExecFn } from '../../src/sync/providers/index.ts';
 import { isENOENT } from '../../src/utils/guards.ts';
-import { isSyncTransportError } from '../../src/sync/transport.ts';
-import { pathBelongsToSection } from '../../src/sync/engine/executor.ts';
+import { isSyncTransportError } from '../../src/sync/index.ts';
+import { pathBelongsToSection } from '../../src/sync/engine/index.ts';
 import {
   isManagedV2Workdir,
   normalizeGitRepoUrl,
   readWorkIdentity,
-} from '../../src/sync/providers/git-remote-view.ts';
+} from '../../src/sync/providers/index.ts';
 
 export type EolRepairDirection = 'delete-remote' | 'restore-local';
 

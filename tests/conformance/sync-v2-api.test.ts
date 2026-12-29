@@ -21,14 +21,14 @@ import test from 'node:test';
 import { SYNC_V2_API } from '../../src/client/common/infra/routes.ts';
 import { SYNC_V2_ROUTE_PATHS, syncV2Routes } from '../../src/routes/sync-v2.ts';
 import type { SyncV2MutationGate, SyncV2RunHostPort } from '../../src/routes/sync-v2.ts';
-import { makeSyncV2Engine } from '../../src/sync/engine/assemble.ts';
-import { createSyncV2ConflictStore } from '../../src/sync/state/conflict-store.ts';
-import { createSyncV2Ledger } from '../../src/sync/state/ledger.ts';
-import { SYNC_STATE_SCHEMA_VERSION } from '../../src/sync/sync-state.ts';
-import type { ContentHash, ObjectPath } from '../../src/sync/contracts.ts';
-import type { RemoteObjectRef, SyncProvider } from '../../src/sync/contracts.ts';
-import type { ProviderSpec } from '../../src/sync/providers/provider-factory.ts';
-import { SyncTransportError } from '../../src/sync/transport.ts';
+import { makeSyncV2Engine } from '../../src/sync/engine/index.ts';
+import { createSyncV2ConflictStore } from '../../src/sync/state/index.ts';
+import { createSyncV2Ledger } from '../../src/sync/state/index.ts';
+import { SYNC_STATE_SCHEMA_VERSION } from '../../src/sync/index.ts';
+import type { ContentHash, ObjectPath } from '../../src/sync/index.ts';
+import type { RemoteObjectRef, SyncProvider } from '../../src/sync/index.ts';
+import type { ProviderSpec } from '../../src/sync/providers/index.ts';
+import { SyncTransportError } from '../../src/sync/index.ts';
 
 function fakeReq(method: string, url: string, body?: unknown): IncomingMessage {
   const raw = body === undefined ? '' : JSON.stringify(body);

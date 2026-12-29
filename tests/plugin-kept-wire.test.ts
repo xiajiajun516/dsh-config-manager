@@ -12,8 +12,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyPluginRemovalStep, pluginRemovalKeptWire } from '../src/sync/plugin-removal-apply.ts';
-import type { PluginRemovalPlan } from '../src/sync/plugin-removals.ts';
+import { applyPluginRemovalStep, pluginRemovalKeptWire } from '../src/sync/index.ts';
+import type { PluginRemovalPlan } from '../src/sync/index.ts';
 import { zhMsg } from '../src/core/messages.ts';
 
 function plan(extra: Partial<PluginRemovalPlan> = {}): PluginRemovalPlan {

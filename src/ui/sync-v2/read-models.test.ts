@@ -18,7 +18,7 @@ import {
   projectTaskRows,
   projectUndoPlan,
 } from './read-models.ts'
-import type { SyncTask } from '../../sync/contracts.ts'
+import type { SyncTask } from '../../sync/index.ts'
 
 const HASH = 'sha256:' + 'b'.repeat(64)
 

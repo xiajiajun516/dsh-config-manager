@@ -99,7 +99,7 @@ import type {
   PluginRemovalReportItem,
   PluginRemovalSkippedItem,
 } from '../plugin-removal-apply.ts'
-import type { SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/plugin-policy.ts'
+import type { SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/index.ts'
 import type { SyncV2HostDiffOptions } from './host-diff.ts'
 import { deriveRemoteMutationSet } from './remote-mutation.ts'
 import { hasLocalBaselineChange, projectSectionDigest } from './landed-baseline.ts'

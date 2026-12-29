@@ -30,8 +30,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { merge } from '../src/sync/merge.ts';
-import { mergeWorkspacesSection } from '../src/sync/workspace-merge.ts';
+import { merge } from '../src/sync/index.ts';
+import { mergeWorkspacesSection } from '../src/sync/index.ts';
 import { WorkspacesAdapter } from '../src/adapters/workspaces.ts';
 import { DshWorkspaceFacade } from '../src/core/host-workspace-facade.ts';
 import { MemFs, makeContext, makeImportContext } from '../src/adapters/test-helpers.ts';

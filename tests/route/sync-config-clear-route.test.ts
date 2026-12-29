@@ -18,10 +18,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import { syncRoutes } from '../../src/routes/sync.ts'
 import { routeSpecOf, type WebRoute } from '../../src/routes/kit.ts'
-import { readAutosyncConfig, writeAutosyncConfig } from '../../src/sync/autosync-config.ts'
-import { CLOUD_SYNC_CONFIG_FILE, S3_COMPAT_PROVIDERS, cloudSecretRef, readFullSyncConfig, readSyncConfigFor, writeSyncConfig } from '../../src/sync/sync-config.ts'
-import type { SyncConfig } from '../../src/sync/sync-config.ts'
-import { readUiPrefs, updateUiPrefs } from '../../src/sync/ui-prefs.ts'
+import { readAutosyncConfig, writeAutosyncConfig } from '../../src/sync/index.ts'
+import { CLOUD_SYNC_CONFIG_FILE, S3_COMPAT_PROVIDERS, cloudSecretRef, readFullSyncConfig, readSyncConfigFor, writeSyncConfig } from '../../src/sync/index.ts'
+import type { SyncConfig } from '../../src/sync/index.ts'
+import { readUiPrefs, updateUiPrefs } from '../../src/sync/index.ts'
 
 interface Probes {
   unset: string[]

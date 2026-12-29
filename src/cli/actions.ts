@@ -29,7 +29,7 @@ import { isManagedProfileName, type DshProfileMeta } from '../profiles/dsh-profi
 import { readTextSafe } from '../profiles/dsh-profile-io.ts'
 import {
   AUTO_BACKUP_PREFIX, DEFAULT_BACKUP_RETENTION, listBackupFiles, type BackupFileMeta,
-} from '../sync/backup-files.ts'
+} from '../sync/index.ts'
 import { scanSessionHealth, type SessionHealthScanResult } from '../utils/session-health-scan.ts'
 import type { SessionVerifyResult } from '../utils/session-verify.ts'
 import { formatDateStamp } from '../utils/time.ts'

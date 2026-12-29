@@ -39,7 +39,7 @@ import http from 'node:http';
 import process from 'node:process';
 
 import { requestOnce } from '../src/utils/proxy.ts';
-import { S3Transport } from '../src/sync/s3/s3-transport.ts';
+import { S3Transport } from '../src/sync/s3/index.ts';
 import { makeOssVerifyServer, verifyOssV4 } from './lib/oss4-verify.ts';
 
 const HELP = `阿里云 OSS4 签名自测（issue #109）

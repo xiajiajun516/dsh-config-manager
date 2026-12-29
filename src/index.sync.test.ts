@@ -19,7 +19,7 @@ import {
   SYNC_CREDENTIAL_REF, SYNC_WEBDAV_CREDENTIAL_REF,
   type ParseSyncBodyDeps,
 } from './index.ts';
-import { isWebDavConfig, type SyncConfig } from './sync/sync-config.ts';
+import { isWebDavConfig, type SyncConfig } from './sync/index.ts';
 
 /** 内存凭据 mock：记录写入的 (ref, value) 列表 */
 function memCreds(): ParseSyncBodyDeps & { writes: Array<[string, string]>; } {

@@ -14,7 +14,7 @@
  * 这一层给出的是**已经定稿的数字**，组件那边只剩「宽度 = percent%」可做（结构性测试钉死）。
  */
 
-import type { SyncPhase } from '../../sync/contracts.ts'
+import type { SyncPhase } from '../../sync/index.ts'
 import type { SyncV2TaskRow } from './read-models.ts'
 
 /* -------------------------------------------------------------- 百分比 */

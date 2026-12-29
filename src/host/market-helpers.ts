@@ -21,8 +21,8 @@ import { parseGitHubRepoUrl } from '../market/repo-url.ts'
 import { StarCache } from '../market/star-cache.ts'
 import type { MarketIndex, MarketSummary } from '../market/types.ts'
 import { credentialRef } from '../routes/route-support.ts'
-import type { SyncScope } from '../sync/sync-scope.ts'
-import type { SyncScopeCredentialPort } from '../sync/sync-scope-boot.ts'
+import type { SyncScope } from '../sync/index.ts'
+import type { SyncScopeCredentialPort } from '../sync/index.ts'
 
 export interface HostMarketHelpers {
   marketCacheIndex: (url: string) => string

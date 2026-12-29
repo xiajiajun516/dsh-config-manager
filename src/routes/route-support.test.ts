@@ -9,7 +9,7 @@ import path from 'node:path'
 
 import { buildAutosyncStatus, buildAutosyncStatusByChannel, legacyPendingMergeVisible, planToConfirmItems } from './route-support.ts'
 import type { ImportPlan } from '../core/types.ts'
-import { writeAutosyncConfig, type AutosyncConfig } from '../sync/autosync-config.ts'
+import { writeAutosyncConfig, type AutosyncConfig } from '../sync/index.ts'
 
 test('buildAutosyncStatus：回传最近检查组（lastRunAt/lastCheckStatus）与最近结论组（lastSyncAt/lastRunStatus/consecutiveFailures）', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-route-support-'))

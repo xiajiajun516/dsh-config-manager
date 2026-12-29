@@ -6,7 +6,7 @@
  * 市场通道只走 https clone、永不注入凭据（ssh 依赖用户机器凭据，且 userinfo 已拒）。
  * 复用 sync 的 validateRepoUrl（拒绝 userinfo / 空白），叠加 scheme 强制。
  */
-import { validateRepoUrl } from '../sync/sync-config.ts'
+import { validateRepoUrl } from '../sync/index.ts'
 import { marketMsg } from './messages-market.ts'
 
 /** 校验市场仓库地址；合法返回 null，非法返回错误消息。仅接受 http(s)，拒绝 git@/ssh/空白/含 userinfo。 */

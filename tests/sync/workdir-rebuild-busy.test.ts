@@ -25,7 +25,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { GitTransport } from '../../src/sync/git/git-transport.ts'
+import { GitTransport } from '../../src/sync/git/index.ts'
 import { withWorkdirLock } from '../../src/utils/workdir-lock.ts'
 
 /**

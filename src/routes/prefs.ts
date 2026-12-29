@@ -12,7 +12,7 @@ import { endpoint, requireJsonObject, writeJson, writeMutationError } from './ki
 import { runWithMutationLock } from '../utils/env-lock.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
-import { readUiPrefs, updateUiPrefs } from '../sync/ui-prefs.ts'
+import { readUiPrefs, updateUiPrefs } from '../sync/index.ts'
 import { UpdateChecker, wantsForcedUpdateCheck } from '../core/update-check.ts'
 
 export function prefsRoutes(env: RoutesEnv): WebRoute[] {

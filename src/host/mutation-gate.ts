@@ -8,7 +8,7 @@ import type { JournalRunContext, Phase3Recovery } from '../core/phase3-host.ts'
 import type { RunRegistry } from '../core/run-registry.ts'
 import type { HostContext } from '../core/types.ts'
 import { writeMutationError } from '../routes/kit.ts'
-import { bindSyncV2LockContext, type configureSyncV2QueueLocks } from '../sync/engine/queue-registry.ts'
+import { bindSyncV2LockContext, type configureSyncV2QueueLocks } from '../sync/engine/index.ts'
 import type { MutationLockContext, MutationLockPort } from '../utils/env-lock.ts'
 
 export interface MutationGateDeps {

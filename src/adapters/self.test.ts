@@ -12,7 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAdapters } from './index.ts';
 import { SelfAdapter, SELF_CONFIG_FILES, SELF_IMPORT_BLOCKED_RELS, SELF_IMPORT_BLOCKED_CODE, isSelfImportBlocked } from './self.ts';
-import { hashSection } from '../sync/sync-state.ts';
+import { hashSection } from '../sync/index.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import type { FilesSection } from '../schema/types.ts';
 import { makeContext, makeImportContext } from './test-helpers.ts';

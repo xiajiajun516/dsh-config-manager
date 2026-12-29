@@ -11,8 +11,8 @@ import { MIGRATION_HISTORY_DIR, type MigrationStore } from '../core/migration-hi
 import type { Phase3Recovery } from '../core/phase3-host.ts'
 import type { RunRegistry } from '../core/run-registry.ts'
 import type { ConfigAdapter, HostContext, SecretScanner } from '../core/types.ts'
-import { AUTO_BACKUP_PREFIX } from '../sync/backup-files.ts'
-import { BackupScheduler } from '../sync/backup-scheduler.ts'
+import { AUTO_BACKUP_PREFIX } from '../sync/index.ts'
+import { BackupScheduler } from '../sync/index.ts'
 import type { MutationLockPort } from '../utils/env-lock.ts'
 
 export function initHostBootDirs(deps: {

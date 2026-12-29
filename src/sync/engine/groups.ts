@@ -12,7 +12,7 @@ import type { ContentHash, ManifestV2, ObjectPath, SyncProvider } from '../contr
 import { createSyncGroup, type SyncGroup } from '../coordinator/sync-group.ts'
 import type { GroupMode } from '../coordinator/types.ts'
 import type { StoredConflictRecord } from '../state/conflict-store.ts'
-import type { SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/plugin-policy.ts'
+import type { SyncV2PluginPolicyProvider, SyncV2PluginSyncSummary } from './apply/index.ts'
 import {
   configuredObjectConcurrency,
   createSectionExecutor,

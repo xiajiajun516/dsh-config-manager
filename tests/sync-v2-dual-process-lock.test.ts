@@ -15,10 +15,10 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { createBaselineStore } from '../src/sync/engine/baseline-store.ts';
-import { createSyncV2ConflictStore } from '../src/sync/state/conflict-store.ts';
-import { createSyncV2Ledger } from '../src/sync/state/ledger.ts';
-import { PersistentTaskQueue } from '../src/sync/state/task-queue.ts';
+import { createBaselineStore } from '../src/sync/engine/index.ts';
+import { createSyncV2ConflictStore } from '../src/sync/state/index.ts';
+import { createSyncV2Ledger } from '../src/sync/state/index.ts';
+import { PersistentTaskQueue } from '../src/sync/state/index.ts';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 const WORKER_SCRIPT = join(HERE, 'helpers', 'sync-v2-lock-worker.ts');

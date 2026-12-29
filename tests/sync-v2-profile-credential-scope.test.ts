@@ -12,11 +12,11 @@ import test from 'node:test';
 
 import type { HostContext } from '../src/core/types.ts';
 import type { MutationLockPort, MutationLockToken } from '../src/utils/env-lock.ts';
-import { createSyncV2LockScope } from '../src/sync/coordinator/lock-scope.ts';
+import { createSyncV2LockScope } from '../src/sync/coordinator/index.ts';
 import { parseSyncBody } from '../src/routes/route-support.ts';
-import type { SyncConfig } from '../src/sync/sync-config.ts';
-import { writeSyncConfig } from '../src/sync/sync-config.ts';
-import { syncScopeFor } from '../src/sync/sync-scope.ts';
+import type { SyncConfig } from '../src/sync/index.ts';
+import { writeSyncConfig } from '../src/sync/index.ts';
+import { syncScopeFor } from '../src/sync/index.ts';
 import {
   MANIFEST_V2_SCHEMA,
   MANIFEST_V2_VERSION,
@@ -27,27 +27,27 @@ import {
   type ProviderProbeResult,
   type RemoteObjectRef,
   type SyncProvider,
-} from '../src/sync/contracts.ts';
+} from '../src/sync/index.ts';
 import type { SectionId } from '../src/schema/types.ts';
-import { hashBytes } from '../src/sync/core/handlers/conflict.ts';
-import { makeManifest } from '../src/sync/coordinator/test-fixtures.ts';
-import { makeHostV2AutosyncRunner } from '../src/sync/coordinator/host-autosync.ts';
-import type { LocalSectionSource } from '../src/sync/engine/executor.ts';
-import type { ProviderSpec } from '../src/sync/providers/provider-factory.ts';
-import type { ObjectListOutcome } from '../src/sync/providers/listing.ts';
-import type { CapabilityAwareObserver } from '../src/sync/providers/observe.ts';
-import { listHostRemoteV2Timeline } from '../src/sync/timeline/remote-timeline.ts';
+import { hashBytes } from '../src/sync/core/handlers/index.ts';
+import { makeManifest } from '../src/sync/coordinator/index.ts';
+import { makeHostV2AutosyncRunner } from '../src/sync/coordinator/index.ts';
+import type { LocalSectionSource } from '../src/sync/engine/index.ts';
+import type { ProviderSpec } from '../src/sync/providers/index.ts';
+import type { ObjectListOutcome } from '../src/sync/providers/index.ts';
+import type { CapabilityAwareObserver } from '../src/sync/providers/index.ts';
+import { listHostRemoteV2Timeline } from '../src/sync/timeline/index.ts';
 import {
   createHostRemoteReader,
   makeHostDiffDeps,
   resolveHostChannelCipher,
   resolveHostChannelEncryption,
   resolveHostProviderSpec,
-} from '../src/sync/engine/host-diff.ts';
-import type { HostCredentialPort } from '../src/sync/engine/host-diff.ts';
-import { createSyncV2RunHost } from '../src/sync/engine/host-run.ts';
-import { makeSyncV2Runtime } from '../src/sync/engine/runtime.ts';
-import { SyncTransportError } from '../src/sync/transport.ts';
+} from '../src/sync/engine/index.ts';
+import type { HostCredentialPort } from '../src/sync/engine/index.ts';
+import { createSyncV2RunHost } from '../src/sync/engine/index.ts';
+import { makeSyncV2Runtime } from '../src/sync/engine/index.ts';
+import { SyncTransportError } from '../src/sync/index.ts';
 
 const DESKTOP_WEBDAV_PASSWORD = 'DSH_CONFIG_MANAGER_SYNC_WEBDAV_PASSWORD__DESKTOP';
 const DESKTOP_S3_SECRET = 'DSH_CONFIG_MANAGER_SYNC_S3_SECRET_ACCESS_KEY__DESKTOP';

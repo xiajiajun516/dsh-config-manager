@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { resolveSessionFormatDisposition } from './session-format.ts';
-import { writeUiPrefs } from '../sync/ui-prefs.ts';
+import { writeUiPrefs } from '../sync/index.ts';
 
 async function withTmp<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cm-session-format-'));

@@ -22,8 +22,8 @@ import {
   syncPasswordRef,
   syncScopeFor,
   type SyncScope,
-} from '../../src/sync/sync-scope.ts'
-import { bootSyncScope, type SyncScopeCredentialPort } from '../../src/sync/sync-scope-boot.ts'
+} from '../../src/sync/index.ts'
+import { bootSyncScope, type SyncScopeCredentialPort } from '../../src/sync/index.ts'
 
 async function tempDataDir(): Promise<string> {
   return await mkdtemp(join(tmpdir(), 'dcm-sync-scope-boot-'))

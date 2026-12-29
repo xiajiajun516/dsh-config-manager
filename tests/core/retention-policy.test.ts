@@ -20,7 +20,7 @@ import {
 } from '../../src/core/backup.ts';
 import type { PruneSelector } from '../../src/core/backup.ts';
 import type { SnapshotEntry } from '../../src/core/types.ts';
-import { DEFAULT_RETENTION_POLICY, selectPruneCandidatesByPolicy } from '../../src/sync/retention-policy.ts';
+import { DEFAULT_RETENTION_POLICY, selectPruneCandidatesByPolicy } from '../../src/sync/index.ts';
 import { listSnapshots } from '../../src/core/restore.ts';
 
 /**
