@@ -14,7 +14,28 @@ import { listFilesDetailed } from '../link-report.ts';
 import { engineMsg } from '../messages.ts';
 import { codeOf, isSensitiveRef, isSqliteDbRel, judgeBundleAreas } from './bundle-review.ts';
 import { absoluteAreaSafetyError, facadeForAbsoluteFile, facadeOf } from './facade-helpers.ts';
-import { CUSTOM_DATA_RULE_FILE_TARGET, type PluginDataEntry } from './types.ts';
+import { CUSTOM_DATA_RULE_FILE_TARGET, type BundleAreaJudgement, type PluginDataEntry } from './types.ts';
+
+function matchBundleAreaAnomaly(
+  anomalies: readonly BundleAreaJudgement[],
+  root: 'osHome' | 'dshHome' | 'absolute',
+  rel: string,
+): BundleAreaJudgement | null {
+  const normalizedRel = normalizePath(rel);
+  let best: BundleAreaJudgement | null = null;
+  let bestLen = -1;
+  for (const anomaly of anomalies) {
+    if (anomaly.area.root !== root) continue;
+    const areaRel = normalizePath(anomaly.area.relPath).replace(/\/+$/, '');
+    if (areaRel === '') continue;
+    if (normalizedRel !== areaRel && !normalizedRel.startsWith(areaRel + '/')) continue;
+    if (areaRel.length > bestLen) {
+      best = anomaly;
+      bestLen = areaRel.length;
+    }
+  }
+  return best;
+}
 
 export interface PluginDataRestoreDeps {
   readonly sectionId: PluginDataSection;
@@ -171,14 +192,39 @@ data: FilesSection, ctx: ImportContext): Promise<PlanItem[]> {
         const area = areaOfPath(entries, decoded.root, decoded.rel);
         const declaredForbidden = area !== null && area.source.id.startsWith('declared:')
           && isForbiddenDshHomeClaim(decoded.root, decoded.rel, dshHomePrefixInOsHome(osHomeDirOf(target), target.homeDir));
+        const securityBlocked = isSensitiveRef(decoded.rel)
+          || (decoded.root === 'dshHome' && isReservedInternalRel(normalizePath(decoded.rel)));
+        if (securityBlocked) {
+          out.push(fail(engineMsg('adapter.pluginDataPathNotAllowed', { path: ref })));
+          continue;
+        }
+        if (area === null) {
+          const anomaly = matchBundleAreaAnomaly(judged.anomalies, decoded.root, decoded.rel);
+          if (anomaly?.verdict === 'unknown-package') {
+            out.push({
+              id,
+              unitId,
+              kind: 'MissingDependency',
+              adapter: deps.sectionId,
+              description: engineMsg('adapter.pluginDataPluginMissing', { pkg: anomaly.area.pkg, path: ref }),
+              severity: 'warning',
+              missingDependency: anomaly.area.pkg,
+              target: { adapter: deps.sectionId, ref },
+            });
+            continue;
+          }
+          if (anomaly?.verdict === 'declaration-changed') {
+            out.push(fail(engineMsg('adapter.pluginDataDeclarationChanged', { pkg: anomaly.area.pkg, path: ref })));
+            continue;
+          }
+          out.push(fail(engineMsg('adapter.pluginDataPathNotAllowed', { path: ref })));
+          continue;
+        }
         if (
-          area === null
-          || declaredForbidden
+          declaredForbidden
           || isExcludedRel(area.area, decoded.rel)
           || !includeAllows(area.area, decoded.rel)
           || isUnderCacheHole(decoded.root, decoded.rel, holes)
-          || isSensitiveRef(decoded.rel)
-          || (decoded.root === 'dshHome' && isReservedInternalRel(normalizePath(decoded.rel)))
         ) {
           out.push(fail(engineMsg('adapter.pluginDataPathNotAllowed', { path: ref })));
           continue;

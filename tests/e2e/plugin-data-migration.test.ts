@@ -351,10 +351,12 @@ test('E2E 5：已安装插件自述声明 —— 目标机装了才放行（新 
     const zip = path.join(root, 'declared.zip');
     await exportSection(diskCtx(homeA), ['pluginData'], zip);
 
-    // B 未安装该插件 → 拒绝写（白名单只认本机可解析的区域）
+    // B 未安装该插件 → 判为 MissingDependency（不写盘，并明确提示需先安装 dsh-fake）
     const fresh = diskCtx(homeB);
     const freshPlan = await importerFor(fresh).createImportPlan(zip, { strategy: 'merge', resolutions: {}, pathMappings: [] });
-    assert.equal(freshPlan.items[0]?.kind, 'Error', '目标机没装该插件 → 声明解析不出来 → 拒绝');
+    assert.equal(freshPlan.items[0]?.kind, 'MissingDependency', '目标机没装该插件 → 依赖缺失（不写盘、提示先安装）');
+    assert.equal(freshPlan.items[0]?.missingDependency, 'dsh-fake');
+    assert.equal(freshPlan.items[0]?.severity, 'warning');
     assert.equal(await existsAbs(path.join(homeB, '.fake-plugin')), false);
 
     // B 装上该插件 → 同一份包放行

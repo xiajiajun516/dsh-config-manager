@@ -22,7 +22,7 @@ import { previewSectionIdentityMigration, remapSelection } from '../core/selecti
 import { buildImportGaps } from '../core/import-gaps.ts';
 import type { PluginDataSource } from '../core/plugin-data-registry.ts';
 import type { FilesSection } from '../schema/types.ts';
-import type { PlanItem } from '../core/types.ts';
+import type { ImportContext, PlanItem } from '../core/types.ts';
 
 const HOME = 'C:\\Users\\alice';
 const bytes = (s: string): Uint8Array => Buffer.from(s, 'utf8');
@@ -1302,4 +1302,73 @@ test('children 定位：子区域自带 env/resolve 搬到父目录之外时脱�
   assert.deepEqual(dataOut.data.files.map((f) => f.relativePath), ['.detach-app/settings.json']);
   assert.deepEqual(assetsOut.data.files.map((f) => f.relativePath), ['.external-media/pic.jpg'], '搬出父目录的子区域应独立生效');
   assert.equal((assetsOut.diagnostics ?? []).some((d) => d.code === 'position.parent-escaped'), false);
+});
+
+test('issue #264: 未安装声明插件的 pluginData/pluginAssets 文件规划为 MissingDependency（非 Error），declaration-changed 与安全拦截保持 Error', async () => {
+  const ctx = ctxFor(HOME);
+  const localSources: PluginDataSource[] = [
+    {
+      id: 'declared:dsh-x',
+      packages: ['dsh-x'],
+      evidence: 'fixture',
+      areas: [{ root: 'osHome', relPath: '.x/new', role: 'config', declaredId: 'data' }],
+    },
+  ];
+  const adapter = new PluginDataAdapter('pluginAssets', { sources: localSources, env: {} });
+  const section: FilesSection = {
+    version: 1,
+    files: [
+      { relativePath: '.mnemon/assets/a.png', contentHash: 'h1', data: bytes('a') },
+      { relativePath: '.x/old/b.png', contentHash: 'h2', data: bytes('b') },
+      { relativePath: '.mnemon/.credentials.yaml', contentHash: 'h3', data: bytes('c') },
+      { relativePath: '@$/dsh-config-manager/snapshots/s1.json', contentHash: 'h4', data: bytes('d') },
+      { relativePath: '.unlisted/x.png', contentHash: 'h5', data: bytes('e') },
+    ],
+  };
+  const manifest = {
+    areas: [
+      { section: 'pluginAssets', pkg: 'dsh-mnemon', areaId: 'assets', root: 'osHome', relPath: '.mnemon', identity: 'id:dsh-mnemon/assets' },
+      { section: 'pluginAssets', pkg: 'dsh-x', areaId: 'other', root: 'osHome', relPath: '.x/old', identity: 'id:dsh-x/other' },
+      { section: 'pluginAssets', pkg: 'evil-pkg', areaId: 'snapshots', root: 'dshHome', relPath: 'dsh-config-manager/snapshots', identity: 'id:evil-pkg/snapshots' },
+    ],
+  } as unknown as ImportContext['manifest'];
+
+  const importCtx = { ...makeImportContext(ctx, new Map()), manifest };
+  const items = await adapter.analyzeImport(section, importCtx);
+
+  const byRef = new Map(items.map((it) => [it.id, it]));
+
+  // 1) 未安装插件 → MissingDependency + warning + 包名提示
+  const missingItem = byRef.get('pluginAssets:.mnemon/assets/a.png');
+  assert.ok(missingItem !== undefined);
+  assert.equal(missingItem.kind, 'MissingDependency');
+  assert.equal(missingItem.severity, 'warning');
+  assert.equal(missingItem.missingDependency, 'dsh-mnemon');
+  assert.ok(missingItem.description.includes('dsh-mnemon'));
+
+  // 2) 插件已安装但声明已变更 → Error + 专属声明变更提示
+  const changedItem = byRef.get('pluginAssets:.x/old/b.png');
+  assert.ok(changedItem !== undefined);
+  assert.equal(changedItem.kind, 'Error');
+  assert.equal(changedItem.severity, 'error');
+  assert.ok(changedItem.description.includes('dsh-x'));
+  assert.ok(changedItem.description.includes('声明'));
+
+  // 3) 敏感文件即使被 unknown-package 覆盖，仍必须保持 Error + 白名单拒绝
+  const sensitiveItem = byRef.get('pluginAssets:.mnemon/.credentials.yaml');
+  assert.ok(sensitiveItem !== undefined);
+  assert.equal(sensitiveItem.kind, 'Error');
+  assert.ok(sensitiveItem.description.includes('允许范围'));
+
+  // 4) dshHome 保留内部路径即使被 manifest.areas 冒充为 unknown-package，仍必须保持 Error + 白名单拒绝
+  const reservedItem = byRef.get('pluginAssets:@$/dsh-config-manager/snapshots/s1.json');
+  assert.ok(reservedItem !== undefined);
+  assert.equal(reservedItem.kind, 'Error');
+  assert.ok(reservedItem.description.includes('允许范围'));
+
+  // 5) 未出现在 manifest.areas 的未知路径，仍保持 Error + 白名单拒绝
+  const unlistedItem = byRef.get('pluginAssets:.unlisted/x.png');
+  assert.ok(unlistedItem !== undefined);
+  assert.equal(unlistedItem.kind, 'Error');
+  assert.ok(unlistedItem.description.includes('允许范围'));
 });
