@@ -28,6 +28,7 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+          cache: npm
 
       - name: Update npm to latest
         # npm trusted publishing (OIDC) needs npm >= 11.5.1; runners may ship an older npm.
@@ -103,32 +104,31 @@ jobs:
         # No NODE_AUTH_TOKEN: the npm CLI obtains a short-lived registry token
         # via GitHub Actions OIDC. Requires a trusted publisher configured on
         # npmjs.com for this package (see README "Publishing").
-        run: npm publish --access public --provenance
+        # --ignore-scripts skips redundant scripts.prepare (`npm run build`), which already
+        # ran and passed bundle-selfcontained.test.ts in the shared verify action.
+        run: npm publish --ignore-scripts --access public --provenance
 
       - name: Create GitHub Release (tag-triggered only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # ① 先创建 release（自动生成 commit 变更记录，conventional commits 自动分组）
-          gh release create "$GITHUB_REF_NAME" \
-            dist/dsh-config-manager-*.tgz \
-            --generate-notes \
-            --title "DSH Config Manager $GITHUB_REF_NAME"
+          # ① 单独调用 generate-notes API（避免 gh release create → view → edit 三次串行 API 往返，
+          #    并让自动变更记录生成与 11.9 MB tarball 上传解耦）
+          gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+            -f tag_name="$GITHUB_REF_NAME" \
+            --jq .body > /tmp/auto-notes.md
 
-          # ② 把自动生成的变更记录存到临时文件
-          gh release view "$GITHUB_REF_NAME" --json body -q .body > /tmp/auto-notes.md
-
-          # ③ 双语亮点段已由前面的 "Release notes guard" 步骤抽取并做过非空校验，写入 /tmp/highlights.md
-          #    （push tag 与 workflow_dispatch 两条路径都会执行）；同一门禁还用它 + 桩自动记录做了一次
-          #    模板 dry-run，所以这里的渲染不会再因为模板问题失败。故此处不再重复抽取。
-
-          # ④ 拼装完整描述：模板渲染（模板与渲染器都在仓库里，改文案不用动 workflow）
+          # ② 双语亮点段已由前面的 "Release notes guard" 步骤抽取并校验，写入 /tmp/highlights.md；
+          #    用模板渲染器一次性拼装完整描述
           node .github/scripts/render-release-notes.mjs \
             "$GITHUB_REF_NAME" \
             .github/release-notes-template.md \
             /tmp/highlights.md \
             /tmp/auto-notes.md > /tmp/release-notes.md
 
-          # ⑤ 用拼接后的完整描述更新 release
-          gh release edit "$GITHUB_REF_NAME" --notes-file /tmp/release-notes.md
+          # ③ 一次调用创建 Release 并带上完整描述与 tgz 附件
+          gh release create "$GITHUB_REF_NAME" \
+            dist/dsh-config-manager-*.tgz \
+            --title "DSH Config Manager $GITHUB_REF_NAME" \
+            --notes-file /tmp/release-notes.md

@@ -26,6 +26,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
 
+const { VERIFY_GATES } = (await import(new URL('../scripts/run-verify-gates.mjs', import.meta.url).href)) as {
+  VERIFY_GATES: ReadonlyArray<{ id: string; after?: string; commands: readonly string[] }>;
+};
+
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const WORKFLOWS_DIR = path.join(repoRoot, '.github', 'workflows');
 const ACTION_FILE = path.join(repoRoot, '.github', 'actions', 'verify', 'action.yml');
@@ -56,28 +60,42 @@ interface ActionMeta {
   runs?: { using?: string; steps?: WorkflowStep[] };
 }
 
-/** 阶梯的**唯一事实源**：顺序 = 执行顺序，run 文本 = 逐字比对基准。 */
-const LADDER: ReadonlyArray<{ step: string; run: string }> = [
+/** 共享 action 的顶层步骤（顺序 = 执行顺序，run 文本 = 逐字比对基准）。 */
+const ACTION_STEPS: ReadonlyArray<{ step: string; run: string }> = [
   { step: 'Install dependencies', run: 'npm ci --legacy-peer-deps' },
-  { step: 'Typecheck', run: 'npm run typecheck' },
-  { step: 'Typecheck (tests)', run: 'npm run typecheck:tests' },
   { step: 'Test', run: 'npm test' },
-  { step: 'Architecture guard', run: 'npm run check:architecture' },
-  { step: 'Repo shape guard', run: 'npm run check:shape' },
-  { step: 'Build', run: 'npm run build' },
-  { step: 'Bundle self-contained guard', run: 'node --test src/client/bundle-selfcontained.test.ts' },
-  { step: 'AGENTS.md budget guard', run: 'node scripts/check-agents-budget.mjs' },
-  { step: 'DESIGN.md format guard', run: 'node scripts/check-design-format.mjs' },
-  { step: 'Doc style guard', run: 'npm run docs:lint' },
-  { step: 'Doc path guard', run: 'node scripts/check-doc-paths.mjs' },
-  { step: 'Plan kit guard', run: 'node scripts/check-plans.mjs' },
-  { step: 'Project skill guard', run: 'node scripts/check-skills.mjs' },
-  { step: 'Doc version guard', run: 'node scripts/check-doc-versions.mjs' },
-  { step: 'Prose duplication guard', run: 'npm run check:prose' },
-  { step: 'Agent context inventory guard', run: 'node scripts/audit-agent-context.mjs --check' },
-  { step: 'CSS guard', run: 'npm run check:css' },
-  { step: 'Layout guard', run: 'npm run check:layout' },
-  { step: 'Package tarball', run: 'mkdir -p dist && npm pack --pack-destination ./dist' },
+  { step: 'Verify static gates, build, bundle guard, and pack', run: 'node scripts/run-verify-gates.mjs' },
+];
+
+/**
+ * 并发静态门禁的**唯一事实源**（与 `scripts/run-verify-gates.mjs` 的 `VERIFY_GATES` 逐字对齐）。
+ * 注意：`check:css` 的 5 个测试文件已在 `npm test` 里跑过，故只留非重叠的 `check-css-orphans.mjs`；
+ * `npm pack` 显式加 `--ignore-scripts` 跳过已在 `build` 跑过的 `scripts.prepare` 二次构建。
+ */
+const EXPECTED_GATE_COMMANDS: ReadonlyArray<{ id: string; after?: string; commands: readonly string[] }> = [
+  { id: 'build', commands: ['npm run build'] },
+  { id: 'bundle-selfcontained', after: 'build', commands: ['node --test src/client/bundle-selfcontained.test.ts'] },
+  { id: 'pack', after: 'bundle-selfcontained', commands: ['npm pack --ignore-scripts --pack-destination ./dist'] },
+  { id: 'check:architecture', commands: ['npm run check:architecture'] },
+  { id: 'typecheck', commands: ['npm run typecheck'] },
+  { id: 'typecheck:tests', commands: ['npm run typecheck:tests'] },
+  { id: 'docs:lint', commands: ['npm run docs:lint'] },
+  {
+    id: 'doc-guards',
+    commands: [
+      'node scripts/check-agents-budget.mjs',
+      'node scripts/check-design-format.mjs',
+      'node scripts/check-doc-paths.mjs',
+      'node scripts/check-plans.mjs',
+      'node scripts/check-skills.mjs',
+      'node scripts/check-doc-versions.mjs',
+      'npm run check:prose',
+      'node scripts/audit-agent-context.mjs --check',
+    ],
+  },
+  { id: 'check:shape', commands: ['npm run check:shape'] },
+  { id: 'check-css-orphans', commands: ['node scripts/check-css-orphans.mjs'] },
+  { id: 'check:layout', commands: ['npm run check:layout'] },
 ];
 
 /**
@@ -102,8 +120,10 @@ const LADDER_TOKENS: readonly string[] = [
   'check:prose',
   'audit-agent-context',
   'check:css',
+  'check-css-orphans',
   'check:layout',
   'npm pack',
+  'run-verify-gates.mjs',
 ];
 
 function loadYaml<T>(file: string): T {
@@ -166,19 +186,32 @@ test('C-2 阶梯命令不得回流到任一 workflow（#17 复发探测）', () 
   );
 });
 
-test('C-3 共享 action 是 composite，19 条命令逐字相等且每步 shell: bash', () => {
+test('C-3 共享 action 是 composite，3 条顶层步骤与 VERIFY_GATES 逐字相等且每步 shell: bash', () => {
   const meta = loadYaml<ActionMeta>(ACTION_FILE);
   const steps = meta.runs?.steps ?? [];
   assert.equal(meta.runs?.using, 'composite', 'action.yml 的 runs.using 必须是 composite');
   assert.deepEqual(
     steps.map((s) => s.run),
-    LADDER.map((l) => l.run),
-    'action.yml 的 run 步骤必须与 LADDER 逐字相等（顺序也一致）——LADDER 是唯一事实源，改阶梯先改本文件',
+    ACTION_STEPS.map((l) => l.run),
+    'action.yml 的 run 步骤必须与 ACTION_STEPS 逐字相等（顺序也一致）——ACTION_STEPS 是唯一事实源',
   );
   assert.deepEqual(
     steps.map((s) => s.name),
-    LADDER.map((l) => l.step),
-    'action.yml 的步骤名必须与 LADDER 对应（报错与 CI 日志靠名字对齐）',
+    ACTION_STEPS.map((l) => l.step),
+    'action.yml 的步骤名必须与 ACTION_STEPS 对应（报错与 CI 日志靠名字对齐）',
+  );
+  assert.deepEqual(
+    VERIFY_GATES.map((g) => ({
+      id: g.id,
+      ...(g.after ? { after: g.after } : {}),
+      commands: [...g.commands],
+    })),
+    EXPECTED_GATE_COMMANDS.map((g) => ({
+      id: g.id,
+      ...(g.after ? { after: g.after } : {}),
+      commands: [...g.commands],
+    })),
+    'scripts/run-verify-gates.mjs 的 VERIFY_GATES 必须与 EXPECTED_GATE_COMMANDS 逐字相等',
   );
   for (const [i, step] of steps.entries()) {
     assert.equal(
