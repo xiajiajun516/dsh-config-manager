@@ -32,43 +32,51 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const VERIFY_GATES = Object.freeze([
   Object.freeze({
     id: 'build',
+    cost: 'heavy',
     weight: 9,
     commands: Object.freeze(['npm run build']),
   }),
   Object.freeze({
     id: 'bundle-selfcontained',
+    cost: 'light',
     after: 'build',
     weight: 8,
     commands: Object.freeze(['node --test src/client/bundle-selfcontained.test.ts']),
   }),
   Object.freeze({
     id: 'pack',
+    cost: 'heavy',
     after: 'bundle-selfcontained',
     weight: 7,
     commands: Object.freeze(['npm pack --ignore-scripts --pack-destination ./dist']),
   }),
   Object.freeze({
     id: 'check:architecture',
+    cost: 'heavy',
     weight: 10,
     commands: Object.freeze(['npm run check:architecture']),
   }),
   Object.freeze({
     id: 'typecheck',
+    cost: 'heavy',
     weight: 8,
     commands: Object.freeze(['npm run typecheck']),
   }),
   Object.freeze({
     id: 'typecheck:tests',
+    cost: 'heavy',
     weight: 7,
     commands: Object.freeze(['npm run typecheck:tests']),
   }),
   Object.freeze({
     id: 'docs:lint',
+    cost: 'light',
     weight: 5,
     commands: Object.freeze(['npm run docs:lint']),
   }),
   Object.freeze({
     id: 'doc-guards',
+    cost: 'light',
     weight: 4,
     commands: Object.freeze([
       'node scripts/check-agents-budget.mjs',
@@ -83,16 +91,19 @@ export const VERIFY_GATES = Object.freeze([
   }),
   Object.freeze({
     id: 'check:shape',
+    cost: 'light',
     weight: 2,
     commands: Object.freeze(['npm run check:shape']),
   }),
   Object.freeze({
     id: 'check-css-orphans',
+    cost: 'light',
     weight: 2,
     commands: Object.freeze(['node scripts/check-css-orphans.mjs']),
   }),
   Object.freeze({
     id: 'check:layout',
+    cost: 'light',
     weight: 2,
     commands: Object.freeze(['npm run check:layout']),
   }),
@@ -163,36 +174,41 @@ async function runGate(gate, cwd) {
 export function parseConcurrency(argv = process.argv.slice(2)) {
   // tsc v7 已是多线程原生二进制；4 vCPU CI runner 上开 4 并发会让 typecheck/typecheck:tests/build/
   // check:architecture 严重互抢 CPU/内存（实测 ubuntu build 5.0s→15.1s、windows build→21.9s）。
-  // 低核 runner（<=4 核）收敛到 2，高核本机（>4 核）保持 6（本机实测 12.1s vs 16.7s）。
+  // maxHeavy 在 <=4 核收敛到 2、高核本机保持 6；light 小脚本允许额外填槽（避免干等重任务）。
   const cores = os.availableParallelism();
-  const defaultConc = cores <= 4 ? Math.max(1, Math.min(cores, 2)) : Math.min(cores, 6);
+  let maxHeavy = cores <= 4 ? Math.max(1, Math.min(cores, 2)) : Math.min(cores, 6);
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg.startsWith('--concurrency=')) {
       const n = Number(arg.slice('--concurrency='.length));
-      if (Number.isInteger(n) && n >= 1) return Math.min(n, 16);
+      if (Number.isInteger(n) && n >= 1) maxHeavy = Math.min(n, 16);
     } else if (arg === '--concurrency' && i + 1 < argv.length) {
       const n = Number(argv[++i]);
-      if (Number.isInteger(n) && n >= 1) return Math.min(n, 16);
+      if (Number.isInteger(n) && n >= 1) maxHeavy = Math.min(n, 16);
     }
   }
-  return defaultConc;
+  return { maxHeavy, maxTotal: Math.max(maxHeavy, Math.min(cores, 4)) };
 }
 
 async function main() {
-  const concurrency = parseConcurrency();
+  const { maxHeavy, maxTotal } = parseConcurrency();
   const wallStart = performance.now();
 
   const pending = new Map(VERIFY_GATES.map((g) => [g.id, g]));
   const done = new Map();
-  const running = new Set();
+  const running = new Map();
   const results = [];
 
   await new Promise((resolveAll) => {
     const pump = () => {
-      while (running.size < concurrency) {
+      while (running.size < maxTotal) {
+        const runningHeavy = [...running.values()].filter((g) => g.cost !== 'light').length;
         const ready = [...pending.values()]
-          .filter((g) => !g.after || done.has(g.after))
+          .filter((g) => {
+            if (g.after && !done.has(g.after)) return false;
+            if (g.cost !== 'light' && runningHeavy >= maxHeavy) return false;
+            return true;
+          })
           .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id));
         if (ready.length === 0) break;
 
@@ -213,7 +229,7 @@ async function main() {
           continue;
         }
 
-        running.add(gate.id);
+        running.set(gate.id, gate);
         runGate(gate, ROOT).then((res) => {
           running.delete(gate.id);
           done.set(gate.id, res);
@@ -231,7 +247,7 @@ async function main() {
 
   const wallMs = Math.round(performance.now() - wallStart);
   const failed = results.filter((r) => r.code !== 0);
-  console.log(`[verify-gates] total wall_ms=${wallMs} (concurrency=${concurrency}, gates=${VERIFY_GATES.length}, failed=${failed.length})`);
+  console.log(`[verify-gates] total wall_ms=${wallMs} (maxHeavy=${maxHeavy}, maxTotal=${maxTotal}, gates=${VERIFY_GATES.length}, failed=${failed.length})`);
 
   for (const r of failed) {
     if (r.code === -1) {

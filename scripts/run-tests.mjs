@@ -17,8 +17,11 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TIMINGS_FILE = path.join(ROOT, '.tmp', 'test-timings.json');
+const TIMINGS_FILE = process.env.DSH_TEST_TIMINGS_FILE || path.join(ROOT, '.tmp', 'test-timings.json');
 const NO_FSYNC_PRELOAD_URL = pathToFileURL(path.join(ROOT, 'tests', 'helpers', 'register-no-fsync-io.mts')).href;
+
+/** 单条测试慢用例告警阈值（ms）：超过即在汇总日志显性暴露，防止长尾悄悄回流。 */
+export const SLOW_TEST_THRESHOLD_MS = 3_000;
 
 /** 涉及真实 fsync 持久性契约、永不注入非 fsync 测试 IO 适配器的测试文件。 */
 export const REAL_FSYNC_ALLOWLIST = new Set([
@@ -314,6 +317,13 @@ export function parseTopSlowTests(output, limit = 30) {
   return items.slice(0, limit);
 }
 
+/** 返回超过阈值（默认 3000ms）的慢用例列表，供 CI 日志显性暴露长尾回流。 */
+export function findSlowTests(tests, thresholdMs = SLOW_TEST_THRESHOLD_MS) {
+  return tests
+    .filter((t) => typeof t.ms === 'number' && t.ms >= thresholdMs)
+    .sort((a, b) => b.ms - a.ms);
+}
+
 function makeChildEnv(compileCache) {
   const env = { ...process.env };
   if (compileCache && !env.NODE_COMPILE_CACHE) {
@@ -591,6 +601,13 @@ async function main() {
         .map((t) => `${t.name.slice(0, 40)} ${(t.ms / 1000).toFixed(2)}s`)
         .join(' | ');
       console.log(`ℹ top5_tests ${topTests}`);
+      const slow = findSlowTests(allTests);
+      if (slow.length > 0) {
+        console.log(
+          `ℹ slow_tests_over_${SLOW_TEST_THRESHOLD_MS}ms count=${slow.length} ` +
+            slow.slice(0, 10).map((t) => `[${t.source}] ${(t.ms / 1000).toFixed(2)}s`).join(' | '),
+        );
+      }
     }
   }
 

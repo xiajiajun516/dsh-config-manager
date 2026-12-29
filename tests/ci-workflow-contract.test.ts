@@ -27,7 +27,7 @@ import path from 'node:path';
 import * as yaml from 'js-yaml';
 
 const { VERIFY_GATES } = (await import(new URL('../scripts/run-verify-gates.mjs', import.meta.url).href)) as {
-  VERIFY_GATES: ReadonlyArray<{ id: string; after?: string; commands: readonly string[] }>;
+  VERIFY_GATES: ReadonlyArray<{ id: string; cost: string; after?: string; commands: readonly string[] }>;
 };
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -292,4 +292,46 @@ test('C-6 ci.yml 有 PR 专属分支命名门禁，publish.yml 没有', () => {
     -1,
     `publish.yml#${publishJobKey} 不应有 PR 专属的分支名门禁`,
   );
+});
+
+test('C-7 零重复执行契约：pack/publish 须带 --ignore-scripts，且门禁不得重跑 npm test 已覆盖测试', () => {
+  const hasBuild = VERIFY_GATES.some((g) => g.commands.some((c) => c.includes('npm run build')));
+  assert.ok(hasBuild, 'VERIFY_GATES 应包含 build 门禁');
+
+  for (const gate of VERIFY_GATES) {
+    for (const cmd of gate.commands) {
+      assert.ok(
+        !cmd.includes('check:css'),
+        `门禁 ${gate.id} 不得调用 check:css（其 5 个测试已在 npm test 跑过）；只应跑 check-css-orphans.mjs`,
+      );
+      if (/\bnpm pack\b/.test(cmd)) {
+        assert.ok(
+          cmd.includes('--ignore-scripts'),
+          `门禁 ${gate.id} 的 npm pack 必须带 --ignore-scripts，避免触发二次 scripts.prepare 构建`,
+        );
+      }
+      if (/\bnode --test\b/.test(cmd)) {
+        assert.ok(
+          cmd.includes('src/client/bundle-selfcontained.test.ts'),
+          `门禁 ${gate.id} 不得重复运行 npm test 已覆盖的测试命令：${cmd}`,
+        );
+      }
+    }
+  }
+
+  const { steps: publishSteps } = soloJob('publish.yml');
+  const publishStep = publishSteps.find((s) => (s.name ?? '').includes('Publish to npm'));
+  assert.ok(
+    publishStep?.run?.includes('--ignore-scripts'),
+    'publish.yml 的 npm publish 必须带 --ignore-scripts（verify 阶段已构建并校验过 lib/）',
+  );
+});
+
+test('C-8 资源画像契约：每个 VERIFY_GATES 条目必须显式声明 cost（heavy/light）', () => {
+  for (const gate of VERIFY_GATES) {
+    assert.ok(
+      gate.cost === 'heavy' || gate.cost === 'light',
+      `门禁 ${gate.id} 必须声明 cost: 'heavy' | 'light'（实际: ${String(gate.cost)}），避免新门禁引发 4 核争用`,
+    );
+  }
 });
