@@ -13,25 +13,10 @@ import type { ConfigAdapter, HostContext } from '../core/types.ts'
 import { PLUGIN_NPM_PACKAGE } from '../core/update-check.ts'
 import { DshProfileLauncher, DshProfileManager, DshProfileRuntimeRegistry } from '../profiles/index.ts'
 import { AutoSyncScheduler } from '../sync/index.ts'
-import { GistTransport } from '../sync/gist/index.ts'
-import { GitTransport } from '../sync/git/index.ts'
-import { S3Transport } from '../sync/s3/index.ts'
-import {
-  cloudSecretRef,
-  GIST_PROVIDER,
-  isGistConfig,
-  isS3Config,
-  isWebDavConfig,
-  type SyncConfig,
-  type SyncTransportType,
-} from '../sync/index.ts'
+import type { SyncTransportType } from '../sync/index.ts'
 import { appendAutosyncEntry } from '../sync/index.ts'
 import { effectiveSections, type SyncSelection } from '../sync/index.ts'
-import type { SyncScope } from '../sync/index.ts'
 import type { SyncScopeCredentialPort } from '../sync/index.ts'
-import type { SyncTransport } from '../sync/index.ts'
-import { WebDavTransport } from '../sync/webdav/index.ts'
-import { credentialRef, webdavBaseUrl } from '../routes/route-support.ts'
 import {
   createHostRemoteChangeProbe,
   createSyncV2RunHost,
@@ -168,75 +153,4 @@ export function createHostAutosyncWiring(deps: HostAutosyncWiringDeps) {
     syncV2Run,
     scheduler,
   }
-}
-
-export function createHostSyncTransport(deps: {
-  cfg: SyncConfig
-  syncDir: string
-  credentials: SyncScopeCredentialPort
-  syncScope: SyncScope
-  webdavTimeoutMs: number
-  msg: MsgFunc
-}): SyncTransport {
-  const { cfg, syncDir, credentials, syncScope, webdavTimeoutMs, msg } = deps
-  const gitWorkDir = join(syncDir, 'work')
-  const getGitToken = async (): Promise<string> => {
-    const resolved = await credentials.resolve(credentialRef(syncScope.tokenRef))
-    return typeof resolved?.value === 'string' ? resolved.value : ''
-  }
-  if (isWebDavConfig(cfg)) {
-    return new WebDavTransport({
-      baseUrl: webdavBaseUrl(cfg),
-      username: cfg.webdav.username ?? '',
-      credentials: {
-        getPassword: async () => {
-          const resolved = await credentials.resolve(credentialRef(syncScope.webdavPasswordRef))
-          return typeof resolved?.value === 'string' ? resolved.value : ''
-        },
-      },
-      timeoutMs: webdavTimeoutMs,
-      msg,
-    })
-  }
-  if (isS3Config(cfg)) {
-    const provider = cfg.s3.provider
-    return new S3Transport({
-      provider,
-      bucket: cfg.s3.bucket,
-      accessKeyId: cfg.s3.accessKeyId,
-      credentials: {
-        getSecretAccessKey: async () => {
-          const resolved = await credentials.resolve(credentialRef(syncScope.scopeRef(cloudSecretRef(provider))))
-          return typeof resolved?.value === 'string' ? resolved.value : ''
-        },
-      },
-      ...(cfg.s3.endpoint === '' ? {} : { endpoint: cfg.s3.endpoint }),
-      ...(cfg.s3.region === '' ? {} : { region: cfg.s3.region }),
-      ...(cfg.s3.prefix === undefined ? {} : { prefix: cfg.s3.prefix }),
-      ...(cfg.s3.pathStyle === undefined ? {} : { pathStyle: cfg.s3.pathStyle }),
-      ...(cfg.s3.dialectId === undefined ? {} : { dialectId: cfg.s3.dialectId }),
-      msg,
-    })
-  }
-  if (isGistConfig(cfg)) {
-    return new GistTransport({
-      gistId: cfg.gist.gistId,
-      credentials: {
-        getToken: async () => {
-          const resolved = await credentials.resolve(credentialRef(syncScope.scopeRef(cloudSecretRef(GIST_PROVIDER))))
-          return typeof resolved?.value === 'string' ? resolved.value : ''
-        },
-      },
-      ...(cfg.gist.apiBaseUrl === undefined ? {} : { apiBaseUrl: cfg.gist.apiBaseUrl }),
-      ...(cfg.gist.filePrefix === undefined ? {} : { filePrefix: cfg.gist.filePrefix }),
-      msg,
-    })
-  }
-  return new GitTransport({
-    repoUrl: cfg.git.repoUrl,
-    ...(cfg.git.subdir === undefined ? {} : { subdir: cfg.git.subdir }),
-    workDir: gitWorkDir,
-    credentials: { getToken: getGitToken },
-    msg,
-  })
 }

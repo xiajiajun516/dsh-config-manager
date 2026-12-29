@@ -10,7 +10,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import test from 'node:test';
-import type { GitExecFn } from '../git/git-transport.ts';
+import type { GitExecFn } from '../git/git-exec.ts';
 import { resetWorkdirLockChainsForTest } from '../../utils/workdir-lock.ts';
 import { isSyncTransportError } from '../transport.ts';
 import { GIT_V2_DEFAULT_BRANCH, GitProvider } from './git-provider.ts';

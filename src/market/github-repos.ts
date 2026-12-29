@@ -16,8 +16,8 @@
  *   closePullRequest()         关闭 PR（PATCH /pulls/{number}，state=closed）；
  *   listOpenPullRequests()     列 open PR（可带 head 过滤，如 `<login>:<branch>`）。
  *
- * 与 GitTransport 的分工：本模块只做 REST 元操作；内容推送（clone → 写文件 → commit →
- * push）走 GitTransport（token 经 credentials resolve，永不进 URL / 日志 / 浏览器）。
+ * 与市场 git 写入器的分工：本模块只做 REST 元操作；内容推送（clone → 写文件 → commit →
+ * push）由 `src/market/git-file-writer.ts` 负责（token 经 credentials resolve，永不进 URL / 日志 / 浏览器）。
  *
  * 安全不变量（与 src/sync/github-auth.ts 同款纪律）：
  * - token 只经 Authorization 头传递，绝不进入 URL / 请求体 / 错误消息 / 返回值；
@@ -64,7 +64,7 @@ export interface GitHubRepoInfo {
   fork: boolean;
 }
 
-/** fork 就绪后的元信息（ensureFork 返回；cloneUrl 供 GitTransport 使用） */
+/** fork 就绪后的元信息（ensureFork 返回；cloneUrl 供市场 git 写入器使用） */
 export interface GitHubForkInfo {
   fullName: string;
   htmlUrl: string;

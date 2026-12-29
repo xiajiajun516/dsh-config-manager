@@ -2,7 +2,6 @@
  * P1-4 内容寻址 blob 仓测试：
  * - 纯函数：FilesSection ⇄ 引用形态往返、缺 blob 硬失败、引用收集、GC 保护窗口；
  * - 布局集成：走外置时快照目录只写 <section>.blobs.json，不带字节；读回需仓；
- * - WebDAV 端到端：同一份会话内容二次上传**零 blob 传输**（P1-4 的核心收益）。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,8 +17,6 @@ import { blobRefsFile, readSnapshotFromDir, writeSnapshotToDir } from './layout.
 import { createSnapshotFs } from './fs.ts';
 import type { FilesSection } from '../schema/types.ts';
 import type { SyncSnapshot } from './transport.ts';
-import { WebDavTransport } from './webdav/webdav-transport.ts';
-import type { WebDavRequestFn, WebDavResponse } from './webdav/webdav-transport.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 
 /** 内存 blob 仓：只统计**真实新写入**次数（去重收益的度量口径）。 */
@@ -145,63 +142,4 @@ test('layout: 走外置的分区只写 <section>.blobs.json（快照目录内无
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
-});
-
-/* ---------------- WebDAV 端到端：未变会话零重传 ---------------- */
-
-function davResponse(status: number, body = ''): WebDavResponse {
-  return { status, ok: status >= 200 && status < 300, headers: {}, text: async () => body };
-}
-
-test('webdav: 同一份会话内容二次上传 → 零 blob 传输；快照 JSON 只存引用', async () => {
-  const store = new Map<string, string>();
-  const blobPuts: string[] = [];
-  const request: WebDavRequestFn = async (method, url, options) => {
-    const p = new URL(url).pathname;
-    if (method === 'MKCOL') return davResponse(store.has(p) ? 405 : 201);
-    if (method === 'GET') return store.has(p) ? davResponse(200, store.get(p)!) : davResponse(404);
-    if (method === 'PUT') {
-      if (p.includes('/blobs/')) blobPuts.push(p);
-      store.set(p, options?.body ?? '');
-      return davResponse(201);
-    }
-    if (method === 'DELETE') { store.delete(p); return davResponse(204); }
-    return davResponse(405);
-  };
-  const transport = new WebDavTransport({
-    baseUrl: 'https://dav.example.com/dav',
-    username: 'u',
-    credentials: { getPassword: async () => 'p' },
-    request,
-  });
-
-  const bytes = Buffer.from('SESSION-BYTES-' + 'x'.repeat(64), 'utf8');
-  const section: FilesSection = {
-    version: 1,
-    files: [{ relativePath: '--p--/a/session.jsonl.zstd', data: new Uint8Array(bytes), contentHash: sha256Hex(bytes) }],
-  };
-  const mk = (id: string): SyncSnapshot => ({
-    id,
-    createdAt: '2026-08-16T12:00:00.000Z',
-    manifest: { schemaVersion: 1, dshVersion: '1.0.0', platform: 'win32', sectionIds: ['sessions'], containsSecrets: false },
-    sections: { sessions: section },
-  });
-
-  await transport.upload(mk('sync-a'));
-  assert.equal(blobPuts.length, 1, '首次上传写一个 blob');
-
-  // 第二份快照内容完全相同 → 走索引跳过，零 blob PUT
-  await transport.upload(mk('sync-b'));
-  assert.equal(blobPuts.length, 1, '内容未变 → 绝不重传（P1-4 核心收益）');
-
-  // 快照 JSON 里不得再内联会话字节，只留引用
-  const rawA = [...store].find(([k]) => k.endsWith('/sync-a.json'))?.[1] ?? '';
-  assert.ok(rawA.includes('blobRefs'), '快照载荷必须是引用形态');
-  assert.ok(!rawA.includes('SESSION-BYTES'), '快照载荷不得内联会话字节');
-
-  // 下载：从 blob 仓回填字节
-  const back = await transport.download('sync-a');
-  const files = (back.sections as Record<string, FilesSection>)['sessions']!.files;
-  assert.equal(Buffer.from(files[0]!.data).toString('utf8'), bytes.toString('utf8'));
-  assert.equal(files[0]!.contentHash, sha256Hex(bytes));
 });

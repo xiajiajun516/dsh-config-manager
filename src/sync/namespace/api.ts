@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { defaultGitExec, type GitExecFn } from '../git/git-transport.ts';
+import { defaultGitExec, type GitExecFn } from '../git/git-exec.ts';
 import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../git/credential-auth.ts';
 import {
   listConfiguredChannels,

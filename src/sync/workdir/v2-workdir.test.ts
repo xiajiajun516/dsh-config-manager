@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { zhMsg } from '../../core/messages.ts';
 import { withWorkdirLock } from '../../utils/workdir-lock.ts';
-import { GitTransportError } from '../git/git-transport.ts';
+import { GitTransportError } from '../git/git-exec.ts';
 import { GIT_V2_DEFAULT_BRANCH } from '../providers/git-provider.ts';
 import { rebuildWorkdirChecked } from './rebuild-guard.ts';
 import { createInMemoryGitHub } from '../../../tests/helpers/in-memory-git.ts';

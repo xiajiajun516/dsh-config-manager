@@ -8,7 +8,7 @@
 >
 > 实现锚点：`src/sync/layout.ts`（散文件布局）、`src/sync/snapshot-json.ts`（JSON 载荷）、
 > `src/sync/blob-store.ts`（内容寻址外置）、已移除的 v1 `session-tombstones`（删除墓碑）、
-> `src/sync/git/git-transport.ts` / `src/sync/webdav/webdav-transport.ts` / `src/sync/s3/s3-transport.ts` / `src/sync/gist/gist-transport.ts`。
+> v1 快照级通道实现已于 2026-12-29 移除；本文件保留为 v1 通道格式契约，当前对象级实现见 `src/sync/providers/`（s3 快照级实现仅保留给 `oss:check` 脚本）。
 
 ## 1. 各通道的落地形态
 

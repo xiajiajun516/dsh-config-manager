@@ -2,13 +2,13 @@
  * m-market：GitFileWriter —— 通用 git 文件写入器（「一键上传/我的配置」专用）。
  *
  * 背景（docs/archive/2026-08-20-my-configs-design.md §4.2 / §4.3）：
- * GitTransport（src/sync/git/git-transport.ts）实现的是 SyncTransport 接口，语义是
+ * 原 v1 快照级 git 通道（已移除）实现的是 SyncTransport 接口，语义是
  * **快照同步**（list/upload/download/delete，内容提交到 snapshots/ 与 snapshots-encrypted/），
  * 不是通用 git 文件写入工具。MyRepoService 需要写入自定义目录结构
  * （items/<id>/manifest.json + config.zip + index.json、PR 分支），因此本模块提供
  * 「clone 工作副本 → 写文件 → commit → push」的薄写入器，供上传/更新编排复用。
  *
- * 安全模式沿用 GitTransport（硬约束，不得破坏）：
+ * 安全模式沿用原 v1 git 通道（已移除；硬约束，不得破坏）：
  * - token 仅经 credentials.getToken() 读取，经 git credential helper（store --file=临时文件，
  *   权限 0600，用后即删）传给 git —— token 绝不进入 argv / repoUrl / commit message / 日志；
  * - repoUrl 必须过 validateRepoUrl（http(s)，拒绝 userinfo），url 永不携带凭据；
@@ -141,7 +141,7 @@ function validateAndNormalizeRepoUrl(repoUrl: string): string {
   return repoUrl.trim();
 }
 
-/** 实现 GitFileWriter 的真实 git 写入器（安全模式与 GitTransport 一致）。 */
+/** 实现 GitFileWriter 的真实 git 写入器（安全模式与原 v1 git 通道一致）。 */
 export class GitFileWriterClient implements GitFileWriter {
   private readonly credentials: GitCredentialProvider;
   private readonly gitBin: string;
@@ -241,7 +241,7 @@ export class GitFileWriterClient implements GitFileWriter {
     return { pushed: true, branch: branch !== '' ? branch : 'default' };
   }
 
-  /* ---------------- 内部实现（安全模式与 GitTransport 一致） ---------------- */
+  /* ---------------- 内部实现（安全模式与原 v1 git 通道一致） ---------------- */
 
   /**
    * 执行 git 命令；withCredential=true 时注入 credential helper store（token 不进 argv），
@@ -266,7 +266,7 @@ export class GitFileWriterClient implements GitFileWriter {
     const cloneTargetWasEmpty = args[0] === 'clone' ? await isEmptyDir(cwd) : false;
     try {
       let result = await this.exec(this.gitBin, [...extra, ...args], { cwd, timeoutMs: this.timeoutMs });
-      // issue #120：同 GitTransport —— credential helper 必须经 shell 执行，Android 上 git 的 shell 路径
+      // issue #120：同原 v1 git 通道 —— credential helper 必须经 shell 执行，Android 上 git 的 shell 路径
       // 不存在（askpass 又要 exec 权限）→ 改用 env 注入 HTTP 认证头重试一次（不需要 shell）。
       if (result.code !== 0 && opts.withCredential === true && opts.token !== ''
         && isCredentialExecFailure(result.stderr + ' ' + result.stdout)) {

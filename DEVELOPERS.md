@@ -410,7 +410,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 
 - 16 adapter 见结构（`pluginData` / `pluginAssets` / `customData` 是同一个 `PluginDataAdapter` 类的实例：第三方插件数据与用户自定义数据迁移；根由分区/规则决定，见 `core/backup.ts` 的 `fsForSection()` 与 `HostContext.osHomeDir` / `homeFs` / `absoluteFsOf` —— 根 = 系统主目录，见 `core/backup.ts` 的 `OS_HOME_FILE_SECTIONS` / `fsForSection()` 与 `HostContext.osHomeDir` / `homeFs`）；`self`=插件自身配置（`$DSH_HOME/dsh-config-manager/` 下 `sync-*.json`/`market-config.json`/`ui-prefs.json` 白名单收，portable 默认包含；`dataDir` 在 `~/.dsh` 外不挂载）；`customData` 见下节（复用 `PluginDataAdapter`）。
 
-- 同步：`SyncEngine`+`Git/WebDavTransport`+`AutoSyncScheduler`(事件驱动,远端新快照才拉/本地改动才推)+`sync-selection`；**autosync 与 sync-selection 按通道(git/webdav)独立**(schema v2，v1→git)，调度器双通道各自排期。
+- 同步：对象级同步引擎（`src/sync/engine`、`src/sync/providers`）+`AutoSyncScheduler`(事件驱动,远端新快照才拉/本地改动才推)+`sync-selection`；**autosync 与 sync-selection 按通道(git/webdav)独立**(schema v2，v1→git)，调度器双通道各自排期。
 
 ### `customData` 适配器与规则（issue #179）
 

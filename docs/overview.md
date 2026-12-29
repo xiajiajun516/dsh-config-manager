@@ -19,7 +19,7 @@ src/core/     引擎（exporter/importer/restore/rollback/rollback-point/run-reg
 src/foreign/  外部 agent 配置 → bundle v1（30 来源 = 6 配置类 + 24 会话类，装配集中在 registry.ts 的 builtinForeignSources()；74 个非测试模块；会话转码经 IR；凭据值绝不进包）
 src/schema/   类型/Manifest/版本 · src/security/ 安全内核 · src/migrations/ 迁移链
 src/adapters/ 24 个非测试模块：13 个分区适配器（settings/ui/providers/plugins/mcp/prompts/skills/agentPresets/agentInstructions/workspaces/credentialsStatus/pluginFiles/self；includeSessions 时 +sessions）+ 插件数据/pnpm 工作区/messages/link-report/file-collection 等基础设施
-src/sync/     SyncEngine + Git/WebDavTransport + AutoSyncScheduler + sync-selection · src/market/ 市场读写
+src/sync/     对象级同步引擎（engine/providers/state/coordinator）+ AutoSyncScheduler + sync-selection · src/market/ 市场读写
 src/profiles/ 档案（8 个模块：shared 零依赖 / manager / launcher / runtime 心跳 / process-control / io【宿主专用，走 node:fs】/ messages / index 导出）
 src/utils/    paths/zip/hashing/json/logger/atomic-write/env-lock/recursive-walk/guards/git-quote
 src/ui/       框架无关 UI 逻辑（纯函数，node 可测） ← 业务逻辑必须在此 · src/client/ React 壳 ← 只做装配

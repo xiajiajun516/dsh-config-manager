@@ -13,7 +13,7 @@ import test from 'node:test';
 import { GitProvider, GIT_V2_DEFAULT_BRANCH } from './git-provider.ts';
 import type { GitProviderOptions } from './git-provider.ts';
 import { isSyncTransportError } from '../transport.ts';
-import type { GitExecFn } from '../git/git-transport.ts';
+import type { GitExecFn } from '../git/git-exec.ts';
 import { createInMemoryGitHub } from '../../../tests/helpers/in-memory-git.ts';
 import { hashBytes } from '../core/handlers/conflict.ts';
 import { SYNC_V2_MAX_OBJECT_BYTES } from '../contracts.ts';

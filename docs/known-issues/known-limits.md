@@ -345,7 +345,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **什么时候会遇到**：旧版 v1 客户端与 Sync 2.0 共用同一个默认分支（v2 数据在 `<subdir>/objects/`）时，≤v0.13.0 的 `adopt`（换仓库/采纳远端历史）可能因顶层出现 `objects` 而拒绝；v0.15.0 及以上已把 `objects` 纳入 adopt 白名单与 sparse 面。日常 list/pull/upload 在旧版仍可用（v1 sparse 只含自身四目录，不会落地/删除 `objects/`）。
 - **`sync-config.json` schemaVersion 5**：新增可选 `git.branch`；旧插件读到 v5 会判为未配置（界面提示升级/未配置），不会静默丢掉分支写到错误分支。仍停留在 `dsh-sync-v2` 的旧 v2 数据会自动继续沿用旧分支，用户也可显式迁移到默认分支（旧分支保留不删）；显式配置了 `git.branch` 时迁移不可用（`branch-explicit`）。
 - **WebDAV/S3 统一命名空间**：阶段 2 已把云端 v2 统一到 v1 命名空间内的 `objects/` 子集合/子前缀；旧 `/v2` 位置自动探测沿用，可通过 `/sync/v2/namespace` 显式迁移（见 §41）。
-- **判据**：`src/sync/namespace/git.test.ts`、`api.test.ts`、`src/sync/providers/git-shared-branch*.test.ts`、`src/sync/git/git-transport.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
+- **判据**：`src/sync/namespace/git.test.ts`、`api.test.ts`、`src/sync/providers/git-shared-branch*.test.ts`、`src/routes/sync-v2.test.ts`、`tests/conformance/sync-v2-api.test.ts`。
 
 ## 41. WebDAV / S3 统一命名空间与旧 `/v2` 兼容（阶段 2）
 

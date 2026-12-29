@@ -26,7 +26,7 @@ import {
   type GitExecResult,
   type GitWorkDirCommit,
   type GitWorkDirFacts,
-} from '../git/git-transport.ts';
+} from '../git/git-exec.ts';
 import { normalizeGitSubdir } from '../sync-config.ts';
 import { resolveGitV2Namespace } from '../namespace/git.ts';
 import { readWorkIdentity } from '../providers/git-remote-view.ts';
