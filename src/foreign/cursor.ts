@@ -34,9 +34,9 @@
 import { isRecord } from '../utils/guards.ts';
 import {
   collectSessionSections,
-  collectSkills,
   instructionsSection,
-  mcpSectionFromEntries,
+  pushMcpSection,
+  pushSkillsSection,
   serverEntriesOf,
 } from './kernel.ts';
 import { draftFromTranscript, transcodeSessionDraft } from './session-source.ts';
@@ -193,20 +193,12 @@ export function convertCursor(input: CursorInput): ForeignImportResult {
     serverEntriesOf(input.mcpJson, MCP_CONTAINER_KEY),
     serverEntriesOf(input.projectMcpJson, MCP_CONTAINER_KEY),
   );
-  const mcp = mcpSectionFromEntries(mergedMcp.entries, credentialRefs, skipped);
-  if (mcp !== null) {
-    sections.push({ sectionId: 'mcp', data: mcp });
-    counts['mcp.servers'] = mcp.servers.length;
-    if (mergedMcp.overridden > 0) counts['mcp.projectOverridden'] = mergedMcp.overridden;
+  if (pushMcpSection(mergedMcp.entries, sections, credentialRefs, skipped, counts) > 0 && mergedMcp.overridden > 0) {
+    counts['mcp.projectOverridden'] = mergedMcp.overridden;
   }
 
   /* skills：单层 <名>/SKILL.md（嵌套已在读盘层压平并报码） */
-  const skillFiles: { relativePath: string; data: Uint8Array }[] = [];
-  collectSkills(input.skills ?? [], skillFiles, skipped);
-  if (skillFiles.length > 0) {
-    sections.push({ sectionId: 'skills', files: skillFiles });
-    counts['skills.files'] = skillFiles.length;
-  }
+  pushSkillsSection(input.skills ?? [], sections, skipped, counts);
 
   /* rules：四种激活类型如实计数 + 全部合并进唯一一个 AGENTS.md */
   const rules = input.rules ?? [];

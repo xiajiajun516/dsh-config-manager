@@ -17,15 +17,13 @@
  * 取证强度 = `fixture`（真机未验证；真实临时库夹具 + 单测端到端跑同一形态）。
  */
 import { absoluteEnvPath, joinFor, normalizePlatform, roamingAppDataDir, xdgDataHome } from './platform-paths.ts';
-import { isFile, labelForPath } from './session-read.ts';
+import { labelForPath } from './session-read.ts';
 import {
   jsonCell,
-  openDetail,
   pickString,
   pickTime,
   prefixCounts,
-  sqliteGate,
-  sqliteOpen,
+  readSqliteSingleDb,
   sqliteSkip,
   splitToolResults,
 } from './read-opencode.ts';
@@ -312,22 +310,12 @@ export interface GooseReadOptions extends GoosePathInput {
 /** 读盘入口（wiring 的 `read`） */
 export async function readGoose(opts: GooseReadOptions): Promise<SessionReadOutcome<SqliteSessionFile>> {
   const dbFile = gooseDbPath(opts);
-  const label = labelForPath(opts.homeDir, dbFile);
-  if (!(await isFile(dbFile))) return { files: [], readFindings: [], extraCounts: {} };
-  const gate = await sqliteGate(label, opts.sqliteDeps);
-  if (gate !== undefined) return { files: [], readFindings: [gate], extraCounts: {} };
-  const opened = await sqliteOpen(dbFile, opts.sqliteDeps);
-  if (opened.db === null) return { files: [], readFindings: [sqliteSkip(label, openDetail(opened.problem))], extraCounts: {} };
-  const db = opened.db;
-  try {
-    const read = readGooseDatabase(db);
-    if (read === null) return { files: [], readFindings: [sqliteSkip(label, 'shape-mismatch')], extraCounts: {} };
-    return {
-      files: read.files,
-      readFindings: read.skipped,
-      extraCounts: { 'goose.sessions': read.files.length, ...prefixCounts('goose', read.counts) },
-    };
-  } finally {
-    db.close();
-  }
+  const read = await readSqliteSingleDb(dbFile, labelForPath(opts.homeDir, dbFile), opts.sqliteDeps, readGooseDatabase);
+  return {
+    files: read.files,
+    readFindings: read.skipped,
+    extraCounts: read.files.length > 0 || Object.keys(read.counts).length > 0
+      ? { 'goose.sessions': read.files.length, ...prefixCounts('goose', read.counts) }
+      : {},
+  };
 }

@@ -37,6 +37,7 @@ import {
   irBump,
   irEarlier,
   irFallbackMessageId,
+  irFirstString as firstString,
   irFirstTime as firstTime,
   irMessage,
   irTextBlock,
@@ -259,14 +260,6 @@ export function flattenText(value: unknown, unknown?: Record<string, number>, ke
 const TOOL_CALL_TYPES = ['tool_use', 'tool_call', 'function_call', 'tool-call', 'tool-invocation'];
 const TOOL_RESULT_TYPES = ['tool_result', 'tool_response', 'function_call_output', 'tool-result'];
 const TEXT_TYPES = ['text', 'input_text', 'output_text', 'message'];
-
-function firstString(rec: Record<string, unknown>, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const v = rec[key];
-    if (typeof v === 'string' && v !== '') return v;
-  }
-  return undefined;
-}
 
 /** 工具入参：字符串若是 JSON 就解析（源侧两种形态并存），否则原样字符串 */
 function toolInputOf(raw: unknown): unknown {

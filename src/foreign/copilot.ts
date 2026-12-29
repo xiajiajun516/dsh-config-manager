@@ -18,7 +18,7 @@
  * 共享内核 kernel.ts —— 与 Claude Code / Hermes / Codex 同一份实现，口径不可能分叉。
  */
 import { isRecord } from '../utils/guards.ts';
-import { collectSkills, instructionsSection, mcpSectionFromEntries } from './kernel.ts';
+import { instructionsSection, pushMcpSection, pushSkillsSection } from './kernel.ts';
 import type { ForeignImportResult, ForeignSectionOut, ForeignSkip } from './types.ts';
 
 /** 一个 Copilot skill 单元：技能名 + 目录内文件（category 只用于报告压平，不参与命名） */
@@ -110,18 +110,8 @@ export function convertCopilot(input: CopilotInput): ForeignImportResult {
       }
     }
   }
-  const mcp = mcpSectionFromEntries(mcpEntries, credentialRefs, skipped);
-  if (mcp !== null) {
-    sections.push({ sectionId: 'mcp', data: mcp });
-    counts['mcp.servers'] = mcp.servers.length;
-  }
-
-  const skillFiles: { relativePath: string; data: Uint8Array }[] = [];
-  collectSkills(input.skills ?? [], skillFiles, skipped);
-  if (skillFiles.length > 0) {
-    sections.push({ sectionId: 'skills', files: skillFiles });
-    counts['skills.files'] = skillFiles.length;
-  }
+  pushMcpSection(mcpEntries, sections, credentialRefs, skipped, counts);
+  pushSkillsSection(input.skills ?? [], sections, skipped, counts);
 
   const instructions = instructionsSection(mergedInstructions(input, skipped));
   if (instructions !== null) {

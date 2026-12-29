@@ -131,9 +131,6 @@ test('A 行数闸门：豁免清单只允许放行真实存在且确实超线的
  */
 export const FOREIGN_FS_IMPORT_ALLOWLIST: readonly string[] = [
   'read-claude-code.ts',
-  'read-codex.ts',
-  'read-cursor.ts',
-  'read-hermes.ts',
   'registry.ts',
   'session-read.ts',
   'sqlite.ts',

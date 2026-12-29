@@ -23,13 +23,17 @@
  *     **未安装**（库文件不存在）不报码：未安装是正常状态，报码只用于「存在但读不到」。
  */
 import { joinFor, normalizePlatform, posixLocalShare } from './platform-paths.ts';
-import { isFile } from './session-read.ts';
 import {
   cellText,
-  openSqliteReadOnlyEx,
-  sqliteCapability,
+  openDetail,
+  readSqliteSingleDb,
+  sqliteGate,
+  sqliteOpen,
+  sqliteSkip,
 } from './sqlite.ts';
-import type { SqliteCapability, SqliteHandle, SqliteOpenProblem, SqliteOpenResult, SqliteRow } from './sqlite.ts';
+import type { SqliteDeps, SqliteHandle, SqliteRow } from './sqlite.ts';
+export { openDetail, readSqliteSingleDb, sqliteGate, sqliteOpen, sqliteSkip };
+export type { SqliteDeps };
 import { firstUserText, genericBlocksOf, flattenText } from './session-source.ts';
 import type { ParsedTranscript, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
 import {
@@ -50,18 +54,6 @@ import type { ForeignSkip } from './types.ts';
 export interface SqliteSessionFile {
   readonly id: string;
   readonly parsed: ParsedTranscript;
-}
-
-/**
- * 可注入的 SQLite 依赖（默认 = `sqlite.ts` 的真实实现）。
- *
- * 注入面只有两个函数，用途**仅限测试**：验证「宿主没有 `node:sqlite`」时的结构化降级路径
- * （竞品调研 read-claude-move §7.2 的建议：先落地一个可注入的最小适配器 + fake 实现）。
- * 生产路径（wiring 的 read）永远不传它。
- */
-export interface SqliteDeps {
-  readonly capability?: () => Promise<SqliteCapability>;
-  readonly open?: (file: string) => Promise<SqliteHandle | null>;
 }
 
 /** 一个来源/一个库的读盘结果（0 文件也是正常结果） */
@@ -92,39 +84,6 @@ export interface FamilySessionView {
 export interface FamilyReadOptions {
   /** 返回 true = 该会话不进结果集（逐源差异，见 `FamilySessionView`）；剔除数进 `sessions.dropped` */
   readonly dropSession?: ((session: FamilySessionView) => boolean) | undefined;
-}
-
-/** 读不到的**稳定机器码**：code 固定 source-unreadable，detail 区分原因（绝不进用户可见文案） */
-export function sqliteSkip(origin: string, detail: string): ForeignSkip {
-  return { code: 'source-unreadable', origin, detail };
-}
-
-/**
- * 能力探测门：可用 → undefined；宿主缺 `node:sqlite` → 一条结构化降级 skip。
- *
- * **不抛、不返回 null**：能力缺失是「宿主不支持」这个**已知事实**，必须能被上层看见
- * （与「库读不到」不是同一件事）。
- */
-export async function sqliteGate(origin: string, deps?: SqliteDeps): Promise<ForeignSkip | undefined> {
-  const probe = await (deps?.capability ?? sqliteCapability)();
-  if (probe.available) return undefined;
-  return sqliteSkip(origin, 'sqlite-capability:' + (probe.reason ?? 'unavailable'));
-}
-
-/**
- * 只读打开（能力已探测）：默认走 `sqlite.ts` 的三态计划
- * （direct / immutable / copy —— **绝不往用户目录写文件**，见 sqlite.ts 文件头），
- * 并把失败原因带出来（`open-failed:<problem>`，如 `copy-too-large`）。
- * 注入的 `deps.open` 只能给句柄（测试用），没有细分原因 → detail 就是 `open-failed`。
- */
-export async function sqliteOpen(file: string, deps?: SqliteDeps): Promise<SqliteOpenResult> {
-  if (deps?.open !== undefined) return { db: await deps.open(file) };
-  return await openSqliteReadOnlyEx(file);
-}
-
-/** 打开失败的 detail（稳定机器码；`problem` 缺省说明失败发生在注入的 open 里） */
-export function openDetail(problem: SqliteOpenProblem | undefined): string {
-  return problem === undefined ? 'open-failed' : 'open-failed:' + problem;
 }
 
 /**
@@ -934,19 +893,23 @@ export async function readOpencodeFamily(
   deps?: SqliteDeps,
   options?: FamilyReadOptions,
 ): Promise<SqliteReadPart> {
-  if (!(await isFile(dbFile))) return { files: [], skipped: [], counts: {} };
-  const gate = await sqliteGate(label, deps);
-  if (gate !== undefined) return { files: [], skipped: [gate], counts: {} };
-  const opened = await sqliteOpen(dbFile, deps);
-  if (opened.db === null) return { files: [], skipped: [sqliteSkip(label, openDetail(opened.problem))], counts: {} };
-  const db = opened.db;
-  try {
-    const read = readOpencodeFamilyDatabase(db, options);
-    if (read === null) return { files: [], skipped: [sqliteSkip(label, 'shape-mismatch')], counts: {} };
-    return read;
-  } finally {
-    db.close();
-  }
+  return readSqliteSingleDb(dbFile, label, deps, (db) => readOpencodeFamilyDatabase(db, options));
+}
+
+/** opencode 家族入口直接转成 SessionReadOutcome（供 opencode / kilocode / mimocode / zcode 共用） */
+export async function readOpencodeFamilyOutcome(
+  prefix: string,
+  dbFile: string,
+  label: string,
+  deps?: SqliteDeps,
+  options?: FamilyReadOptions,
+): Promise<SessionReadOutcome<SqliteSessionFile>> {
+  const read = await readOpencodeFamily(dbFile, label, deps, options);
+  return {
+    files: read.files,
+    readFindings: read.skipped,
+    extraCounts: { [prefix + '.sessions']: read.files.length, ...prefixCounts(prefix, read.counts) },
+  };
 }
 
 /* ---------------- ④ opencode 本体的真值表路径 ---------------- */
@@ -978,12 +941,7 @@ export function opencodeDbPath(opts: SqlitePathInput): string {
 export async function readOpencode(
   opts: SqlitePathInput & { readonly sqliteDeps?: SqliteDeps | undefined },
 ): Promise<SessionReadOutcome<SqliteSessionFile>> {
-  const read = await readOpencodeFamily(opencodeDbPath(opts), 'opencode.db', opts.sqliteDeps);
-  return {
-    files: read.files,
-    readFindings: read.skipped,
-    extraCounts: { 'opencode.sessions': read.files.length, ...prefixCounts('opencode', read.counts) },
-  };
+  return readOpencodeFamilyOutcome('opencode', opencodeDbPath(opts), 'opencode.db', opts.sqliteDeps);
 }
 
 /** 把家族计数键加上来源前缀（避免多来源合并时撞键） */

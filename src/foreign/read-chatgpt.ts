@@ -22,7 +22,7 @@ import type { ForeignPlatform } from './platform-paths.ts';
 import { readJsonSafe, statOrNull } from './session-read.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
 import { firstUserText } from './session-source.ts';
-import { irBump, irParseJsonToolInput as parseToolArgs, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
+import { irBump, irParseJsonToolInput as parseToolArgs, irStr as str, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
 import type { ForeignSkip } from './types.ts';
@@ -53,10 +53,6 @@ export function dirnameFor(platform: ForeignPlatform, p: string): string {
 
 /** 一条已归一的会话文件（`ParsedTranscript` + 源侧 id） */
 export interface ChatgptSessionFile extends ParsedTranscript { readonly id: string }
-
-function str(v: unknown): string | undefined {
-  return typeof v === 'string' && v !== '' ? v : undefined;
-}
 
 /** 秒/毫秒自适应的 epoch → 毫秒（导出文件的 create_time 是**浮点秒**） */
 export function epochMsOf(v: unknown): number | undefined {

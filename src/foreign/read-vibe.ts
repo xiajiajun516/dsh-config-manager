@@ -26,7 +26,7 @@
  */
 import { envValue, joinFor, normalizePlatform } from './platform-paths.ts';
 import type { ForeignPlatform } from './platform-paths.ts';
-import { irBump, irEarlier, irParseJsonToolInput as vibeToolInput, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock, parseJsonlObjects } from './session-ir.ts';
+import { irBump, irEarlier, irFirstString as firstStringIn, irParseJsonToolInput as vibeToolInput, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock, parseJsonlObjects } from './session-ir.ts';
 import type { IrBlock, IrParseStats, IrTimeMs } from './session-ir.ts';
 import { isDirectory, isFile, listDirNames, readJsonSafe, readTextSafe, statOrNull } from './session-read.ts';
 import { firstUserText } from './session-source.ts';
@@ -63,14 +63,6 @@ export function vibeSessionRoots(opts: RootProbeOptions): string[] {
 
 /** 一条已归一的会话文件（`ParsedTranscript` + 源侧 id，draftOf 直接透传） */
 export interface VibeSessionFile extends ParsedTranscript { readonly id: string }
-
-function firstStringIn(rec: Record<string, unknown>, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const v = rec[key];
-    if (typeof v === 'string' && v !== '') return v;
-  }
-  return undefined;
-}
 
 /** 秒/毫秒自动判定（对照 core.mjs parseTimeMs：< 1e11 视为 Unix 秒）；非数字走 irSafeTime（ISO） */
 function vibeTimeOf(value: unknown): IrTimeMs | undefined {

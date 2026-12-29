@@ -20,11 +20,10 @@
  * archived_sessions/rollout-*.jsonl（chat-import discovery.mjs:108-110）。
  * history.jsonl 仍不读（请求历史，不是会话转录；读了就是造垃圾会话）。
  */
-import fs from 'node:fs/promises';
 import path from 'node:path';
 
 // 共享遍历器与本文件私有的 walkFiles（带文件内容）同名 → 显式别名，避免静默用错那一个
-import { dirWalkSkips, hasSkillMd, listDirSafe, readTextSafe, resolveLimit, statOrNull, walkFiles as walkTree, walkSkillFiles as walkFiles, type DirWalkStats } from './session-read.ts';
+import { dirWalkSkips, readConfigTextGuarded, readSkillTree, readTextSafe, resolveLimit, statOrNull, walkFiles as walkTree, type DirWalkStats } from './session-read.ts';
 import { parseCodexRollout } from './codex.ts';
 import type { ForeignLimitOverrides, ForeignSkip } from './types.ts';
 import type { CodexInput, CodexSessionInput, CodexSkillInput } from './codex.ts';
@@ -510,43 +509,6 @@ export function parseTomlSubset(text: string): TomlParseResult {
 
 /* ================= 读盘 ================= */
 
-interface SkillLimits { maxFiles: number; maxBytes: number; maxSkills: number }
-
-/**
- * ~/.agents/skills 的技能发现。
- *
- * 判据（与 Hermes 同口径，不猜）：**目录自带 SKILL.md 就是一个技能**，它的子目录只作资产不再成技能；
- * 不带 SKILL.md 的目录继续下钻，技能名取**叶子目录名**，外层目录名作为 category（→ 报
- * skill-category-flattened）。DSH 技能是单层 <名>/SKILL.md，深层嵌套不压平就会「导入全绿但一个技能都不出现」。
- * 以 . 开头的目录/文件不是技能；符号链接不跟随；目录顺序先排序（同名冲突的「先到先得」必须确定）。
- */
-async function readSkillsLevel(
-  dir: string,
-  depth: number,
-  category: string | undefined,
-  out: CodexSkillInput[],
-  limits: SkillLimits,
-  stats?: DirWalkStats & { truncated?: boolean },
-): Promise<void> {
-  if (depth > MAX_SKILL_DEPTH) return;
-  const dirs = (await listDirSafe(dir))
-    .filter((d) => d.isDirectory() && !d.isSymbolicLink() && !d.name.startsWith('.'));
-  for (const d of dirs) {
-    // 技能数触顶绝不静默（audit-foreign F4）：置标志，由调用方推一条 source-unreadable。
-    if (out.length >= limits.maxSkills) { if (stats !== undefined) stats.truncated = true; return; }
-    const full = path.join(dir, d.name);
-    if (await hasSkillMd(full)) {
-      const files = await walkFiles(full, full, limits.maxFiles, limits.maxBytes, stats);
-      if (files.length === 0) continue;
-      const unit: CodexSkillInput = { name: d.name, files };
-      if (category !== undefined) unit.category = category;
-      out.push(unit);
-      continue;
-    }
-    await readSkillsLevel(full, depth + 1, category ?? d.name, out, limits, stats);
-  }
-}
-
 /**
  * 全局指令文件的发现层级：AGENTS.override.md **优先于** AGENTS.md，只取第一个**非空**文件。
  * 命中 override 报 instructions-override-selected；空文件报 source-empty-file 后继续往下找
@@ -686,29 +648,13 @@ export async function readCodex(opts: CodexReadOptions): Promise<CodexReadResult
   if (hasCodexDir) {
     /* config.toml（唯一的结构化配置来源） */
     const configPath = path.join(codexHome, 'config.toml');
-    const cfgStat = await statOrNull(configPath);
-    if (cfgStat !== null && cfgStat.isFile()) {
-      if (cfgStat.size === 0) {
-        findings.push({ code: 'source-empty-file', origin: 'config.toml' });
-      } else if (cfgStat.size > maxFileBytes) {
+    const cfg = await readConfigTextGuarded(configPath, 'config.toml', maxFileBytes, findings, unreadable);
+    if (cfg.text !== null) {
+      const parsed = parseTomlSubset(cfg.text);
+      if (parsed.ok) input.config = parsed.value;
+      else {
         unreadable.push('config.toml');
-        findings.push({ code: 'source-unreadable', origin: 'config.toml', detail: 'too-large' });
-      } else {
-        let text: string | null = null;
-        try {
-          text = await fs.readFile(configPath, 'utf8');
-        } catch {
-          unreadable.push('config.toml');
-          findings.push({ code: 'source-unreadable', origin: 'config.toml', detail: 'read-error' });
-        }
-        if (text !== null) {
-          const parsed = parseTomlSubset(text);
-          if (parsed.ok) input.config = parsed.value;
-          else {
-            unreadable.push('config.toml');
-            findings.push({ code: 'source-unreadable', origin: 'config.toml', detail: 'toml-error' });
-          }
-        }
+        findings.push({ code: 'source-unreadable', origin: 'config.toml', detail: 'toml-error' });
       }
     }
 
@@ -729,13 +675,15 @@ export async function readCodex(opts: CodexReadOptions): Promise<CodexReadResult
 
   /* ~/.agents/skills（一层或嵌套；嵌套压平并报码） */
   if (hasSkillsDir) {
-    const skills: CodexSkillInput[] = [];
     const skillStats: DirWalkStats & { truncated?: boolean } = {};
-    await readSkillsLevel(skillsRoot, 0, undefined, skills, {
+    const skills: CodexSkillInput[] = await readSkillTree(skillsRoot, {
+      maxDepth: MAX_SKILL_DEPTH,
       maxFiles: maxSkillFiles,
       maxBytes: maxFileBytes,
       maxSkills,
-    }, skillStats);
+      categoryStyle: 'outer',
+      stats: skillStats,
+    });
     if (skillStats.truncated === true) {
       findings.push({ code: 'source-unreadable', origin: 'skills', detail: 'max-skills-reached', count: maxSkills });
     }

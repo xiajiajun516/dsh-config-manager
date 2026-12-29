@@ -30,10 +30,10 @@
 
 import { joinFor, normalizePlatform, sepFor } from './platform-paths.ts';
 import type { ForeignPlatform } from './platform-paths.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, readTextGuarded, stemOf } from './session-read.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, parseJsonlText, readTextGuarded, stemOf } from './session-read.ts';
 import { GENERIC_TRANSCRIPT_SHAPE, firstUserText, genericBlocksOf } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord, TranscriptShape } from './session-source.ts';
-import { irBump, irEarlier, irSafeTime, irStr, irToolResultBlock } from './session-ir.ts';
+import { irBump, irEarlier, irFirstString as qoderFirstString, irFirstTime as qoderFirstTime, irStr, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
 import type { ForeignSkip } from './types.ts';
@@ -136,22 +136,6 @@ function qoderRoleOf(rec: Record<string, unknown>, msg: Record<string, unknown>)
   return undefined;
 }
 
-function qoderFirstString(rec: Record<string, unknown>, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const v = irStr(rec[key]);
-    if (v !== undefined) return v;
-  }
-  return undefined;
-}
-
-function qoderFirstTime(rec: Record<string, unknown>, keys: readonly string[]): IrTimeMs | undefined {
-  for (const key of keys) {
-    const t = irSafeTime(rec[key]);
-    if (t !== undefined) return t;
-  }
-  return undefined;
-}
-
 /**
  * `tool_result` 缺 `tool_use_id` 时按**未决调用顺序**回退配对（参考 unresolved 语义）。
  * 显式带 id 的结果把该 id 从未决队列移除（乱序 / 后置结果）。
@@ -186,19 +170,9 @@ export function parseQoderJsonl(text: string, fileStem = ''): QoderParseResult {
   // 未决调用 id（按出现顺序；缺 tool_use_id 的结果按它回退配对）
   const unresolved: string[] = [];
 
-  for (const line of text.split(String.fromCharCode(10))) {
-    if (line.trim() === '') continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      bad += 1;
-      continue;
-    }
-    if (!isRecord(parsed)) {
-      bad += 1;
-      continue;
-    }
+  const jsonl = parseJsonlText(text);
+  bad = jsonl.bad;
+  for (const parsed of jsonl.objects) {
     raw += 1;
     if (sessionId === undefined) sessionId = irStr(parsed['sessionId']);
     if (cwd === undefined) cwd = qoderFirstString(parsed, QODER_SHAPE.cwdKeys);

@@ -18,11 +18,11 @@
  * 共享内核 kernel.ts / session-source.ts —— 与 Claude Code / Hermes / Antigravity 同一份实现，口径不可能分叉。
  */
 import { isRecord } from '../utils/guards.ts';
-import { collectSessionSections, collectSkills, instructionsSection, mcpSectionFromEntries, serverEntriesOf } from './kernel.ts';
+import { collectSessionSections, instructionsSection, pushConfigMcpSection, pushSkillsSection } from './kernel.ts';
 import { draftFromTranscript, firstUserText, genericBlocksOf, transcodeSessionDraft } from './session-source.ts';
 import type { ParsedTranscript, TranscriptRecord } from './session-source.ts';
-import { irBump, irSafeTime, irToolCallBlock, irToolResultBlock, isSafeIrId } from './session-ir.ts';
-import type { IrBlock } from './session-ir.ts';
+import { irBump, irSafeTime, irToolCallBlock, irToolResultBlock, isSafeIrId, parseJsonlObjects } from './session-ir.ts';
+import type { IrBlock, IrParseStats } from './session-ir.ts';
 import type { ForeignImportResult, ForeignSectionOut, ForeignSkip } from './types.ts';
 
 /** 换行（避免源码里出现裸控制字符；与 session-source 的拼接口径一致） */
@@ -93,23 +93,8 @@ export function convertCodex(input: CodexInput): ForeignImportResult {
   const credentialRefs: string[] = [];
   const counts: Record<string, number> = {};
 
-  const rawMcp = isRecord(input.config) ? input.config['mcp_servers'] : undefined;
-  if (rawMcp !== undefined && !isRecord(rawMcp)) {
-    // 形态对不上就如实报（绝不静默少一片）：Codex 的真值形态是「名字 → 定义」映射
-    skipped.push({ code: 'mcp-server-empty', origin: 'mcp_servers', detail: 'not-a-mapping' });
-  }
-  const mcp = mcpSectionFromEntries(serverEntriesOf(input.config, 'mcp_servers'), credentialRefs, skipped);
-  if (mcp !== null) {
-    sections.push({ sectionId: 'mcp', data: mcp });
-    counts['mcp.servers'] = mcp.servers.length;
-  }
-
-  const skillFiles: { relativePath: string; data: Uint8Array }[] = [];
-  collectSkills(input.skills ?? [], skillFiles, skipped);
-  if (skillFiles.length > 0) {
-    sections.push({ sectionId: 'skills', files: skillFiles });
-    counts['skills.files'] = skillFiles.length;
-  }
+  pushConfigMcpSection(input.config, 'mcp_servers', sections, credentialRefs, skipped, counts);
+  pushSkillsSection(input.skills ?? [], sections, skipped, counts);
 
   const instructions = instructionsSection(typeof input.instructions === 'string' ? input.instructions : '');
   if (instructions !== null) {
@@ -300,19 +285,10 @@ export function parseCodexRollout(text: string, fileName: string): CodexRolloutP
   let subagent: string | null = null;
   let currentModel: string | undefined;
 
-  for (const line of text.split(NL)) {
-    if (line.trim() === '') continue;
-    let rec: unknown;
-    try {
-      rec = JSON.parse(line);
-    } catch {
-      bad += 1;
-      continue;
-    }
-    if (!isRecord(rec)) {
-      bad += 1;
-      continue;
-    }
+  const parseStats: IrParseStats = { records: 0, unparsable: 0, issues: [] };
+  const objects = parseJsonlObjects(text, parseStats);
+  bad = parseStats.unparsable;
+  for (const rec of objects) {
     raw += 1;
     const envelope = typeof rec['type'] === 'string' ? rec['type'] : 'unknown';
     const payload = rec['payload'];

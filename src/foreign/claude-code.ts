@@ -29,9 +29,9 @@ import { isRecord } from '../utils/guards.ts';
 import { transcodeClaudeSession } from './claude-sessions.ts';
 import {
   collectSessionSections,
-  collectSkills,
   instructionsSection,
-  mcpSectionFromEntries,
+  pushMcpSection,
+  pushSkillsSection,
   serverEntriesOf,
   splitFrontmatter,
 } from './kernel.ts';
@@ -376,11 +376,7 @@ export function convertClaudeCode(input: ClaudeCodeInput): ForeignImportResult {
     addMcpEntries(mappingEntries(project.projectMcp));
   }
   for (const plugin of plugins) addMcpEntries(mcpFileEntries(plugin.mcpJson));
-  const mcp = mcpSectionFromEntries(mcpEntries, credentialRefs, skipped);
-  if (mcp !== null) {
-    sections.push({ sectionId: 'mcp', data: mcp });
-    counts['mcp.servers'] = mcp.servers.length;
-  }
+  pushMcpSection(mcpEntries, sections, credentialRefs, skipped, counts);
 
   /* ---- skills：全局 ∪ 项目级 ∪ 插件（压平一层；同名先到先得由内核统一判） ---- */
   const skillUnits: ClaudeSkillInput[] = [
@@ -388,12 +384,7 @@ export function convertClaudeCode(input: ClaudeCodeInput): ForeignImportResult {
     ...projects.flatMap((project) => project.skills ?? []),
     ...plugins.flatMap((plugin) => plugin.skills ?? []),
   ];
-  const skillFiles: { relativePath: string; data: Uint8Array }[] = [];
-  collectSkills(skillUnits, skillFiles, skipped);
-  if (skillFiles.length > 0) {
-    sections.push({ sectionId: 'skills', files: skillFiles });
-    counts['skills.files'] = skillFiles.length;
-  }
+  pushSkillsSection(skillUnits, sections, skipped, counts);
 
   /* ---- 指令合并：全局 + 项目 memory/memoryLocal + 无 frontmatter 的 rules ---- */
   const instructionSources = instructionSourcesOf(input, projects, skipped);

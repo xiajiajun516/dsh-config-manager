@@ -589,3 +589,49 @@ export function instructionsSection(text: string): ForeignSectionOut | null {
     files: [{ relativePath: 'AGENTS.md', data: utf8(text) }],
   };
 }
+
+/** 收集 skills 分区并写入 counts['skills.files']（五个配置类转换器共用） */
+export function pushSkillsSection(
+  units: readonly SkillUnit[],
+  sections: ForeignSectionOut[],
+  skipped: ForeignSkip[],
+  counts: Record<string, number>,
+): void {
+  const skillFiles: { relativePath: string; data: Uint8Array }[] = [];
+  collectSkills(units, skillFiles, skipped);
+  if (skillFiles.length > 0) {
+    sections.push({ sectionId: 'skills', files: skillFiles });
+    counts['skills.files'] = skillFiles.length;
+  }
+}
+
+/** 转换一组 MCP server entries 并写入 sections 与 counts['mcp.servers'] */
+export function pushMcpSection(
+  entries: readonly (readonly [string, unknown])[],
+  sections: ForeignSectionOut[],
+  credentialRefs: string[],
+  skipped: ForeignSkip[],
+  counts: Record<string, number>,
+): number {
+  const mcp = mcpSectionFromEntries(entries, credentialRefs, skipped);
+  if (mcp === null) return 0;
+  sections.push({ sectionId: 'mcp', data: mcp });
+  counts['mcp.servers'] = mcp.servers.length;
+  return mcp.servers.length;
+}
+
+/** 从配置对象指定键抽取 MCP 分区（非 mapping 时记 mcp-server-empty/not-a-mapping） */
+export function pushConfigMcpSection(
+  config: unknown,
+  key: string,
+  sections: ForeignSectionOut[],
+  credentialRefs: string[],
+  skipped: ForeignSkip[],
+  counts: Record<string, number>,
+): void {
+  const rawMcp = isRecord(config) ? config[key] : undefined;
+  if (rawMcp !== undefined && !isRecord(rawMcp)) {
+    skipped.push({ code: 'mcp-server-empty', origin: key, detail: 'not-a-mapping' });
+  }
+  pushMcpSection(serverEntriesOf(config, key), sections, credentialRefs, skipped, counts);
+}

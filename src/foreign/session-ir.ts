@@ -673,3 +673,12 @@ export function irFirstTime(rec: Record<string, unknown>, keys: readonly string[
   }
   return undefined;
 }
+
+/** 从一组候选字符串字段中取第一个非空字符串 */
+export function irFirstString(rec: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const v = irStr(rec[key]);
+    if (v !== undefined) return v;
+  }
+  return undefined;
+}

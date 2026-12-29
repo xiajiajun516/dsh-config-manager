@@ -21,7 +21,7 @@
  */
 import path from 'node:path';
 
-import { dirWalkSkips, hasSkillMd, listDirSafe, readJsonSafe, readTextSafe, resolveLimit, statOrNull, walkSkillFiles as walkFiles, type DirWalkStats } from './session-read.ts';
+import { dirWalkSkips, listDirSafe, readJsonSafe, readSkillTree, readTextSafe, resolveLimit, statOrNull, type DirWalkStats } from './session-read.ts';
 import type { ForeignLimitOverrides, ForeignSkip } from './types.ts';
 import type { CopilotInput, CopilotSkillInput } from './copilot.ts';
 
@@ -80,43 +80,6 @@ const DEFAULT_MAX_SKILLS = 500;
 const DEFAULT_MAX_INSTRUCTION_FILES = 100;
 /** 指令文件是纯文本，单独给上限（正常只有几十 KB） */
 const INSTRUCTIONS_MAX_FILE = 1024 * 1024;
-
-interface SkillLimits { maxFiles: number; maxBytes: number; maxSkills: number }
-
-/**
- * skills/ 的技能发现。
- *
- * 文档说 Copilot 个人技能是**一层** <名>/SKILL.md；但若用户手工嵌套（与 Hermes/Codex 同样的现实），
- * 判据与它们保持同一口径（不猜）：**目录自带 SKILL.md 就是一个技能**，子目录只作资产不再成技能；
- * 不带 SKILL.md 的目录继续下钻，技能名取**叶子目录名**、外层目录名作 category（→ 报
- * skill-category-flattened）；以 . 开头的不算技能；符号链接不跟随；目录名排序保证「先到先得」确定。
- */
-async function readSkillsLevel(
-  dir: string,
-  depth: number,
-  category: string | undefined,
-  out: CopilotSkillInput[],
-  limits: SkillLimits,
-  stats?: DirWalkStats & { truncated?: boolean },
-): Promise<void> {
-  if (depth > 4) return;
-  const dirs = (await listDirSafe(dir))
-    .filter((d) => d.isDirectory() && !d.isSymbolicLink() && !d.name.startsWith('.'));
-  for (const d of dirs) {
-    // 技能数触顶绝不静默（audit-foreign F4）：置标志，由调用方推一条 source-unreadable。
-    if (out.length >= limits.maxSkills) { if (stats !== undefined) stats.truncated = true; return; }
-    const full = path.join(dir, d.name);
-    if (await hasSkillMd(full)) {
-      const files = await walkFiles(full, full, limits.maxFiles, limits.maxBytes, stats);
-      if (files.length === 0) continue;
-      const unit: CopilotSkillInput = { name: d.name, files };
-      if (category !== undefined) unit.category = category;
-      out.push(unit);
-      continue;
-    }
-    await readSkillsLevel(full, depth + 1, category ?? d.name, out, limits, stats);
-  }
-}
 
 /** instructions/*.instructions.md：只收文件名以 .instructions.md 结尾的普通文件（非空才收） */
 async function readInstructionFiles(
@@ -183,13 +146,15 @@ export async function readCopilot(opts: CopilotReadOptions): Promise<CopilotRead
   if (extraInstructions.length > 0) input.instructionFiles = extraInstructions;
 
   /* skills/（一层；手工嵌套则压平） */
-  const skills: CopilotSkillInput[] = [];
   const skillStats: DirWalkStats & { truncated?: boolean } = {};
-  await readSkillsLevel(path.join(home, 'skills'), 0, undefined, skills, {
+  const skills: CopilotSkillInput[] = await readSkillTree(path.join(home, 'skills'), {
+    maxDepth: 4,
     maxFiles: maxSkillFiles,
     maxBytes: maxFileBytes,
     maxSkills,
-  }, skillStats);
+    categoryStyle: 'outer',
+    stats: skillStats,
+  });
   if (skillStats.truncated === true) {
     findings.push({ code: 'source-unreadable', origin: 'skills', detail: 'max-skills-reached', count: maxSkills });
   }

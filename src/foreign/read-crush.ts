@@ -24,12 +24,10 @@
 import { absoluteEnvPath, isAbsoluteFor, joinFor, normalizePlatform, xdgDataHome } from './platform-paths.ts';
 import { isFile, labelForPath, readJsonSafe } from './session-read.ts';
 import {
-  openDetail,
   pickString,
   pickTime,
   prefixCounts,
-  sqliteGate,
-  sqliteOpen,
+  readSqliteSingleDb,
   sqliteSkip,
   splitToolResults,
 } from './read-opencode.ts';
@@ -449,30 +447,11 @@ export async function readCrush(opts: CrushReadOptions): Promise<SessionReadOutc
       continue;
     }
     probed++;
-    const gate = await sqliteGate(label, opts.sqliteDeps);
-    if (gate !== undefined) {
-      skipped.push(gate);
-      continue;
-    }
-    const opened = await sqliteOpen(dbFile, opts.sqliteDeps);
-    if (opened.db === null) {
-      skipped.push(sqliteSkip(label, openDetail(opened.problem)));
-      continue;
-    }
-    const db = opened.db;
-    try {
-      const read = readCrushDatabase(db, project.path, label);
-      if (read === null) {
-        skipped.push(sqliteSkip(label, 'shape-mismatch'));
-        continue;
-      }
-      files.push(...read.files);
-      skipped.push(...read.skipped);
-      for (const [key, count] of Object.entries(read.counts)) {
-        dbCounts[key] = (dbCounts[key] ?? 0) + count;
-      }
-    } finally {
-      db.close();
+    const read = await readSqliteSingleDb(dbFile, label, opts.sqliteDeps, (db) => readCrushDatabase(db, project.path, label));
+    files.push(...read.files);
+    skipped.push(...read.skipped);
+    for (const [key, count] of Object.entries(read.counts)) {
+      dbCounts[key] = (dbCounts[key] ?? 0) + count;
     }
   }
   return {

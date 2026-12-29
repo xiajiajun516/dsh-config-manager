@@ -13,7 +13,7 @@
  * 读盘逻辑**不在这里重复实现**：三表 + JSON TEXT 列的解析与 opencode 完全同构，
  * 复用 `read-opencode.ts` 的家族读器（同一来源族只允许一份实现）。
  */
-import { jsonCell, MESSAGE_DATA_KEYS, posixShareDbPath, prefixCounts, readOpencodeFamily } from './read-opencode.ts';
+import { jsonCell, MESSAGE_DATA_KEYS, posixShareDbPath, readOpencodeFamilyOutcome } from './read-opencode.ts';
 import type { FamilyReadOptions, FamilySessionView, SqliteDeps, SqlitePathInput, SqliteSessionFile } from './read-opencode.ts';
 import type { SqliteRow } from './sqlite.ts';
 import type { SessionReadOutcome } from './session-source.ts';
@@ -57,10 +57,5 @@ export interface MimocodeReadOptions extends SqlitePathInput {
 
 /** 读盘入口（wiring 的 `read`；读不到 = 0 文件 + source-unreadable，绝不抛） */
 export async function readMimocode(opts: MimocodeReadOptions): Promise<SessionReadOutcome<SqliteSessionFile>> {
-  const read = await readOpencodeFamily(mimocodeDbPath(opts), 'mimocode.db', opts.sqliteDeps, MIMOCODE_READ_OPTIONS);
-  return {
-    files: read.files,
-    readFindings: read.skipped,
-    extraCounts: { 'mimocode.sessions': read.files.length, ...prefixCounts('mimocode', read.counts) },
-  };
+  return readOpencodeFamilyOutcome('mimocode', mimocodeDbPath(opts), 'mimocode.db', opts.sqliteDeps, MIMOCODE_READ_OPTIONS);
 }

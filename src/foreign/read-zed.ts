@@ -31,14 +31,12 @@
 import zlib from 'node:zlib';
 
 import { joinFor, normalizePlatform, xdgDataHome } from './platform-paths.ts';
-import { isFile, labelForPath } from './session-read.ts';
+import { labelForPath } from './session-read.ts';
 import {
-  openDetail,
   pickString,
   pickTime,
   prefixCounts,
-  sqliteGate,
-  sqliteOpen,
+  readSqliteSingleDb,
   sqliteSkip,
   splitToolResults,
 } from './read-opencode.ts';
@@ -446,21 +444,12 @@ export interface ZedReadOptions extends ZedPathInput {
 export async function readZed(opts: ZedReadOptions): Promise<SessionReadOutcome<SqliteSessionFile>> {
   const dbFile = zedThreadsDbPath(opts);
   const label = labelForPath(opts.homeDir, dbFile);
-  if (!(await isFile(dbFile))) return { files: [], readFindings: [], extraCounts: {} };
-  const gate = await sqliteGate(label, opts.sqliteDeps);
-  if (gate !== undefined) return { files: [], readFindings: [gate], extraCounts: {} };
-  const opened = await sqliteOpen(dbFile, opts.sqliteDeps);
-  if (opened.db === null) return { files: [], readFindings: [sqliteSkip(label, openDetail(opened.problem))], extraCounts: {} };
-  const db = opened.db;
-  try {
-    const read = readZedDatabase(db, label);
-    if (read === null) return { files: [], readFindings: [sqliteSkip(label, 'shape-mismatch')], extraCounts: {} };
-    return {
-      files: read.files,
-      readFindings: read.skipped,
-      extraCounts: { 'zed.sessions': read.files.length, ...prefixCounts('zed', read.counts) },
-    };
-  } finally {
-    db.close();
-  }
+  const read = await readSqliteSingleDb(dbFile, label, opts.sqliteDeps, (db) => readZedDatabase(db, label));
+  return {
+    files: read.files,
+    readFindings: read.skipped,
+    extraCounts: read.files.length > 0 || Object.keys(read.counts).length > 0
+      ? { 'zed.sessions': read.files.length, ...prefixCounts('zed', read.counts) }
+      : {},
+  };
 }

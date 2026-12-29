@@ -39,6 +39,7 @@ import { readHermes, resolveHermesHome } from './read-hermes.ts';
 import { normalizePlatform, roamingAppDataDir, xdgDataHome } from './platform-paths.ts';
 import { engineMsg } from './messages.ts';
 import { truthEntryOf, truthEvidenceOf as evidenceOf } from './truth-table.ts';
+import { foreignSourceLabelKey } from './source-modules.ts';
 /* ---- 档 B 24 个会话类来源的装配点（每一条自带 wiring，经 sessionSourceOf 收口）---- */
 import { createChatgptSource } from './chatgpt.ts';
 import { createClineSource } from './cline.ts';
@@ -362,20 +363,32 @@ function probePathsOf(id: ForeignSourceId): (opts: ForeignProbeOptions) => reado
   };
 }
 
+/** 6 个配置类来源的共享装配壳（统一 labelKey / evidence / probePaths / targetSessionFormatVersion 透传） */
+function configSourceOf(
+  id: ForeignSourceId,
+  detect: ForeignSource['detect'],
+  build: ForeignSource['build'],
+): ForeignSource {
+  return { id, labelKey: foreignSourceLabelKey(id), evidence: evidenceOf(id), probePaths: probePathsOf(id), detect, build };
+}
+
+function withTargetVersion<T extends { targetSessionFormatVersion?: number | undefined }>(
+  input: T,
+  version: number | undefined,
+): T {
+  if (version !== undefined) input.targetSessionFormatVersion = version;
+  return input;
+}
+
 /**
  * 30 个内置来源（顺序 = §8.2 真值表顺序 = `source-modules.ts` 的形状表；
- * 每调用一次返回一份新定义，注册表逐次装配）。前 6 个配置类内联定义，后 24 个会话类调各自工厂。
+ * 每调用一次返回一份新定义，注册表逐次装配）。前 6 个配置类经 `configSourceOf` 定义，后 24 个会话类调各自工厂。
  */
 export function builtinForeignSources(): readonly ForeignSource[] {
   return [
-    /* ------------------------------------------------ Claude Code（~/.claude） */
-    {
-      id: 'claude-code',
-      labelKey: 'foreign.source.claude-code',
-      // 取证强度与静态探测位置一律取自真值表（`truth-table.ts`）——不在这里再抄一份路径清单
-      evidence: evidenceOf('claude-code'),
-      probePaths: probePathsOf('claude-code'),
-      async detect(ctx) {
+    configSourceOf(
+      'claude-code',
+      async (ctx) => {
         const probed = await probeTree(ctx.homeDir, [
           { rel: '.claude', dir: true },
           { rel: '.claude.json' },
@@ -384,16 +397,12 @@ export function builtinForeignSources(): readonly ForeignSource[] {
           { rel: '.claude/skills', dir: true },
           { rel: '.claude/commands', dir: true },
           { rel: '.claude/projects', dir: true },
-          // 2026-10-18 补齐：插件目录 / 子代理定义 / 规则目录（本机实测存在 .claude/plugins 与 .claude/hooks）
           { rel: '.claude/plugins', dir: true },
           { rel: '.claude/agents', dir: true },
           { rel: '.claude/rules', dir: true },
         ]);
         const paths: string[] = [...probed.paths];
         const skipped: ForeignSkip[] = [...probed.skipped];
-        // CLAUDE_CONFIG_DIR 整体替换配置目录（文档取证：code.claude.com/docs/en/settings）。
-        // **不改既有 home 相对标签**（那会动 UI 文案与既有断言），只在覆盖生效时**追加**一组
-        // 带前缀的标签；真正的读取与 source-location-overridden 报码由读盘层负责。
         const override = ctx.env['CLAUDE_CONFIG_DIR'];
         if (override !== undefined && override.trim() !== '') {
           const alt = await probeTree(override, [
@@ -406,33 +415,22 @@ export function builtinForeignSources(): readonly ForeignSource[] {
         }
         return { found: paths.length > 0, paths, skipped };
       },
-      async build(ctx) {
+      async (ctx) => {
         const read = await readClaudeCode({
           homeDir: ctx.homeDir,
           env: ctx.env,
           ...(ctx.limits !== undefined ? { limits: ctx.limits } : {}),
         });
-        // 会话转码版本必须由宿主解析后传入（绝不猜）；缺省 = 一条都不转并整批报码
-        if (ctx.targetSessionFormatVersion !== undefined) {
-          read.input.targetSessionFormatVersion = ctx.targetSessionFormatVersion;
-        }
-        const result = convertClaudeCode(read.input);
-        // Claude 读盘层的发现是**独立返回**的（其余来源放在 input.readFindings 里）→ 在此并入
+        const result = convertClaudeCode(withTargetVersion(read.input, ctx.targetSessionFormatVersion));
         return { ...result, skipped: [...read.skipped, ...result.skipped] };
       },
-    },
+    ),
 
-    /* ------------------------------------------------ Hermes（%LOCALAPPDATA%\Hermes / ~/.hermes） */
-    {
-      id: 'hermes',
-      labelKey: 'foreign.source.hermes',
-      // 取证强度与静态探测位置一律取自真值表（`truth-table.ts`）——不在这里再抄一份路径清单
-      evidence: evidenceOf('hermes'),
-      probePaths: probePathsOf('hermes'),
-      async detect(ctx) {
+    configSourceOf(
+      'hermes',
+      async (ctx) => {
         const resolved = resolveHermesHome({ homeDir: ctx.homeDir, env: ctx.env });
-        const skipped: ForeignSkip[] = [];
-        if (resolved.overridden) skipped.push({ code: 'source-location-overridden', origin: 'HERMES_HOME' });
+        const skipped: ForeignSkip[] = resolved.overridden ? [{ code: 'source-location-overridden', origin: 'HERMES_HOME' }] : [];
         const probed = await probeTree(resolved.home, [
           { rel: 'config.yaml' },
           { rel: 'SOUL.md' },
@@ -440,47 +438,29 @@ export function builtinForeignSources(): readonly ForeignSource[] {
           { rel: 'memories', dir: true },
           { rel: '.env' },
           { rel: 'state.db' },
-          // 会话回退布局（state.db 缺失时的 sessions/*.jsonl）：存在即算命中
           { rel: 'sessions', dir: true },
         ]);
-        return {
-          found: probed.paths.length > 0,
-          paths: probed.paths,
-          skipped: [...skipped, ...probed.skipped],
-        };
+        return { found: probed.paths.length > 0, paths: probed.paths, skipped: [...skipped, ...probed.skipped] };
       },
-      async build(ctx) {
+      async (ctx) => {
         const read = await readHermes({ homeDir: ctx.homeDir, env: ctx.env, ...(ctx.limits !== undefined ? { limits: ctx.limits } : {}) });
-        // 会话转码版本必须由宿主解析后传入（绝不猜）；缺省 = 一条都不转并整批报码
-        if (ctx.targetSessionFormatVersion !== undefined) {
-          read.input.targetSessionFormatVersion = ctx.targetSessionFormatVersion;
-        }
-        return convertHermes(read.input);
+        return convertHermes(withTargetVersion(read.input, ctx.targetSessionFormatVersion));
       },
-    },
+    ),
 
-    /* ------------------------------------------------ Cursor（~/.cursor + 可选 <项目>/.cursor） */
-    {
-      id: 'cursor',
-      labelKey: 'foreign.source.cursor',
-      // 取证强度与静态探测位置一律取自真值表（`truth-table.ts`）——不在这里再抄一份路径清单
-      evidence: evidenceOf('cursor'),
-      probePaths: probePathsOf('cursor'),
-      async detect(ctx) {
-        // 用户级（契约 §8.2 标注「文档未列出/未取证」：存在即读、不存在即跳过）
+    configSourceOf(
+      'cursor',
+      async (ctx) => {
         const userProbed = await probeTree(ctx.homeDir, [
           { rel: '.cursor/mcp.json' },
           { rel: '.cursor/rules', dir: true },
           { rel: '.cursor/skills', dir: true },
           { rel: '.cursorrules' },
-          // 会话根（只有会话、没有 mcp.json 的机器也要能命中）
           { rel: '.cursor/projects', dir: true },
         ]);
         const paths: string[] = [...userProbed.paths];
         const skipped: ForeignSkip[] = [...userProbed.skipped];
         if (ctx.projectDir !== undefined && ctx.projectDir !== '') {
-          // 契约 §8.2 规定的主位置是项目级 —— 只有显式给了 projectDir 才探测，绝不猜「项目 = cwd」。
-          // 磁盘根 = projectDir，标签 = 相对用户 home 的 project/.cursor/...
           const projectProbed = await probeTree(ctx.projectDir, [
             { rel: '.cursor/mcp.json' },
             { rel: '.cursor/rules', dir: true },
@@ -492,40 +472,28 @@ export function builtinForeignSources(): readonly ForeignSource[] {
         }
         return { found: paths.length > 0, paths, skipped };
       },
-      async build(ctx) {
+      async (ctx) => {
         const read = await readCursor({
           homeDir: ctx.homeDir,
           ...(ctx.projectDir !== undefined ? { projectDir: ctx.projectDir } : {}),
           ...(ctx.limits !== undefined ? { limits: ctx.limits } : {}),
         });
-        // 会话转码版本必须由宿主解析后传入（绝不猜）；缺省 = 一条都不转并整批报码
-        if (ctx.targetSessionFormatVersion !== undefined) {
-          read.input.targetSessionFormatVersion = ctx.targetSessionFormatVersion;
-        }
-        return convertCursor(read.input);
+        return convertCursor(withTargetVersion(read.input, ctx.targetSessionFormatVersion));
       },
-    },
+    ),
 
-    /* ------------------------------------------------ Codex CLI（CODEX_HOME > ~/.codex） */
-    {
-      id: 'codex',
-      labelKey: 'foreign.source.codex',
-      // 取证强度与静态探测位置一律取自真值表（`truth-table.ts`）——不在这里再抄一份路径清单
-      evidence: evidenceOf('codex'),
-      probePaths: probePathsOf('codex'),
-      async detect(ctx) {
+    configSourceOf(
+      'codex',
+      async (ctx) => {
         const resolved = resolveCodexHome({ homeDir: ctx.homeDir, env: ctx.env });
-        const skipped: ForeignSkip[] = [];
-        if (resolved.overridden) skipped.push({ code: 'source-location-overridden', origin: 'CODEX_HOME' });
+        const skipped: ForeignSkip[] = resolved.overridden ? [{ code: 'source-location-overridden', origin: 'CODEX_HOME' }] : [];
         const homeProbed = await probeTree(resolved.home, [
           { rel: 'config.toml' },
           { rel: 'AGENTS.override.md' },
           { rel: 'AGENTS.md' },
-          // 会话双根（只有会话、没有 config.toml 的机器也要能命中）
           { rel: 'sessions', dir: true },
           { rel: 'archived_sessions', dir: true },
         ]);
-        // 技能是**跨来源共用**的 ~/.agents/skills（相对用户 home，不是 CODEX_HOME）
         const skillsProbed = await probeTree(ctx.homeDir, [{ rel: '.agents/skills', dir: true }]);
         return {
           found: homeProbed.paths.length > 0 || skillsProbed.paths.length > 0,
@@ -533,79 +501,50 @@ export function builtinForeignSources(): readonly ForeignSource[] {
           skipped: [...skipped, ...homeProbed.skipped, ...skillsProbed.skipped],
         };
       },
-      async build(ctx) {
+      async (ctx) => {
         const read = await readCodex({ homeDir: ctx.homeDir, env: ctx.env, ...(ctx.limits !== undefined ? { limits: ctx.limits } : {}) });
-        // 会话转码版本必须由宿主解析后传入（绝不猜）；缺省 = 一条都不转并整批报码
-        if (ctx.targetSessionFormatVersion !== undefined) {
-          read.input.targetSessionFormatVersion = ctx.targetSessionFormatVersion;
-        }
-        return convertCodex(read.input);
+        return convertCodex(withTargetVersion(read.input, ctx.targetSessionFormatVersion));
       },
-    },
+    ),
 
-    /* ------------------------------------------------ GitHub Copilot CLI（COPILOT_HOME > ~/.copilot） */
-    {
-      id: 'copilot',
-      labelKey: 'foreign.source.copilot',
-      // 取证强度与静态探测位置一律取自真值表（`truth-table.ts`）——不在这里再抄一份路径清单
-      evidence: evidenceOf('copilot'),
-      probePaths: probePathsOf('copilot'),
-      async detect(ctx) {
+    configSourceOf(
+      'copilot',
+      async (ctx) => {
         const resolved = resolveCopilotHome({ homeDir: ctx.homeDir, env: ctx.env });
-        const skipped: ForeignSkip[] = [];
-        if (resolved.overridden) skipped.push({ code: 'source-location-overridden', origin: 'COPILOT_HOME' });
+        const skipped: ForeignSkip[] = resolved.overridden ? [{ code: 'source-location-overridden', origin: 'COPILOT_HOME' }] : [];
         const probed = await probeTree(resolved.home, [
           { rel: 'mcp-config.json' },
           { rel: 'copilot-instructions.md' },
           { rel: 'instructions', dir: true },
           { rel: 'skills', dir: true },
         ]);
-        return {
-          found: probed.paths.length > 0,
-          paths: probed.paths,
-          skipped: [...skipped, ...probed.skipped],
-        };
+        return { found: probed.paths.length > 0, paths: probed.paths, skipped: [...skipped, ...probed.skipped] };
       },
-      async build(ctx) {
+      async (ctx) => {
         const read = await readCopilot({ homeDir: ctx.homeDir, env: ctx.env, ...(ctx.limits !== undefined ? { limits: ctx.limits } : {}) });
         return convertCopilot(read.input);
       },
-    },
+    ),
 
-    /* ------------------------------------------------ Google Antigravity（~/.gemini） */
-    {
-      id: 'antigravity',
-      labelKey: 'foreign.source.antigravity',
-      // 取证强度与静态探测位置一律取自真值表（`truth-table.ts`）——不在这里再抄一份路径清单
-      evidence: evidenceOf('antigravity'),
-      probePaths: probePathsOf('antigravity'),
-      async detect(ctx) {
-        // 路径标签按 §8.2 的真值表写成相对用户 home 的 .gemini/<...>（读盘层同口径）
+    configSourceOf(
+      'antigravity',
+      async (ctx) => {
         const probed = await probeTree(ctx.homeDir, [
           { rel: '.gemini/config/mcp_config.json' },
           { rel: '.gemini/antigravity/mcp_config.json' },
-          // 凭据文件：只 stat（可能 0 字节），值绝不读
           { rel: '.gemini/antigravity/mcp_oauth_tokens.json' },
-          // 会话根（三根并列）：mcp_config.json 是 0 字节时，这里才是「本机确实装过」的证据
           { rel: '.gemini/antigravity/brain', dir: true },
           { rel: '.gemini/antigravity-cli/brain', dir: true },
           { rel: '.gemini/antigravity-ide/brain', dir: true },
         ]);
         return { found: probed.paths.length > 0, paths: probed.paths, skipped: probed.skipped };
       },
-      async build(ctx) {
+      async (ctx) => {
         const geminiDir = resolveGeminiHome({ homeDir: ctx.homeDir }).dir;
-        const read = await readAntigravity({
-          geminiDir,
-          ...(ctx.limits !== undefined ? { limits: ctx.limits } : {}),
-        });
-        // 会话转码版本必须由宿主解析后传入（绝不猜）；缺省 = 一条都不转并整批报码
-        if (ctx.targetSessionFormatVersion !== undefined) {
-          read.input.targetSessionFormatVersion = ctx.targetSessionFormatVersion;
-        }
-        return convertAntigravity(read.input);
+        const read = await readAntigravity({ geminiDir, ...(ctx.limits !== undefined ? { limits: ctx.limits } : {}) });
+        return convertAntigravity(withTargetVersion(read.input, ctx.targetSessionFormatVersion));
       },
-    },
+    ),
 
     /* ---------------- 档 B 24 个会话类来源（顺序 = source-modules.ts 的形状表） ----------------
      * 每一条的 detect / build / probePaths / evidence 都由它自己的 wiring 经 sessionSourceOf 收口，

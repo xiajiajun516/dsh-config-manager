@@ -14,11 +14,10 @@
  *  ③ memories/*.md **只列名不读内容**（用户决策：只报告不导入）
  *  ④ 分类目录名与技能名只在内存里做映射，绝不参与写盘路径（写盘路径由翻译层按规定生成）
  */
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
 
-import { dirWalkSkips, hasSkillMd, listDirSafe, listFileNames, readTextSafe, resolveLimit, statOrNull, stemOf, walkSkillFiles as walkFiles, type DirWalkStats } from './session-read.ts';
+import { dirWalkSkips, listDirSafe, listFileNames, readConfigTextGuarded, readSkillTree, readTextSafe, resolveLimit, statOrNull, stemOf, type DirWalkStats } from './session-read.ts';
 import { openDetail, pickString, pickTime, sqliteGate, sqliteOpen, sqliteSkip } from './read-opencode.ts';
 import type { SqliteDeps } from './read-opencode.ts';
 import type { SqliteRow } from './sqlite.ts';
@@ -125,33 +124,7 @@ async function readSkills(
   maxSkills: number,
   stats?: DirWalkStats & { truncated?: boolean },
 ): Promise<HermesSkillInput[]> {
-  const categories = await listDirSafe(skillsDir);
-  if (categories.length === 0) return [];
-  const out: HermesSkillInput[] = [];
-  // 技能数触顶绝不静默（audit-foreign F4）：置标志，由调用方推一条 source-unreadable。
-  for (const c of categories) {
-    if (out.length >= maxSkills) { if (stats !== undefined) stats.truncated = true; break; }
-    if (!c.isDirectory() || c.isSymbolicLink()) continue;
-    if (c.name.startsWith('.')) continue;
-    const catDir = path.join(skillsDir, c.name);
-    if (await hasSkillMd(catDir)) {
-      const files = await walkFiles(catDir, catDir, maxFiles, maxBytes, stats);
-      if (files.length > 0) out.push({ name: c.name, files });
-      continue;
-    }
-    const subs = await listDirSafe(catDir);
-    for (const s of subs) {
-      if (out.length >= maxSkills) { if (stats !== undefined) stats.truncated = true; break; }
-      if (!s.isDirectory() || s.isSymbolicLink()) continue;
-      if (s.name.startsWith('.')) continue;
-      const skillDir = path.join(catDir, s.name);
-      if (!(await hasSkillMd(skillDir))) continue;
-      const files = await walkFiles(skillDir, skillDir, maxFiles, maxBytes, stats);
-      if (files.length === 0) continue;
-      out.push({ name: s.name, files, category: c.name });
-    }
-  }
-  return out;
+  return readSkillTree(skillsDir, { maxDepth: 1, maxFiles, maxBytes, maxSkills, categoryStyle: 'outer', stats });
 }
 
 /** memories/ 下的记忆文件名（**只列名**；.lock 之类的伴随文件不算） */
@@ -554,29 +527,13 @@ export async function readHermes(opts: HermesReadOptions): Promise<HermesReadRes
 
   /* config.yaml（唯一的结构化配置来源） */
   const configPath = path.join(home, 'config.yaml');
-  const cfgStat = await statOrNull(configPath);
-  if (cfgStat !== null && cfgStat.isFile()) {
-    if (cfgStat.size === 0) {
-      readFindings.push({ code: 'source-empty-file', origin: 'config.yaml' });
-    } else if (cfgStat.size > maxFileBytes) {
+  const cfg = await readConfigTextGuarded(configPath, 'config.yaml', maxFileBytes, readFindings, unreadable);
+  if (cfg.text !== null && cfg.text !== '') {
+    try {
+      input.config = yaml.load(cfg.text);
+    } catch {
       unreadable.push('config.yaml');
-      readFindings.push({ code: 'source-unreadable', origin: 'config.yaml', detail: 'too-large' });
-    } else {
-      let text: string | null = null;
-      try {
-        text = await fs.readFile(configPath, 'utf8');
-      } catch {
-        unreadable.push('config.yaml');
-        readFindings.push({ code: 'source-unreadable', origin: 'config.yaml', detail: 'read-error' });
-      }
-      if (text !== null && text !== '') {
-        try {
-          input.config = yaml.load(text);
-        } catch {
-          unreadable.push('config.yaml');
-          readFindings.push({ code: 'source-unreadable', origin: 'config.yaml', detail: 'yaml-error' });
-        }
-      }
+      readFindings.push({ code: 'source-unreadable', origin: 'config.yaml', detail: 'yaml-error' });
     }
   }
 

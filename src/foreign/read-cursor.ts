@@ -35,14 +35,12 @@
  *  - 会话 id = composer uuid（真机布局里目录名与文件名同值）；不安全 / 冲突由下游的
  *    session-unsafe-id / session-id-conflict 如实报码，本层不静默丢。
  */
-import fs from 'node:fs/promises';
-import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
 
 import { isRecord } from '../utils/guards.ts';
 import { splitFrontmatter } from './kernel.ts';
-import { dirWalkSkips, hasSkillMd, isDirectory, listDirNames, listFileNames, resolveLimit, statOrNull, stemOf, walkSkillFiles as walkFiles, type DirWalkStats } from './session-read.ts';
+import { dirWalkSkips, isDirectory, listDirNames, listDirSafe, listFileNames, parseJsonlText, readConfigTextGuarded, readSkillTree, readTextGuarded as readSessionText, resolveLimit, statOrNull, stemOf, type DirWalkStats } from './session-read.ts';
 import { irBump, irTextBlock, irToolCallBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { firstUserText } from './session-source.ts';
@@ -181,24 +179,7 @@ async function readTextGuarded(
   findings: ForeignSkip[],
   unreadable: string[],
 ): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return null;
-  if (st.size === 0) {
-    findings.push({ code: 'source-empty-file', origin: label, detail: scope });
-    return null;
-  }
-  if (st.size > maxBytes) {
-    unreadable.push(label);
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
-    return null;
-  }
-  try {
-    return await fs.readFile(p, 'utf8');
-  } catch {
-    unreadable.push(label);
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
-    return null;
-  }
+  return (await readConfigTextGuarded(p, label, maxBytes, findings, unreadable, { emptyDetail: scope })).text;
 }
 
 async function readJsonConfig(
@@ -229,17 +210,9 @@ async function readRules(
   findings: ForeignSkip[],
   unreadable: string[],
 ): Promise<CursorRuleInput[]> {
-  let dirents: Dirent[];
-  try {
-    dirents = await fs.readdir(rulesDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  // 只认 .mdc（Cursor 规则的唯一扩展名）；排序保证合并顺序确定，不依赖目录遍历顺序
-  const names = dirents
+  const names = (await listDirSafe(rulesDir))
     .filter((d) => d.isFile() && !d.isSymbolicLink() && d.name.endsWith('.mdc'))
-    .map((d) => d.name)
-    .sort();
+    .map((d) => d.name);
   const out: CursorRuleInput[] = [];
   for (const name of names) {
     const label = ruleLabel(scope, name);
@@ -264,38 +237,7 @@ async function findSkillUnits(
   maxSkills: number,
   stats?: DirWalkStats & { truncated?: boolean },
 ): Promise<CursorSkillInput[]> {
-  const out: CursorSkillInput[] = [];
-  const visit = async (dir: string, parents: string[]): Promise<void> => {
-    // 技能数触顶绝不静默（audit-foreign F4）：置标志，由调用方推一条 source-unreadable。
-    if (out.length >= maxSkills) { if (stats !== undefined) stats.truncated = true; return; }
-    if (parents.length > MAX_SKILL_DEPTH) return;
-    let dirents: Dirent[];
-    try {
-      dirents = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    const dirs = dirents
-      .filter((d) => d.isDirectory() && !d.isSymbolicLink() && !d.name.startsWith('.'))
-      .map((d) => d.name)
-      .sort();
-    for (const name of dirs) {
-      if (out.length >= maxSkills) { if (stats !== undefined) stats.truncated = true; break; }
-      const child = path.join(dir, name);
-      if (await hasSkillMd(child)) {
-        // 自带 SKILL.md 就是一个技能单元：它的子目录只作资产（walkFiles 递归带走），不再单独成技能
-        const files = await walkFiles(child, child, maxFiles, maxBytes, stats);
-        if (files.length === 0) continue;
-        const unit: CursorSkillInput = { name, files };
-        if (parents.length > 0) unit.category = parents.join('/');
-        out.push(unit);
-        continue;
-      }
-      await visit(child, [...parents, name]);
-    }
-  };
-  await visit(skillsDir, []);
-  return out;
+  return readSkillTree(skillsDir, { maxDepth: MAX_SKILL_DEPTH, maxFiles, maxBytes, maxSkills, categoryStyle: 'joined', stats });
 }
 
 /* ---------------- ⑤ 旧式 .cursorrules（只 stat） ---------------- */
@@ -487,19 +429,9 @@ export function parseCursorTranscript(raw: string): ParsedTranscript {
   let createdAt: IrTimeMs | undefined;
   let turn = 0;
   let step = 0;
-  for (const line of raw.split(NL)) {
-    if (line.trim() === '') continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      bad += 1;
-      continue;
-    }
-    if (!isRecord(parsed)) {
-      bad += 1;
-      continue;
-    }
+  const jsonl = parseJsonlText(raw);
+  bad = jsonl.bad;
+  for (const parsed of jsonl.objects) {
     rawCount += 1;
     const role = typeof parsed['role'] === 'string' ? parsed['role'] : '';
     if (role !== 'user' && role !== 'assistant') {
@@ -567,32 +499,6 @@ export function parseCursorTranscript(raw: string): ParsedTranscript {
 /* --- 会话读盘 --- */
 
 /** 读一个会话文件（大小闸门在前，绝不截断）；0 字节 / 超限 / 读失败都变成稳定机器码 */
-async function readSessionText(
-  p: string,
-  label: string,
-  maxBytes: number,
-  findings: ForeignSkip[],
-): Promise<string | null> {
-  const st = await statOrNull(p);
-  if (st === null || !st.isFile()) return null;
-  if (st.size > maxBytes) {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'too-large' });
-    return null;
-  }
-  let text: string;
-  try {
-    text = await fs.readFile(p, 'utf8');
-  } catch {
-    findings.push({ code: 'source-unreadable', origin: label, detail: 'read-error' });
-    return null;
-  }
-  if (text.trim() === '') {
-    findings.push({ code: 'source-empty-file', origin: label });
-    return null;
-  }
-  return text;
-}
-
 /**
  * 枚举 `~/.cursor/projects/<slug>/agent-transcripts/<composer>/*.jsonl` 并解析成归一记录。
  *

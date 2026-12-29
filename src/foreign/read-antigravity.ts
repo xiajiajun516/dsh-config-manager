@@ -23,7 +23,7 @@
  */
 import path from 'node:path';
 
-import { listDirSafe, readJsonSafe, readTextSafe, resolveLimit, statOrNull } from './session-read.ts';
+import { listDirSafe, parseJsonlText, readJsonSafe, readTextSafe, resolveLimit, statOrNull } from './session-read.ts';
 import { irBump, irEarlier, irSafeTime, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { firstUserText, recordIdOf } from './session-source.ts';
@@ -216,19 +216,9 @@ export function parseAntigravityTranscript(raw: string, opts: AntigravityParseOp
     return null;
   };
 
-  for (const line of raw.split(String.fromCharCode(10))) {
-    if (line.trim() === '') continue;
-    let rec: unknown;
-    try {
-      rec = JSON.parse(line);
-    } catch {
-      bad += 1;
-      continue;
-    }
-    if (!isRecord(rec)) {
-      bad += 1;
-      continue;
-    }
+  const jsonl = parseJsonlText(raw);
+  bad = jsonl.bad;
+  for (const rec of jsonl.objects) {
     rawCount += 1;
     const type = typeof rec['type'] === 'string' ? rec['type'] : '';
     const stepIndexRaw = rec['step_index'];

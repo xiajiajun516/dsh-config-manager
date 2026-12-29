@@ -46,6 +46,7 @@ import { firstUserText } from './session-source.ts';
 import {
   irBump,
   irEarlier,
+  irFirstString,
   irSafeTime,
   irStr,
   irTextBlock,
@@ -134,12 +135,7 @@ export async function derivedCwdOfDirName(dirName: string, platform: ForeignPlat
 }
 
 function headerCwd(header: Record<string, unknown> | undefined): string | undefined {
-  if (header === undefined) return undefined;
-  for (const key of HEADER_CWD_KEYS) {
-    const v = irStr(header[key]);
-    if (v !== undefined) return v;
-  }
-  return undefined;
+  return header === undefined ? undefined : irFirstString(header, HEADER_CWD_KEYS);
 }
 
 /**

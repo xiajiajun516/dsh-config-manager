@@ -29,7 +29,7 @@ import type { ForeignPlatform } from './platform-paths.ts';
 import { isFile, listDirSafe, parseJsonlText, readJsonSafe, readTextSafe, statOrNull } from './session-read.ts';
 import { flattenText } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { irBump, irEarlier, irFirstTime as firstTimeIn, irParseJsonToolInput as grokToolInput, irSafeTime, irStr, irToolCallBlock, irToolResultBlock, irTextBlock, isSafeIrId } from './session-ir.ts';
+import { irBump, irEarlier, irFirstString as firstStringIn, irFirstTime as firstTimeIn, irParseJsonToolInput as grokToolInput, irSafeTime, irStr, irToolCallBlock, irToolResultBlock, irTextBlock, isSafeIrId } from './session-ir.ts';
 import type { IrBlock, IrTimeMs, IrToolResultBlock } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
 import type { ForeignSkip } from './types.ts';
@@ -70,14 +70,6 @@ export function grokSessionRoots(opts: RootProbeOptions): string[] {
 
 /** 一条已归一的会话文件（结构上就是 ParsedTranscript + 源侧 id，draftOf 可直接透传） */
 export interface GrokSessionFile extends ParsedTranscript { readonly id: string }
-
-function firstStringIn(rec: Record<string, unknown>, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const v = rec[key];
-    if (typeof v === 'string' && v !== '') return v;
-  }
-  return undefined;
-}
 
 /**
  * 目录名 → cwd：encodeURIComponent(cwd) 的逆变换（可逆，故不是「猜」）。

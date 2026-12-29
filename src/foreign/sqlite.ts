@@ -56,6 +56,9 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { isFile } from './session-read.ts';
+import type { ForeignSkip } from './types.ts';
+
 /** 一行结果（列名 → 原值；BLOB 列以 Uint8Array 返回） */
 export type SqliteRow = Record<string, unknown>;
 
@@ -443,4 +446,55 @@ export function cellTime(row: SqliteRow, key: string): number | undefined {
     return Number.isNaN(parsed) ? undefined : parsed;
   }
   return undefined;
+}
+
+/** 可注入的 SQLite 依赖（仅测试用） */
+export interface SqliteDeps {
+  readonly capability?: () => Promise<SqliteCapability>;
+  readonly open?: (file: string) => Promise<SqliteHandle | null>;
+}
+
+/** 读盘失败稳定机器码（code 固定 source-unreadable） */
+export function sqliteSkip(origin: string, detail: string): ForeignSkip {
+  return { code: 'source-unreadable', origin, detail };
+}
+
+/** 能力探测门：可用 → undefined；宿主缺 `node:sqlite` → 结构化降级 skip */
+export async function sqliteGate(origin: string, deps?: SqliteDeps): Promise<ForeignSkip | undefined> {
+  const probe = await (deps?.capability ?? sqliteCapability)();
+  if (probe.available) return undefined;
+  return sqliteSkip(origin, 'sqlite-capability:' + (probe.reason ?? 'unavailable'));
+}
+
+/** 只读打开 SQLite（支持测试注入） */
+export async function sqliteOpen(file: string, deps?: SqliteDeps): Promise<SqliteOpenResult> {
+  if (deps?.open !== undefined) return { db: await deps.open(file) };
+  return await openSqliteReadOnlyEx(file);
+}
+
+/** 打开失败 detail 文本 */
+export function openDetail(problem: SqliteOpenProblem | undefined): string {
+  return problem === undefined ? 'open-failed' : 'open-failed:' + problem;
+}
+
+/** 单库打开结果：存在性 → 能力门 → 只读打开 → 读取回调 → 关闭（null 表示 shape-mismatch） */
+export async function readSqliteSingleDb<TFile>(
+  dbFile: string,
+  label: string,
+  deps: SqliteDeps | undefined,
+  readDb: (db: SqliteHandle) => { readonly files: readonly TFile[]; readonly skipped: readonly ForeignSkip[]; readonly counts: Readonly<Record<string, number>> } | null,
+): Promise<{ readonly files: readonly TFile[]; readonly skipped: readonly ForeignSkip[]; readonly counts: Readonly<Record<string, number>> }> {
+  if (!(await isFile(dbFile))) return { files: [], skipped: [], counts: {} };
+  const gate = await sqliteGate(label, deps);
+  if (gate !== undefined) return { files: [], skipped: [gate], counts: {} };
+  const opened = await sqliteOpen(dbFile, deps);
+  if (opened.db === null) return { files: [], skipped: [sqliteSkip(label, openDetail(opened.problem))], counts: {} };
+  const db = opened.db;
+  try {
+    const read = readDb(db);
+    if (read === null) return { files: [], skipped: [sqliteSkip(label, 'shape-mismatch')], counts: {} };
+    return read;
+  } finally {
+    db.close();
+  }
 }

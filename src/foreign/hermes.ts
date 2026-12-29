@@ -17,9 +17,8 @@
  * 公共口径（MCP 映射与凭据剥离、SKILL.md frontmatter 校验、路径/名字安全、技能装配）全部走
  * 共享内核 kernel.ts —— 与 Claude Code 同一份实现，口径不可能分叉。
  */
-import { collectSessionSections, collectSkills, instructionsSection, mcpSectionFromEntries, serverEntriesOf } from './kernel.ts';
+import { collectSessionSections, instructionsSection, pushConfigMcpSection, pushSkillsSection } from './kernel.ts';
 import { draftFromTranscript, transcodeSessionDraft } from './session-source.ts';
-import { isRecord } from '../utils/guards.ts';
 import type { ForeignImportResult, ForeignSectionOut, ForeignSkip, HermesInput, HermesSessionInput } from './types.ts';
 
 export function convertHermes(input: HermesInput): ForeignImportResult {
@@ -29,23 +28,8 @@ export function convertHermes(input: HermesInput): ForeignImportResult {
   const credentialRefs: string[] = [];
   const counts: Record<string, number> = {};
 
-  const rawMcp = isRecord(input.config) ? input.config['mcp_servers'] : undefined;
-  if (rawMcp !== undefined && !isRecord(rawMcp)) {
-    // 形态对不上就如实报（绝不静默少一片）：Hermes 的真值形态是「名字 → 定义」映射
-    skipped.push({ code: 'mcp-server-empty', origin: 'mcp_servers', detail: 'not-a-mapping' });
-  }
-  const mcp = mcpSectionFromEntries(serverEntriesOf(input.config, 'mcp_servers'), credentialRefs, skipped);
-  if (mcp !== null) {
-    sections.push({ sectionId: 'mcp', data: mcp });
-    counts['mcp.servers'] = mcp.servers.length;
-  }
-
-  const skillFiles: { relativePath: string; data: Uint8Array }[] = [];
-  collectSkills(input.skills ?? [], skillFiles, skipped);
-  if (skillFiles.length > 0) {
-    sections.push({ sectionId: 'skills', files: skillFiles });
-    counts['skills.files'] = skillFiles.length;
-  }
+  pushConfigMcpSection(input.config, 'mcp_servers', sections, credentialRefs, skipped, counts);
+  pushSkillsSection(input.skills ?? [], sections, skipped, counts);
 
   const instructions = instructionsSection(typeof input.soul === 'string' ? input.soul : '');
   if (instructions !== null) {

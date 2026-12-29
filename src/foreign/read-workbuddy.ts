@@ -21,10 +21,10 @@
  */
 
 import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, readTextGuarded, stemOf } from './session-read.ts';
+import { DEFAULT_MAX_FILE_BYTES, isDirectory, listDirNames, listFileNames, parseJsonlText, readTextGuarded, stemOf } from './session-read.ts';
 import { GENERIC_TRANSCRIPT_SHAPE, firstUserText, flattenText } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord, TranscriptShape } from './session-source.ts';
-import { irBump, irEarlier, irParseJsonToolInput as parseWorkbuddyArgs, irSafeTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
+import { irBump, irEarlier, irFirstString, irParseJsonToolInput as parseWorkbuddyArgs, irFirstTime as workbuddyFirstTime, irStr, irTextBlock, irToolCallBlock, irToolResultBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
 import type { ForeignSkip } from './types.ts';
@@ -110,21 +110,7 @@ function workbuddyResultText(output: unknown, providerData: Record<string, unkno
   return null;
 }
 
-function workbuddyFirstString(rec: Record<string, unknown>, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const v = irStr(rec[key]);
-    if (v !== undefined) return v;
-  }
-  return undefined;
-}
-
-function workbuddyFirstTime(rec: Record<string, unknown>, keys: readonly string[]): IrTimeMs | undefined {
-  for (const key of keys) {
-    const parsed = irSafeTime(rec[key]);
-    if (parsed !== undefined) return parsed;
-  }
-  return undefined;
-}
+const workbuddyFirstString = irFirstString;
 
 function workbuddyRoleOf(rec: Record<string, unknown>, msg: Record<string, unknown>): 'user' | 'assistant' | undefined {
   for (const raw of [irStr(msg['role']), irStr(rec['role']), irStr(rec['type'])]) {
@@ -161,19 +147,9 @@ export function parseWorkbuddyJsonl(text: string): ParsedTranscript {
   // 当前步里仍未取到结果的调用（结果只认**本步**的 callId —— 跨步结果挂错步会被 DSH codec 拒）
   let stepCalls = new Set<string>();
 
-  for (const line of text.split(String.fromCharCode(10))) {
-    if (line.trim() === '') continue;
-    let rec: unknown;
-    try {
-      rec = JSON.parse(line);
-    } catch {
-      bad += 1;
-      continue;
-    }
-    if (!isRecord(rec)) {
-      bad += 1;
-      continue;
-    }
+  const jsonl = parseJsonlText(text);
+  bad = jsonl.bad;
+  for (const rec of jsonl.objects) {
     raw += 1;
     if (cwd === undefined) cwd = workbuddyFirstString(rec, WORKBUDDY_SHAPE.cwdKeys);
     createdAt = irEarlier(createdAt, workbuddyFirstTime(rec, WORKBUDDY_SHAPE.timeKeys));

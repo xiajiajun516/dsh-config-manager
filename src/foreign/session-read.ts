@@ -445,3 +445,83 @@ export async function readSkillUnits(dir: string, opts: SkillDirReadOptions): Pr
   out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return out;
 }
+
+/** 递归技能树发现配置（codex / copilot / cursor / hermes 共用） */
+export interface SkillTreeOptions {
+  readonly maxDepth: number;
+  readonly maxFiles: number;
+  readonly maxBytes: number;
+  readonly maxSkills: number;
+  readonly categoryStyle: 'outer' | 'joined';
+  readonly stats?: (DirWalkStats & { truncated?: boolean }) | undefined;
+}
+
+export interface DiscoveredSkillUnit extends ClaudeSkillInput {
+  category?: string;
+}
+
+/** 递归收集 `<dir>/**​/SKILL.md` 技能单元（不跟随符号链接、忽略 `.` 前缀目录、排序确定） */
+export async function readSkillTree(dir: string, opts: SkillTreeOptions): Promise<DiscoveredSkillUnit[]> {
+  const out: DiscoveredSkillUnit[] = [];
+  const visit = async (cur: string, parents: readonly string[]): Promise<void> => {
+    if (out.length >= opts.maxSkills) {
+      if (opts.stats !== undefined) opts.stats.truncated = true;
+      return;
+    }
+    if (parents.length > opts.maxDepth) return;
+    const dirs = (await listDirSafe(cur)).filter((d) => d.isDirectory() && !d.isSymbolicLink() && !d.name.startsWith('.'));
+    for (const d of dirs) {
+      if (out.length >= opts.maxSkills) {
+        if (opts.stats !== undefined) opts.stats.truncated = true;
+        return;
+      }
+      const full = path.join(cur, d.name);
+      if (await hasSkillMd(full)) {
+        const files = await walkSkillFiles(full, full, opts.maxFiles, opts.maxBytes, opts.stats);
+        if (files.length === 0) continue;
+        const unit: DiscoveredSkillUnit = { name: d.name, files };
+        if (parents.length > 0) {
+          unit.category = opts.categoryStyle === 'joined' ? parents.join('/') : parents[0];
+        }
+        out.push(unit);
+        continue;
+      }
+      await visit(full, [...parents, d.name]);
+    }
+  };
+  await visit(dir, []);
+  return out;
+}
+
+/** 读取单个配置文件文本：0 字节报 `source-empty-file`（不进 unreadable），超限/读失败进 unreadable 并报 `source-unreadable` */
+export async function readConfigTextGuarded(
+  p: string,
+  origin: string,
+  maxBytes: number,
+  findings: ForeignSkip[],
+  unreadable: string[],
+  opts?: { readonly emptyDetail?: string | undefined },
+): Promise<{ present: boolean; text: string | null }> {
+  const st = await statOrNull(p);
+  if (st === null || !st.isFile()) return { present: false, text: null };
+  if (st.size === 0) {
+    findings.push({
+      code: 'source-empty-file',
+      origin,
+      ...(opts?.emptyDetail !== undefined ? { detail: opts.emptyDetail } : {}),
+    });
+    return { present: true, text: null };
+  }
+  if (st.size > maxBytes) {
+    unreadable.push(origin);
+    findings.push({ code: 'source-unreadable', origin, detail: 'too-large' });
+    return { present: true, text: null };
+  }
+  try {
+    return { present: true, text: await fs.readFile(p, 'utf8') };
+  } catch {
+    unreadable.push(origin);
+    findings.push({ code: 'source-unreadable', origin, detail: 'read-error' });
+    return { present: true, text: null };
+  }
+}

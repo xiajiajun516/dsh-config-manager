@@ -14,7 +14,7 @@
  * 取证强度 = `fixture`（真机未验证；真实临时库夹具 + 单测端到端）。
  */
 import { joinFor, normalizePlatform } from './platform-paths.ts';
-import { pickString, prefixCounts, readOpencodeFamily } from './read-opencode.ts';
+import { pickString, readOpencodeFamilyOutcome } from './read-opencode.ts';
 import type { FamilyReadOptions, FamilySessionView, SqliteDeps, SqlitePathInput, SqliteSessionFile } from './read-opencode.ts';
 import type { SessionReadOutcome } from './session-source.ts';
 
@@ -39,10 +39,5 @@ export interface ZcodeReadOptions extends SqlitePathInput {
 
 /** 读盘入口（wiring 的 `read`） */
 export async function readZcode(opts: ZcodeReadOptions): Promise<SessionReadOutcome<SqliteSessionFile>> {
-  const read = await readOpencodeFamily(zcodeDbPath(opts), 'db.sqlite', opts.sqliteDeps, ZCODE_READ_OPTIONS);
-  return {
-    files: read.files,
-    readFindings: read.skipped,
-    extraCounts: { 'zcode.sessions': read.files.length, ...prefixCounts('zcode', read.counts) },
-  };
+  return readOpencodeFamilyOutcome('zcode', zcodeDbPath(opts), 'db.sqlite', opts.sqliteDeps, ZCODE_READ_OPTIONS);
 }

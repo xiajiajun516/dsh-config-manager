@@ -37,7 +37,7 @@ import {
 import type { WalkedFile } from './session-read.ts';
 import { firstUserText } from './session-source.ts';
 import type { ParsedTranscript, RootProbeOptions, SessionReadOutcome, TranscriptRecord } from './session-source.ts';
-import { irBump, irEarlier, irFirstTime as firstTimeIn, irParseJsonToolInput as reasonixToolInput, irStr, irToolCallBlock, irToolResultBlock, irTextBlock } from './session-ir.ts';
+import { irBump, irEarlier, irFirstString as firstStringIn, irFirstTime as firstTimeIn, irParseJsonToolInput as reasonixToolInput, irStr, irToolCallBlock, irToolResultBlock, irTextBlock } from './session-ir.ts';
 import type { IrBlock, IrTimeMs } from './session-ir.ts';
 import { isRecord } from '../utils/guards.ts';
 import type { ForeignSkip } from './types.ts';
@@ -93,14 +93,6 @@ export interface ReasonixSessionFile extends ParsedTranscript {
   readonly id: string;
   readonly walMerged: boolean;
   readonly walRecords: number;
-}
-
-function firstStringIn(rec: Record<string, unknown>, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const v = rec[key];
-    if (typeof v === 'string' && v !== '') return v;
-  }
-  return undefined;
 }
 
 /** 伴生元数据路径（**旧版**）：`<stem>.jsonl` → `<stem>.meta.json` */
