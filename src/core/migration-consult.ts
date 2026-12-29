@@ -20,7 +20,7 @@
  * 复用现有：computeCompatibility（扩展而非重写）、validateManifest、scanAndRedact、
  * integrity/zip-security、import-wizard 分析管线（宿主填充 migratability）。
  */
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import { computeCompatibility } from './validator.ts';
 import type { CompatibilityScore } from './types.ts';
 import type { Manifest, SectionId } from '../schema/types.ts';

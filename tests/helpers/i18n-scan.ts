@@ -226,7 +226,7 @@ export const ZH_DICT_IDS = ['uiZh', 'zh', 'syncZh', 'marketZh', 'recoveryZh', 'h
 
 /**
  * 已知字典文件（t16 归属清单）：这些文件里的 zh 对象**不**自带 register* 调用，但确是合法目录
- * （经 ctx.locale.register 注册的客户端字典、被 core/messages-core.ts 注册的 migrations 目录等）。
+ * （经 ctx.locale.register 注册的客户端字典、被 core/messages-core-domain.ts 注册的 migrations 目录等）。
  *
  * 归属判据见 `isCatalogOwnerFile`；新增一本字典要么让文件自己调用 register*MessageCatalog/makeCatalogMsg，
  * 要么在此显式登记 —— 二者都必须是一次有意识的改动（**不可静默拓宽**）。
@@ -238,7 +238,7 @@ export const KNOWN_CATALOG_FILES: readonly string[] = [
   'src/client/market/market-locales.ts',     // marketZh/marketEn
   'src/client/recovery/recovery-locales.ts', // recoveryZh/recoveryEn
   'src/client/sync/sync-locales.ts',         // syncZh/syncEn
-  'src/migrations/messages-migrations.ts',   // zh/en 由 src/core/messages-core.ts 的 registerMessageCatalog 注册
+  'src/migrations/messages-migrations.ts',   // zh/en 由 src/core/messages-core-domain.ts 的 registerMessageCatalog 注册
   'src/client/chat/chat-locales.ts',         // 聊天内「↺ 回退」入口的独立字典（captain 登记 2026-10-10）
   // tech-debt #22（2026-11）拆分：src/client/locales.ts 按页面域拆成下面 15 本，聚合器仍在清单首条。
   // 登记由 captain 随 task-6 一并授权（lead 裁决 m00054）；每本都只导出 `zh`/`en` 两个对象。

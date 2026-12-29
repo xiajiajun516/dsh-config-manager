@@ -45,7 +45,7 @@ import { Importer } from '../../src/core/importer.ts';
 import { FileSnapshotStore } from '../../src/core/backup.ts';
 import { planRestore, restore } from '../../src/core/restore.ts';
 import { inspectDeclaredManifest } from '../../src/cli/doctor.ts';
-import { rollback } from '../../src/core/rollback.ts';
+import { rollback } from '../../src/core/import-rollback.ts';
 import { MemSnapshotStore } from '../../src/adapters/test-helpers.ts';
 import { listRecursiveFollowingLinks } from '../../src/utils/recursive-walk.ts';
 import { runDoctorCommand, type DoctorReport } from '../../src/cli/doctor.ts';

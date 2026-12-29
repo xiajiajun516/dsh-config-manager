@@ -21,7 +21,7 @@
  *    显式亮出独立开关删除。
  */
 
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import os from 'node:os'
 import path from 'node:path'
 

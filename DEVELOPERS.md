@@ -340,7 +340,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 
 | 目录 | zh/en | 目录 | zh/en |
 |---|---|---|---|
-| `src/core/messages-core.ts` | 268 / 268 | `src/sync/s3/messages.ts` | 25 / 25 |
+| `src/core/messages-core-domain.ts` | 268 / 268 | `src/sync/s3/messages.ts` | 25 / 25 |
 | `src/market/messages-market.ts` | 127 / 127 | `src/sync/gist/messages.ts` | 16 / 16 |
 | `src/utils/messages-utils.ts` | 85 / 85 | `src/adapters/messages.ts` | 12 / 12 |
 | `src/sync/messages.ts` | 57 / 57 | `src/foreign/messages.ts` | 9 / 9 |
@@ -356,7 +356,7 @@ node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','e
 **全量重数命令（20 本目录；含 `same` 与 `enCJK` 判定）**：
 
 ```bash
-node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','en'],['./src/ui/i18n.ts','uiZh','uiEn'],['./src/core/messages.ts','zh','en'],['./src/client/history/history-locales.ts','zh','en'],['./src/client/market/market-locales.ts','zh','en'],['./src/client/recovery/recovery-locales.ts','zh','en'],['./src/client/sync/sync-locales.ts','zh','en'],['./src/core/messages-core.ts','zh','en'],['./src/market/messages-market.ts','zh','en'],['./src/utils/messages-utils.ts','zh','en'],['./src/sync/messages.ts','zh','en'],['./src/schema/messages.ts','zh','en'],['./src/routes/messages.ts','zh','en'],['./src/security/messages.ts','zh','en'],['./src/adapters/messages.ts','zh','en'],['./src/foreign/messages.ts','zh','en'],['./src/migrations/messages-migrations.ts','zh','en'],['./src/profiles/messages.ts','zh','en'],['./src/sync/s3/messages.ts','s3Zh','s3En'],['./src/sync/gist/messages.ts','gistZh','gistEn']]) { const m = await import(new URL(r[0], new URL('file://' + process.cwd() + '/')).href); const z = Object.keys(m[r[1]]); const e = Object.keys(m[r[2]]); const same = z.length === e.length && z.every((k) => k in m[r[2]]); const cjk = e.filter((k) => /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u.test(m[r[2]][k])).length; console.log(r[0].padEnd(44), 'zh=' + z.length, 'en=' + e.length, 'same=' + same, 'enCJK=' + cjk) }"
+node --input-type=module -e "for (const r of [['./src/client/locales.ts','zh','en'],['./src/ui/i18n.ts','uiZh','uiEn'],['./src/core/messages.ts','zh','en'],['./src/client/history/history-locales.ts','zh','en'],['./src/client/market/market-locales.ts','zh','en'],['./src/client/recovery/recovery-locales.ts','zh','en'],['./src/client/sync/sync-locales.ts','zh','en'],['./src/core/messages-core-domain.ts','zh','en'],['./src/market/messages-market.ts','zh','en'],['./src/utils/messages-utils.ts','zh','en'],['./src/sync/messages.ts','zh','en'],['./src/schema/messages.ts','zh','en'],['./src/routes/messages.ts','zh','en'],['./src/security/messages.ts','zh','en'],['./src/adapters/messages.ts','zh','en'],['./src/foreign/messages.ts','zh','en'],['./src/migrations/messages-migrations.ts','zh','en'],['./src/profiles/messages.ts','zh','en'],['./src/sync/s3/messages.ts','s3Zh','s3En'],['./src/sync/gist/messages.ts','gistZh','gistEn']]) { const m = await import(new URL(r[0], new URL('file://' + process.cwd() + '/')).href); const z = Object.keys(m[r[1]]); const e = Object.keys(m[r[2]]); const same = z.length === e.length && z.every((k) => k in m[r[2]]); const cjk = e.filter((k) => /[\u2E80-\u2EFF\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6]/u.test(m[r[2]][k])).length; console.log(r[0].padEnd(44), 'zh=' + z.length, 'en=' + e.length, 'same=' + same, 'enCJK=' + cjk) }"
 ```
 
 **第四个坑：`t` 可经 props 注入 → 静态归属不可判。**

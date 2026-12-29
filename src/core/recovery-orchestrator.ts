@@ -29,7 +29,7 @@ import {
 import { RunRegistry, type RunState } from './run-registry.ts';
 import type { HostContext, Snapshot } from './types.ts';
 import type { MsgFunc } from './messages.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 
 /** 路由注入的恢复执行器（restore / rollback 引擎；测试注入 mock）。 */
 export interface RecoveryExecutorFns {

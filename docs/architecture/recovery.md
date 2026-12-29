@@ -22,7 +22,7 @@
 
 两个**易混的邻居**，不属于本域：
 
-- `src/core/rollback.ts` 是**导入补偿引擎**（导入失败时回滚已写入的配置），与对话回退无关，名字相近但调用方不同。
+- `src/core/import-rollback.ts` 是**导入补偿引擎**（导入失败时回滚已写入的配置），与对话回退无关，名字相近但调用方不同。
 - `src/core/restore.ts` 是**快照恢复**（备份恢复域，见 `docs/architecture/backup-restore.md`）；回滚点引擎不调用它，两者的失败语义不要互相套用。
 
 ## 2. 入口

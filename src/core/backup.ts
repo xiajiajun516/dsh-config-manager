@@ -5,7 +5,7 @@
  * 快照不保存 credential 值（DSH 永不回读值）——credential 条目只记 existed 标志，
  * 回滚时 existed=true 的条目如实标记「值需人工补录」。
  */
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import { splitRootRef, storedAbsoluteToOsPath } from './plugin-data-registry.ts';
 import fs from 'node:fs/promises';
 import { homedir } from 'node:os';

@@ -21,6 +21,7 @@ export const ROOT_ALLOWLIST = [
   'CHANGELOG.md',
   'DESIGN.md',
   'DEVELOPERS.md',
+  'GLOSSARY.md',
   'LICENSE',
   'README.md',
   'README.zh-CN.md',

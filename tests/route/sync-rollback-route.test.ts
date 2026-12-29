@@ -3,7 +3,7 @@
  *
  * 一键同步回滚此前只回 `{ ok: true, full }`，把 `report.failed` / `manualHint` 丢了 ——
  * 用户看到「已回滚」，而「目标机原本已有该凭据值、DSH 不可回读」这类项其实一项都没恢复
- * （core/rollback.ts 只产 reason + manualHint 且 full=false）。这里钉住两条：
+ * （core/import-rollback.ts 只产 reason + manualHint 且 full=false）。这里钉住两条：
  *  ① full=false 时未回滚项（含人工提示）必须随响应回传，供界面逐条列出；
  *  ② 真正回滚干净时 full=true 且 failed 为空（诚实性不能反向失真）。
  */

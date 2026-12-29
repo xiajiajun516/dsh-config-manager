@@ -15,7 +15,7 @@
  * 只依赖 node 内置模块，零 DSH 运行时依赖（M5 的 TDD 可直接单测本模块）。
  */
 
-import { engineMsg } from './messages-core.ts'
+import { engineMsg } from './messages-core-domain.ts'
 import { isConcreteVersion } from './validator.ts';
 import { spawn } from 'node:child_process'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'

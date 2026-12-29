@@ -12,7 +12,7 @@
  *  - 若发现 stale lock + incomplete journal → RECOVERY_REQUIRED / SAFE MODE，不自动 recoverStaleLock；
  *  - 用户显式确认后才 prove stale → recover → acquire → reconcile。
  */
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import {
   JournalStore, isTerminalState, transitionJournalState,
   type OperationJournal, type JournalStep, type SafeModeMarkerState,

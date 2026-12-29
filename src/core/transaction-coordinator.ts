@@ -19,7 +19,7 @@ import {
   isTerminalState, generateOperationId, redactJournalText, type OperationJournal,
 } from './journal.ts';
 import type { MutationLockContext, MutationLockPort } from '../utils/env-lock.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 
 // ---------- 类型 ----------
 

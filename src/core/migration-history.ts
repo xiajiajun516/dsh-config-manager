@@ -30,7 +30,7 @@ import { atomicWriteFile } from '../utils/atomic-write.ts';
 import { maskHighEntropy, redact } from '../security/redaction.ts';
 import { scanAndRedact } from '../security/secret-scanner.ts';
 import { sha256Hex } from '../utils/hashing.ts';
-import { coreText, engineMsg } from './messages-core.ts';
+import { coreText, engineMsg } from './messages-core-domain.ts';
 import type { MsgFunc } from './msg-types.ts';
 
 // ---------- 常量 ----------

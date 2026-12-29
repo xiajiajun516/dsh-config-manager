@@ -250,7 +250,7 @@ test('S10 fail-closed：未闭合字符串/块注释/正则/模板/括号/大括
 
 test('S11 合法 zh 形状全部可归属（36 处，逐一声明归属方式）', () => {
   const registered = [
-    'src/adapters/messages.ts', 'src/core/messages-core.ts', 'src/foreign/messages.ts',
+    'src/adapters/messages.ts', 'src/core/messages-core-domain.ts', 'src/foreign/messages.ts',
     'src/market/messages-market.ts', 'src/profiles/messages.ts', 'src/routes/messages.ts',
     'src/schema/messages.ts', 'src/security/messages.ts', 'src/sync/messages.ts', 'src/utils/messages-utils.ts',
   ]; // 通道①：文件自身 registerMessageCatalog(

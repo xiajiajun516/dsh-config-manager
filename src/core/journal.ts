@@ -22,7 +22,7 @@ import crypto from 'node:crypto';
 import { atomicWriteFile } from '../utils/atomic-write.ts';
 import { isENOENT as isEnoent } from '../utils/guards.ts';
 import { maskHighEntropy, redact } from '../security/redaction.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 
 /**
  * journal 专用文本脱敏（Security P1-1 / §29 已并入）：

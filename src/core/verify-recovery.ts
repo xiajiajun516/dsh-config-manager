@@ -24,7 +24,7 @@
  *
  * 本模块为纯函数（fs 经 node:fs + HostContext 门面注入），可独立测试。
  */
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';

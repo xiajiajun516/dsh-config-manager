@@ -36,7 +36,7 @@ import path from 'node:path';
 import { atomicWriteFile } from '../utils/atomic-write.ts';
 import { isENOENT as isEnoent, isRecord as isPlainObject } from '../utils/guards.ts';
 import { sha256Hex } from '../utils/hashing.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 
 /* ---------------------------------------------------------------- 常量 */
 

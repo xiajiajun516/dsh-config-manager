@@ -14,6 +14,7 @@
 | 我想… | 读这个 |
 |---|---|
 | 30 秒认识这个仓库（用途、目录、常用命令、本机注意） | `docs/overview.md` |
+| 查领域概念的规范用词与禁用同义词 | `GLOSSARY.md` |
 | 改代码前先弄清分层、路由清单、改哪里会炸 | `docs/architecture/core.md` |
 | 改分层护栏本身、加一条架构规则、看 baseline | `docs/architecture/architecture-guardrails.md` |
 | 改备份 / 导出 / 导入 / 恢复 / 加密 | `docs/architecture/backup-restore.md` + `docs/contracts/` |

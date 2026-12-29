@@ -17,7 +17,7 @@ import { packLocalPlugins, parsePackOutput, resolveLocalPluginPath } from './loc
 import { killTree, quoteCmdArg } from './plugin-cli.ts';
 import type { OversizeLocalPlugin, PackedLocalPlugin, PackExec, PackExecResult, PackLocalPluginsResult } from './local-plugin-pack.ts';
 import type { HostContext } from './types.ts';
-import { engineMsg } from './messages-core.ts';
+import { engineMsg } from './messages-core-domain.ts';
 
 /**
  * 本地源插件打包钩子签名。

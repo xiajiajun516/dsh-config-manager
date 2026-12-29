@@ -37,7 +37,7 @@ import {
 } from './backup.ts';
 import type { PrunePlan } from './backup.ts';
 import { existsSync } from 'node:fs';
-import { rollback } from './rollback.ts';
+import { rollback } from './import-rollback.ts';
 import { makeContext, MemSnapshotStore } from '../adapters/test-helpers.ts';
 import type { ImportPlan, Snapshot, SnapshotStore } from './types.ts';
 import type { SectionId } from '../schema/types.ts';
