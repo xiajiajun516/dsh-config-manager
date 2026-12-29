@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import type { PullChange, SyncPullReport, SyncPushReport } from '../../sync/sync-engine.ts'
+import type { PullChange, SyncPullReport, SyncPushReport } from './sync-api.ts'
 import type { SectionId } from '../../schema/types.ts'
 import type { AutosyncStatusResponse, GithubPollResponse, SyncSectionInfo, SyncStatusResponse } from './sync-api.ts'
 import {

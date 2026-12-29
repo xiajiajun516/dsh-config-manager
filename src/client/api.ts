@@ -991,8 +991,8 @@ export class ConfigManagerApi {
   }
 
   // ------------------------------------------------- Phase 7 迁移前咨询
-  /** 迁移前咨询（只读健康评分 + 建议）：对 4 种可迁移源生成统一咨询报告。 */
-  async consult(input: SyncPushBody & { type: 'export-zip' | 'local-snapshot' | 'remote-snapshot' | 'profile'; id: string; snapshotId?: string }): Promise<ConsultReport> {
+  /** 迁移前咨询（只读健康评分 + 建议）：对 3 种本机可迁移源生成统一咨询报告。 */
+  async consult(input: SyncPushBody & { type: 'export-zip' | 'local-snapshot' | 'profile'; id: string; snapshotId?: string }): Promise<ConsultReport> {
     // 只读咨询要读备份/快照内容：长操作档位。
     return postJson<ConsultReport>(CONFIG_MANAGER_API.consult, input, this.t, LONG_OPTS);
   }

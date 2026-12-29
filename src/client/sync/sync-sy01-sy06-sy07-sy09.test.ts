@@ -30,9 +30,6 @@ const PROGRESS = stripComments(read('use-sync-progress.ts'))
 const ENTRY = stripComments(read('sync-entry.ts'))
 const CARD = stripComments(read('SyncChannelCard.tsx'))
 const BAR = stripComments(read('SyncActivityBar.tsx'))
-const PREVIEW = stripComments(read('PushPreviewCard.tsx'))
-const DIALOGS = stripComments(read('SyncPushDialogs.tsx'))
-const CONFIRM = stripComments(read('SyncConfirmView.tsx'))
 const WORKDIR = stripComments(read('WorkDirCard.tsx'))
 const PANEL = [read('SyncPanel.tsx'), read('SyncDialogsHost.tsx'), read('use-sync-panel-controller.ts')].join('\n')
 
@@ -108,27 +105,7 @@ test('K-05 合计排除沿用行（preserved 的 count 是引擎占位）', () =
   assert.notEqual(pushPreviewItemTotal(rows), 113)
 })
 
-test('K-06 合计为 0 时不显示（空行没有「约 0 项」）', () => {
-  assert.equal(pushPreviewItemTotal([]), 0)
-  assert.match(PREVIEW, /itemTotal > 0 &&/)
-})
-
-test('K-07 预览卡显示合计与远端最新快照（设备名缺失就不追加）', () => {
-  assert.match(PREVIEW, /t\('syncflow\.pushPreviewTotal', \{ n: String\(itemTotal\) \}\)/)
-  assert.match(PREVIEW, /t\('syncflow\.pushPreviewLatestRemote', \{ time: formatDateTime\(latestSnapshot\.createdAt\) \}\)/)
-  assert.match(PREVIEW, /latestSnapshot\.deviceName === undefined \? '' : ' · ' \+ latestSnapshot\.deviceName/)
-  // 一路接到页面：壳层传的是该通道最新那份快照
-  assert.match(DIALOGS, /latestSnapshot=\{latestSnapshot\}/)
-  assert.match(PANEL, /latestSnapshot=\{chState\.snapshots\[0\] \?\? null\}/)
-})
-
-/* ------------------------------------------- SY-09 / SY-06 的诚实占位 */
-
-test('K-08 SY-09 running 态说「不显示逐条进度」，不画时间线', () => {
-  assert.match(CONFIRM, /\{busy && <Banner kind="info">\{t\('syncflow\.applyNoTimeline'\)\}<\/Banner>\}/)
-  // 不许出现「时间线」假结构（逐条时间戳行）
-  assert.doesNotMatch(CONFIRM, /applyTimeline|timelineRow/)
-})
+/* ------------------------------------------- SY-06 的诚实占位 */
 
 test('K-09 SY-06 有未推提交时列出「哪几个」（F-2 接线后：从占位改为真清单）', () => {
   // 渲染条件：ahead 读得出且 > 0（null = 读不出/没查 detail，不画这一块）

@@ -5,7 +5,7 @@
  * `readJson` / `getJson` / `postJson`（统一超时 + 取消 + 错误映射）见 `common/http.ts`（W4 收敛）。
  *
  * 响应类型**只引用** Host 半 `src/market/types.ts` 的类型（type-only），不重复定义 ——
- * 保证 client 与 Host 请求/响应契约单一来源，避免漂移（与 sync-api.ts 引用 sync-engine.ts 同构）。
+ * 保证 client 与 Host 请求/响应契约单一来源，避免漂移。
  *
  * 端点契约（Host 半 src/index.ts 的 makeRoutes 实现；市场设计的上游依据 =
  * docs/archive/2026-08-19-market-publish-design.md —— 旧的市场设计文档已在 2026-08-19

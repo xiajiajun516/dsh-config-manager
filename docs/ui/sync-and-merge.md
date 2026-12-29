@@ -6,7 +6,7 @@
 
 ## 远程合并弹窗（2026-10-21 重设计，替代页内联的旧裁决视图）
 
-> **已下线（2026-12-09）**：合并裁决改由 `SyncMergeTask.tsx` 走 `TaskShell` 整页滚动，不再用弹窗。
+> **已下线（2026-12-09 / Batch 3 移除）**：旧合并裁决任务页（原 `SyncMergeTask`）与弹窗已随 sync v1 一起移除，不再使用。
 > 对应 12 个 `.merge*` 类（`mergeOverview` / `mergeTile` / `mergeTileValue` / `mergeTileLabel` /
 > `mergeIconLabel` / `mergeFooterSummary` / `mergeSection` / `mergeSectionHead` / `mergeActionActive` /
 > `mergeConflictRow` / `mergeKind` / `mergeScroll`）随组件一并从 CSS 删除（-123 行，`check-css-orphans` 归零）。
@@ -44,8 +44,7 @@
   **不再看草稿是否写了 skip**（草稿为空不代表无事可做：可自动合并的分区不需要用户裁决）。
 - **长列表在受控容器内滚动**：轻量列表仍走「长列表限高内滚」组（见本文对应节）。
   合并任务页整体**不走弹窗内滚** —— 滚动交给 `TaskShell` 的 `.taskBody` 整页滚（2026-11-30，见「一键同步差异确认」节）。
-- **职责切分**：任务页壳 / 状态 / 请求 → `SyncMergeTask.tsx`；分区组与逐项决策的展示 → `SyncConfirmView.tsx`
-  （纯展示，无请求无状态，便于单测与复用）。概览/分区/冲突的判定仍在 `merge-view.ts` 纯函数里。
+- **职责切分（历史档案）**：原任务页壳 / 状态 / 请求由 `SyncMergeTask` 承担，分区组与逐项决策展示由 `SyncConfirmView` 承担，概览/分区/冲突判定在 `merge-view` 纯函数里；三者已在 Batch 3 随 sync v1 整体下线。
 - **在途活动条**（`.syncActivity` + `.syncActivityTrack` + `.syncActivityLabel`，`SyncActivityBar.tsx`）：
   一键同步的触发按钮 `loading` **之外**，整张卡上再加一条不定态细条 + 阶段文案（先「正在检查远端变更」、
   确认要同步后转「正在同步」）。规则属 UI-25 的加强版：凡「点击后要等几秒才有第一个可见结果」的操作，

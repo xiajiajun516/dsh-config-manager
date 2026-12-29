@@ -8,8 +8,6 @@
  * 端点契约（Host 半 src/index.ts 的 makeRoutes 按此实现）：
  * ```
  * GET  /api/dsh-config-manager/sync/status → SyncStatusResponse （配置/凭据/上次同步）
- * POST /api/dsh-config-manager/sync/push    → SyncPushReport    （body: { repoUrl, token?, snapshotId? }）
- * POST /api/dsh-config-manager/sync/pull    → SyncPullReport    （body: { repoUrl, token?, strategy?, snapshotId? }）
  * POST /api/dsh-config-manager/sync/github/start   → GithubDeviceFlowStartResponse（GitHub OAuth 设备码）
  * POST /api/dsh-config-manager/sync/github/poll    → GithubPollResponse（凭 flowId 轮询；成功时 token 已由 Host 写入 credentials）
  * POST /api/dsh-config-manager/sync/github/cancel  → { ok: true }
@@ -24,14 +22,13 @@
  *  - GitHub device flow：浏览器只持有 flowId（随机 id）+ user_code + 授权页 URL；
  *    device_code 与 access token 只存在于宿主（内存 / DSH credentials），永不回传；
  *  - 错误消息由 Host 侧已脱敏（GitTransport 统一 [REDACTED]），UI 侧再经 ErrorBanner redact 兜底；
- *  - 本文件不 import 任何 node 模块（纯浏览器 bundle；sync-engine 仅作 type-only 引用）。
+ *  - 本文件不 import 任何 node 模块（纯浏览器 bundle）。
  */
-import type { SyncPullReport, SyncPushPreview, SyncPushReport } from '../../sync/sync-engine.ts';
 import type { SyncTransportType as HostSyncTransportType } from '../../sync/sync-config.ts';
 // 云端点通道的**回传视图**（只带 secretStored 布尔，绝无密钥值）：类型直接取宿主声明处，
 // type-only 引用打包时被擦除，不会把 sync-config.ts 的 node:fs 带进浏览器产物。
 import type { CloudGistChannelView, CloudS3ChannelView } from '../../sync/sync-config.ts';
-import type { PathMapping, PlanItemKind, SessionFormatDisposition } from '../../core/types.ts';
+import type { PathMapping, PlanItem, PlanItemKind, SessionFormatDisposition } from '../../core/types.ts';
 import type { SectionId } from '../../schema/types.ts';
 // 风险等级只在类型位置出现（type-only ⇒ 打包时擦除，不会把注册表实现带进浏览器产物）
 import type { SectionRiskTier } from '../../schema/section-registry.ts';
@@ -142,22 +139,58 @@ export type SyncTransportType = HostSyncTransportType;
  *  - `droppedRemoteSections?: SectionId[]`（`extends DroppedRemoteSectionsField`）：显式窄化把这些
  *    分区挤出了本轮载荷 ⇒ 它们这次不会出现在远端**最新**快照里（历史快照仍在）。
  */
-export type SyncPushPreviewView = Omit<SyncPushPreview, 'remoteSnapshotCount' | 'sections'> & {
+export interface SyncPushReport {
+  ok: boolean;
+  snapshotId: string;
+  sections: SectionId[];
+  warnings: string[];
+  message?: string;
+  conflict?: boolean;
+  adoptedBase?: string;
+  skipped?: 'unchanged' | 'all-conflicted' | 'all-unlanded' | 'unlanded-dropped';
+  adoptedSnapshotId?: string;
+  errorCode?: string;
+  preservedRemoteSections?: SectionId[];
+  droppedRemoteSections?: SectionId[];
+}
+
+export interface PullChange {
+  id: string;
+  adapter: SectionId;
+  kind: PlanItemKind;
+  description: string;
+  severity: PlanItem['severity'];
+}
+
+export interface SyncPullReport {
+  ok: boolean;
+  snapshotId: string;
+  changes: PullChange[];
+  needsReview: boolean;
+  message?: string;
+  errorCode?: string;
+}
+
+export interface SyncPushPreviewSectionView {
+  section: SectionId;
+  count: number;
+  changed: boolean;
+  sizeBytes?: number;
+  preserved?: boolean;
+}
+
+export interface SyncPushPreviewView {
+  ok: boolean;
+  sections: SyncPushPreviewSectionView[];
   remoteSnapshotCount?: number;
   conflictCount?: number;
-  sections: SyncPushPreviewSectionView[];
-};
-
-/**
- * 预览分区行（镜像 `SyncPushPreview['sections'][number]`，计划 §11.3 的两个字段随引擎 `extends` 而来）：
- *  - `preserved?: boolean`：这一行不是本轮导出的字节，而是**沿用远端最新快照的原样副本**
- *    ⇒ 没有本轮体积可报，也不许被渲染成本轮改动（`changed` 恒 false）；
- *  - 其余（`section` / `count` / `changed` / `sizeBytes`）与引擎逐字一致。
- */
-export type SyncPushPreviewSectionView = SyncPushPreview['sections'][number];
-
-// 推送/拉取报告：客户端内部统一从本文件取（run-store 换 import 源即可，不新增 import 行）。
-export type { SyncPullReport, SyncPushReport };
+  encrypted: boolean;
+  credentialsIncluded: boolean;
+  skipped?: 'all-conflicted' | 'all-unlanded' | 'unlanded-dropped';
+  droppedRemoteSections?: SectionId[];
+  errorCode?: string;
+  message?: string;
+}
 
 /** GET /sync/status 响应：配置/凭据/上次同步的只读事实（无任何 secret 值） */
 /**
@@ -2022,16 +2055,6 @@ export class SyncApi {  readonly t: UiT
   }
 
   /**
-   * cloud-sync 借鉴项 ②：连通性自检（**只读**）。
-   *
-   * 失败回 \`ok:false\` 而非抛错 —— 调用方必须按 \`result.ok\` 分流，把失败当**结论**展示，
-   * 不要落进 catch（否则「连不上」会被渲染成崩溃）。
-   */
-  async probe(payload: SyncPushPayload): Promise<SyncProbeResult> {
-    return postJson<SyncProbeResult>(SYNC_API.probe, payload, this.t, SYNC_OPTS);
-  }
-
-  /**
    * 分区条目清单（复用 /export-preview；**只读**，不写任何内容）。
    *
    * 用途：同步页的「逐会话勾选」需要单元清单（sessions 的每个会话目录 + 其所属工作区），
@@ -2040,41 +2063,6 @@ export class SyncApi {  readonly t: UiT
    */
   async exportPreview(only?: SectionId[]): Promise<ExportPreviewResponse> {
     return postJson<ExportPreviewResponse>(CONFIG_MANAGER_API.exportPreview, { only }, this.t, SYNC_OPTS);
-  }
-
-  /** 推送：导出 portable 分区 → 提交到私有 Git 仓库 → 更新 sync-state */
-  async push(payload: SyncPushPayload): Promise<SyncPushReport> {
-    return postJson<SyncPushReport>(SYNC_API.push, payload, this.t, SYNC_OPTS);
-  }
-
-  /**
-   * P0-②：push 前只读预览（「将推送什么」，零写入远端）——body.preview=true 触发。
-   *
-   * 返回 `SyncPushPreviewView`（不是 engine 的 `SyncPushPreview`）：远端状态读不出时引擎会删掉
-   * `remoteSnapshotCount`，缺键必须保成 `undefined`（= 未知），不能被当成 0。
-   */
-  async pushPreview(payload: SyncPushPayload): Promise<SyncPushPreviewView> {
-    return postJson<SyncPushPreviewView>(SYNC_API.push, { ...payload, preview: true }, this.t, SYNC_OPTS);
-  }
-
-  /**
-   * 「拉取即导入」：把远端快照**落地成本机 ZIP**，返回它的路径。
-   * 拿到路径后交给导入向导 —— 与从备份文件导入**同一条路径**（可解锁、可选内容、可回滚），
-   * 而不是另造一套"直接写配置"的通道。
-   * 与 pull 的区别：pull 只回差异预览（临时 ZIP 用完即删）；本方法真的留下一个文件。
-   */
-  async download(payload: SyncPullPayload & { name?: string }): Promise<{ ok: boolean; zipPath: string; snapshotId: string }> {
-    return postJson<{ ok: boolean; zipPath: string; snapshotId: string }>(SYNC_API.download, payload, this.t, SYNC_OPTS);
-  }
-
-  /**
-   * 删除**远端**的一份快照（产物库「远端快照 → 删除」，不可恢复）。
-   *
-   * 只动远端：本机配置与同步基线都不变（宿主 `SyncEngine.deleteSnapshot`）；
-   * 远端不存在时同样返回成功（transport 契约：不存在视为成功）。
-   */
-  async deleteSnapshot(payload: SyncPushPayload & { snapshotId: string }): Promise<{ ok: boolean; snapshotId: string }> {
-    return postJson<{ ok: boolean; snapshotId: string }>(SYNC_API.snapshotDelete, payload, this.t, SYNC_OPTS);
   }
 
   /** GitHub OAuth device flow：发起登录，返回一次性用户码 + 授权页 URL + flowId */
@@ -2134,26 +2122,6 @@ export class SyncApi {  readonly t: UiT
   /** 同步历史：列出本地祖先快照 + 自动同步执行记录（按 createdAt 倒序合并）。 */
   async history(): Promise<SyncHistoryResponse> {
     return getJson<SyncHistoryResponse>(SYNC_API.history, this.t, SYNC_OPTS);
-  }
-
-  /** 远端历史快照列表（供「选择历史快照」下拉）。 */
-  async snapshotsList(payload: SyncPushPayload): Promise<SyncSnapshotsListResponse> {
-    return postJson<SyncSnapshotsListResponse>(SYNC_API.snapshotsList, payload, this.t, SYNC_OPTS);
-  }
-
-  /** 一键同步第一步：拉取 → 差异确认会话（items 逐项确认，暂不导入）。 */
-  async sync(payload: SyncStartPayload): Promise<SyncStartResponse> {
-    return postJson<SyncStartResponse>(SYNC_API.sync, payload, this.t, SYNC_OPTS);
-  }
-
-  /** 一键同步第二步：按用户对差异项的逐项决策执行导入。 */
-  async applyItems(payload: ApplyItemsPayload): Promise<ApplyItemsResponse> {
-    return postJson<ApplyItemsResponse>(SYNC_API.applyItems, payload, this.t, SYNC_OPTS);
-  }
-
-  /** 取消/清理差异确认会话（丢弃临时 ZIP，零副作用）。 */
-  async cancel(syncSessionId: string): Promise<{ ok: boolean }> {
-    return postJson<{ ok: boolean }>(SYNC_API.cancel, { syncSessionId }, this.t, SYNC_OPTS);
   }
 
   /** 自动同步状态（GET /sync/autosync 返回全部通道的 { git, webdav }，各自独立）。 */
@@ -2221,20 +2189,5 @@ export class SyncApi {  readonly t: UiT
   /** 一键回滚：按 restoreId 调用 backup→rollback（full=false 时 failed 列出未回滚项与人工提示） */
   async rollback(payload: { restoreId: string }): Promise<SyncRollbackResponse> {
     return postJson<SyncRollbackResponse>(SYNC_API.rollback, payload, this.t, SYNC_OPTS);
-  }
-
-  /**
-   * T-ui-merge：远程合并**只读**预览（三方合并 + 冲突清单 + 摘要），零写入。
-   *
-   * 与 /sync/sync 的区别：这里不做导入计划、不登记同步会话，只回答「远端与本地差在哪、
-   * 哪些分区需要我裁决」；密码只在请求体内传输（宿主绝不回传/落日志）。
-   */
-  async mergePreview(payload: MergePreviewPayload = {}): Promise<MergePreviewResponse> {
-    return postJson<MergePreviewResponse>(SYNC_API.mergePreview, payload, this.t, SYNC_OPTS);
-  }
-
-  /** Phase 7 迁移前咨询（只读健康评分 + 建议）：对远端快照生成咨询报告。 */
-  async consult(input: SyncPushPayload & { type: 'remote-snapshot'; id: string; snapshotId?: string }): Promise<ConsultReport> {
-    return postJson<ConsultReport>(CONFIG_MANAGER_API.consult, input, this.t, SYNC_OPTS);
   }
 }

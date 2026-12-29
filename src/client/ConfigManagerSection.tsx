@@ -23,7 +23,6 @@ import { ExportView } from './export/ExportView.tsx'
 import { ImportWizardView } from './import/ImportWizardView.tsx'
 import { ForeignImportView } from './import/ForeignImportView.tsx'
 import { SyncPanel } from './sync/SyncPanel.tsx'
-import { SyncMergeTask } from './sync/SyncMergeTask.tsx'
 import { MarketPanel } from './market/MarketPanel.tsx'
 import { AboutPanel } from './about/AboutPanel.tsx'
 import { EnvironmentPanel } from './environment/EnvironmentPanel.tsx'
@@ -393,9 +392,6 @@ export function ConfigManagerSection({ api, syncApi, syncT, marketApi, myConfigs
             onCloseEnd={handleTaskCloseEnd}
           >
             {renderedTask.kind === 'export' && <ExportView api={api} t={t} uiT={uiT} />}
-            {renderedTask.kind === 'sync-merge' && (
-              <SyncMergeTask api={syncApi} t={syncT} cmT={t} onClose={closeTask} />
-            )}
             {renderedTask.kind === 'import' && (importTaskForeign(renderedTask.payload) ? (
               <ForeignImportView
                 api={api}

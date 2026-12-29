@@ -120,7 +120,6 @@ export const CONFIG_MANAGER_API = {
 export const SYNC_API = {
   base: `${API_BASE}/sync`,
   status: `${API_BASE}/sync/status`,
-  push: `${API_BASE}/sync/push`,
   githubStart: `${API_BASE}/sync/github/start`,
   githubPoll: `${API_BASE}/sync/github/poll`,
   githubCancel: `${API_BASE}/sync/github/cancel`,
@@ -128,12 +127,6 @@ export const SYNC_API = {
   githubRepositories: `${API_BASE}/sync/github/repositories`,
   gitRepositories: `${API_BASE}/sync/git/repositories`,
   history: `${API_BASE}/sync/history`,
-  snapshotsList: `${API_BASE}/sync/snapshots-list`,
-  download: `${API_BASE}/sync/download`,
-  snapshotDelete: `${API_BASE}/sync/snapshot-delete`,
-  sync: `${API_BASE}/sync/sync`,
-  applyItems: `${API_BASE}/sync/apply-items`,
-  cancel: `${API_BASE}/sync/cancel`,
   autosync: `${API_BASE}/sync/autosync`,
   /** 「立即跑一轮自动同步」（unlanded 重试的唯一正确入口；长耗时，客户端须用长超时）。 */
   autosyncRun: `${API_BASE}/sync/autosync/run`,
@@ -143,13 +136,6 @@ export const SYNC_API = {
   /** issue #79：工作副本显式重建（relink 非破坏 / reclone 需 confirm；写动作过 mutation gate） */
   workdirReset: `${API_BASE}/sync/workdir/reset`,
   rollback: `${API_BASE}/sync/rollback`,
-  /** T-ui-merge：远程合并**只读**预览（三方合并 + 冲突清单，零写入）。 */
-  mergePreview: `${API_BASE}/sync/merge-preview`,
-  /**
-   * cloud-sync 借鉴项 ②：**只读**连通性自检（凭据 / 端点 / 目标容器 / 目录可达）。
-   * 失败回 200 + ok:false —— 「测试连接」是预期会失败的诊断动作（→ routes/sync.ts 的 sync/probe）。
-   */
-  probe: `${API_BASE}/sync/probe`,
 } as const;
 
 /**

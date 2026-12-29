@@ -21,7 +21,6 @@ import {
 } from '../../ui/sync-settings-view.ts'
 import { SyncChannelEntryCard } from './SyncChannelEntryCard.tsx'
 import { SyncActivityBar, type SyncActivityPhase } from './SyncActivityBar.tsx'
-import { SyncProbeRow } from './SyncProbeRow.tsx'
 import { WorkDirCard } from './WorkDirCard.tsx'
 import { UnreadableSnapshotsBanner } from './UnreadableSnapshotsBanner.tsx'
 import { deviceLabel } from '../common/infra/remote-device-view.ts'
@@ -252,7 +251,6 @@ export function SyncChannelCard({
               aria-busy={cs.loadingSnapshots === true || undefined}>
               {cs.loadingSnapshots === true ? <Spinner decorative /> : <RefreshIcon size={16} />}
             </button>
-            <SyncProbeRow t={t} api={api} presentation="icon" remoteReady busy={busyAny} body={probeBody} />
           </span>
         </div>
         {/* 同步在途活动条（拿到 v2 真实 done/total 时显示计数与取消） */}

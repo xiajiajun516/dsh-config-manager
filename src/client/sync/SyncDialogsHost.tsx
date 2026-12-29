@@ -4,7 +4,6 @@ import { prepareClear } from './config-clear-guard.ts'
 import { ChannelConfigDialog } from './ChannelConfigDialog.tsx'
 import { ChannelClearConfirmDialog } from './ChannelClearConfirmDialog.tsx'
 import { SyncSettingsDialog } from './SyncSettingsDialog.tsx'
-import { SyncPushDialogs } from './SyncPushDialogs.tsx'
 import { SyncDiffDialog } from './SyncDiffDialog.tsx'
 import { SyncRestoreDialog } from './SyncRestoreDialog.tsx'
 import { formOfSyncUiState, type SyncPanelController } from './use-sync-panel-controller.ts'
@@ -20,16 +19,15 @@ export function SyncDialogsHost({ api, t, cmT, ctrl }: SyncDialogsHostProps) {
   const {
     state, uiT, sectionName, chState, patchChannelOf,
     channelOpen, saveTick, clearTarget, setClearTarget,
-    forcePush, setForcePush, settingsOpen, setSettingsOpen, settingsTab,
+    settingsOpen, setSettingsOpen, settingsTab,
     sessionPickerNode, sessionInvPending, sessionInvFailed,
     saveQueueRef, dropPendingSave, onChannelCleared,
     runGithubStart, runGithubCancel, closeChannelDialog, onFormChange,
-    closePushPreview, closePushReport, runPush,
     toggleSyncSection, setSessionsLimit, setSessionsInclude, setPluginDataSelection,
     setEncrypt, setPluginSwitch, setIncludeSecrets,
     persistEncryptPassword, persistDecryptPassword, clearSavedDecryptPassword,
     toggleAutosync, updateAutosyncInterval, updateAutosyncOptions,
-    cloudIssues, pushView, githubView,
+    cloudIssues, githubView,
     diffOpen, setDiffOpen, restoreOpen, setRestoreOpen,
   } = ctrl
 
@@ -109,24 +107,6 @@ export function SyncDialogsHost({ api, t, cmT, ctrl }: SyncDialogsHostProps) {
         onPersistDecryptPassword={() => { void persistDecryptPassword(state.channel) }}
         onClearSavedPassword={() => { clearSavedDecryptPassword(state.channel) }}
         onClose={() => { setSettingsOpen(false) }}
-      />
-
-      <SyncPushDialogs
-        t={t}
-        uiT={uiT}
-        sectionName={sectionName}
-        channel={state.channel}
-        preview={state.pushPreview.preview}
-        previewOpen={state.pushPreview.open}
-        forcePush={forcePush}
-        busy={state.busy === 'push'}
-        pushReport={state.pushReport}
-        reportView={pushView}
-        latestSnapshot={chState.snapshots[0] ?? null}
-        onClosePreview={closePushPreview}
-        onForceChange={setForcePush}
-        onConfirmPush={() => { void runPush() }}
-        onCloseReport={closePushReport}
       />
 
       <SyncDiffDialog open={diffOpen} api={api} t={t} channel={state.channel} onClose={() => { setDiffOpen(false) }} />

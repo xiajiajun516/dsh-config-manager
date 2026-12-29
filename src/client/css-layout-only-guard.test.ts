@@ -108,7 +108,6 @@ const PAGE_ENTRIES = [
   'library/LibraryPanel.tsx',
   'sync/SyncPanel.tsx',
   'sync/SyncChannelCard.tsx',
-  'sync/SyncPushDialogs.tsx',
   'environment/EnvironmentPanel.tsx',
   'environment/EnvironmentProfilesView.tsx',
 ] as const
@@ -171,7 +170,6 @@ const EXCEPTIONS: Record<string, Entry> = {
   profileRowHeader: { group: 'C', reason: '档案行头（只写字号，已合规）', base: {} },
   profileRowMeta: { group: 'C', reason: '档案行元信息', base: { color: 1 } },
   statHealth: { group: 'C', reason: '健康摘要标题', base: { color: 1 } },
-  warnList: { group: 'C', reason: '警告列表', base: { color: 1 } },
 
   // ── D：容器状态底色。允许 background* / border-radius / min-height，禁 color / font-* ──
   profileRow: { group: 'D', reason: '行容器 + 选中态底' },

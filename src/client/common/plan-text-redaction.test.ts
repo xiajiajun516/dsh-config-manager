@@ -193,18 +193,6 @@ const RENDER_POINTS: RenderPoint[] = [
     bare: R('<span className={css.inspectDesc}>{item.description}</span>'),
     why: '备份差异查看的计划项描述（D-05 三段条目的描述段）',
   },
-  /* ---------------- 同步差异确认 ---------------- */
-  {
-    id: 'sync-confirm-description',
-    file: 'src/client/sync/SyncConfirmView.tsx',
-    redacted: R('<span className={css.confirmItemDesc}>{redact(it.description)}</span>'),
-    bare: R('<span className={css.confirmItemDesc}>{it.description}</span>'),
-    why: '同步差异项描述（引擎/宿主拼装；2026-10-04 收紧为确认列表的 .confirmItemDesc 描述列）',
-  },
-  /* 2026-11-30：「冲突字段 + 两枚单选」整块从界面移除（勾选本身就是保留当前/使用备份的选择），
-     `sync-confirm-detail`（conflictDetail 的 item.detail）与 `sync-confirm-diff`（diffScroll 的
-     conflict.diff）两个渲染点随之消失 —— 登记项一并删除。若哪天重新展示这两段文本，必须连同
-     redact() 一起加回，并重新登记。 */
   /* ---------------- 内容选择器（G-01：label 与 detail 同待遇） ---------------- */
   {
     id: 'picker-unit-label-decl',
@@ -347,35 +335,6 @@ const RENDER_POINTS: RenderPoint[] = [
     redacted: R('detail: redact(error instanceof Error ? error.message : String(error))'),
     bare: R('detail: error instanceof Error ? error.message : String(error)'),
     why: '目录列举失败文本（含请求的绝对路径）由 Banner 直接渲染',
-  },
-  {
-    id: 'sync-confirm-apply-error-state',
-    file: 'src/client/sync/SyncConfirmView.tsx',
-    redacted: R("    } catch (err) {\n      setPhase('failed');\n      setError(redact(err instanceof Error ? err.message : String(err)));\n    }\n  };\n\n  const runCancel"),
-    bare: R("    } catch (err) {\n      setPhase('failed');\n      setError(err instanceof Error ? err.message : String(err));\n    }\n  };\n\n  const runCancel"),
-    why: '一致性应用失败原因（api.applyItems 抛出的宿主文本）由 Banner 直接渲染',
-  },
-  {
-    id: 'sync-confirm-rollback-error-state',
-    file: 'src/client/sync/SyncConfirmView.tsx',
-    redacted: R("    } catch (err) {\n      setPhase('failed');\n      setError(redact(err instanceof Error ? err.message : String(err)));\n    }\n  };\n\n  const busy"),
-    bare: R("    } catch (err) {\n      setPhase('failed');\n      setError(err instanceof Error ? err.message : String(err));\n    }\n  };\n\n  const busy"),
-    why: '回滚失败原因（api.rollback 抛出的宿主文本）由 Banner 直接渲染',
-  },
-  {
-    id: 'sync-confirm-result-warnings',
-    file: 'src/client/sync/SyncConfirmView.tsx',
-    redacted: R('result.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)'),
-    bare: R('result.warnings.map((w, i) => <li key={i}>{w}</li>)'),
-    why: '应用结果 warnings（宿主按分区拼装，可能回显本地配置值/路径）逐条渲染',
-  },
-  {
-    id: 'sync-panel-push-warnings',
-    // 2026-12-09：推送的两个弹窗下沉到 SyncPushDialogs，渲染点跟着搬（脱敏要求不变）
-    file: 'src/client/sync/SyncPushDialogs.tsx',
-    redacted: R('reportView.warnings.map((w, i) => <li key={i}>{redact(w)}</li>)'),
-    bare: R('reportView.warnings.map((w, i) => <li key={i}>{w}</li>)'),
-    why: '推送结果 warnings 逐条渲染（同一类宿主文本）',
   },
   /* ---------------- 「工作区 + 会话回滚」卡（t12：新组件登记） ---------------- */
   {

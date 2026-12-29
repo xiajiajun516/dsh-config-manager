@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TranslateNS } from '../client-types.ts'
-import type { SyncPullReport, SyncPushReport } from '../../sync/sync-engine.ts'
 import type { SectionId } from '../../schema/types.ts'
 import { toast } from '../common/feedback/toast-store.ts'
 import { redact } from '../../security/redaction.ts'
@@ -9,14 +8,13 @@ import { sectionLabeler } from '../common/data/section-labels.ts'
 import { runStore, toSyncStoreSlice, type SyncConfirmDecisions, type SyncStoreSlice } from '../run-store.ts'
 import type {
   AutosyncAutoApplyTier, AutosyncConflictPolicy, AutosyncInterval, AutosyncStatusResponse, SyncApi,
-  SyncPushPayload, SyncPushPreviewView, SyncStartResponse, SyncStatusResponse,
+  SyncPullReport, SyncPushPayload, SyncPushPreviewView, SyncPushReport, SyncStartResponse, SyncStatusResponse,
 } from './sync-api.ts'
 import { isWorkdirBusyError, unlandedRoundsOf } from './sync-api.ts'
 import { describeSyncV2Run, runV2SyncAndClassify, type SyncV2RunCall, unavailableReasonText } from './sync-entry.ts'
 import { buildPluginKeptView, type PluginKeptView } from '../../ui/plugin/kept-view.ts'
 import { skipReasonKey } from './history-model.ts'
 import { consumeMergeDecision } from './merge-request.ts'
-import { reportPreviewFailure } from './preview-failure.ts'
 import { savedConfigState } from './config-save-state.ts'
 import { formPatchFromStatus, markDirty, resetDirty } from './config-dirty.ts'
 import { clearedChannelFormFields, shouldDiscardSaveResult } from './config-clear-guard.ts'
@@ -518,25 +516,13 @@ export function useSyncPanelController(
         : { ...formOfSyncUiState(s), channel: ch }
       if (!channelRemoteReady(form)) return
       // D7-B：首开/切通道只读本地时间线；只有手动刷新（announce=true）才联网 fetch 远端。
-      const v2VersionsPromise = ch !== 'gist' && typeof api.v2Versions === 'function'
-        ? api.v2Versions({ fetch: announce, channel: ch }).catch(() => null)
-        : Promise.resolve(null)
-      const [v2Res, v1Result] = await Promise.all([
-        v2VersionsPromise,
-        api.snapshotsList(buildSyncChannelBody(form))
-          .then((value) => ({ ok: true as const, value }))
-          .catch((error: unknown) => ({ ok: false as const, error })),
-      ])
+      const v2Res = ch !== 'gist' && typeof api.v2Versions === 'function'
+        ? await api.v2Versions({ fetch: announce, channel: ch })
+        : null
       const v2List = v2Res !== null && v2Res.available && Array.isArray(v2Res.data.versions)
         ? v2Res.data.versions
         : []
-      if (!v1Result.ok && v2List.length === 0) throw v1Result.error
-      const v1List = v1Result.ok ? v1Result.value.snapshots : []
-      const seenIds = new Set(v2List.map((item) => item.id))
-      const merged = [...v2List, ...v1List.filter((item) => !seenIds.has(item.id))]
-      const unreadable = v1Result.ok ? (v1Result.value.unreadable ?? []) : []
-      patchChannelState(ch, { snapshots: merged, v2Snapshots: v2List, unreadableSnapshots: unreadable })
-      announceUnreadable(unreadable)
+      patchChannelState(ch, { snapshots: v2List, v2Snapshots: v2List, unreadableSnapshots: [] })
       if (announce) toast.ok(t('toast.snapshotsRefreshed'))
     } catch (err) {
       toast.error(t('toast.snapshotsLoadFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
@@ -834,8 +820,8 @@ export function useSyncPanelController(
         toast.error(t('toast.pushPreviewFailed') + t('common.labelSeparator') + redact(detail))
         return
       }
-      const preview = await api.pushPreview(buildPushPayload(ch))
-      patch({ busy: null, pushPreview: { preview, open: true } })
+      patch({ busy: null })
+      toast.info(t('toast.syncV2Idle'))
     } catch (err) {
       patch({ busy: null })
       toast.error(t('toast.pushPreviewFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
@@ -885,20 +871,7 @@ export function useSyncPanelController(
         }
         return
       }
-      const report = await api.push({ ...buildPushPayload(ch), ...(forcePush ? { force: true } : {}) })
-      patch({
-        pushReport: report, pushPreview: { preview: null, open: false },
-        ...(report.ok ? { token: '', webdavPassword: '' } : {}),
-      })
-      if (report.ok) {
-        patchChannelOf(ch, { encryptPassword: '', encryptPasswordConfirm: '' })
-        toast.ok(t(pushDoneToastKey(report.skipped)))
-        void loadSnapshots(undefined, ch)
-        pageTop.reload()
-        setNamespaceTick((n) => n + 1)
-      } else {
-        toast.error(t('toast.pushFailed'))
-      }
+      toast.info(t('toast.syncV2Idle'))
     } catch (err) {
       toast.error(t('toast.pushFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
     } finally {
@@ -972,36 +945,8 @@ export function useSyncPanelController(
     void saveSelection(channel, { clearDecryptPassword: true })
   }
 
-  const runSync = async (snapshotId?: string): Promise<void> => {
-    if (state.confirmSession !== null) {
-      try { await api.cancel(state.confirmSession.syncSessionId) } catch { /* 尽力清理 */ }
-    }
-    patch({ busy: 'sync', confirmSession: null, confirmDecisions: null, lastRestoreId: null })
-    setSyncPhase('sync')
-    try {
-      await persistDecryptPassword()
-      const decrypt = chState.decryptPassword !== '' ? { decryptPassword: chState.decryptPassword } : {}
-      const session = await api.sync({
-        ...payload(),
-        ...(snapshotId !== undefined && snapshotId !== '' ? { snapshotId } : {}),
-        ...decrypt,
-        sessionFormatDisposition: 'guide',
-      })
-      if (!session.ok) {
-        patch({ busy: null })
-        reportPreviewFailure(session, t)
-        return
-      }
-      patch({ busy: null, confirmSession: session, confirmDecisions: null, token: '', webdavPassword: '' })
-      runStore.patch({ task: { kind: 'sync-merge', origin: 'sync' } })
-      patchChannel({ decryptPassword: '' })
-      void loadSnapshots()
-    } catch (err) {
-      patch({ busy: null })
-      toast.error(t('toast.syncStartFailed') + t('common.labelSeparator') + redact(err instanceof Error ? err.message : String(err)))
-    } finally {
-      setSyncPhase(null)
-    }
+  const runSync = async (_snapshotId?: string): Promise<void> => {
+    await runSyncSmart(stateRef.current.channel)
   }
 
   const runSyncSmart = async (channel: SyncChannel): Promise<void> => {
@@ -1009,14 +954,6 @@ export function useSyncPanelController(
     if (stateRef.current.busy !== null) return
     // P1-08：必须在置 busy 之前切换通道，否则 switchChannel 会因 state.busy !== null 短路失效。
     switchChannel(channel)
-    const targetChState = stateRef.current.byChannel[channel]
-    const selectedId = targetChState.selectedSnapshotId
-    // Phase 1：仅显式选了历史 v1 快照或 Gist 通道走 v1 合并；其余通道（含加密通道）默认走 Sync v2。
-    const needsV1Merge = selectedId !== '' || channel === 'gist'
-    if (needsV1Merge) {
-      await runSync(selectedId === '' ? undefined : selectedId)
-      return
-    }
     patch({ busy: 'sync' })
     setSyncPhase('preview')
     try {
@@ -1046,11 +983,6 @@ export function useSyncPanelController(
   }
 
   const dispatchSmartSync = async (channel: SyncChannel): Promise<void> => {
-    const staleConfirm = stateRef.current.confirmSession
-    if (staleConfirm !== null) {
-      try { await api.cancel(staleConfirm.syncSessionId) } catch { /* 尽力清理 */ }
-      patch({ confirmSession: null, confirmDecisions: null })
-    }
     const sections = stateRef.current.byChannel[channel].syncSections
     if (sections.length === 0) { toast.error(t('mode.atLeastOne')); return }
     setSyncPhase('sync')
@@ -1059,12 +991,6 @@ export function useSyncPanelController(
       patch({ v2PluginKept: null })
       const call = await runV2SyncAndClassify(api, sections, { direction: 'pull', channel })
       applyV2PluginKept(call)
-      // 方案 A 平滑兼容：远端尚无 v2 清单时，自动回退到 v1 合并确认向导（有旧 v1 快照可直接拉回本机，纯空仓则引导先推送）
-      if (call.summary.kind === 'remote-missing') {
-        setSyncPhase(null)
-        await runSync()
-        return
-      }
       const notice = describeSyncV2Run(call.summary, t)
       if (notice.tone === 'ok') toast.ok(notice.text)
       else if (notice.tone === 'info') toast.info(notice.text)

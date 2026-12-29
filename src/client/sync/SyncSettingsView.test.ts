@@ -41,8 +41,7 @@ const logicSource = readSource(LOGIC_PATH)
  * 打在单文件上只会保证「它曾经在那一行」，而不是「它确实被装配」。
  */
 const cardSource = readSource(fileURLToPath(new URL('./SyncChannelCard.tsx', import.meta.url)))
-const dialogsSource = readSource(fileURLToPath(new URL('./SyncPushDialogs.tsx', import.meta.url)))
-const assemblySource = viewSource + '\n' + cardSource + '\n' + dialogsSource
+const assemblySource = viewSource + '\n' + cardSource
 
 /**
  * 主组件（SyncSettingsView 函数体）的源码文本：从它的定义到文件里下一个顶层 `function `（子组件都在其后）。
@@ -75,9 +74,6 @@ test('t42: 组件按职责物理拆分成独立文件（各自导出 + 主文件
     ['SyncSettingsDialog', 'SyncSettingsDialog.tsx'],
     // issue #79：工作副本卡（含确认弹窗 + 宿主调用 + 回执）自成文件，主文件只装配 —— 行数棘轮因此不必上调
     ['WorkDirCard', 'WorkDirCard.tsx'],
-    // issue #91：推送预览卡（五条并列提示带：只读 / 首次基线 / 加密 / 含凭据 / 引擎告警）自成文件，
-    // 主文件只装配 —— 同样以「抽出去」而不是「抬上限」满足棘轮
-    ['PushPreviewCard', 'PushPreviewCard.tsx'],
     // 一键同步的加载反馈：在途活动条是纯展示（无状态无调用），同样以「抽出去」守住棘轮
     ['SyncActivityBar', 'SyncActivityBar.tsx'],
     // 2026-11-14：「添加通道」入口卡 + 选通道弹窗自成文件（同步页只留已配置的通道卡）
@@ -525,10 +521,15 @@ test('工作副本占锁自愈与 Phase 1 默认 v2 守卫：首屏不拉 v1 快
     /if \(ch !== 'gist'\) \{[\s\S]*runV2SyncAndClassify\(api, sections, \{ direction: 'push', channel: ch \}\)/,
     '非 Gist 通道的确认推送必须默认直走 Sync v2（不再前置跑 v1 api.push）',
   );
-  assert.match(
+  assert.doesNotMatch(
     controller,
-    /const needsV1Merge = selectedId !== '' \|\| channel === 'gist'/,
-    '除显式选择历史 v1 快照或 Gist 通道外，合并必须默认走 Sync v2（含加密通道）',
+    /api\.sync\(/,
+    'Batch 3 下线 v1 合并路由后，控制器不得再调用 api.sync()',
+  );
+  assert.doesNotMatch(
+    controller,
+    /api\.push\(/,
+    'Batch 3 下线 v1 推送路由后，控制器不得再调用 api.push()',
   );
 });
 

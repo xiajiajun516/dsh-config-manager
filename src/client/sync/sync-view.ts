@@ -10,7 +10,7 @@ import type { SectionId } from '../../schema/types.ts';
 import { sectionMetaOf, type SectionRiskTier } from '../../schema/section-registry.ts';
 // 渲染前脱敏（仓库铁律：UI 展示错误 / 报告原文前一律过 redact()，本文件也不例外）
 import { redact } from '../../security/redaction.ts';
-import type { PullChange, SyncPullReport, SyncPushPreview, SyncPushReport } from '../../sync/sync-engine.ts';
+import type { PullChange, SyncPullReport, SyncPushReport } from './sync-api.ts';
 import { DEFAULT_CATEGORIES } from '../../ui/export-flow.ts';
 import { formatBytes } from '../../ui/report.ts';
 import { EXPORT_GROUPS, type ExportGroup } from '../../ui/types.ts';
@@ -938,7 +938,7 @@ export interface PushPreviewView {
  * 「确认推送」能不能点：全被未裁决冲突扣下时这一下推不动任何东西（引擎回 `skipped:'all-conflicted'`）；
  * 用户显式勾 force（就算一样也新建）时扣下语义整体不生效，按钮必须放行。
  */
-export function pushPreviewBlocked(preview: Pick<SyncPushPreview, 'skipped'> | null, force: boolean): boolean {
+export function pushPreviewBlocked(preview: Pick<SyncPushPreviewView, 'skipped'> | null, force: boolean): boolean {
   // issue 152：`all-unlanded` 是引擎侧恒扣下 —— force 只覆盖「就算一样也新建」，不覆盖「本机状态不完整」。
   // （issue #158 的守卫拒绝是另一档：它确实有 force 出口，见下一行。）
   if (preview?.skipped === 'all-unlanded') return true;

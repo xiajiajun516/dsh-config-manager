@@ -16,9 +16,9 @@
 - [x] 下线纯 v1 同步执行路由及远端快照/探测路由（共 11 个）并通过 Batch 2 验证
 
 ## Batch 3：下线旧 v1 前端同步流程
-- [ ] 盘点 `src/client/sync/`（52 个非 `v2/` 文件），区分通用配置 UI 与 v1 执行 UI
-- [ ] 移除仅服务 v1 路由的前端组件与接口引用，确保同步页完全走 v2 路由
-- [ ] 通过 `npm run build`、`bundle-selfcontained.test.ts`、`check:css`、`check:layout`
+- [x] 盘点 `src/client/sync/`（52 个非 `v2/` 文件），区分通用配置 UI 与 v1 执行 UI（并经用户确认）
+- [x] 移除仅服务 v1 路由的前端组件与接口引用，确保同步页完全走 v2 路由
+- [ ] 通过 `npm run build`、`bundle-selfcontained.test.ts`、`check:css`（BLOCKED：`main` 基线 `package-lock.json` 不同步导致 `npm ci` 失败；已跑通 `check-layout.mjs --fail`、`check-plans.mjs` 与不依赖 `react` 的相关单测）
 
 ## Batch 4：删除纯 v1 引擎源码与测试
 - [ ] 核查 `autosync-scheduler.ts` 的内部辅助依赖并保留所需模块
