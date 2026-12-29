@@ -30,8 +30,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ### 🆕 新增 · Added
 
-- **Git 同步通道新增 GitCode、Gitee、GitLab、Bitbucket、Codeberg、CNB 与阿里云效 Codeup 默认托管方预设**：配置弹窗内可直接选择常见托管方并预填仓库地址模板，同时在令牌输入框旁展示对应平台的个人访问令牌创建指引（`#261`）。
-  **Added built-in Git hosting presets for GitCode, Gitee, GitLab, Bitbucket, Codeberg, CNB, and Alibaba Cloud Codeup**: you can now pick common hosts directly in the Git channel dialog to prefill repository URL templates and view host-specific personal access token guidance (`#261`).
+- **Git 同步通道新增 GitCode、Gitee、GitLab、Bitbucket 与 CNB 默认托管方预设**：配置弹窗内可直接选择常见托管方查看地址示例与个人访问令牌指引（不自动保存含占位符的无效地址），并为 Bitbucket（`x-token-auth`）与 CNB（`cnb`）自动使用平台要求的 HTTP Basic 认证用户名（`#261`）。
+  **Added built-in Git hosting presets for GitCode, Gitee, GitLab, Bitbucket, and CNB**: you can now select common hosts in the Git channel dialog for URL placeholders and personal access token guidance (without auto-saving placeholder URLs), with automatic HTTP Basic Auth usernames for Bitbucket (`x-token-auth`) and CNB (`cnb`) (`#261`).
 
 ### 🐛 修复 · Fixed
 

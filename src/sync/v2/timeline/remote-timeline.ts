@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { withWorkdirLock } from '../../../utils/workdir-lock.ts'
-import { appendGitConfigEnv, credentialHeaderPairs, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts'
+import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts'
 import { defaultGitExec, type GitExecFn } from '../../git/git-transport.ts'
 import { normalizeGitSubdir, readSyncConfig, type SyncConfig } from '../../sync-config.ts'
 import { syncScopeFromDir } from '../../sync-scope.ts'
@@ -363,7 +363,11 @@ async function gitAuthEnv(
   if (repoUrl !== undefined && /^https?:\/\//i.test(repoUrl) && credentials !== undefined) {
     const token = await credentials.getToken().catch(() => undefined)
     if (typeof token === 'string' && token.trim() !== '') {
-      pairs.push(...credentialHeaderPairs(repoUrl, credentials.username ?? 'oauth2', token.trim()))
+      pairs.push(...credentialHeaderPairs(
+        repoUrl,
+        credentials.username ?? credentialUsernameForRepoUrl(repoUrl),
+        token.trim(),
+      ))
     }
   }
   return appendGitConfigEnv(baseEnv, pairs)

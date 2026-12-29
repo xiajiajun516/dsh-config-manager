@@ -43,7 +43,7 @@ import { hashBytes } from '../core/handlers/conflict.ts';
 import { classifyNetworkErrorText, isSyncTransportError, SyncTransportError } from '../../transport.ts';
 import { defaultGitExec } from '../../git/git-transport.ts';
 import type { GitAuthor, GitExecFn } from '../../git/git-transport.ts';
-import { appendGitConfigEnv, credentialHeaderPairs, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts';
+import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../../git/credential-auth.ts';
 import { resolveGitV2Namespace } from '../namespace/git.ts';
 import type { GitV2NamespaceResolution } from '../namespace/git.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../../utils/workdir-lock.ts';
@@ -2107,7 +2107,11 @@ export class GitProvider implements SyncProvider, DetailedListing, BatchWritable
       const resolved = await this.credentials.getToken();
       if (typeof resolved === 'string' && resolved.trim() !== '') {
         token = resolved.trim();
-        pairs.push(...credentialHeaderPairs(this.repoUrl, this.credentials.username ?? 'oauth2', token));
+        pairs.push(...credentialHeaderPairs(
+          this.repoUrl,
+          this.credentials.username ?? credentialUsernameForRepoUrl(this.repoUrl),
+          token,
+        ));
       }
     }
     return { env: appendGitConfigEnv(baseEnv, pairs), token };

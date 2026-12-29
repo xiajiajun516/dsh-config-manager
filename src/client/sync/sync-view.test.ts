@@ -465,19 +465,15 @@ test('sync-view: formatIntervalDuration 输出真实剩余时长（不再把 <1 
 
 /* ---------------------------------------------------------------- Git 托管方预设（issue #261） */
 
-test('sync-view: GIT_HOST_PRESETS 含自定义、GitHub 与常见托管方，首项为自定义', () => {
+test('sync-view: GIT_HOST_PRESETS 含自定义、GitHub 与固定用户名托管方，首项为自定义', () => {
   assert.equal(GIT_HOST_PRESETS[0]?.id, 'custom')
   const ids = GIT_HOST_PRESETS.map((p) => p.id)
-  for (const expected of ['custom', 'github', 'gitcode', 'gitee', 'gitlab', 'bitbucket', 'codeberg', 'cnb', 'codeup']) {
-    assert.ok(ids.includes(expected), `应包含 ${expected}`)
-  }
-  assert.equal(gitHostPresetById('gitcode').url, 'https://gitcode.com/<owner>/<repo>.git')
+  assert.deepEqual(ids, ['custom', 'github', 'gitcode', 'gitee', 'gitlab', 'bitbucket', 'cnb'])
+  assert.equal(gitHostPresetById('gitcode').tokenHintKey, 'git.tokenHint.gitcode')
   assert.equal(gitHostPresetById('gitee').tokenHintKey, 'git.tokenHint.gitee')
   assert.equal(gitHostPresetById('gitlab').tokenHintKey, 'git.tokenHint.gitlab')
-  assert.equal(gitHostPresetById('bitbucket').url, 'https://bitbucket.org/<workspace>/<repo>.git')
-  assert.equal(gitHostPresetById('codeberg').tokenHintKey, 'git.tokenHint.codeberg')
+  assert.equal(gitHostPresetById('bitbucket').tokenHintKey, 'git.tokenHint.bitbucket')
   assert.equal(gitHostPresetById('cnb').tokenHintKey, 'git.tokenHint.cnb')
-  assert.equal(gitHostPresetById('codeup').tokenHintKey, 'git.tokenHint.codeup')
   assert.equal(gitHostPresetById('unknown-host').id, 'custom')
 })
 
@@ -493,9 +489,9 @@ test('sync-view: gitHostPresetIdForUrl / isGitHubRepoUrl 正确区分全部托�
     ['https://gitee.com/user/repo.git', 'gitee'],
     ['https://gitlab.com/user/repo.git', 'gitlab'],
     ['https://bitbucket.org/ws/repo.git', 'bitbucket'],
-    ['https://codeberg.org/user/repo.git', 'codeberg'],
     ['https://cnb.cool/user/repo.git', 'cnb'],
-    ['https://codeup.aliyun.com/org/repo.git', 'codeup'],
+    ['https://codeberg.org/user/repo.git', 'custom'],
+    ['https://codeup.aliyun.com/org/repo.git', 'custom'],
     ['https://git.example.com/u/r.git', 'custom'],
   ]
   for (const [url, expectedId] of nonGitHubCases) {

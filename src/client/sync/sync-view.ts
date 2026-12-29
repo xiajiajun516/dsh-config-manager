@@ -512,41 +512,46 @@ function browserStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
 
 /* ---------------------------------------------------------------- WebDAV 预设 */
 
-/** 常见 Git 托管方预设：labelKey 展示名键 + 域名匹配 + url 模板 + placeholder + 可选令牌指引。 */
+/** 常见 Git 托管方预设：labelKey 展示名键 + 域名匹配 + placeholder + 可选令牌指引。 */
 export interface GitHostPreset {
   id: string;
   labelKey: SyncKey;
   /** 自动识别用域名（精确匹配或子域后缀匹配） */
   hosts: readonly string[];
-  /** 选中后填入 repoUrl 的模板（空串 = 不覆写 / 自定义） */
-  url: string;
-  /** 输入框占位示例 */
+  /** 输入框占位示例（不自动写入 sync-config.json，避免保存含 <owner>/<repo> 的无效地址） */
   placeholder: string;
   /** 令牌创建指引文案键（非 GitHub 托管方在令牌字段下方展示） */
   tokenHintKey?: SyncKey;
 }
 
-/** 内置 Git 托管方预设（与 WEBDAV_PRESETS 同构；第一项为自定义）。 */
+/**
+ * 内置 Git 托管方预设（仅收录无需额外用户名字段、可通过固定用户名 + PAT/Access Token
+ * 完成 HTTP Basic Auth 的托管方；第一项为自定义）。
+ *
+ * - GitHub / GitCode / Gitee / GitLab：`oauth2:<token>`
+ * - Bitbucket Cloud：`x-token-auth:<access-token>`（Repository / Project / Workspace Access Token）
+ * - CNB（cnb.cool）：`cnb:<token>`
+ *
+ * 阿里云效 Codeup、Codeberg 等要求个人账号用户名作为 HTTP Basic 用户名的平台暂归「自定义」，
+ * 待后续引入独立 `git.username` 配置项后再内置。
+ */
 export const GIT_HOST_PRESETS: readonly GitHostPreset[] = [
   {
     id: 'custom',
     labelKey: 'git.preset.custom',
     hosts: [],
-    url: '',
     placeholder: 'https://git.example.com/user/private-repo.git',
   },
   {
     id: 'github',
     labelKey: 'git.preset.github',
     hosts: ['github.com'],
-    url: '',
     placeholder: 'https://github.com/user/private-repo.git',
   },
   {
     id: 'gitcode',
     labelKey: 'git.preset.gitcode',
     hosts: ['gitcode.com'],
-    url: 'https://gitcode.com/<owner>/<repo>.git',
     placeholder: 'https://gitcode.com/user/private-repo.git',
     tokenHintKey: 'git.tokenHint.gitcode',
   },
@@ -554,7 +559,6 @@ export const GIT_HOST_PRESETS: readonly GitHostPreset[] = [
     id: 'gitee',
     labelKey: 'git.preset.gitee',
     hosts: ['gitee.com'],
-    url: 'https://gitee.com/<owner>/<repo>.git',
     placeholder: 'https://gitee.com/user/private-repo.git',
     tokenHintKey: 'git.tokenHint.gitee',
   },
@@ -562,7 +566,6 @@ export const GIT_HOST_PRESETS: readonly GitHostPreset[] = [
     id: 'gitlab',
     labelKey: 'git.preset.gitlab',
     hosts: ['gitlab.com'],
-    url: 'https://gitlab.com/<owner>/<repo>.git',
     placeholder: 'https://gitlab.com/user/private-repo.git',
     tokenHintKey: 'git.tokenHint.gitlab',
   },
@@ -570,33 +573,15 @@ export const GIT_HOST_PRESETS: readonly GitHostPreset[] = [
     id: 'bitbucket',
     labelKey: 'git.preset.bitbucket',
     hosts: ['bitbucket.org'],
-    url: 'https://bitbucket.org/<workspace>/<repo>.git',
     placeholder: 'https://bitbucket.org/workspace/private-repo.git',
     tokenHintKey: 'git.tokenHint.bitbucket',
-  },
-  {
-    id: 'codeberg',
-    labelKey: 'git.preset.codeberg',
-    hosts: ['codeberg.org'],
-    url: 'https://codeberg.org/<owner>/<repo>.git',
-    placeholder: 'https://codeberg.org/user/private-repo.git',
-    tokenHintKey: 'git.tokenHint.codeberg',
   },
   {
     id: 'cnb',
     labelKey: 'git.preset.cnb',
     hosts: ['cnb.cool'],
-    url: 'https://cnb.cool/<owner>/<repo>.git',
     placeholder: 'https://cnb.cool/user/private-repo.git',
     tokenHintKey: 'git.tokenHint.cnb',
-  },
-  {
-    id: 'codeup',
-    labelKey: 'git.preset.codeup',
-    hosts: ['codeup.aliyun.com'],
-    url: 'https://codeup.aliyun.com/<org>/<repo>.git',
-    placeholder: 'https://codeup.aliyun.com/org/private-repo.git',
-    tokenHintKey: 'git.tokenHint.codeup',
   },
 ];
 

@@ -152,7 +152,7 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
       {channel === 'git' && (
         <>
           <span className={css.groupLabel}>{t('config.title')}</span>
-          {/* Git 托管方预设（custom / GitHub / GitCode）：不改持久化 schema，以 repoUrl 为唯一真值 */}
+          {/* Git 托管方预设（不改持久化 schema；仅切换占位示例与令牌指引，不自动保存含占位符的无效 URL） */}
           <div className={css.controlRow}>
             <Select
               value={activeGitPreset}
@@ -160,12 +160,6 @@ export function ChannelConfigDialog({ open, onClose, api, t, uiT, form, cloudIss
               ariaLabel={t('git.hostPreset')}
               onChange={(next) => {
                 setGitPresetOverride(next)
-                const preset = gitHostPresetById(next)
-                if (preset.url !== '' && gitHostPresetIdForUrl(repoUrl) !== next) {
-                  onFormChange({ repoUrl: preset.url })
-                } else if (next === 'github' && !isGitHubRepoUrl(repoUrl)) {
-                  onFormChange({ repoUrl: '' })
-                }
               }}
               options={GIT_HOST_PRESETS.map((preset) => ({ value: preset.id, label: t(preset.labelKey) }))}
             />

@@ -16,7 +16,7 @@ import path from 'node:path';
 import { zhMsg } from '../../core/messages.ts';
 import type { MsgFunc } from '../../core/messages.ts';
 import { withWorkdirLock, WorkdirLockError } from '../../utils/workdir-lock.ts';
-import { appendGitConfigEnv, credentialHeaderPairs, NON_INTERACTIVE_GIT_ENV } from '../git/credential-auth.ts';
+import { appendGitConfigEnv, credentialHeaderPairs, credentialUsernameForRepoUrl, NON_INTERACTIVE_GIT_ENV } from '../git/credential-auth.ts';
 import {
   defaultGitExec,
   GitTransportError,
@@ -525,7 +525,11 @@ export class V2GitWorkDir implements WorkdirRebuildTransport {
       const resolved = await this.credentials.getToken();
       if (typeof resolved === 'string' && resolved.trim() !== '') {
         token = resolved.trim();
-        pairs.push(...credentialHeaderPairs(this.repoUrl, this.credentials.username ?? 'oauth2', token));
+        pairs.push(...credentialHeaderPairs(
+          this.repoUrl,
+          this.credentials.username ?? credentialUsernameForRepoUrl(this.repoUrl),
+          token,
+        ));
       }
     }
     const env = appendGitConfigEnv(baseEnv, pairs);

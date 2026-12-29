@@ -43,7 +43,7 @@ import type {
 import { parseJsonSafe } from '../../utils/json.ts';
 import { atomicWriteFile } from '../../utils/atomic-write.ts';
 import { quoteGitValue } from '../../utils/git-quote.ts';
-import { clearDirContents, credentialHeaderEnv, isEmptyDir, isCredentialExecFailure, NON_INTERACTIVE_GIT_ENV } from './credential-auth.ts';
+import { clearDirContents, credentialHeaderEnv, credentialUsernameForRepoUrl, isEmptyDir, isCredentialExecFailure, NON_INTERACTIVE_GIT_ENV } from './credential-auth.ts';
 import { SECTION_FILE_PREFIXES } from '../../schema/config.ts';
 import type { FilesSection, SectionData, SectionId } from '../../schema/types.ts';
 import { zhMsg } from '../../core/messages.ts';
@@ -839,7 +839,7 @@ export class GitTransport implements SyncTransport {
       retry: options.retry ?? {},
       exec: options.exec ?? defaultGitExec,
       author: options.author ?? DEFAULT_AUTHOR,
-      credentialUsername: options.credentialUsername ?? DEFAULT_CREDENTIAL_USERNAME,
+      credentialUsername: options.credentialUsername ?? credentialUsernameForRepoUrl(options.repoUrl, DEFAULT_CREDENTIAL_USERNAME),
     };
   }
 

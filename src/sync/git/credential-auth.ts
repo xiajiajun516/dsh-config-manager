@@ -64,6 +64,24 @@ export const NON_INTERACTIVE_GIT_ENV: Readonly<Record<string, string>> = Object.
 });
 
 /**
+ * 按托管方主机解析 HTTP Basic Auth 缺省用户名（issue #261）：
+ * - Bitbucket Cloud Access Token 固定要求 `x-token-auth`；
+ * - CNB（cnb.cool）Access Token 固定要求 `cnb`；
+ * - GitHub / GitCode / Gitee / GitLab 等使用缺省 `oauth2`（可由调用方覆盖）。
+ */
+export function credentialUsernameForRepoUrl(repoUrl: string, fallback = 'oauth2'): string {
+  let host: string;
+  try {
+    host = new URL(repoUrl).hostname.toLowerCase();
+  } catch {
+    return fallback;
+  }
+  if (host === 'bitbucket.org' || host.endsWith('.bitbucket.org')) return 'x-token-auth';
+  if (host === 'cnb.cool' || host.endsWith('.cnb.cool')) return 'cnb';
+  return fallback;
+}
+
+/**
  * 向 `GIT_CONFIG_COUNT` 配置列表追加键值对（不覆盖已有 `GIT_CONFIG_KEY_*` / `GIT_CONFIG_VALUE_*`）。
  * 若原 env 没有合法的 `GIT_CONFIG_COUNT`，从 0 开始计数。
  */
