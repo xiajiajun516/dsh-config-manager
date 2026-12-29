@@ -19,21 +19,21 @@ import { dirname, join } from 'node:path';
 
 import { createAdapters } from '../../src/adapters/index.ts';
 import { makeContext } from '../../src/adapters/test-helpers.ts';
-import { SyncTransportError } from '../../src/sync/transport.ts';
+import { SyncTransportError } from '../../src/sync/index.ts';
 import type {
   ContentHash,
   ProviderCapability,
   RemoteObjectRef,
   SyncProvider,
-} from '../../src/sync/contracts.ts';
-import { hashBytes } from '../../src/sync/core/handlers/conflict.ts';
-import { baselineOriginFor, createBaselineStore } from '../../src/sync/engine/baseline-store.ts';
-import type { DetailedLister } from '../../src/sync/engine/executor.ts';
-import { makeSyncV2Runtime } from '../../src/sync/engine/runtime.ts';
-import { listOk } from '../../src/sync/providers/listing.ts';
-import { SYNC_V2_MANIFEST_KEY } from '../../src/sync/providers/observe.ts';
-import { createSyncV2Ledger } from '../../src/sync/state/ledger.ts';
-import { PersistentTaskQueue, TASK_JOURNAL_FILE } from '../../src/sync/state/task-queue.ts';
+} from '../../src/sync/index.ts';
+import { hashBytes } from '../../src/sync/core/handlers/index.ts';
+import { baselineOriginFor, createBaselineStore } from '../../src/sync/engine/index.ts';
+import type { DetailedLister } from '../../src/sync/engine/index.ts';
+import { makeSyncV2Runtime } from '../../src/sync/engine/index.ts';
+import { listOk } from '../../src/sync/providers/index.ts';
+import { SYNC_V2_MANIFEST_KEY } from '../../src/sync/providers/index.ts';
+import { createSyncV2Ledger } from '../../src/sync/state/index.ts';
+import { PersistentTaskQueue, TASK_JOURNAL_FILE } from '../../src/sync/state/index.ts';
 
 function bytesOf(text: string): Uint8Array {
   return new TextEncoder().encode(text);

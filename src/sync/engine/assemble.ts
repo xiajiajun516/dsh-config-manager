@@ -58,7 +58,7 @@ export { makeHostRestoreVersion } from './host-restore.ts'
 export { createHostRemoteChangeProbe } from './host-diff.ts'
 export type { HostRestoreFs } from './host-restore.ts'
 export { makeHostV2AutosyncRunner } from '../coordinator/host-autosync.ts'
-export { makeHostPluginPolicy } from './apply/plugin-policy.ts'
+export { makeHostPluginPolicy } from './apply/index.ts'
 import {
   SYNC_V2_UNDO_LIST_DEFAULT_LIMIT,
   SYNC_V2_UNDO_LIST_MAX_LIMIT,

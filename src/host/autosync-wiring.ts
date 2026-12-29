@@ -12,10 +12,10 @@ import { appendCurrentOperationLog, updateCurrentOperation } from '../core/run-r
 import type { ConfigAdapter, HostContext } from '../core/types.ts'
 import { PLUGIN_NPM_PACKAGE } from '../core/update-check.ts'
 import { DshProfileLauncher, DshProfileManager, DshProfileRuntimeRegistry } from '../profiles/index.ts'
-import { AutoSyncScheduler } from '../sync/autosync-scheduler.ts'
-import { GistTransport } from '../sync/gist/gist-transport.ts'
-import { GitTransport } from '../sync/git/git-transport.ts'
-import { S3Transport } from '../sync/s3/s3-transport.ts'
+import { AutoSyncScheduler } from '../sync/index.ts'
+import { GistTransport } from '../sync/gist/index.ts'
+import { GitTransport } from '../sync/git/index.ts'
+import { S3Transport } from '../sync/s3/index.ts'
 import {
   cloudSecretRef,
   GIST_PROVIDER,
@@ -24,13 +24,13 @@ import {
   isWebDavConfig,
   type SyncConfig,
   type SyncTransportType,
-} from '../sync/sync-config.ts'
-import { appendAutosyncEntry } from '../sync/sync-history.ts'
-import { effectiveSections, type SyncSelection } from '../sync/sync-selection.ts'
-import type { SyncScope } from '../sync/sync-scope.ts'
-import type { SyncScopeCredentialPort } from '../sync/sync-scope-boot.ts'
-import type { SyncTransport } from '../sync/transport.ts'
-import { WebDavTransport } from '../sync/webdav/webdav-transport.ts'
+} from '../sync/index.ts'
+import { appendAutosyncEntry } from '../sync/index.ts'
+import { effectiveSections, type SyncSelection } from '../sync/index.ts'
+import type { SyncScope } from '../sync/index.ts'
+import type { SyncScopeCredentialPort } from '../sync/index.ts'
+import type { SyncTransport } from '../sync/index.ts'
+import { WebDavTransport } from '../sync/webdav/index.ts'
 import { credentialRef, webdavBaseUrl } from '../routes/route-support.ts'
 import {
   createHostRemoteChangeProbe,
@@ -38,9 +38,9 @@ import {
   makeHostPluginPolicy,
   makeHostV2AutosyncRunner,
   makeScanScope,
-} from '../sync/engine/assemble.ts'
-import type { configureSyncV2QueueLocks } from '../sync/engine/queue-registry.ts'
-import { createHostPinnedRemoteCommitTreeSource } from '../sync/engine/remote-commit-tree-source.ts'
+} from '../sync/engine/index.ts'
+import type { configureSyncV2QueueLocks } from '../sync/engine/index.ts'
+import { createHostPinnedRemoteCommitTreeSource } from '../sync/engine/index.ts'
 import type { MutationLockPort } from '../utils/env-lock.ts'
 
 export interface HostAutosyncWiringDeps {

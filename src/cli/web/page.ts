@@ -13,7 +13,7 @@ import { DEFAULT_BACKUP_SECTIONS, OFFLINE_UNAVAILABLE_SECTIONS } from '../../cor
 import type { BackupVerifyResult } from '../../core/backup-verify.ts'
 import { DISK_USAGE_AREAS, type DiskUsageAreaReport, type DiskUsageReport } from '../../core/disk-usage.ts'
 import type { SnapshotMeta } from '../../core/restore.ts'
-import type { BackupFileMeta } from '../../sync/backup-files.ts'
+import type { BackupFileMeta } from '../../sync/index.ts'
 import type { SessionHealthScanResult } from '../../utils/session-health-scan.ts'
 import { createHash } from 'node:crypto'
 import { redact } from '../../security/redaction.ts'

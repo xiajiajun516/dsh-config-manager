@@ -43,7 +43,7 @@ import type { RestoreJournalPort } from './restore-wal.ts'
 import { createEncryptionProvider } from '../security/encryption.ts'
 import { SECTION_IDS } from '../schema/config.ts'
 import type { SectionId } from '../schema/types.ts'
-import type { SyncTransportType } from '../sync/sync-config.ts'
+import type { SyncTransportType } from '../sync/index.ts'
 import type {
   ConfigAdapter,
   HostContext,
@@ -161,7 +161,7 @@ function failure(
   }
 }
 
-import { SYNC_CHANNELS } from '../sync/sync-config.ts'
+import { SYNC_CHANNELS } from '../sync/index.ts'
 
 const MERGE_ACTIONS = ['keepLocal', 'useRemote', 'useMerged', 'skip'] as const
 

@@ -6,7 +6,7 @@
  * 同步 preview/apply（src/routes/sync.ts）四处必须**同一条口径** —— 任何一处自己判定，
  * 都会出现「界面说拦住了、服务端照写」或反过来的鬼故事。
  */
-import { readUiPrefs } from '../sync/ui-prefs.ts'
+import { readUiPrefs } from '../sync/index.ts'
 import {
   DEFAULT_SESSION_FORMAT_DISPOSITION,
   parseSessionFormatDisposition,

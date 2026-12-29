@@ -17,7 +17,7 @@
  */
 import { createHash, createHmac } from 'node:crypto';
 
-import type { S3RequestFn, S3Response } from '../../src/sync/s3/s3-transport.ts';
+import type { S3RequestFn, S3Response } from '../../src/sync/s3/index.ts';
 
 export interface Oss4VerifyConfig {
   bucket: string;

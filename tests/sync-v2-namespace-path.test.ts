@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createInMemoryGitHub, memProviderFactory } from './helpers/in-memory-git.ts'
-import type { SyncConfig } from '../src/sync/sync-config.ts'
+import type { SyncConfig } from '../src/sync/index.ts'
 import {
   applySyncV2NamespaceMigration as rawApplySyncV2NamespaceMigration,
   previewSyncV2NamespaceMigration as rawPreviewSyncV2NamespaceMigration,
   readSyncV2Namespace as rawReadSyncV2Namespace,
-} from '../src/sync/namespace/api.ts'
+} from '../src/sync/namespace/index.ts'
 
 const memGit = createInMemoryGitHub()
 const memFactory = memProviderFactory(memGit)

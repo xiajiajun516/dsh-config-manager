@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { conflictTargetHashOf } from '../../src/sync/view-types.ts'
+import { conflictTargetHashOf } from '../../src/sync/index.ts'
 import {
   availableConflictChoices,
   commonBatchConflictChoices,

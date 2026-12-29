@@ -16,7 +16,7 @@ import type { RunRegistry } from '../core/run-registry.ts'
 import type { Importer } from '../core/importer.ts'
 import type { ModelToolsDeps } from '../core/model-tools.ts'
 import type { SectionId } from '../schema/types.ts'
-import type { SyncTransportType } from '../sync/sync-config.ts'
+import type { SyncTransportType } from '../sync/index.ts'
 import type { ZipSafetyLimits } from '../utils/zip.ts'
 
 export interface AgentToolDepsInput {

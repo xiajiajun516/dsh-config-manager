@@ -23,7 +23,7 @@ import type { Server } from 'node:http';
 
 import { syncRoutes, profileSourceOf } from './sync.ts';
 import { routeSpecOf, type WebRoute } from './kit.ts';
-import { readSyncSelection, SYNC_SELECTION_FILE } from '../sync/sync-selection.ts';
+import { readSyncSelection, SYNC_SELECTION_FILE } from '../sync/index.ts';
 import { zhMsg } from '../core/messages.ts';
 
 const BASE = '/api/dsh-config-manager/sync/selection';

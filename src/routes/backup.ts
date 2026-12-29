@@ -10,12 +10,12 @@ import { engineMsg } from './messages.ts'
 import { currentOperationRunId, updateCurrentOperation } from '../core/run-registry.ts'
 import type { WebRoute } from './kit.ts'
 import type { RoutesEnv } from './context.ts'
-import { deleteBackupFile, isValidBackupFileName, listBackupFiles } from '../sync/backup-files.ts'
-import { readBackupSchedule, writeBackupSchedule } from '../sync/backup-schedule-config.ts'
-import type { BackupScheduleConfig } from '../sync/backup-schedule-config.ts'
-import { DEFAULT_RETENTION_POLICY } from '../sync/retention-policy.ts'
-import type { RetentionPolicy } from '../sync/retention-policy.ts'
-import { AUTO_BACKUP_PREFIX } from '../sync/backup-files.ts'
+import { deleteBackupFile, isValidBackupFileName, listBackupFiles } from '../sync/index.ts'
+import { readBackupSchedule, writeBackupSchedule } from '../sync/index.ts'
+import type { BackupScheduleConfig } from '../sync/index.ts'
+import { DEFAULT_RETENTION_POLICY } from '../sync/index.ts'
+import type { RetentionPolicy } from '../sync/index.ts'
+import { AUTO_BACKUP_PREFIX } from '../sync/index.ts'
 import {
   MARKET_RETENTION_DEFAULT_MS,
   TMP_RETENTION_DEFAULT_MS,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { ledgerSpaceCleanupViewOf, ledgerSpaceViewOf } from './ledger-space-view.ts'
-import type { SyncV2LedgerSpaceStats, SyncV2SpaceCleanupPreview } from '../../sync/view-types.ts'
+import type { SyncV2LedgerSpaceStats, SyncV2SpaceCleanupPreview } from '../../sync/index.ts'
 
 const preview = (over: Partial<SyncV2SpaceCleanupPreview> = {}): SyncV2SpaceCleanupPreview => ({
   planId: 'sha256:abc',

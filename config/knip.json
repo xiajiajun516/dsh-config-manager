@@ -10,7 +10,9 @@
     "src/core/phase3-child-crash.ts",
     "src/core/phase3-prod-child.ts",
     "src/core/phase4-crash-child.ts",
-    "src/core/restore-crash-child.ts"
+    "src/core/restore-crash-child.ts",
+    "tests/**/*.ts",
+    "scripts/**/*.ts"
   ],
   "project": ["src/**/*.ts", "src/**/*.tsx"],
   "ignore": ["outputs/**"],

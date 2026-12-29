@@ -14,7 +14,7 @@ import { SYNC_V2_API } from '../common/infra/routes.ts';
 import { namespaceMigrationErrorKind } from '../../ui/sync-namespace/model.ts';
 import { zhUiT } from '../../ui/i18n.ts';
 import { en as syncEn, zh as syncZh, type SyncKey } from './sync-locales.ts';
-import { evaluateBaselineStaleness } from '../../sync/baseline/staleness.ts';
+import { evaluateBaselineStaleness } from '../../sync/baseline/index.ts';
 
 interface FetchCall {
   url: string;

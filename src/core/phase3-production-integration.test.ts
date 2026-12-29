@@ -24,7 +24,7 @@ import type { Snapshot } from './types.ts';
 import { makeContext } from '../adapters/test-helpers.ts';
 import type { MutationLockContext } from '../utils/env-lock.ts';
 import { markLocalOnlyExternalFailure, markRetryableExternalFailure } from './external-failure.ts';
-import { SyncTransportError } from '../sync/transport.ts';
+import { SyncTransportError } from '../sync/index.ts';
 
 function tmp(t: test.TestContext): string {
   const dir = fssync.mkdtempSync(path.join(os.tmpdir(), 'p3prod-'));

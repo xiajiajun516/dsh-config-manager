@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { projectActionVisibility, visibleActions } from './task-actions.ts';
-import type { SyncTask } from '../../sync/contracts.ts';
+import type { SyncTask } from '../../sync/index.ts';
 
 const STATES: readonly SyncTask['state'][] = [
   'queued',

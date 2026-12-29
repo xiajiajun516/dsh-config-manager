@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createGitFileWriter, GitFileWriterError } from './git-file-writer.ts';
-import type { GitExecFn, GitExecResult } from '../sync/git/git-transport.ts';
+import type { GitExecFn, GitExecResult } from '../sync/git/index.ts';
 
 const TEST_TOKEN = 'gho_abcdefghijklmnopqrstuvwxyz123456';
 

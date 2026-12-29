@@ -19,7 +19,7 @@ import {
   resolveHistoryRetention,
   summarizeHistory,
 } from '../core/migration-history.ts'
-import { readUiPrefs, updateUiPrefs } from '../sync/ui-prefs.ts'
+import { readUiPrefs, updateUiPrefs } from '../sync/index.ts'
 /**
  * 导出侧的「最近 N 条」与文本过滤直接复用面板的纯函数（history-A6）：
  * 屏幕看到的是 `filterByKindResult → applyRecent → filterByText`，导出的必须是同一批条目。

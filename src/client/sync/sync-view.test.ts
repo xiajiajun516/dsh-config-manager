@@ -23,7 +23,7 @@ import {
   DEFAULT_AUTOSYNC_CONFLICT_POLICY,
   DEFAULT_AUTOSYNC_REALTIME,
   DEFAULT_AUTOSYNC_REMOTE_CHECK_MS,
-} from '../../sync/autosync-config.ts'
+} from '../../sync/index.ts'
 import type { SyncTextFn } from './sync-view.ts'
 import { en as syncEn, zh as syncZh } from './sync-locales.ts'
 import { zhUiT } from '../../ui/i18n.ts'

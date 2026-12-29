@@ -4,9 +4,9 @@
 import type { SelectionView } from '../routes/context.ts'
 import { credentialRef } from '../routes/route-support.ts'
 import type { SectionId } from '../schema/types.ts'
-import { SYNC_CHANNELS, type SyncTransportType } from '../sync/sync-config.ts'
-import { makeSyncCredentialViews, type SyncPasswordViews, type SyncScopeCredentialPort } from '../sync/sync-scope-boot.ts'
-import type { SyncScope } from '../sync/sync-scope.ts'
+import { SYNC_CHANNELS, type SyncTransportType } from '../sync/index.ts'
+import { makeSyncCredentialViews, type SyncPasswordViews, type SyncScopeCredentialPort } from '../sync/index.ts'
+import type { SyncScope } from '../sync/index.ts'
 import {
   AUTO_SYNC_OPT_IN_SECTIONS,
   defaultSyncSelection,
@@ -16,7 +16,7 @@ import {
   readAllSyncSelectionsSync,
   readSyncSelection,
   type SyncSelection,
-} from '../sync/sync-selection.ts'
+} from '../sync/index.ts'
 
 export interface SyncSelectionCache {
   selectionCache: Partial<Record<SyncTransportType, SyncSelection>>

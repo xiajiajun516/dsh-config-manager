@@ -8,7 +8,7 @@ import { engineMsg } from '../core/engine-locale.ts'
 import { createHistoryPruner } from '../core/history-prune.ts'
 import type { MigrationKind, MigrationResult, MigrationStore } from '../core/migration-history.ts'
 import type { HostContext } from '../core/types.ts'
-import { readUiPrefs } from '../sync/ui-prefs.ts'
+import { readUiPrefs } from '../sync/index.ts'
 
 export interface RouteAuditHelpersDeps {
   host: HostContext

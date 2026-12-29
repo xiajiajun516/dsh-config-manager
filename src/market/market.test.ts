@@ -10,8 +10,8 @@ import path from 'node:path';
 
 import { zipToBuffer, DEFAULT_ZIP_SAFETY_LIMITS, type ZipWriteEntry } from '../utils/zip.ts';
 import { sha256Hex } from '../utils/hashing.ts';
-import type { SnapshotFs } from '../sync/fs.ts';
-import { validateRepoUrl } from '../sync/sync-config.ts';
+import type { SnapshotFs } from '../sync/index.ts';
+import { validateRepoUrl } from '../sync/index.ts';
 import { parseMarketIndex, parseMarketItemManifest } from './index-parser.ts';
 import { validateMarketItem } from './security.ts';
 import { prepareMarketItem } from './prepare.ts';

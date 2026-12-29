@@ -16,9 +16,9 @@
  * 不进浏览器半。本文件也**绝不** import `src/index.ts`（宿主入口只单向调用它）。
  */
 import type { ConfigAdapter, Portability } from '../core/types.ts';
-import { isAutoSyncEligible } from '../sync/auto-apply-sections.ts';
-import { riskTierOf } from '../sync/risk.ts';
-import { OPT_IN_SYNC_SECTIONS } from '../sync/sync-selection.ts';
+import { isAutoSyncEligible } from '../sync/index.ts';
+import { riskTierOf } from '../sync/index.ts';
+import { OPT_IN_SYNC_SECTIONS } from '../sync/index.ts';
 import type { SectionRiskTier } from './section-registry.ts';
 import type { SectionId } from './types.ts';
 

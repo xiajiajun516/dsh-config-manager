@@ -19,7 +19,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import { syncRoutes } from '../../src/routes/sync.ts'
 import { routeSpecOf, type WebRoute } from '../../src/routes/kit.ts'
-import { SYNC_CONFIG_FILE } from '../../src/sync/sync-config.ts'
+import { SYNC_CONFIG_FILE } from '../../src/sync/index.ts'
 
 const REPO_URL = 'ssh://git@nas.local:2222/owner/repo.git'
 const STATUS_PATH = '/api/dsh-config-manager/sync/status'

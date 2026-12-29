@@ -41,19 +41,19 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { GitProvider } from '../../src/sync/providers/git-provider.ts';
+import { GitProvider } from '../../src/sync/providers/index.ts';
 import {
   resolveMirrorWriteStrategy,
   writeGuarded,
-} from '../../src/sync/providers/write-guard.ts';
-import { isProviderConflict } from '../../src/sync/providers/errors.ts';
-import { hashBytes } from '../../src/sync/core/merge.ts';
-import { createSyncGroup } from '../../src/sync/coordinator/sync-group.ts';
-import type { RetrySink, SyncRunResult } from '../../src/sync/coordinator/sync-group.ts';
-import type { SectionPlanItem } from '../../src/sync/coordinator/types.ts';
-import type { RemoteObservation } from '../../src/sync/coordinator/safety-gate.ts';
-import { PersistentTaskQueue } from '../../src/sync/state/task-queue.ts';
-import { createSyncV2Engine } from '../../src/sync/engine/port.ts';
+} from '../../src/sync/providers/index.ts';
+import { isProviderConflict } from '../../src/sync/providers/index.ts';
+import { hashBytes } from '../../src/sync/core/index.ts';
+import { createSyncGroup } from '../../src/sync/coordinator/index.ts';
+import type { RetrySink, SyncRunResult } from '../../src/sync/coordinator/index.ts';
+import type { SectionPlanItem } from '../../src/sync/coordinator/index.ts';
+import type { RemoteObservation } from '../../src/sync/coordinator/index.ts';
+import { PersistentTaskQueue } from '../../src/sync/state/index.ts';
+import { createSyncV2Engine } from '../../src/sync/engine/index.ts';
 
 import {
   MANIFEST_V2_SCHEMA,
@@ -64,20 +64,20 @@ import {
   type ObjectPath,
   type RemoteObjectRef,
   type SyncProvider,
-} from '../../src/sync/contracts.ts';
+} from '../../src/sync/index.ts';
 // 真实装配路径：`runtime.ts` 造组时用的就是这两个（`makeSyncV2Groups` → `createSectionExecutor`）。
 // `engine/assemble.ts` 把同一批类型 re-export 给宿主组合根，命名口径保持与生产一致。
-import { createSectionExecutor, pathBelongsToSection } from '../../src/sync/engine/executor.ts';
-import type { LocalSectionSource } from '../../src/sync/engine/executor.ts';
-import { makeSyncV2Groups } from '../../src/sync/engine/groups.ts';
+import { createSectionExecutor, pathBelongsToSection } from '../../src/sync/engine/index.ts';
+import type { LocalSectionSource } from '../../src/sync/engine/index.ts';
+import { makeSyncV2Groups } from '../../src/sync/engine/index.ts';
 import type { SectionId } from '../../src/schema/types.ts';
-import type { SectionDigest } from '../../src/sync/engine/landed-baseline.ts';
-import { serializeManifestV2 } from '../../src/sync/model/manifest.ts';
+import type { SectionDigest } from '../../src/sync/engine/index.ts';
+import { serializeManifestV2 } from '../../src/sync/model/index.ts';
 import { syncV2Routes } from '../../src/routes/sync-v2.ts';
 import { routeSpecOf } from '../../src/routes/kit.ts';
 import type { WebRoute } from '../../src/routes/kit.ts';
 import type { RoutesEnv } from '../../src/routes/context.ts';
-import type { GitAuthor, GitExecFn } from '../../src/sync/git/git-transport.ts';
+import type { GitAuthor, GitExecFn } from '../../src/sync/git/index.ts';
 
 /* ------------------------------------------------------------------ git 底座 */
 

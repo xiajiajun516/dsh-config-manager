@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import type { SectionId } from '../../src/schema/types.ts'
-import type { ChangeRecord, ContentHash, ObjectPath } from '../../src/sync/contracts.ts'
-import { createSyncV2Ledger } from '../../src/sync/state/ledger.ts'
-import { makeSyncV2Engine } from '../../src/sync/engine/assemble.ts'
+import type { ChangeRecord, ContentHash, ObjectPath } from '../../src/sync/index.ts'
+import { createSyncV2Ledger } from '../../src/sync/state/index.ts'
+import { makeSyncV2Engine } from '../../src/sync/engine/index.ts'
 
 const hash = (n: number): ContentHash => `sha256:${String(n).padStart(64, '0')}`
 

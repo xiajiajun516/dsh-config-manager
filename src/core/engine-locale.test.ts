@@ -198,7 +198,7 @@ test('t2 新增的 host.* 键：zh 逐字保留既有文案、en 非空且无 CJ
 
 test('sync 域追加目录：bundle-declare 分句按条数出现、为 0 时整句不出现（AUD-S2-4）', async () => {
   // 第四档只在该类别真出现时补一句，所以断言两件事：文案逐字 + 组成函数在 0 条时不带这句。
-  const { projectApplyReport } = await import('../sync/plugin-removals.ts');
+  const { projectApplyReport } = await import('../sync/index.ts');
   setEngineLocale('zh');
   assert.equal(
     engineMsg('sync.pluginEnvNotRestoredOther', { other: 2 }),

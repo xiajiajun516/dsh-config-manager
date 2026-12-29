@@ -14,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { backupRoutes } from '../../src/routes/backup.ts';
 import { routeSpecOf, writeMutationError, type WebRoute } from '../../src/routes/kit.ts';
-import { writeBackupSchedule, readBackupSchedule } from '../../src/sync/backup-schedule-config.ts';
+import { writeBackupSchedule, readBackupSchedule } from '../../src/sync/index.ts';
 import { EnvironmentLockManager, runWithMutationLock } from '../../src/utils/env-lock.ts';
 
 function routeByPath(routes: WebRoute[], p: string): WebRoute {

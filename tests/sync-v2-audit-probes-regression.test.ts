@@ -23,7 +23,7 @@ import { test } from 'node:test';
 
 import { createAdapters } from '../src/adapters/index.ts';
 import { makeContext } from '../src/adapters/test-helpers.ts';
-import { SyncTransportError } from '../src/sync/transport.ts';
+import { SyncTransportError } from '../src/sync/index.ts';
 import type {
   ContentHash,
   ManifestV2,
@@ -31,28 +31,28 @@ import type {
   RemoteObjectRef,
   SnapshotCipher,
   SyncProvider,
-} from '../src/sync/contracts.ts';
-import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/contracts.ts';
-import { hashBytes } from '../src/sync/core/handlers/conflict.ts';
-import { mergeTextThreeWay } from '../src/sync/text-merge.ts';
-import { createTextHandler } from '../src/sync/core/handlers/text.ts';
-import { mergeFileSet } from '../src/sync/core/merge.ts';
+} from '../src/sync/index.ts';
+import { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from '../src/sync/index.ts';
+import { hashBytes } from '../src/sync/core/handlers/index.ts';
+import { mergeTextThreeWay } from '../src/sync/index.ts';
+import { createTextHandler } from '../src/sync/core/handlers/index.ts';
+import { mergeFileSet } from '../src/sync/core/index.ts';
 import {
   createSectionExecutor,
   type DetailedLister,
   type LocalSectionSource,
-} from '../src/sync/engine/executor.ts';
-import { advanceLocalBaseline, tombstoneFloorOf } from '../src/sync/engine/landed-baseline.ts';
-import { makeSyncV2Runtime } from '../src/sync/engine/runtime.ts';
-import { makeSectionScanLocal } from '../src/sync/engine/section-scan.ts';
-import { readManifestV2, writeManifestV2 } from '../src/sync/model/manifest.ts';
-import { listOk } from '../src/sync/providers/listing.ts';
-import { SYNC_V2_MANIFEST_KEY } from '../src/sync/providers/observe.ts';
-import { openWithKey, sealWithKey } from '../src/sync/security/sealed-blob.ts';
-import { createSyncV2BaseBlobStore } from '../src/sync/state/base-blob-store.ts';
-import { PersistentTaskQueue, TASK_JOURNAL_FILE } from '../src/sync/state/task-queue.ts';
-import { createSyncV2Ledger } from '../src/sync/state/ledger.ts';
-import { baselineOriginFor, createBaselineStore } from '../src/sync/engine/baseline-store.ts';
+} from '../src/sync/engine/index.ts';
+import { advanceLocalBaseline, tombstoneFloorOf } from '../src/sync/engine/index.ts';
+import { makeSyncV2Runtime } from '../src/sync/engine/index.ts';
+import { makeSectionScanLocal } from '../src/sync/engine/index.ts';
+import { readManifestV2, writeManifestV2 } from '../src/sync/model/index.ts';
+import { listOk } from '../src/sync/providers/index.ts';
+import { SYNC_V2_MANIFEST_KEY } from '../src/sync/providers/index.ts';
+import { openWithKey, sealWithKey } from '../src/sync/security/index.ts';
+import { createSyncV2BaseBlobStore } from '../src/sync/state/index.ts';
+import { PersistentTaskQueue, TASK_JOURNAL_FILE } from '../src/sync/state/index.ts';
+import { createSyncV2Ledger } from '../src/sync/state/index.ts';
+import { baselineOriginFor, createBaselineStore } from '../src/sync/engine/index.ts';
 const TEST_WEBDAV_ORIGIN = baselineOriginFor({ channel: 'webdav', baseUrl: 'https://dav.example.com/sync/dsh-config-manager/objects' });
 
 function bytesOf(text: string): Uint8Array {

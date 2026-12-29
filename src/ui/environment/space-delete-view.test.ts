@@ -28,7 +28,7 @@ import {
 import { makeUiT, type UiT } from '../i18n.ts'
 import { formatBytes } from '../report.ts'
 import type { DiskUsageLegacyEntry, DiskUsageReport, DiskUsageScanArea } from '../../core/disk-usage.ts'
-import type { SyncV2LedgerSpaceStats } from '../../sync/view-types.ts'
+import type { SyncV2LedgerSpaceStats } from '../../sync/index.ts'
 
 const DAY = 24 * 60 * 60 * 1000
 const KI = 1024

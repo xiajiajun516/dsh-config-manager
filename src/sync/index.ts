@@ -1,0 +1,47 @@
+/**
+ * sync 目录的最小公共出口：只重导出该目录外部调用方实际引用的符号。
+ */
+export { isAutoSyncEligible, normalizeAutoApplySections } from './auto-apply-sections.ts';
+export type { SectionRiskTier } from './auto-apply-sections.ts';
+export { DEFAULT_AUTOSYNC_AUTO_APPLY_TIER, DEFAULT_AUTOSYNC_CONFLICT_POLICY, DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS, clampRemoteCheckMs, clearLastRunResult, lastRunFailureMessage, readAllAutosyncConfigs, readAutosyncConfig, shouldRunOnEnable, writeAutosyncConfig } from './autosync-config.ts';
+export type { AutosyncAutoApplyTier, AutosyncConfig, AutosyncConflictPolicy, AutosyncInterval, AutosyncRunStatus } from './autosync-config.ts';
+export { AutoSyncScheduler } from './autosync-scheduler.ts';
+export { AUTO_BACKUP_PREFIX, DEFAULT_BACKUP_RETENTION, deleteBackupFile, isValidBackupFileName, isValidExportFileName, listBackupFiles, resolveNonCollidingExportName, writeBackupNote } from './backup-files.ts';
+export type { BackupFileMeta } from './backup-files.ts';
+export { readBackupSchedule, writeBackupSchedule } from './backup-schedule-config.ts';
+export type { BackupScheduleConfig } from './backup-schedule-config.ts';
+export { BackupScheduler } from './backup-scheduler.ts';
+export { createPrepareSync } from './config-issue-reporting.ts';
+export { MANIFEST_V2_SCHEMA, MANIFEST_V2_VERSION } from './contracts.ts';
+export type { ChangeRecord, ContentHash, ManifestV2, ObjectEntry, ObjectPath, ProviderCapability, ProviderProbeResult, RemoteObjectRef, SnapshotCipher, SyncPhase, SyncProvider, SyncTask } from './contracts.ts';
+export { createSnapshotFs, joinFs } from './fs.ts';
+export type { SnapshotFs } from './fs.ts';
+export { DeviceFlowStore, GitHubAuthClient } from './github-auth.ts';
+export { merge } from './merge.ts';
+export { applyPluginRemovalStep, pluginRemovalKeptWire } from './plugin-removal-apply.ts';
+export { projectApplyReport } from './plugin-removals.ts';
+export type { PluginRemovalPlan } from './plugin-removals.ts';
+export type { CancelDecision, TaskControlResult } from './repair-contracts.ts';
+export { DEFAULT_RETENTION_POLICY, selectPruneCandidatesByPolicy } from './retention-policy.ts';
+export type { RetentionPolicy } from './retention-policy.ts';
+export { riskTierOf } from './risk.ts';
+export { SyncV2SpaceCleanupError, applySyncV2LedgerCleanup, applySyncV2LedgerWipe, previewSyncV2LedgerCleanup, previewSyncV2LedgerWipe, readSyncV2LedgerSpace } from './space-maintenance.ts';
+export { CLOUD_SYNC_CONFIG_FILE, GIST_PROVIDER, S3_COMPAT_PROVIDERS, SYNC_CHANNELS, SYNC_CONFIG_FILE, channelOf, clearSyncChannel, cloudSecretRef, currentSyncChannel, gistChannelView, isGistConfig, isS3CompatProvider, isS3Config, isWebDavConfig, listCloudConfiguredProviders, normalizeGitBranch, normalizeGitSubdir, parseSyncChannel, readFullSyncConfig, readSyncConfigFor, runWithSyncChannel, s3ChannelView, validateCloudChannelInput, validateRepoUrl, validateWebDavUrl, writeSyncConfig } from './sync-config.ts';
+export type { CloudGistChannelView, CloudS3ChannelView, CloudSecretWriter, FullSyncConfig, SyncConfig, SyncConfigIssue, SyncTransportType } from './sync-config.ts';
+export { appendAutosyncEntry, readSyncHistory } from './sync-history.ts';
+export { bootSyncScope, makeSyncCredentialViews } from './sync-scope-boot.ts';
+export type { SyncPasswordViews, SyncScopeCredentialPort } from './sync-scope-boot.ts';
+export { profileFallbackWarning, resolveProfileNameWithSource, syncScopeWithSourceFor } from './sync-scope-status.ts';
+export { SYNC_CREDENTIAL_REF, SYNC_DECRYPT_PASSWORD_REF_PREFIX, SYNC_ENCRYPT_PASSWORD_REF_PREFIX, SYNC_SCOPE_ADOPT_MARKER, SYNC_WEBDAV_CREDENTIAL_REF, scopedSyncRef, syncPasswordRef, syncScopeFor, syncScopeOrDefault } from './sync-scope.ts';
+export type { SyncScope } from './sync-scope.ts';
+export { AUTO_SYNC_OPT_IN_SECTIONS, OPT_IN_SYNC_SECTIONS, SYNC_SELECTION_FILE, SYNC_SELECTION_SCHEMA_VERSION, defaultSyncSelection, effectiveSections, normalizeCustomDataInclude, normalizePluginAssetsInclude, normalizePluginDataInclude, normalizeSessionsInclude, normalizeSessionsLimit, readAllSyncSelections, readAllSyncSelectionsSync, readSyncSelection, seedCustomDataIncludeFromBackup, seedPluginAssetsIncludeFromBackup, seedPluginDataIncludeFromBackup, writeSyncSelection } from './sync-selection.ts';
+export type { SyncSelection, SyncSelectionMode } from './sync-selection.ts';
+export { SYNC_STATE_SCHEMA_VERSION, hashSection, loadSyncState } from './sync-state.ts';
+export { mergeTextThreeWay } from './text-merge.ts';
+export { DEFAULT_SYNC_TIMEOUT_MS, SyncTransportError, computeSnapshotMeta, isSyncTransportError } from './transport.ts';
+export type { SyncSnapshot, SyncSnapshotMeta, SyncTransport } from './transport.ts';
+export { readRollbackEnabledSync, readUiPrefs, updateUiPrefs, writeUiPrefs } from './ui-prefs.ts';
+export type { UiPrefsChannel } from './ui-prefs.ts';
+export { SYNC_V2_CONFLICT_BATCH_MAX_ITEMS, SYNC_V2_DIFF_CLASSES, SyncV2NotFoundError, conflictTargetHashOf, decodeUndoTxCursor } from './view-types.ts';
+export type { SyncV2ConflictSummary, SyncV2LedgerSpaceStats, SyncV2SnapshotObjects, SyncV2SpaceCleanupPreview } from './view-types.ts';
+export { mergeWorkspacesSection } from './workspace-merge.ts';
