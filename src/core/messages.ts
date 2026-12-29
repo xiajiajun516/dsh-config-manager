@@ -243,6 +243,7 @@ export const zh = {
   'host.syncPullTimeout': '同步拉取超时（5 分钟）：请检查网络与仓库可达性后重试',
   'host.syncStatusTimeout': '同步状态读取超时（10 秒）：DSH 凭据服务或工作副本自检没有在预算内返回，请重试',
   'host.workspaceUnavailable': 'workspaceRegistry 服务不可用，无法写入工作区',
+  'host.workspaceSkippedUnresolvable': '已跳过无法解析目录路径的工作区 {id}：{reason}',
   'host.workspaceMissingTarget': '目标机不存在工作区 {id}（无法登记会话）',
   'host.workspaceArchiveUnavailable': '宿主未暴露会话归档能力，归档状态未恢复',
   'adapter.workspaceArchiveUnreadable': '未能读取会话归档集（本次备份不含归档状态）：{msg}',
@@ -473,6 +474,7 @@ export const zh = {
   'adapter.validate.hasValueFalse': '值未导出，hasValue 必须为 false',
   'adapter.validate.serverName': 'server 记录必须含非空 serverName',
   'adapter.validate.workspaceIdentity': 'workspace 记录必须含字符串 id 与 path',
+  'adapter.validate.workspaceMissingPath': 'workspace 记录 "{id}" 缺少 path 字段（常见于 DSH 0.4.0+ / v3 下旧版导出的损坏备份，无法直接恢复，请升级后重新导出）',
   'adapter.validate.missingValue': '缺少 value',
 
   // ---------- 远程同步 ----------
@@ -866,6 +868,7 @@ export const en: Record<keyof typeof zh, string> = {
   'host.syncPullTimeout': 'Sync pull timed out (5 min): check network and repository reachability, then retry',
   'host.syncStatusTimeout': 'Sync status timed out (10 s): the DSH credential service or work-copy self-check did not return within budget; please retry',
   'host.workspaceUnavailable': 'workspaceRegistry service unavailable; cannot write the workspace',
+  'host.workspaceSkippedUnresolvable': 'Skipped workspace {id} whose directory path could not be resolved: {reason}',
   'host.workspaceMissingTarget': 'Workspace {id} does not exist on this machine (cannot attach the session)',
   'host.workspaceArchiveUnavailable': 'This host exposes no session-archive capability; archive state was not restored',
   'adapter.workspaceArchiveUnreadable': 'Could not read the session archive set (this backup carries no archive state): {msg}',
@@ -1096,6 +1099,7 @@ export const en: Record<keyof typeof zh, string> = {
   'adapter.validate.hasValueFalse': 'Values are never exported; hasValue must be false',
   'adapter.validate.serverName': 'Server records must have a non-empty serverName',
   'adapter.validate.workspaceIdentity': 'Workspace records must contain string id and path',
+  'adapter.validate.workspaceMissingPath': 'Workspace record "{id}" is missing its path field (commonly produced by older exports on DSH 0.4.0+ / v3; it cannot be restored directly — upgrade and re-export)',
   'adapter.validate.missingValue': 'Missing value',
 
   // ---------- remote sync ----------

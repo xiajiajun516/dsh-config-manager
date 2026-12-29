@@ -20,7 +20,7 @@ import {
   ANCESTOR_LOOKUP_MAX_DEPTH, PARENT_RELATIONS_CACHE_TTL_MS, SESSION_STORE_PURPOSE_KEY,
   WORKSPACE_ATTACH_ATTEMPTS, WORKSPACE_ATTACH_DIAGNOSTIC_REL, WORKSPACE_ATTACH_FAILED_ERROR_CODE,
   WORKSPACE_ATTACH_RETRY_DELAY_MS,
-  foldWorkspacePath, normalizeListedSession, recordHasMember, sessionPersistenceShapeOf,
+  foldWorkspacePath, normalizeListedSession, recordHasMember, resolveWorkspacePath, sessionPersistenceShapeOf,
   workspaceAttachFailureChildId, workspaceAttachWarningOf, workspaceRecordIdOf,
   type AttachAttempt, type ListedSessionView, type ListedSessions, type SessionCwdLookup,
   type SessionForkController, type SessionListService,
@@ -324,7 +324,7 @@ export class DshSessionStoreFacade implements SessionStoreFacade {
     cwd: string,
   ): Promise<{ records: readonly Record<string, unknown>[]; failure?: undefined } | { records?: undefined; failure: WorkspaceAttachFailure }> {
     const resolveByPath = registry.resolveByPath
-    if (typeof resolveByPath !== 'function') return await this.resolveWorkspaceByCwdFallback(records, cwd)
+    if (typeof resolveByPath !== 'function') return await this.resolveWorkspaceByCwdFallback(registry, records, cwd)
     let resolved: unknown
     try {
       resolved = await resolveByPath.call(registry, cwd)
@@ -351,6 +351,7 @@ export class DshSessionStoreFacade implements SessionStoreFacade {
    * 该工作区目录已不在（**跳过它**，不猜「像同一个」）。
    */
   private async resolveWorkspaceByCwdFallback(
+    registry: WorkspaceRegistryLike,
     records: readonly unknown[],
     cwd: string,
   ): Promise<{ records: readonly Record<string, unknown>[]; failure?: undefined } | { records?: undefined; failure: WorkspaceAttachFailure }> {
@@ -367,11 +368,11 @@ export class DshSessionStoreFacade implements SessionStoreFacade {
     for (const raw of records) {
       if (raw === null || typeof raw !== 'object') continue
       const record = raw as Record<string, unknown>
-      const path = record['path']
-      if (typeof path !== 'string' || path === '') continue
+      const resolved = resolveWorkspacePath(registry.environments, record)
+      if (!('path' in resolved) || resolved.path === '') continue
       let candidate: string
       try {
-        candidate = await this.realpath(path)
+        candidate = await this.realpath(resolved.path)
       } catch {
         continue
       }
