@@ -8,7 +8,7 @@
 > 四处数字由 `tests/packaging-contract.test.ts` 的 `V-1` 钉住（`npm version` 不会改 `PLUGIN_VERSION`）；两处声明行由 `scripts/check-doc-versions.mjs` 扫各文档顶部的插件版本声明行钉住 —— 只改四处数字、漏改声明行会让那条脚本报不一致。
 > 同一条判据最早见于历史执行计划（2026-11-28-sync-attachments §6 A18，可从 git 历史检索）。
 
-- 适用插件版本：`dsh-config-manager@0.19.3`（`package.json:3`；与 `src/index.ts` 的 `export const PLUGIN_VERSION`、`package-lock.json` 根 version、`packages[""].version` 四处一致）
+- 适用插件版本：`dsh-config-manager@0.20.0`（`package.json:3`；与 `src/index.ts` 的 `export const PLUGIN_VERSION`、`package-lock.json` 根 version、`packages[""].version` 四处一致）
 - 本规范自版本切换点起生效；切换点与理由见 §9。取证时间 2026-10-27（npm registry / `gh release list` / `git tag` / 提交信息实查）。
 
 ## 1. 三个数字代表什么

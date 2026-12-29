@@ -2,7 +2,7 @@
 
 > 定位：对外数据格式与协议契约 ｜ 真源：src/schema/ 与 tests/conformance/ ｜ 最后核对：2026-12-27
 
-- 适用插件版本：`dsh-config-manager@0.19.3`（与 `package.json` 的 `version` 一致）
+- 适用插件版本：`dsh-config-manager@0.20.0`（与 `package.json` 的 `version` 一致）
 
 ## 1. 统一信封与状态码
 

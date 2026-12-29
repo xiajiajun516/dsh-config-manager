@@ -28,6 +28,12 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
+> **多 Git 托管方预设、私有仓库选择器与凭据复用加固**：内置常见 Git 托管方预设并将「从我的仓库中选择」面板扩展至 GitCode / Gitee / GitLab，同时彻底修复 partial clone 懒取引发的系统 GCM 凭据弹窗与非 GitHub 仓库的误报提示。
+>
+> **Theme**: Multi-host Git presets, private repository picker, and hardened non-interactive authentication — adds built-in presets for common Git hosts, extends the repository picker to GitCode / Gitee / GitLab, and fixes GCM prompts and false GitHub sign-in banners on non-GitHub repositories.
+
 ### 🆕 新增 · Added
 
 - **「从我的仓库中选择」面板现已支持 GitCode、Gitee 与 GitLab 私有仓库**：抽离统一 `listPrivateRepos` / `createPrivateRepo` 适配器与通用仓库端点，已保存对应平台访问令牌时可直接列出并新建私有仓库（始终只列私有、只建私有），切换托管方时自动清空上一平台列表（`#261`）。

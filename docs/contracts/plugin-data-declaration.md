@@ -4,7 +4,7 @@
 >
 > **语言 / Language**：中文 | [English](./plugin-data-declaration.en.md)
 >
-> **适用插件版本**：`dsh-config-manager@0.19.3`（支持协议版本 `dsh.dataDirsVersion = 1`、`2` 与 `3`）
+> **适用插件版本**：`dsh-config-manager@0.20.0`（支持协议版本 `dsh.dataDirsVersion = 1`、`2` 与 `3`）
 >
 > **本页为永久跳转页与参考实现附注。** `dsh.dataDirs` 公共协议的唯一权威来源已独立迁移至：
 >
