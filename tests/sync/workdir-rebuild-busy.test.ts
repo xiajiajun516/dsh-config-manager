@@ -25,7 +25,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { V2GitWorkDir } from '../../src/sync/workdir/v2-workdir.ts'
+import { V2GitWorkDir } from '../../src/sync/workdir/index.ts'
 import { withWorkdirLock } from '../../src/utils/workdir-lock.ts'
 
 /**

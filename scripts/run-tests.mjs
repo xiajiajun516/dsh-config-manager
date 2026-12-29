@@ -37,7 +37,6 @@ export const DEFAULT_ISOLATED_ALLOWLIST = new Set([
   'src/utils/atomic-write.test.ts',
   'src/sync/providers/git-workdir-recovery.test.ts',
   'src/client/run-store.test.ts',
-  'src/sync/git/git-transport.test.ts',
   'tests/route/sync-status-budget.test.ts',
   'src/core/engine-locale.test.ts',
   // 以下 5 个文件使用根级 test.after(...) 覆写 globalThis.fetch / XMLHttpRequest，
@@ -94,7 +93,6 @@ export const DEFAULT_FILE_WEIGHTS = new Map([
   // 隔离文件权重（仅用于统一队列 LPT 排序，让重隔离任务 t=0 优先启动）
   ['src/sync/providers/git-workdir-recovery.test.ts', 24],
   ['src/utils/env-lock.test.ts', 20],
-  ['src/sync/git/git-transport.test.ts', 18],
   ['src/security/security.test.ts', 12],
   ['src/utils/proxy.test.ts', 8],
   ['src/utils/atomic-write.test.ts', 7],
