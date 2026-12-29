@@ -54,12 +54,12 @@ export const VERIFY_GATES = Object.freeze([
   }),
   Object.freeze({
     id: 'typecheck',
-    weight: 9,
+    weight: 8,
     commands: Object.freeze(['npm run typecheck']),
   }),
   Object.freeze({
     id: 'typecheck:tests',
-    weight: 8,
+    weight: 7,
     commands: Object.freeze(['npm run typecheck:tests']),
   }),
   Object.freeze({
@@ -161,7 +161,11 @@ async function runGate(gate, cwd) {
 }
 
 export function parseConcurrency(argv = process.argv.slice(2)) {
-  const defaultConc = Math.max(1, Math.min(os.availableParallelism(), 6));
+  // tsc v7 已是多线程原生二进制；4 vCPU CI runner 上开 4 并发会让 typecheck/typecheck:tests/build/
+  // check:architecture 严重互抢 CPU/内存（实测 ubuntu build 5.0s→15.1s、windows build→21.9s）。
+  // 低核 runner（<=4 核）收敛到 2，高核本机（>4 核）保持 6（本机实测 12.1s vs 16.7s）。
+  const cores = os.availableParallelism();
+  const defaultConc = cores <= 4 ? Math.max(1, Math.min(cores, 2)) : Math.min(cores, 6);
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg.startsWith('--concurrency=')) {
