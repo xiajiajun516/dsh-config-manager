@@ -8,7 +8,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { normalizeUnlandedSections } from './unlanded-shape.ts'
-import { normalizeUnlandedSections as viaUnlanded } from '../unlanded.ts'
 
 test('SYNC-BUSY-04-01 归一化：去空串、去重、排序', () => {
   assert.deepEqual(normalizeUnlandedSections(['b', '', 'a', 'b']), ['a', 'b'])
@@ -21,6 +20,3 @@ test('SYNC-BUSY-04-02 归一化：形状不符一律空集，绝不抛错（诊�
   assert.deepEqual(normalizeUnlandedSections([1, null, {}, '']), [])
 })
 
-test('SYNC-BUSY-04-03 两个入口是同一份实现（不许各写一套）', () => {
-  assert.equal(viaUnlanded, normalizeUnlandedSections, 'unlanded.ts 必须是 re-export，不是第二份实现')
-})

@@ -147,7 +147,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 
 - **什么时候会遇到**：客户端界面（browser 半）与引擎（host 半）来自不同版本的插件 —— 升级只换了一半、或升级失败回滚后留下的组合。此时同步设置里能看到并切换「恢复时安装/升级插件」，但**引擎侧不认这个字段**。
 - **症状**：把开关关掉、跑恢复，插件照样被安装/升级；结果里也不会出现「因开关关闭而跳过」的项。反过来打开时行为与旧版完全一致，所以用户很难自己看出「开关没生效」。
-- **判据**：开关的生效面只有一处 —— 引擎构造期的 `installPlugins`（`sync-engine.ts` 的 `opts.installPlugins !== false`，缺字段回落**开**）与随后调用的 `gatePluginInstalls()`（`plugin-removals.ts`）。旧宿主半没有这段读取、也没有 gate，其 `Install`/`Update` 项照旧执行 ⇒ **行为等同默认开**，且提交给引擎的选择对象里那个字段被整条忽略。
+- **判据**：开关的生效面只有一处 —— 引擎构造期的 `installPlugins`（已移除的 v1 `sync-engine` 的 `opts.installPlugins !== false`，缺字段回落**开**）与随后调用的 `gatePluginInstalls()`（`plugin-removals.ts`）。旧宿主半没有这段读取、也没有 gate，其 `Install`/`Update` 项照旧执行 ⇒ **行为等同默认开**，且提交给引擎的选择对象里那个字段被整条忽略。
 - **怎么绕过**：把插件升到同一版本并重启 DSH（宿主半重新加载后才会读新字段）；确认两处版本号一致再试。界面上的开关只表示本机的选择，不表示宿主半认不认它，别拿它当证据。
 - **为什么不给旧宿主加兜底**：旧版本的代码已经发出去、无法回改；新版本能做的只有自己内部自洽（默认开 + 缺字段回落开 + 源码守卫 `plugin-switch-source-guard.test.ts` 钉住两半的键名）并把这条限制写明 —— 由旧半去「猜」新字段，猜错方向（把缺字段读成 `false`）会让所有用户突然不装插件。
 
@@ -157,7 +157,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 
 - **什么时候会遇到**：整轮推送只因**调用方点名**（`skipSections` 传入的分区）被扣下，既没有待裁决冲突、也没有上一轮未落地分区。**当前没有任何调用方能构造出这个局面**：自动同步传的是本轮 `heldUp`（非空就说明有冲突或叶级扣下）、GUI 立即推送 / 预览与 agent `config_sync_push` 都传 `[]`。
 - **症状（若将来出现）**：`skipped:'all-conflicted'`，界面 headline 用**冲突**措辞（「仍有分区待裁决」），而真实原因只是「这次被点名不推」。用户会去找一个不存在的冲突。
-- **判据**：`push-skip.ts` 的 `skipped` 只有两档 —— `heldConflicted.length === 0 && heldUnlanded.length > 0 ⇒ 'all-unlanded'`，其余（真冲突、混合、纯点名）一律 `'all-conflicted'`。**明细句是准的**：`explainFullyHeld()` 按来源分句，纯点名只出「点名」那句；不准的只有机器码与 headline 档位。
+- **判据**：已移除的 v1 `push-skip` 的 `skipped` 只有两档 —— `heldConflicted.length === 0 && heldUnlanded.length > 0 ⇒ 'all-unlanded'`，其余（真冲突、混合、纯点名）一律 `'all-conflicted'`。**明细句是准的**：`explainFullyHeld()` 按来源分句，纯点名只出「点名」那句；不准的只有机器码与 headline 档位。
 - **将来怎么办**：要新增会点名的入口（界面「只推选中分区」、#156 的逃生门这类），必须**先**加第三档（如 `all-named`）＋ zh/en 两句文案＋headline 分支，再放开该入口；直接复用 `all-conflicted` 等于把「用户自己选的」说成「需要裁决」。
 - **守卫**：`unlanded-all` 与 `all-unlanded-despite-named` 钉住「纯点名不得被误报成 `all-unlanded`」，`explainFullyHeld` 的分派用例钉住明细句；第三档落地时这三处要一起扩。
 
@@ -229,7 +229,7 @@ partial clone（`--filter=blob:none`）+ sparse-checkout 只在**首次 clone** 
 - **症状**：客户端没有这两个方法了（commit `06cfccd2`，同时移除 `SYNC_API` 里只服务它们的两个常量与 `sync-api.test.ts` 的三例）。但**后端一切照旧**：
   - `POST /api/dsh-config-manager/sync/pull` 端点在，内部调 `engine.pull(...)`（`src/routes/sync.ts:552`、`:573`）；
   - agent 工具的 `config_sync_pull` 仍在用 `engine.pull`（`src/core/model-tools.ts:641`）；
-  - 引擎实现本身在 `src/sync/sync-engine.ts:1270`；
+  - 引擎实现本身在 已移除的 v1 `sync-engine`:1270`；
   - `/sync/apply-merge` 端点同样保留（`src/routes/sync.ts:1440`）。
 - **为什么删**：`pull()` 全仓只有测试在调（`src/client/sync/sync-api.test.ts` 的 S-03/S-20/S-27），`applyMerge()` 零调用。留着会让人以为同步页有「手动拉取」「手动合并」入口，实际界面从来没有过。
 - **判据**：`src/client/sync/sync-api.ts:723` 的注释写明「客户端方法 `SyncApi.applyMerge` 已随死代码清理删除，**宿主端点仍在**」；`src/client/common/infra/routes.ts:165-171` 的 `SYNC_V2_API` 只有 tasks/dashboard/devices/run，也没有这两个常量；后端存活由上面四处 file:line 逐条可证。

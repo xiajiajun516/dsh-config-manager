@@ -48,7 +48,7 @@
 | --- | --- | --- | --- |
 | 插件自更新执行 | `POST /update-apply`（`src/routes/prefs.ts`，mutation gate `plugin-update`） | 检查只读、绝不自动安装；非 registry 与 desktop 档案带码拒绝；成功后必须重启 | 不需要：这是用户在场决策，模型无法判断「现在能不能重启」 |
 | 磁盘清理 / 快照删除 / 备份文件删除 | `POST /disk-usage/cleanup`、`POST /backup-files/delete`（`src/routes/backup.ts`）、`POST /snapshots/delete` | 不可逆：删掉的快照是回滚的唯一凭据；候选集只含可重建区 | 永不开放删除；只读 `disk-usage` 可考虑单开只读工具 |
-| 会话内容上行/下行 | `sessions` 分区（`src/sync/sync-engine.ts` 的 `FORBIDDEN_SECTIONS` 之外的 `'manual'` 档） | sessions 绝不悄悄上下行；导出会话连带工作区，且含对话正文 | 只允许用户逐次显式选择；agent 侧永久排除 |
+| 会话内容上行/下行 | `sessions` 分区（已移除的 v1 `sync-engine` 的 `FORBIDDEN_SECTIONS` 之外的 `'manual'` 档） | sessions 绝不悄悄上下行；导出会话连带工作区，且含对话正文 | 只允许用户逐次显式选择；agent 侧永久排除 |
 | 会话导出 | `GET /session-export`（`src/routes/session-export.ts`） | 外传用户对话正文 = 不可撤回的数据出境 | 不开放 |
 | 凭据分区明文（`secrets` / `credentialsStatus`） | `includeSecrets` 参数、`secrets` 分区 | 凭据值不回读/不落盘/不进响应 | 永久禁止 |
 | 路径浏览 | `GET\|POST /path-browse`（`src/routes/path-browse.ts`；GUI 调用点 `src/client/import/PathMappingForm.tsx` 是**原生目录选择**） | 原生选择器语义不可移植：agent 没有「用户正在看的那个目录」 | 不开放；agent 用显式 `zipPath` + 受控根判定 |

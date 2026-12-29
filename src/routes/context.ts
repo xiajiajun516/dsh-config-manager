@@ -30,7 +30,6 @@ import type { DeviceFlowStore, GitHubAuthClient } from '../sync/github-auth.ts'
 import type { SyncConfig, SyncTransportType } from '../sync/sync-config.ts'
 import type { SyncScope } from '../sync/sync-scope.ts'
 import type { SyncSelection, SyncSelectionMode } from '../sync/sync-selection.ts'
-import type { SyncSessionStore } from '../sync/sync-session.ts'
 import type { MutationLockContext } from '../utils/env-lock.ts'
 import type { ZipSafetyLimits } from '../utils/zip.ts'
 import type { SyncV2EnginePort } from './sync-v2.ts'
@@ -134,7 +133,6 @@ export type RouteEnvInferred = {
     riskTier: SectionRiskTier
     autoSyncEligible: boolean
   }[]
-  syncSessions: SyncSessionStore
   tmpDir: string
   tryAppendHistory: (raw: {
     kind: MigrationKind

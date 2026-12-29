@@ -14,7 +14,6 @@ import {
 } from './model-tool-plans.ts'
 import { restorePlanFingerprint } from './restore-plan-fingerprint.ts'
 import type { ImportDecisions, ImportPlan } from './types.ts'
-import type { MergePreview } from '../sync/sync-engine.ts'
 
 test('ModelPlanStore：同指纹重复登记 → 同一 id（幂等覆盖），不占额外槽位', () => {
   const store = new ModelPlanStore()
@@ -60,8 +59,8 @@ test('syncMergeFingerprint：只看裁决清单，三侧预览文本与展示字
     ok: true, snapshotId: 'snap', hasAncestor: true,
     sections: [{ id: 'settings', decision: 'review', conflictCount: 1, conflicts: [{ path: 'x', kind: 'key' }] }],
     summary: { auto: 0, review: 1, conflicts: 1, skipped: 0 },
-  } as unknown as MergePreview
-  const noisy = JSON.parse(JSON.stringify(base)) as MergePreview
+  } as unknown as Parameters<typeof syncMergeFingerprint>[0]
+  const noisy = JSON.parse(JSON.stringify(base)) as Parameters<typeof syncMergeFingerprint>[0]
   ;(noisy.sections[0]!.conflicts[0] as unknown as Record<string, string>).localPreview = '本地文本 A'
   ;(noisy.sections[0]!.conflicts[0] as unknown as Record<string, string>).remotePreview = '远端文本 B'
   assert.equal(syncMergeFingerprint(base), syncMergeFingerprint(noisy), '展示文本抖动不该让计划失效')

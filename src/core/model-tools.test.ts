@@ -18,7 +18,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import { createModelTools, registerModelTools, type ModelToolsDeps } from './model-tools.ts'
 import { makeContext, MemSnapshotStore } from '../adapters/test-helpers.ts'
 import { createAdapters } from '../adapters/index.ts'
-import { SyncEngine } from '../sync/sync-engine.ts'
 import { Importer } from './importer.ts'
 import { writeSyncConfig } from '../sync/sync-config.ts'
 import type { SyncConfig } from '../sync/sync-config.ts'
@@ -78,21 +77,6 @@ async function makeDeps(opts: {
   const adapters = createAdapters({ namespaces: NS })
   const syncDir = path.join(tmp, 'sync')
   const transport = opts.transport ?? new MemSyncTransport()
-  // 第二参 engineOpts：agent 侧只按 'auto' 档放行分区（D5），这里必须透传给引擎构造。
-  const makeSyncEngine = (cfg: SyncConfig, engineOpts?: { optInSections?: readonly SectionId[] }): SyncEngine => {
-    const importer = new Importer({ ctx, adapters, snapshotStore: new MemSnapshotStore() })
-    return new SyncEngine({
-      ctx,
-      transport,
-      stateDir: syncDir,
-      localSnapshotsDir: path.join(syncDir, 'snapshots'),
-      zipDir: path.join(tmp, 'tmp'),
-      adapters,
-      importer,
-      ...(engineOpts?.optInSections === undefined ? {} : { optInSections: engineOpts.optInSections }),
-      now: () => new Date('2026-08-16T12:00:00.000Z'),
-    })
-  }
   return {
     deps: {
       host: ctx,
@@ -100,7 +84,6 @@ async function makeDeps(opts: {
       exportsDir: path.join(tmp, 'exports'),
       snapshotsDir: path.join(tmp, 'snapshots'),
       syncDir,
-      makeSyncEngine,
       // D5/D6 真实装配口径：受控根 = 本用例 tmp、导入器与路由同一工厂、agent 只放行 'auto' 档分区。
       roots: [tmp],
       makeImporter: () => new Importer({ ctx, adapters, snapshotStore: new MemSnapshotStore() }),

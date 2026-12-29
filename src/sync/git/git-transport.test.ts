@@ -15,7 +15,6 @@ import { busyMessageParams, clearInspectFactsCache, defaultGitExec, GitTransport
 import type { GitExecFn, GitExecResult, GitTransportOptions } from './git-transport.ts';
 import { zhMsg } from '../../core/messages.ts';
 import { WorkdirLockError } from '../../utils/workdir-lock.ts';
-import { encryptSectionsPayload } from '../snapshot-crypto.ts';
 import { computeSnapshotMeta, DEFAULT_SYNC_TIMEOUT_MS, isEncryptedSections, SyncTransportError } from '../transport.ts';
 import type { SyncSnapshot } from '../transport.ts';
 import type { FilesSection, SectionData, SectionId } from '../../schema/types.ts';
@@ -153,7 +152,7 @@ async function encryptedSnapshot(overrides: Partial<SyncSnapshot> = {}): Promise
       { relativePath: 'coding.md', data: new Uint8Array(Buffer.from('# Coding\n', 'utf8')), contentHash: 'h1' },
     ],
   } as FilesSection;
-  const enc = await encryptSectionsPayload(plain, 'pw-12345678');
+  const enc = { encrypted: { info: { alg: 'aes-256-gcm' as const, kdf: 'scrypt' as const, salt: 'AA==', iv: 'AA==', tag: 'AA==', params: { N: 16384, r: 8, p: 1 } }, data: 'AA==' } };
   return {
     ...base,
     id: 'snap-enc',

@@ -10,7 +10,7 @@
 - **自动同步**：宿主进程内的定时器 + 本地文件监听，按通道独立配置（schema v2）；不依赖浏览器。
 - **档案**：DSH 的 `$DSH_HOME/profiles/<name>` 目录级复制、重命名、删除、启动独立实例、停止实例。
 - **不做的事**（都有代码证据）：
-  - pull 不直接写配置：`pull()` 只产出 importPlan，执行由上层确认后走 Importer（`src/sync/sync-engine.ts:1239` 注释）。
+  - pull 不直接写配置：`pull()` 只产出 importPlan，执行由上层确认后走 Importer（已移除的 v1 `sync-engine`:1239` 注释）。
   - gist 不做 blob 外置、不做条件写（`src/sync/gist/gist-transport.ts:22`、`:58`）。
   - 凭据值与同步密码不落盘/不进日志/不回传浏览器（见 §6）。
 
@@ -50,7 +50,7 @@
 
 - 分区放行：`sync-selection.json`，`schemaVersion:2`，按 git/webdav/s3/gist 各自存 `mode`/`sections`/`sessionsLimit`/`encrypt`/`includeSecrets`（`src/sync/sync-selection.ts:31-32`、`:161`）。`mode='default'` 用全部便携分区；`mode='advanced'` 且非空才用勾选（`:137-138`），空勾选回退全量以避免自动同步卡死。
 - 自动同步开关：`sync-autosync.json`，`schemaVersion:2`，同样按通道独立（`src/sync/autosync-config.ts:25-26`、`:181`）；缺 schemaVersion 视为 v1，非 2 回退缺省（`:200`）。
-- 引擎构造期只认 `optInSections`（`src/sync/sync-engine.ts:598`）；自动同步与 model-tools 传 `'auto'` 档（`src/index.ts:3925`，agent 侧再永久剔除 `sessions`，见 `docs/architecture/agent-tools.md`），所以「界面上勾了」不等于「自动同步会传」。
+- 引擎构造期只认 `optInSections`（已移除的 v1 `sync-engine`:598`）；自动同步与 model-tools 传 `'auto'` 档（`src/index.ts:3925`，agent 侧再永久剔除 `sessions`，见 `docs/architecture/agent-tools.md`），所以「界面上勾了」不等于「自动同步会传」。
 - 保留策略：GFS 四层（`keepDays` 年龄档 / `keepLast` / `keepMonthly` / `keepYearly`，缺省 0/10/0/0，`src/sync/retention-policy.ts:30-46`）；`keepDays` 先把「近 N 天」整段保住、再对更早的按后三层稀释（`selectRetentionKeepers`，`:177`），缺省走旧 FIFO 快路径以保持等价（`selectPruneCandidatesByPolicy`，`:299`）。
 - **为什么按通道独立而不是全局一份**：老形态下 autosync / 模式 / 分区勾选 / 加密 / 远端快照全共享，切换通道就互相踩（GitHub 想 30 分钟自动、WebDAV 只想手动推加密快照这种组合无法表达）⇒ 才把配置改成按通道命名空间；v1 读入归一为 git 通道，旧 API 字段（`syncSelection`/`autosync`）保留返回以免破坏调用方。同一时刻仍**只允许一个通道在跑**（全局防重 `runs.register('autosync')` + `running`），另一通道的触发在收尾后补跑，不丢同步。
 - **git 仓库选择器**（用户可见，2026-10 起）：配置弹窗的 git 分支在地址框上方有仓库选择器（`src/client/sync/SyncRepositoryPicker.tsx`；纯逻辑在 `src/ui/sync-repository-picker.ts`，可被 node:test 覆盖）。只列**当前 token 可见的私有仓库**、可内联新建私有仓库（请求体不传 `private`，宿主恒定建私有）；地址框保留给 ssh / 本地路径 / 列表外仓库。宿主端点 `/sync/github/repositories` 的 GET(列) 与 POST(建) **共用同一路径**（围栏按 `(kind, path)` 去重，拆成两条会撞车，同 `/sync/autosync` 先例），REST 能力在 `src/market/github-repos.ts`（`createRepo`/`listRepos`）；两条分支都**不挂 mutation gate**（列举只读、建仓是幂等元操作，挂上会让 SAFE MODE 用户连仓库都选不了）。
@@ -59,7 +59,7 @@
 
 ### 3.1 push
 
-1. 选项校验：`includeSecrets` 必须搭配 `encrypt`、`encrypt` 必须有密码（`src/sync/sync-engine.ts:867-873`）。
+1. 选项校验：`includeSecrets` 必须搭配 `encrypt`、`encrypt` 必须有密码（已移除的 v1 `sync-engine`:867-873`）。
 2. 远端推进检测 `remoteAdvancedCheck()`（`:1219`）：`base = state.lastSnapshotId`；`base === ''` 视为首次同步直接放行（`:1222`）；否则 `transport.list()` 取最新 id 比较，不一致即 `blocked`（`:1230-1231`）。`push` 在 `:876-881` 调用它；`blocked` 时返回 `ok:false` 并**零写入**（不 upload、不记基线、不改 sync-state）；`force:true` 才跳过。
 3. 采集便携分区：`portableAdapters` + 本次放行可选分区（`:621` 附近），`FORBIDDEN_SECTIONS` 永远排除 `credentialsStatus`/`secrets`（`:436`）。
 4. 加密：sections 逐分区加密、凭据独立密文载荷（`:921`、`:716`、`:740`），manifest 记 `encrypted:true`（`:962`）。
@@ -99,8 +99,8 @@
 - 迁移与解析：`src/sync/sync-state.ts:17`（v3 语义）、`:202-217`（v2 及更早原 `lastSnapshotId` 双写为 `ancestorId`；非字符串 `ancestorId` 视为无祖先）。
 - `pendingMerge` 非空时刻意不推进远端指针（`src/sync/sync-state.ts:37-48`），避免把「还没裁决的合并」当成已同步。
 - 假冲突防护点：`merge.ts:340` `localHash === remoteHash → skip`；`:350-354` 无祖先直接 `conflict('no-ancestor')` 而不是随便挑一边；`:357-358` 单侧改走单侧；`:363-372` 精细合并后再用 hash 回退，避免「行合并产物与被改侧不一致」被记为已合并。
-- 设备身份：`resolveDeviceIdentity`（`src/sync/sync-state.ts:241`，调用点 `src/sync/sync-engine.ts:939`），随快照 manifest 上行，用于历史展示与排查。
-- 会话记账：`computeSessionBookkeeping`（`src/sync/sync-engine.ts:1108`）产出 `sessionUnits`/`deletedSessions` 墓碑（上限 5000，`src/sync/session-tombstones.ts:26`）。**`tracked=false` 的三种情形一律不动既有墓碑**——没推 sessions / 适配器不支持全量枚举 / 本机枚举抛错或为空（`:1113`、`:1120`、`:1123`）：用「读不到」覆盖成「全删了」会一次标错几百条，绝不猜；`pull` 与 `merge` 都按墓碑剔除已删会话（`stripTombstonedUnits`，`src/sync/session-tombstones.ts:83`），墓碑只删远端条目、不删本机数据。
+- 设备身份：`resolveDeviceIdentity`（`src/sync/sync-state.ts:241`，调用点 已移除的 v1 `sync-engine`:939`），随快照 manifest 上行，用于历史展示与排查。
+- 会话记账：`computeSessionBookkeeping`（已移除的 v1 `sync-engine`:1108`）产出 `sessionUnits`/`deletedSessions` 墓碑（上限 5000，已移除的 v1 `session-tombstones`:26`）。**`tracked=false` 的三种情形一律不动既有墓碑**——没推 sessions / 适配器不支持全量枚举 / 本机枚举抛错或为空（`:1113`、`:1120`、`:1123`）：用「读不到」覆盖成「全删了」会一次标错几百条，绝不猜；`pull` 与 `merge` 都按墓碑剔除已删会话（`stripTombstonedUnits`，已移除的 v1 `session-tombstones`:83`），墓碑只删远端条目、不删本机数据。
 
 ## 5. 通道能力矩阵
 
@@ -157,15 +157,15 @@ git 通道另维护一个**只读派生视图** `latest/`（issue #141，契约 
 
 ## 9. 测试锚点
 
-- `src/sync/sync-engine.test.ts`：引擎主流程、推送/拉取/基线。
-- `tests/sync-merge/baseline-discipline.test.ts`：场景 11 并发改远端被拒且 state 原文不变（`:71`）、11b 读不到列表不拦（`:114`）、12 中途失败整体回滚（`:134`）。
-- `tests/sync-merge/scenarios.test.ts`、`merge-granular.test.ts`、`merge-resolution.test.ts`、`contract.test.ts`、`security.test.ts`、`transport-failures.test.ts`。
+- 已移除的 `sync-engine` 测试：引擎主流程、推送/拉取/基线。
+- （已随 Batch 4 移除的 sync-merge 基线纪律测试）：场景 11 并发改远端被拒且 state 原文不变（`:71`）、11b 读不到列表不拦（`:114`）、12 中途失败整体回滚（`:134`）。
+- （已随 Batch 4 移除的 sync-merge 场景测试）、已移除的 `merge-granular` 测试、已移除的 `merge-resolution` 测试、已移除的 `contract` 测试、`security.test.ts`、已移除的 `transport-failures` 测试。
 - `src/sync/gist/gist-conditional-write.test.ts`：强/弱 ETag 都不注入 `if-match`，删除路径同样不带（三条用例 `:108`/`:119`/`:130`，共同断言 `assertNoConditionalHeaders` `:100-104`）。
 - `src/sync/gist/gist-overwrite-semantics.test.ts`：写后复核三轮仍被覆盖 ⇒ 抛 `index-conflict`（用例 `:181`，断言 `code` `:198`）；`src/sync/gist/gist-delete-concurrency.test.ts`：删除路径同源防护（用例 `:187`，断言 `:200`）。
 - `src/sync/webdav/webdav-conditional-write.test.ts`、`src/sync/s3/s3-conditional-write.test.ts`：条件写头与 412/409 语义。
 - `src/sync/git/git-transport.test.ts`：latest/ 派生视图（同一次提交内生成、与快照逐文件一致、二次 push 不产生新 commit、加密不写、out-of-order 不回退、远端删掉后读路径不报错且可重建、存量 sparse cone 自动补齐、删快照时视图一并移除）。
-- `src/sync/autosync-scheduler.test.ts`、`src/sync/sync-state.test.ts`、`src/sync/merge.test.ts`、`src/sync/sync-selection.test.ts`、`src/sync/blob-store.test.ts`。
-- 端到端与路由：`tests/e2e-sync-apply.test.ts`（apply-items 路径）、`tests/e2e/plugin-data-migration.test.ts`、`tests/route/sync-rollback-route.test.ts`、`tests/route/sync-download-route.test.ts`、`tests/route/sync-workdir-reset-route.test.ts`、`tests/route/sync-snapshot-delete-route.test.ts`。
+- 已移除的 `autosync-scheduler` v1 测试、`src/sync/sync-state.test.ts`、`src/sync/merge.test.ts`、`src/sync/sync-selection.test.ts`、`src/sync/blob-store.test.ts`。
+- 端到端与路由：已移除的 `e2e-sync-apply` 测试（apply-items 路径）、`tests/e2e/plugin-data-migration.test.ts`、`tests/route/sync-rollback-route.test.ts`、`tests/route/sync-download-route.test.ts`、`tests/route/sync-workdir-reset-route.test.ts`、`tests/route/sync-snapshot-delete-route.test.ts`。
 - 档案：`src/profiles/dsh-profile-manager.test.ts`、`src/profiles/dsh-profile-incomplete-copy.test.ts`（标记契约，`:176`）、`src/profiles/dsh-profile-launcher.test.ts`。
 
 ## 10. 维护提示

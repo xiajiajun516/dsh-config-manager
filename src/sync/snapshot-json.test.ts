@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import {
   deserializeSnapshot, sectionsFromJsonSafe, sectionsToJsonSafe, serializeSnapshot,
 } from './snapshot-json.ts';
-import { encryptSectionsPayload, decryptSectionsPayload } from './snapshot-crypto.ts';
 import { DEFAULT_MAX_JSON_BYTES, MAX_OWN_PAYLOAD_JSON_BYTES, parseJsonSafe } from '../utils/json.ts';
 import type { SyncSnapshot } from './transport.ts';
 import { isEncryptedSections } from './transport.ts';
@@ -88,17 +87,6 @@ test('sectionsToJsonSafe / sectionsFromJsonSafe：明文 sections 往返等价',
 test('deserializeSnapshot：形状非法 → 抛错', () => {
   assert.throws(() => deserializeSnapshot('{"not":"snapshot"}'), /形状非法/);
   assert.throws(() => deserializeSnapshot('not-json'), /JSON/);
-});
-
-test('加密载荷：含文件分区加密 → 解密还原 Uint8Array（字节无损）', async () => {
-  const snap = fileSnapshot();
-  const enc = await encryptSectionsPayload(snap.sections as Parameters<typeof encryptSectionsPayload>[0], 'pw-12345678');
-  assert.ok(isEncryptedSections({ encrypted: enc.encrypted }));
-  const decrypted = await decryptSectionsPayload(enc.encrypted, 'pw-12345678');
-  const files = (decrypted as { skills: { files: Array<{ data: Uint8Array; relativePath: string }> } }).skills.files;
-  assert.ok(files[0]!.data instanceof Uint8Array, '解密后文件 data 必须是 Uint8Array');
-  assert.equal(Buffer.from(files[0]!.data).toString('utf8'), '# Coding\n');
-  assert.equal(Buffer.from(files[1]!.data).toString('utf8'), 'hello world');
 });
 
 test('回归：webdav 序列化快照含文件分区 → JSON 中无数字索引对象（{0:..,1:..}）', () => {

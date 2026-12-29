@@ -17,7 +17,6 @@ import { zipToBuffer, parseZip, crc32, ZipSafetyError, DEFAULT_ZIP_SAFETY_LIMITS
 import { normalizePath } from '../utils/paths.ts';
 import { sha256Hex } from '../utils/hashing.ts';
 import { CredentialsAdapter } from '../adapters/credentials.ts';
-import { credentialsMapFromYaml } from '../sync/snapshot-crypto.ts';
 import { parseManifest } from '../schema/manifest.ts';
 import type {
   ConfigAdapter, CredentialsFacade, ExportSection, FileSystemFacade, HostContext,
@@ -1204,7 +1203,7 @@ test('集成: 归档携带的凭据必须**全部**进计划并写回（含未�
     const archive = parseZip(await fs.readFile(zipPath));
     const manifest = parseManifest(archive.readEntryText('manifest.json'));
     const plaintext = await decryptCredentials(archive.readEntry('security/secrets.enc'), manifest.security.encryption!, password);
-    const decrypted = credentialsMapFromYaml(plaintext);
+    const decrypted = new Map(plaintext.split('\n').map((l) => l.match(/^([A-Z0-9_]+):\s*(.*)$/)).filter((m): m is RegExpMatchArray => m !== null).map((m) => [m[1]!, m[2]!.trim().replace(/^["']|["']$/g, '')]));
     assert.deepEqual([...decrypted.keys()].sort(), ['DEEPSEEK_API_KEY', 'OTHER_PLUGIN_KEY'], '归档携带 .credentials.yaml 原文的全部 ref');
 
     const decisions = { strategy: 'merge' as const, resolutions: {}, pathMappings: [] };

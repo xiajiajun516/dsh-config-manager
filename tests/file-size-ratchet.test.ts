@@ -66,7 +66,6 @@ const CEILINGS: Record<string, number> = {
   // settleApplyOutcome 接线（替掉原 settleLandedSections 调用）1 行、早返回条件带 settled.partial 与
   // unlandedSections 透出 1 行、失败分支守卫改用归一化值 1 行；判定/结算/报告字段全在 src/sync/partial-apply.ts。
   // 2026-12-27 收紧上限至当前实测值（2237 → 2214）。
-  'src/sync/sync-engine.ts': 2214,
   // 2166 → 2221（2026-11-04）：恢复面板「写盘进行中」瞬态切片 + begin/endRecoveryWrite
   // （不落盘，PersistedRecoveryState 显式 Omit 'write'），是 tech-debt #7 的修法本体。
   // 2221 → 2226（2026-11-09，issue 131）：git 子目录前缀 gitSubdir 进 sync 切片 ——

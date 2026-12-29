@@ -18,7 +18,7 @@
 | web（浏览器侧） | `src/client/index.ts` | 浏览器沙箱 | 注册 locale 字典与 `settings.section` 面板，经 HTTP 调 host |
 
 - host 侧 Cordis 插件名 `config-manager`（`src/index.ts` 的 `export const name`），`inject` 声明为 `['settings','credentials']`；可选服务一律 `ctx.get()` 惰取。
-- `src/index.ts` 的 `export const PLUGIN_VERSION` 与 `package.json`、`package-lock.json` 的版本一致由 `tests/packaging-contract.test.ts` 的 `V-1` 钉住。
+- `src/index.ts` 的 `export const PLUGIN_VERSION` 与 `package.json`、`package-lock.json` 的版本一致由 `tests/packaging-contract.test.ts 的 `V-1` 钉住。
 - 打包产物：`main=./lib/index.js`、`bin dcm/dsh-config-manager=./lib/cli/index.js`，外加 client bundle；`lib/` `dist/` 均不入库。
 
 ## 2. 分层与依赖方向（一部分有守卫）
@@ -36,7 +36,7 @@ schema/ ──► 无运行时依赖（纯类型 + 常量）
 其中一部分是**可执行断言**、其余靠评审：`.dependency-cruiser.cjs` 扫描依赖图，禁止 `core` 依赖 React/client、
 `migrations` 依赖 `core`、`ui` 依赖 react、`client` 依赖 node 内置模块（规则 `client-no-node`）。
 `@deepseek-ai/*` 不止限 `src/index.ts` 与 `src/client/`：`routes/route-support.ts` → `@deepseek-ai/dsh-credentials` 在 `config/dependency-cruiser.cjs` 显式放行，
-另有 `KNOWN_VIOLATIONS` 白名单（`core/model-tools.ts` → `@deepseek-ai/cordis`、`@deepseek-ai/dsh-tools`、`../sync/sync-engine.ts`、
+另有 `KNOWN_VIOLATIONS` 白名单（`core/model-tools.ts` → `@deepseek-ai/cordis`、`@deepseek-ai/dsh-tools`、`../sync/已移除的 v1 `sync-engine`、
 `../sync/sync-config.ts`；`market/view.ts` → `../ui/i18n.ts`），新增放行必须写进规则里并写理由。
 `client/` 对 `ui/`、`core/` 的值 import **没有**自动拦截，靠评审守住「业务逻辑在 `src/ui/`」这条线。
 改分层前先跑 `npm run arch:check`；想放宽分层必须同时改 `.dependency-cruiser.cjs` 的对应规则，并把理由与代价写进 §9。
@@ -58,7 +58,7 @@ schema/ ──► 无运行时依赖（纯类型 + 常量）
 | `src/core/` | 备份/快照/导入/恢复/回滚点/分析器等引擎 | 不碰 HTTP、不碰 React | `core/exporter.ts`、`core/restore.ts`、`core/rollback-point.ts` |
 | `src/adapters/` | 一个配置分区一个 adapter；`createAdapters()` 组装 | 不决定「导出什么策略」，只做分区读写 | `adapters/index.ts`、`adapters/file-collection.ts` |
 | `src/security/` | 加密、ZIP 安全、脱敏、完整性、容器形态 | 不理解业务语义 | `security/encryption.ts`、`security/zip-security.ts`、`security/container-kind.ts` |
-| `src/sync/` | 同步引擎、四传输、自动同步、三方合并 | 不直接改浏览器状态 | `sync/sync-engine.ts`、`sync/autosync-scheduler.ts` |
+| `src/sync/` | 同步引擎、四传输、自动同步、三方合并 | 不直接改浏览器状态 | `sync/已移除的 v1 `sync-engine`、`sync/autosync-scheduler.ts` |
 | `src/foreign/` | 外部 Agent（Claude Code 等）数据读写与迁移 | 不写本仓 `$DSH_HOME` 之外的自由路径 | `foreign/session-source.ts` |
 | `src/profiles/` | 隔离实例：复制、重链接、启动 | 不猜「看着像残留就删」 | `profiles/dsh-profile-manager.ts` |
 | `src/migrations/` | 数据版本迁移（被 core 调用，反向禁用） | 不 import core | `migrations/` |
@@ -94,7 +94,7 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
 | 备份导出 | `src/client/export/ExportView.tsx` | `src/routes/backup.ts` | `src/core/exporter.ts` | `node --test src/core/backup.test.ts` |
 | 导入应用 | `src/client/import/ImportWizardView.tsx` | `src/routes/import.ts` | `src/core/analyzer.ts`、`src/core/import-planning.ts` | `node --test src/core/analyzer-integrity.test.ts` |
 | 恢复 | `src/client/recovery/RecoveryPanel.tsx` | `src/routes/recovery.ts` | `src/core/restore.ts`、`src/core/restore-wal.ts` | `node --test src/routes/recovery.test.ts` |
-| 同步 | `src/client/sync/SyncPanel.tsx` | `src/routes/sync-v2.ts`、`src/routes/sync.ts` | `src/sync/sync-engine.ts`、`src/sync/v2/engine/executor.ts` | `node --test src/routes/sync-v2.test.ts` |
+| 同步 | `src/client/sync/SyncPanel.tsx` | `src/routes/sync-v2.ts`、`src/routes/sync.ts` | 已移除的 v1 `sync-engine`、`src/sync/v2/engine/executor.ts` | `node --test src/routes/sync-v2.test.ts` |
 | 对话回退 | `src/client/chat/RollbackReviewDialog.tsx`、`src/client/recovery/RecoveryPanel.tsx` | `src/routes/recovery.ts` | `src/core/rollback-point.ts`、`src/core/rollback-ledger.ts` | `node --test src/core/rollback-point.test.ts` |
 
 ## 6. 结构性事实（改动的成本来源）
@@ -104,7 +104,7 @@ workspaces、credentialsStatus、pluginFiles、pluginData、pluginAssets、self�
    `src/index.ts` 单向 import `buildRoutes()`，经 `makeRouteEnv()` 注入 `pluginVersion`/`starPromptRepoUrl`。加字段要同步改 `src/index.ts` 的
    `RouteEnvInferred`（手写字面类型）。**新增共享工具就放 route-support，别让组文件回指组合根**；守卫 `tests/route/route-support-cycle.test.ts`，
    修复史与验证方式 → `docs/known-issues/tech-debt.md` #1。
-2. **巨型文件**：当前受控巨型文件清单与实测上限以 `tests/file-size-ratchet.test.ts`（`CEILINGS` 与 `DEMOTED`）为唯一真源（含 `src/core/rollback-point.ts`、`src/sync/sync-engine.ts` 等；`src/adapters/plugin-data.ts`、`src/core/plugin-data-registry.ts`、`src/index.ts` 与 `src/client/run-store.ts` 已拆入子目录并纳入 `DEMOTED` 防回涨）。体量让「改一处要读多少」和 merge 冲突成本线性上升；
+2. **巨型文件**：当前受控巨型文件清单与实测上限以 `tests/file-size-ratchet.test.ts`（`CEILINGS` 与 `DEMOTED`）为唯一真源（含 `src/core/rollback-point.ts`、已移除的 v1 `sync-engine` 等；`src/adapters/plugin-data.ts`、`src/core/plugin-data-registry.ts`、`src/index.ts` 与 `src/client/run-store.ts` 已拆入子目录并纳入 `DEMOTED` 防回涨）。体量让「改一处要读多少」和 merge 冲突成本线性上升；
    拆分前必须先有对应回归测试，`tests/file-size-ratchet.test.ts` 只许下调上限（上调要在文件头写理由并同步 tech-debt）。
 3. **耦合中枢**（入度最高的模块，改动影响面最大）：`src/schema/types.ts`、`src/core/types.ts`、`src/client/client-types.ts`、`src/security/redaction.ts`、
    `src/foreign/types.ts`、`src/client/common/primitives/ui.tsx`、`src/utils/guards.ts`、`src/ui/i18n.ts`。改这些文件的代价不在实现，而在**必须全仓验证**。

@@ -53,11 +53,8 @@ import type { MsgFunc } from '../core/messages.ts';
 import type { SectionId } from '../schema/types.ts';
 import { withOperationRunContext, type RunRegistry } from '../core/run-registry.ts';
 import type { JournalRunContext } from '../core/phase3-host.ts';
-import type { SyncEngine } from './sync-engine.ts';
-import type { SyncSnapshotMeta } from './transport.ts';
 import type { MutationLockPort, MutationLockContext } from '../utils/env-lock.ts';
 import { withMutationLock, LOCK_BLOCK_MESSAGE, lockSkipToken } from '../utils/env-lock.ts';
-import { engineMsg } from './messages.ts';
 import {
   readAutosyncConfig, writeAutosyncConfig, clampRemoteCheckMs,
   DEFAULT_AUTOSYNC_REALTIME, DEFAULT_AUTOSYNC_REMOTE_CHECK_MS, DEFAULT_AUTOSYNC_AUTO_APPLY_TIER,
@@ -69,18 +66,11 @@ import type { SyncConfig, SyncConfigIssue, SyncTransportType } from './sync-conf
 import type { AutosyncV2RoundFn } from './v2/coordinator/host-autosync.ts';
 import type { RemoteChangeProbe, RemoteChangeProbeResult } from './v2/coordinator/types.ts';
 import { readSyncHistory, appendAutosyncEntry, markAutosyncNotified } from './sync-history.ts';
-import { loadSyncState } from './sync-state.ts';
-// issue #155：未生效项的判据只有一处实现（`sectionId` 才是真分区 id，`adapter` 不是）
-import { ineffectiveSectionsOf } from './unlanded.ts';
 import { repeatHistorySignature } from './autosync-repeat.ts';
-import { classifyMergePlan } from './risk.ts';
 import type { AutosyncHistoryEntry } from './sync-history.ts';
 import type { AutosyncConflictPolicy } from './autosync-config.ts';
-import type { MergePlan, MergePlanReport } from './merge.ts';
-import type { SyncApplyPlan } from './risk.ts';
 import { SyncWatcher } from './sync-watcher.ts';
 import { buildWatchTargets } from './watch-scope.ts';
-import { RoundExportCache } from './round-export-cache.ts';
 import {
   DEFAULT_LOCK_RETRY_BASE_MS,
   MAX_LOCK_RETRY_ATTEMPTS,
@@ -269,16 +259,9 @@ export interface WatcherFactoryOptions {
   onFlush: (changed: readonly string[]) => void;
 }
 
-/** Phase 1（只读预检）的产出：要么本轮无事可做（skip），要么带回给 Phase A/B/C 的检测结论。 */
-type AutosyncDetectOutcome =
-  | { kind: 'skip'; result: AutosyncRunResult }
-  | { kind: 'work'; engine: SyncEngine; remoteNew: boolean; localDirty: boolean; firstRun: boolean };
-
 export interface AutoSyncSchedulerOptions {
   syncDir: string;
   host: { log: Logger };
-  /** 注入 SyncEngine 构造器：已废弃（Batch 4 随 v1 引擎整体移除），仅兼容未迁移的单测。 */
-  makeSyncEngine?: (cfg: SyncConfig) => SyncEngine;
   /** 消息翻译器 */
   msg: MsgFunc;
   runs: RunRegistry;
@@ -299,17 +282,6 @@ export interface AutoSyncSchedulerOptions {
   /** 注入计时器（测试用；缺省 setInterval/clearInterval） */
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
   clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
-  /**
-   * 远端新快照检测（§3.2「下载=检测到远端新快照才拉取」）。
-   * 缺省：若 engine 实现了 hasNewRemoteSnapshot() 则调用；否则视为 true（保持旧行为=每次拉取）。
-   * `listed` = 本轮已取到的远端列表（查加密快照时顺手拿到）—— 传下去就不必再 list 一次。
-   */
-  detectRemoteNew?: (engine: SyncEngine, listed?: readonly SyncSnapshotMeta[]) => Promise<boolean>;
-  /**
-   * 本地配置变化检测（§3.1「上传=本地改动才推」）。
-   * 缺省：若 engine 实现了 hasLocalChanges() 则调用；否则视为 true（保持旧行为=每次都推）。
-   */
-  detectLocalChange?: (engine: SyncEngine) => Promise<boolean>;
   /** Phase 2 跨进程环境锁端口（可选注入；缺省无锁环境——自动同步 apply（写本地配置）属 GLOBAL mutation） */
   mutationLock?: MutationLockPort;
   /** Phase 3 SAFE MODE：注入同步谓词（被挡 → autosync skip），供 withMutationLock isBlocked 用。 */
@@ -367,7 +339,6 @@ export interface AutoSyncSchedulerOptions {
 export class AutoSyncScheduler {
   private readonly syncDir: string;
   private readonly host: { log: Logger };
-  private readonly makeSyncEngine?: (cfg: SyncConfig) => SyncEngine;
   private readonly runs: RunRegistry;
   private readonly now: () => Date;
   private readonly readConfig: (channel: SyncTransportType) => Promise<AutosyncConfig>;
@@ -377,8 +348,6 @@ export class AutoSyncScheduler {
   private readonly appendHistoryFn: (entry: AutosyncHistoryEntry) => Promise<void>;
   private readonly setTimer: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
   private readonly clearTimer: (timer: ReturnType<typeof setTimeout>) => void;
-  private readonly detectRemoteNew: (engine: SyncEngine, listed?: readonly SyncSnapshotMeta[]) => Promise<boolean>;
-  private readonly detectLocalChange: (engine: SyncEngine) => Promise<boolean>;
   private readonly mutationLock: MutationLockPort | undefined;
   private readonly isBlocked: (() => boolean) | undefined;
   private readonly phase3Recovery: { runExternalIntent(opts: { operationType: string; lockCtx: MutationLockContext; intent: { adapter: string; ref: string; kind: string }; fn: (ctx?: JournalRunContext) => Promise<unknown> }): Promise<{ operationId: string; result: unknown }> } | undefined;
@@ -443,7 +412,6 @@ export class AutoSyncScheduler {
     this.syncDir = opts.syncDir;
     this.msg = opts.msg;
     this.host = opts.host;
-    this.makeSyncEngine = opts.makeSyncEngine;
     this.runs = opts.runs;
     this.now = opts.now ?? (() => new Date());
     this.readConfig = opts.readConfig ?? ((channel) => readAutosyncConfig(this.syncDir, channel));
@@ -456,8 +424,6 @@ export class AutoSyncScheduler {
     this.mutationLock = opts.mutationLock;
     this.isBlocked = opts.isBlocked;
     this.phase3Recovery = opts.phase3Recovery;
-    this.detectRemoteNew = opts.detectRemoteNew ?? defaultDetectRemoteNew;
-    this.detectLocalChange = opts.detectLocalChange ?? defaultDetectLocalChange;
     this.homeDir = opts.homeDir;
     this.osHomeDir = opts.osHomeDir;
     this.profile = opts.profile;
@@ -1057,779 +1023,17 @@ export class AutoSyncScheduler {
     }
 
 
-    // Phase 1：无锁预检（只读：读配置 + 列远端 + 检测两端变化）。
-    //
-    // 为什么先检测再取锁（2026-11-07 真机事故）：检测里的 plugins 分区导出会为本机源插件跑 npm pack
-    // （实测单个 210MB 插件 44.7s/次、每轮重算）。旧实现把这段整个放进 GLOBAL mutation 锁内，60s 一轮的
-    // 轮询于是让锁几乎全程被占（45s/60s），用户任何 destructive 操作（删除档案…）都撞 423「另一个任务正在运行」。
-    // 现在稳态（upToDate）根本不取锁；命中「有活干」才取，并在锁内重跑检测再写。
-    // 远端轮询轮跳过本地导出（reason='remote-poll'）：本地改动由 realtime 监听（local-change 触发）
-    // 与 30 分钟兜底 interval 负责；这里每 60s 再跑一次全量导出 = 白跑 plugins 的 npm pack
-    // （真机单插件 44.7s/轮）。判定口径不变 —— 真要比对时比的仍是载荷字节，不做任何近似。
-    const preflightLocalCheck = opts.reason !== 'remote-poll' || this.pendingDirtyChannels.has(channel);
-    const preflightCache = new RoundExportCache();
-    const preflight = await this.detectPhase(channel, cfg, nowIso, historyId, {
-      localCheck: preflightLocalCheck,
-      exportCache: preflightCache,
-    });
-    if (preflight.kind === 'skip') {
-      if (preflightLocalCheck) this.clearDirtyRetry(channel);
-      this.watcher?.resume();
-      // 空转轮（什么都没传）打上 idle：运行中心据此不为它留卡片（见 core/run-registry 的 isIdleAutosyncRun）。
-      finishRun(preflight.result.skipReason === 'upToDate' ? { idle: true } : {});
-      return preflight.result;
-    }
-
-    const hasPendingLocalDirty = this.pendingDirtyChannels.has(channel)
-      || opts.reason === 'local-change'
-      || (preflight.kind === 'work' && preflight.localDirty);
-
-    let releaseLock: (() => Promise<void>) | null = null;
-    if (this.mutationLock !== undefined) {
-      try {
-        // 本轮开始前先自愈：上一轮异常退出留下的**可证** stale 残留锁只会让每轮静默 skip，
-        // 用户不重启就永远不同步。只删可证的（owner 确证死亡 / PID 复用），其余保持下面既有的 warn 路径。
-        try { await this.mutationLock.reclaimProvableStaleLock?.() } catch { /* 预检失败不改变既有路径 */ }
-        const lk = await withMutationLock(this.mutationLock, { op: 'autosync', target: channel, isBlocked: this.isBlocked });
-        if (lk.context === null) {
-          this.watcher?.resume();
-          const skipReason = lockSkipToken(lk.reason);
-          if (hasPendingLocalDirty && isTransientLockSkipReason(skipReason)) {
-            this.scheduleDirtyLockRetry(channel);
-          }
-          // issue #27：被挡时按分类告知用户。stale 残留锁「重试不会自愈」，必须显式回收——
-          // 这里把与 423 响应同文案的指引写进日志，否则自动同步只会静默跳过，用户无从下手。
-          // issue #31：与 backup-scheduler 对齐——非 stale 分类也留一行（不再只对 stale 说话）；
-          // 更重要的是**补写历史**：此前该分支 return 前不写 sync-history，用户看历史面板
-          // 只能发现「自动同步不再更新」，却看不到任何一条「为什么跳过」（实测 9 天 0 条记录）。
-          // stale 与 stale-degraded 同属「重试不会自愈」，都走 warn（都带显式回收指引）。
-          if (lk.reason === 'stale' || lk.reason === 'stale-degraded') {
-            this.host.log.warn(`自动同步已跳过（${channel}）：${LOCK_BLOCK_MESSAGE[lk.reason]}`);
-          } else if (lk.reason !== undefined) {
-            this.host.log.info(`自动同步已跳过（${channel}）：${LOCK_BLOCK_MESSAGE[lk.reason]}`);
-          }
-          // issue #79：被挡不是「失败」，连续失败计数归零 —— 真机现场「2 次真失败 + 16 次跳过」
-          // 长期把计数挂在 2 上，面板却说「连续失败」，误导用户去查网络。
-          await this.appendHistory(channel, {
-            direction: 'both',
-            status: 'skipped',
-            skipReason,
-            createdAt: nowIso,
-            failureCountAtRun: cfg.consecutiveFailures,
-          });
-          finishRun();
-          return {
-            status: 'skipped', direction: 'none', skipReason, historyId,
-            consecutiveFailures: cfg.consecutiveFailures,
-          };
-        }
-        releaseLock = lk.release;
-        this.lockCtxForJournal = lk.context;
-      } catch {
-        // issue #31 D：acquire 本身抛错（锁目录 IO/权限）也是「被挡」，同样必须留历史 ——
-        // 否则用户在历史面板只会看到「自动同步不再更新」，而没有任何一条解释。
-        this.watcher?.resume();
-        const skipReason = lockSkipToken('unavailable');
-        if (hasPendingLocalDirty && isTransientLockSkipReason(skipReason)) {
-          this.scheduleDirtyLockRetry(channel);
-        }
-        await this.appendHistory(channel, {
-          direction: 'both',
-          status: 'skipped',
-          // acquire 本身抛错（锁目录 IO/权限）：既不是「被占」也不是「残留」，如实报不可用。
-          skipReason,
-          createdAt: nowIso,
-          failureCountAtRun: cfg.consecutiveFailures,
-        });
-        finishRun();
-        return { status: 'skipped', direction: 'none', skipReason, historyId, consecutiveFailures: cfg.consecutiveFailures };
-      }
-    }
-    try {
-      // 锁内重跑一次检测：预检到写入之间可能被别的进程推进（远端新快照 / 本机配置改动），
-      // 拿过期结论去写等于覆盖别人的成果。无锁环境（测试）直接用预检结果 —— 同一份数据，没有竞态。
-      // P0（2026-11-14 真机事故）：锁内重跑必须与预检同口径传 localCheck。
-      // 此前这里漏传 → 60s 远端轮询在锁内又跑了一遍全量本地导出（plugins 的 npm pack，
-      // 实测单插件 44.7s/轮），预检省下的开销全被这一步还回去。
-      const activeCache = releaseLock === null ? preflightCache : new RoundExportCache();
-      const phase = releaseLock === null
-        ? preflight
-        : await this.detectPhase(channel, cfg, nowIso, historyId, {
-            localCheck: preflightLocalCheck,
-            exportCache: activeCache,
-          });
-      if (preflightLocalCheck || phase.kind === 'work') this.clearDirtyRetry(channel);
-      if (phase.kind === 'skip') return phase.result;
-      const { engine, remoteNew, localDirty, firstRun } = phase;
-      const executeSyncedPhases = async (): Promise<AutosyncRunResult> => {
-
-      let appliedSections: SectionId[] = [];
-      // audit-sync sync-F5：被风险分级扣下、需人工确认的分区（medium/high）。在 Phase A 赋值、
-      // Phase C 与收尾写历史都要用，故声明在两者之外。
-      let deferredSections: SectionId[] = [];
-      /**
-       * 本轮远端冲突分区（issue #79）。非空 = **下行**被冲突挡下（绝不写本地），
-       * 但 **上行 push 与冲突无关** —— 不再像改造前那样整轮 return 连纯上行一起封死：
-       * 真机现场「推本机配置当备份」这条链路被远端冲突连续阻塞，用户却只看到 skipped/conflict。
-       */
-      let conflictedSections: SectionId[] = [];
-      //
-      // issue #136：Phase B 的「成功但没全写进去」必须能被看见 —— 旧实现只看 applyReport.ok，
-      // ok 时把 warnings / 待裁决项整包丢掉，于是「patch 行被剥空→守卫保留本机」与
-      // 「叶级冲突被扣下」都表现为一轮干净的成功。
-      let downlinkWarnings: string[] = [];
-      let heldLeafSections: SectionId[] = [];
-      // issue #155：本轮**没完整落地**的分区（来自 applyReport.ineffective 的真分区 id）。
-      // 终态必须显式反映它 —— 否则「本机状态已知不完整」会被记成一轮干净的成功。
-      let unlandedSections: SectionId[] = [];
-      // 需求 2（rollbackOnError=false）：本轮下行有项写失败 → 失败信号必须带到两条收尾路径
-      // （有本地改动 / 纯下行），否则「部分落地」会被记成一轮干净的成功。
-      let applyFailed = false;
-      let applyError = '';
-
-      // Phase A: pull 合并（下载）—— 仅当远端有新快照才拉取（§3.2）。
-      if (remoteNew) {
-        let mergePlan: MergePlanReport;
-        try {
-          mergePlan = await engine.merge();
-          // ADV2-B-1：读不到状态是结构化失败（不是抛异常）—— 转成同一轮的 failed，绝不当成「没有分区要合并」
-          if (mergePlan.ok === false) throw new Error(mergePlan.message ?? engineMsg('sync.stateReadFailedRemedy'));
-        } catch (err) {
-          const error = err instanceof Error ? err.message : String(err);
-          const result: AutosyncRunResult = {
-            status: 'failed', direction: 'pull', error, historyId,
-            consecutiveFailures: cfg.consecutiveFailures + 1,
-          };
-          await this.appendHistory(channel, {
-            direction: 'pull', status: 'failed', error, createdAt: nowIso,
-            failureCountAtRun: cfg.consecutiveFailures + 1,
-          });
-          await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-          this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
-          return result;
-        }
-
-        // 判定 needsReview
-        const reviewSections = mergePlan.sections.filter((s) => s.decision === 'conflict');
-        conflictedSections = reviewSections.map((s) => s.id);
-
-        // 冲突：跳过 Phase B（绝不把冲突内容写进本地），但**继续**走到 Phase C 做纯上行导出。
-        // 风险分级（audit-sync sync-F5）照旧只在无冲突时执行。
-        if (conflictedSections.length === 0) {
-          // 无冲突：按 risk.ts 的风险分级契约分流（audit-sync sync-F5）。
-          // autoApplyTier（缺省 'medium'）= 「真·自动同步所有改动」的开关：low 档只自动落
-          // 低风险分区（settings/ui/providers/prompts/skills/agentPresets/agentInstructions/self），
-          // medium 档连 plugins / mcp 这两个中风险分区也自动落盘；**high 档永不自动**
-          // （类型上限即 medium：secrets/credentialsStatus/pluginData/pluginFiles 根本不在同步面内）。
-          // firstSync 恒 false：真正的首次同步没有祖先基线，merge 已把两侧差异判成 conflict → 走人工确认。
-          const apply = classifyMergePlan(mergePlan, {
-            firstSync: false,
-            maxAutoTier: cfg.autoApplyTier ?? DEFAULT_AUTOSYNC_AUTO_APPLY_TIER,
-            // 需求 1：白名单优先于等级阈值。undefined 时不传 —— 旧路径（只按 tier）逐字不变。
-            ...(cfg.autoApplySections !== undefined ? { autoApplySections: cfg.autoApplySections } : {}),
-          });
-          // 待审项（medium/high：决策明确但不该自动应用）必须可见 —— 进历史 conflictedSections，
-          // 绝不静默丢弃；真正的冲突已在上方记入 conflictedSections。
-          deferredSections = apply.review.map((s) => s.id);
-          if (apply.autoApply.length === 0) {
-            // 远端快照无物可应用（全部 skip / 无变化）→ 无远端合并产出；若本地有改动则仅走上传。
-            // 此处不立即返回，让 Phase C 依据 localDirty 决定是否上传本地改动。
-          } else {
-            // Phase B: 写入本地（applyMergePlan，无 review-queue 写）。P0-A：包 intent journal。
-            const rawApply = async (ctx?: JournalRunContext) => engine.applyMergePlan(
-              apply,
-              // 审计 P0-23（真实调用方提供绑定）：把 intent journal 的绑定面透传下去，使
-              // applyMergePlan 内部的整体回滚经 recordRollback 上报 → 终态 ROLLED_BACK 而非 COMMITTED。
-              // 无 phase3Recovery（无锁环境/测试）时不传绑定，行为与改造前逐字一致。
-              // 需求 2：缺省 true = 整体回滚（旧行为逐字不变）；false ⇒ 分区级部分落地。
-              {
-                ...(ctx !== undefined ? { snapshotBinding: ctx } : {}),
-                rollbackOnError: cfg.rollbackOnError ?? true,
-              },
-            );
-            const applyReport = (this.phase3Recovery !== undefined && this.lockCtxForJournal !== null)
-              ? (await this.phase3Recovery.runExternalIntent({
-                  operationType: 'autosync-apply', lockCtx: this.lockCtxForJournal,
-                  intent: { adapter: 'sync', ref: channel, kind: 'Apply' }, fn: rawApply,
-                })).result as import('./sync-engine.ts').ApplyReport
-              : await rawApply();
-            appliedSections = applyReport.applied as SectionId[];
-            // issue #155：只认 sectionId（真分区 id）；`ineffective` 与 `skipped` 是两回事，后者是用户主动跳过。
-            unlandedSections = ineffectiveSectionsOf(applyReport.ineffective);
-            downlinkWarnings = applyReport.warnings;
-            heldLeafSections = [...new Set(applyReport.review.map((r) => r.sectionId as SectionId))];
-            // 需求 2：部分落地 = 本轮开关允许分区级落地（rollbackOnError=false）+ 有分区写了又失败
-            // （unlanded 非空）+ 仍有分区干净落地。开关本身必须进判据：只认引擎字段等于把调度语义
-            // 寄托在引擎的实现巧合上（审计 F-4）；一个分区都没落地时仍按 failed 收尾
-            // （否则「什么都没写却报成功并上行」）。
-            const partialEnabled = (cfg.rollbackOnError ?? true) === false;
-            const reportedUnlanded = applyReport.unlandedSections ?? [];
-            const partialApply = partialEnabled
-              && !applyReport.ok
-              && reportedUnlanded.length > 0
-              && appliedSections.length > 0;
-            // 审计 AS2-5：契约外形状 `ok:true + unlandedSections` 不得被静默放过。引擎当前只在
-            // ok:false 时带 unlandedSections（这里是防御，不是正常路径）：一旦契约漂移，该形状会
-            // 直接走成功分支并照常上行 —— 恰好是「未落地分区绝不上行」的反面。
-            const contractViolation = applyReport.ok && reportedUnlanded.length > 0;
-            if (!applyReport.ok || contractViolation) {
-              applyFailed = true;
-              // 审计 AS2-3：硬失败的原始原因在 ineffective 的行级 message 里，warnings 不含它
-              // （analyzer 的硬失败只置 anyFailed，不 push warning）；两段都要留 —— 只取一段会让
-              // 「既有硬失败又有告警」的那一轮丢掉一半事实（旧版纯硬失败还会退化成通用常量）。
-              const failedReasons = (applyReport.ineffective ?? [])
-                .filter((item) => typeof item.message === 'string' && item.message.length > 0)
-                .map((item) => `${item.sectionId ?? item.adapter}: ${item.message as string}`);
-              // 审计 AS2-4：去重后再拼，且整串有上限（超长时标出被截掉的项数）。
-              const merged = joinReasonsBounded([...new Set([...failedReasons, ...applyReport.warnings])]);
-              // 审计 FS-4：文案一律走注入缝（`this.msg`），与调度器内其它消息同源；
-              // 模块级 `engineMsg` 只用于构造期之前（实例还不存在）的那几处。
-              applyError = merged.length > 0 ? merged : this.msg('sync.autosyncApplyMergeFailed');
-              // 以引擎给的同一份为准（`ineffectiveSectionsOf` 是兜底，防引擎未带该字段）
-              unlandedSections = reportedUnlanded.length > 0 ? [...reportedUnlanded] : unlandedSections;
-            }
-            if (!applyReport.ok && !partialApply) {
-              const error = applyError;
-              const result: AutosyncRunResult = {
-                status: 'failed', direction: 'pull', error, historyId,
-                consecutiveFailures: cfg.consecutiveFailures + 1,
-              };
-              await this.appendHistory(channel, {
-                direction: 'pull', status: 'failed', error, createdAt: nowIso,
-                failureCountAtRun: cfg.consecutiveFailures + 1,
-              });
-              await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-              this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
-              return result;
-            }
-          }
-        }
-      }
-
-      // Phase C: push 上传（完整双向 + 启动轮离线本地改动上行）—— 仅当本地真有改动才上传（§3.1）；
-      // 冲突策略与 SYN-05 高危闸（firstRun / remoteNew 强制降级 ask）同口径约束，绝不隐式 force。
-      if (localDirty) {
-        try {
-          /**
-           * 冲突策略（conflictPolicy，缺省 'ask'）：
-           * - 'ask'：不强制，推送会被引擎的「远端已推进」前置检测挡下 → skipped/partial(conflict)；
-           * - 'local'：用户显式选中才生效 —— **不写本地**（下行被冲突挡下），但把本机版本强制推成
-           *   新的远端最新。force 只跳过「基线是否落后」这一道检查，仍走正常快照上传与基线记录；
-           *   被覆盖的远端旧版本留在远端历史快照里，可手动回滚。
-           *
-           * SYN-05：首轮 / 远端有新快照时即使显式选了 local 也强制降级 ask（forced=true 进结果与
-           * 历史），绝不在这两个高危时刻替用户覆盖远端最新。
-           */
-          // issue #146（F9）：local 是用户的长期决定 —— 存量待裁决必须能被它消解，否则上一轮攒下的
-          // 分区永远等不到结论（每轮"既不推也不报错"地空转）。只在策略是 local 时读一次磁盘，
-          // 读失败按 0 处理（退回老口径：只扣不推 + 由下面的 all-conflicted 如实上报）。
-          const heldFromState = cfg.conflictPolicy === 'local' ? await this.readPendingMerge() : [];
-          const pushDecision = resolveConflictPushPolicy({
-            ...(cfg.conflictPolicy !== undefined ? { configuredPolicy: cfg.conflictPolicy } : {}),
-            firstRun,
-            remoteNew,
-            conflicted: conflictedSections.length,
-            held: heldFromState.length,
-          });
-          const forcePush = pushDecision.force;
-          const forcedMark = pushDecision.forcedAsk ? { forced: true as const } : {};
-          // issue #146 / C组：本轮**仍未裁决**的分区（分区级冲突 + 风险分级扣下 + 下行叶级冲突）绝不上行。
-          // 冲突分区在 Phase B 被有意跳过（绝不写本地），但推送侧原本照样导出本机版本 ——
-          // 真机事故里 plugins 就这样被 30 → 28 → 26 一路压小。force = 用户明确「用本机覆盖远端」，不扣。
-          const heldUp = forcePush ? [] : [...new Set([...conflictedSections, ...deferredSections, ...heldLeafSections])];
-          // 先落盘待裁决：引擎推送成功时只在**已有记录**上保留 since，本轮首次判出的冲突要靠这里写下来。
-          const pendingRecorded = heldUp.length > 0;
-          if (pendingRecorded) await this.recordPendingMerge(engine, heldUp);
-          // 审计 AS2-7：未落地分区由调度器自己再扣一道 —— 引擎侧虽然恒扣 unlanded，
-          // 但 `force` 会清空 `heldUp`（用户明确「本机覆盖远端」），那一道就只剩这里；
-          // 两道同口径才能保证「未落地分区绝不上行」不依赖引擎实现细节（force 也不解除）。
-          const pushSkipSections = [...new Set([...heldUp, ...unlandedSections])];
-          // Phase C: 完整双向 → engine.push() 上传。P0-A：外部 push 包 intent journal。
-          const rawPush = async () => engine.push({
-            ...(forcePush ? { force: true } : {}),
-            // 空数组也传：本轮没判出新冲突时，磁盘上上一轮留下的待裁决仍要扣下（issue #146）。
-            skipSections: pushSkipSections,
-          });
-          const pushReport = (this.phase3Recovery !== undefined && this.lockCtxForJournal !== null)
-            ? (await this.phase3Recovery.runExternalIntent({
-                operationType: 'autosync-push', lockCtx: this.lockCtxForJournal,
-                intent: { adapter: 'sync', ref: channel, kind: 'Push' }, fn: rawPush,
-              })).result as import('./sync-engine.ts').SyncPushReport
-            : await rawPush();
-          if (!pushReport.ok && pushReport.conflict === true) {
-            // 引擎前置检测拒绝写入：远端已被别的设备推进 —— 这是**有冲突待处理**，不是通道/凭据故障。
-            // 绝不记 failed（那会累加连续失败计数并对用户发通知，把「需要用『检查远程合并』处理」
-            // 谎报成「同步坏了」）；错误摘要保留引擎给出的说明（用户能看见到底为什么没推上去）。
-            const message = pushReport.message ?? engineMsg('sync.autosyncPushFailed');
-            // issue #136：下行自身的告警/待裁决与「推送被冲突挡下」合并进同一条记录，
-            // 不因上行受阻就把下行的事实抹掉。
-            const blockedConflicted = [...new Set([...conflictedSections, ...deferredSections, ...heldLeafSections])];
-            const blockedDegraded = downlinkWarnings.length > 0 || heldLeafSections.length > 0 || deferredSections.length > 0;
-            // 审计必修 1：Phase B 已部分落地后 push 撞上远端推进 —— 这不是「无事可做」，而是
-            // 「有分区写失败 + 上行被挡」：status 不得低于 partial、连续失败计数必须涨、两条原因
-            // 都要留下（apply 的写失败原因 + 引擎的冲突说明），否则真失败会被打成 skipped 且计数归零。
-            // 审计 AS2-1：跳因必须落到 unlanded，不能落 conflict —— 写失败的那批分区没有待裁决项，
-            // 记成 conflict 会把用户送去一个点不出东西的裁决入口（权威清单仍是 /sync/status 的 unlandedSections）。
-            const conflictStatus = blockedConflicted.length > 0 || blockedDegraded || applyFailed
-              ? ('partial' as const)
-              : ('skipped' as const);
-            const conflictSkipReason = applyFailed ? 'unlanded' : 'conflict';
-            const conflictError = applyFailed ? [applyError, message].filter(Boolean).join('; ') : message;
-            const conflictFailureCount = applyFailed ? cfg.consecutiveFailures + 1 : 0;
-            // 同一条「未落地」也要在这里说清：本轮 + 磁盘上存量未落地分区（与 push 成功尾同一句文案）。
-            const conflictUnlanded = applyFailed
-              ? [...new Set([...unlandedSections, ...(await this.readUnlandedSections())])]
-              : [];
-            const conflictWarnings = conflictUnlanded.length > 0
-              ? [...downlinkWarnings, this.msg('sync.autosyncUnlandedHeld', { sections: conflictUnlanded.join(', ') })]
-              : downlinkWarnings;
-            const conflictResult: AutosyncRunResult = {
-              status: conflictStatus,
-              direction: appliedSections.length ? 'both' : 'push',
-              skipReason: conflictSkipReason, error: conflictError, historyId,
-              appliedSections,
-              ...(blockedConflicted.length > 0 ? { conflictedSections: blockedConflicted } : {}),
-              ...(conflictWarnings.length > 0 ? { warnings: conflictWarnings } : {}),
-              ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-              consecutiveFailures: conflictFailureCount,
-              ...forcedMark,
-            };
-            await this.appendHistory(channel, {
-              direction: appliedSections.length ? 'both' : 'push', status: conflictResult.status,
-              skipReason: conflictSkipReason, error: conflictError,
-              appliedSections,
-              ...(blockedConflicted.length > 0 ? { conflictedSections: blockedConflicted } : {}),
-              ...(conflictWarnings.length > 0 ? { warnings: conflictWarnings } : {}),
-              ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-              createdAt: nowIso, failureCountAtRun: conflictFailureCount,
-              ...forcedMark,
-            });
-            // 冲突分区落成待裁决（P2）：首页与同步页据此给出裁决入口。推送前已写过就不再写一次
-            // （重复写会按 lastMergedRemoteSnapshotId 重算 since，抹掉首次判出冲突的时间）。
-            if (!pendingRecorded) await this.recordPendingMerge(engine, blockedConflicted);
-            await this.writeFinalConfig(cfg, conflictResult, nowIso, historyId, channel);
-            if (applyFailed) this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
-            return conflictResult;
-          }
-          if (!pushReport.ok) {
-            const error = pushReport.message ?? engineMsg('sync.autosyncPushFailed');
-            const result: AutosyncRunResult = {
-              status: 'failed', direction: appliedSections.length ? 'both' : 'push',
-              appliedSections, error, historyId,
-              consecutiveFailures: cfg.consecutiveFailures + 1,
-            };
-            await this.appendHistory(channel, {
-              direction: appliedSections.length ? 'both' : 'push', status: 'failed',
-              appliedSections, error,
-              createdAt: nowIso, failureCountAtRun: cfg.consecutiveFailures + 1,
-            });
-            await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-            this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
-            return result;
-          }
-          // issue #79：上行成功但下行被冲突挡下 → partial（绝不把「半个方向完成」报成 success，
-          // 也绝不因为它报成 failed：网络与凭据都是好的，只是远端有内容要用户确认）。
-          // conflictPolicy='local' 时冲突已被「本机覆盖远端」消解，但远端那一版确实被盖掉了 →
-          // 同样记 partial，skipReason 换成 conflict-kept-local（界面据此说清「本机已覆盖远端」）。
-          // force 消解的对象 = 本轮冲突 ∪ 磁盘存量（F9）：只覆盖本轮会让台账把「覆盖了远端」这件事
-          // 说成一次普通成功 —— 用户从来看不出自己那句「本机优先」到底动过哪些分区。
-          const keptLocalSections = forcePush
-            ? [...new Set([...conflictedSections, ...heldFromState])]
-            : [];
-          const keptLocal = keptLocalSections.length > 0;
-          const partial = keptLocal || conflictedSections.length > 0;
-          // issue #146（follow-up）：引擎把「冲突未裁决 ⇒ 本轮一个分区都没上行」回成 skipped:'all-conflicted'。
-          // 以前这里只看 ok/conflict，于是整轮被记成「上传·成功」—— 用户从此看不出有分区被扣下，
-          // #146 的「显示成已推送」在自动同步路径原地复发。全扣下与部分扣下都必须落到台账。
-          const allConflicted = pushReport.skipped === 'all-conflicted';
-          // issue #155：磁盘上「上一轮没落地」的分区与本轮重新合并仍未生效的分区都要算进来。
-          // 它们不是待裁决冲突 —— 跳因必须自己一档，否则用户会去找根本不存在的待裁决分区。
-          const unlandedHeld = [...new Set([...unlandedSections, ...(await this.readUnlandedSections())])];
-          const allUnlanded = pushReport.skipped === 'all-unlanded';
-          // issue #158：未落地守卫的拒绝 = 远端已有这些分区的新版本、本轮沿不到那份明文 ⇒ 按设计整轮扣下。
-          // 它既不是待裁决冲突，也不是「其它分区照推、这批下次重试」的 unlanded，必须自己一档。
-          const unlandedDropped = pushReport.skipped === 'unlanded-dropped';
-          const pushWarnings = pushReport.warnings ?? [];
-          const skipReason = keptLocal
-            ? ('conflict-kept-local' as const)
-            : partial
-              ? ('conflict' as const)
-              : allConflicted
-                ? ('all-conflicted' as const)
-                : allUnlanded
-                  ? ('all-unlanded' as const)
-                  : unlandedDropped
-                    ? ('unlanded-dropped' as const)
-                  : unlandedHeld.length > 0
-                    ? ('unlanded' as const)
-                    : undefined;
-          const reportedConflicted = keptLocal
-            ? keptLocalSections
-            : partial
-              ? conflictedSections
-              : deferredSections;
-          // 0.4.1：推送前收养了「本机自己推上去的」远端快照（上次推送在写基线前被打断）→
-          // 如实记一条 skipReason，让历史与首页能说清「这次推上去之前先修好了基线」，
-          // 而不是让用户以为又发生了一次莫名冲突。冲突原因优先（真有冲突时更该被看见）。
-          const adoptedReason = pushReport.adoptedBase !== undefined ? ('baseline-adopted' as const) : undefined;
-          // issue #136：下行有告警 / 有待裁决叶级项 → 终态只能是 partial。
-          // 「推送成功」不能替下行的未完成背书：用户会从 success 得出「两端一样了」，而实际上
-          // 有些叶子被有意扣下（保留本机 / 等待裁决）。
-          // 两类降级必须分开说：只有「叶级冲突被扣下」才是冲突待裁决；
-          // 纯告警（插件没装上、undo 有残留等）与冲突无关，套上 'conflict' 会让
-          // 界面上出现「跳过原因：冲突」「另有 N 个分区待确认」，而 conflictedSections 是空的。
-          const heldDegraded = heldLeafSections.length > 0 || deferredSections.length > 0;
-          // 引擎告警（分区导出失败 / 非 portable 跳过 / 扣下说明）同样要上屏：静默少推比失败更糟。
-          // issue #155：其它分区照推、只有未落地分区被扣时，引擎不会报 all-unlanded（它只判「整轮」），
-          // 所以这里自己补一条 —— 否则用户只看到 partial，却找不到任何解释。
-          const unlandedWarning = unlandedHeld.length > 0 && !allUnlanded
-            ? this.msg('sync.autosyncUnlandedHeld', { sections: unlandedHeld.join(', ') })
-            : undefined;
-          const allWarnings = [
-            ...downlinkWarnings,
-            ...pushWarnings,
-            ...(unlandedDropped && pushReport.message !== undefined ? [pushReport.message] : []),
-            ...(unlandedWarning !== undefined ? [unlandedWarning] : []),
-          ];
-          // 引擎 push 回传的告警（provider namespace 未配置、目录为空…）是常规事实噪声，只上屏不降级；
-          // 状态降级只认「有分区被扣下（叶级冲突 / 风险分级扣下）」与下行冲突 —— 否则每轮都变成 partial，用户就学不会 partial 的含义。
-          // issue #155：未落地同样是一种「没全做完」—— 本机状态已知不完整，不能写成 success，
-          // 也不能借 'conflict'（那些分区没有待裁决）或 'warning'（它比告警更硬：基线故意没推进）。
-          const degraded = downlinkWarnings.length > 0 || heldDegraded || unlandedHeld.length > 0 || unlandedDropped;
-          const finalPartial = partial || degraded || allConflicted || allUnlanded || unlandedDropped;
-          // 一个分区都没上行 = 「成功但跳过」，不是「成功」也不是「失败」（#146 验收口径②）。
-          // #155：整轮只因「没落地」被扣下同样是 skipped，但跳因必须是 all-unlanded 而不是 all-conflicted。
-          const finalStatus = (allConflicted || allUnlanded || unlandedDropped) && appliedSections.length === 0
-            ? ('skipped' as const)
-            : finalPartial ? ('partial' as const) : ('success' as const);
-          const finalSkipReason = skipReason
-            ?? (heldDegraded ? ('conflict' as const) : degraded ? ('warning' as const) : undefined);
-          // 扣下的叶级冲突 / 风险扣下所在分区也要出现在「待处理分区」里（与分区级冲突合并去重）
-          const finalConflicted = [...new Set([...reportedConflicted, ...deferredSections, ...heldLeafSections])];
-          const result: AutosyncRunResult = {
-            // 需求 2：部分落地 = 失败信号 —— 终态不得写 success（连续失败计数同时递增）。
-            status: applyFailed ? ('partial' as const) : finalStatus,
-            direction: appliedSections.length ? 'both' : 'push',
-            appliedSections, historyId,
-            // issue #146：全扣下时 snapshotId 为空 —— 绝不写空 id（界面会当成「推了某份快照」）。
-            ...(pushReport.snapshotId !== '' ? { pushedSnapshotId: pushReport.snapshotId } : {}),
-            ...(finalSkipReason !== undefined || adoptedReason !== undefined ? { skipReason: finalSkipReason ?? adoptedReason } : {}),
-            ...(finalConflicted.length > 0 ? { conflictedSections: finalConflicted } : {}),
-            ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-            ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-            consecutiveFailures: applyFailed ? cfg.consecutiveFailures + 1 : 0,
-            ...(applyFailed ? { error: applyError } : {}),
-            ...forcedMark,
-          };
-          await this.appendHistory(channel, {
-            direction: appliedSections.length ? 'both' : 'push',
-            status: applyFailed ? ('partial' as const) : finalStatus,
-            appliedSections,
-            ...(pushReport.snapshotId !== '' ? { pushedSnapshotId: pushReport.snapshotId } : {}),
-            ...(finalSkipReason !== undefined || adoptedReason !== undefined ? { skipReason: finalSkipReason ?? adoptedReason } : {}),
-            ...(finalConflicted.length > 0 ? { conflictedSections: finalConflicted } : {}),
-            ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-            ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-            createdAt: nowIso, failureCountAtRun: applyFailed ? cfg.consecutiveFailures + 1 : 0,
-            ...(applyFailed ? { error: applyError } : {}),
-            ...forcedMark,
-          });
-          await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-          // 需求 2：连续失败计数涨了就该按同一门槛通知（与其它 failed 收尾一致）。
-          if (applyFailed) this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
-          return result;
-        } catch (err) {
-          const error = err instanceof Error ? err.message : String(err);
-          const result: AutosyncRunResult = {
-            status: 'failed', direction: appliedSections.length ? 'both' : 'push',
-            appliedSections, error, historyId,
-            consecutiveFailures: cfg.consecutiveFailures + 1,
-          };
-          await this.appendHistory(channel, {
-            direction: appliedSections.length ? 'both' : 'push', status: 'failed',
-            appliedSections, error,
-            createdAt: nowIso, failureCountAtRun: cfg.consecutiveFailures + 1,
-          });
-          await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-          this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
-          return result;
-        }
-      }
-
-      // 本轮下行被冲突挡下、且没有可上行内容（本地无改动）→ 如实 skipped/conflict。
-      // 这里看不到 `applyFailed`：`conflictedSections` 非空时 Phase B 整段被跳过（见上方 `if (conflictedSections.length === 0)`），
-      // 所以「写失败 + 分区冲突」不可能同时出现在这一条收尾上。
-      if (conflictedSections.length > 0) {
-        // issue #136 / C组：被扣下的叶级冲突与风险分级扣下分区也一并落 pendingMerge，与分区级冲突同列。
-        const skipConflicted = [...new Set([...conflictedSections, ...deferredSections, ...heldLeafSections])];
-        const conflictResult: AutosyncRunResult = {
-          status: 'skipped', direction: 'pull', skipReason: 'conflict',
-          conflictedSections: skipConflicted, historyId, consecutiveFailures: 0,
-          ...(downlinkWarnings.length > 0 ? { warnings: downlinkWarnings } : {}),
-          ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-        };
-        await this.appendHistory(channel, {
-          direction: 'pull', status: 'skipped', skipReason: 'conflict',
-          conflictedSections: skipConflicted, createdAt: nowIso, failureCountAtRun: 0,
-          ...(downlinkWarnings.length > 0 ? { warnings: downlinkWarnings } : {}),
-          ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-        });
-        await this.recordPendingMerge(engine, skipConflicted);
-        await this.writeFinalConfig(cfg, conflictResult, nowIso, historyId, channel);
-        return conflictResult;
-      }
-
-      // 仅远端合并（无本地改动可推）：只做 pull 合并（不上传），或远端无新生且本地无改动（已在上方 upToDate 短路上）。
-      // issue #136 / C组：纯下行的告警 / 风险扣下（deferredSections）/ 叶级冲突（heldLeafSections）同样算「没全做完」——
-      // 终态不得写成 success，且被扣下分区必须落 pendingMerge（否则基线推进 + lastRemoteSections 保留会让被扣分区永不重提）。
-      const heldOrDeferred = deferredSections.length > 0 || heldLeafSections.length > 0;
-      // issue #155：未落地分区（磁盘上一轮的 + 本轮重新合并仍未生效的）同样算「没全做完」：
-      // 本机状态已知不完整（基线故意没推进它们），终态不得写 success，更不得记成 'conflict'。
-      const unlandedHeld = [...new Set([...unlandedSections, ...(await this.readUnlandedSections())])];
-      const degraded = downlinkWarnings.length > 0 || heldOrDeferred || unlandedHeld.length > 0;
-      // issue #155：未落地不是「告警」也不是「待裁决」—— 给它自己的文案键，用户才知道要等干净落地。
-      const pullWarnings = unlandedHeld.length > 0
-        ? [...downlinkWarnings, this.msg('sync.autosyncUnlandedHeld', { sections: unlandedHeld.join(', ') })]
-        : downlinkWarnings;
-      const pulledConflicted = [...new Set([...deferredSections, ...heldLeafSections])];
-      const pullSkipReason = !degraded && appliedSections.length === 0
-        ? ('unchanged' as const)
-        : heldOrDeferred
-          ? ('conflict' as const)
-          : unlandedHeld.length > 0
-            ? ('unlanded' as const)
-            : degraded ? ('warning' as const) : undefined;
-      // 零应用 + 零失败不许报 `partial`：白名单为空 / 全部按策略扣下时，本轮什么都没写、也没失败，
-      // 报 partial 会让「按策略扣下」看起来像写坏了。跳因保持 `conflict`（review 里确实都是待人工确认），
-      // 也不新增 skipReason 码（新增要连带动 client 字典与 skipReasonKey，本票不收这份成本）。
-      // 边界：只降级「本来会报 partial」的轮次（degraded 为真）；applied 非空时仍是 partial
-      // （例如 unlanded 扣留了一个分区），而无变化轮沿用既有 success(pull,unchanged) 契约。
-      const zeroAppliedPartial = degraded && appliedSections.length === 0 && !applyFailed;
-      const result: AutosyncRunResult = {
-        status: zeroAppliedPartial ? 'skipped' : degraded || applyFailed ? 'partial' : 'success', direction: 'pull', appliedSections,
-        ...(pullSkipReason !== undefined ? { skipReason: pullSkipReason } : {}),
-        ...(pulledConflicted.length > 0 ? { conflictedSections: pulledConflicted } : {}),
-        ...(pullWarnings.length > 0 ? { warnings: pullWarnings } : {}),
-        ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-        historyId, consecutiveFailures: applyFailed ? cfg.consecutiveFailures + 1 : 0,
-        ...(applyFailed ? { error: applyError } : {}),
-      };
-      await this.appendHistory(channel, {
-        direction: 'pull', status: zeroAppliedPartial ? 'skipped' : degraded || applyFailed ? 'partial' : 'success', appliedSections,
-        ...(pullSkipReason !== undefined ? { skipReason: pullSkipReason } : {}),
-        ...(pulledConflicted.length > 0 ? { conflictedSections: pulledConflicted } : {}),
-        ...(pullWarnings.length > 0 ? { warnings: pullWarnings } : {}),
-        ...(heldLeafSections.length > 0 ? { heldSections: heldLeafSections } : {}),
-        createdAt: nowIso, failureCountAtRun: applyFailed ? cfg.consecutiveFailures + 1 : 0,
-        ...(applyFailed ? { error: applyError } : {}),
-      });
-      if (pulledConflicted.length > 0) await this.recordPendingMerge(engine, pulledConflicted);
-      await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-      if (applyFailed) this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
-      return result;
-      };
-      return typeof (engine as Partial<SyncEngine>).withRoundExportCache === 'function'
-        ? await engine.withRoundExportCache(executeSyncedPhases, activeCache)
-        : await executeSyncedPhases();
-    } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
-      const result: AutosyncRunResult = {
-        status: 'failed', direction: 'none', error, historyId,
-        consecutiveFailures: cfg.consecutiveFailures + 1,
-      };
-      await this.appendHistory(channel, {
-        direction: 'both', status: 'failed', error,
-        createdAt: nowIso, failureCountAtRun: cfg.consecutiveFailures + 1,
-      });
-      await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-      this.maybeNotify(cfg.consecutiveFailures + 1, historyId, nowIso, channel);
-      return result;
-    } finally {
-      this.watcher?.resume();
-      // 收尾 RunRegistry：不 finish 会让 autosync 的 running 记录滞留，期间任何再次 runOnce
-      // 都会 register('autosync') → RunConflictError → 永远 skip(conflict)，后台同步就此停摆。
-      // 同一收敛点也必须在**主 try 之外**的早退路径上调用（见 finishRun 的注释）。
-      finishRun();
-      // Phase 2 锁：始终释放（若本次成功获取）
-      if (releaseLock !== null) {
-        await releaseLock().catch(() => { /* 尽力而为 */ });
-      }
-    }
+    // v1 SyncEngine 已在 Batch 4 移除：未注入 v2 执行器或通道不支持 v2 时显式 skipped/disabled。
+    this.watcher?.resume();
+    finishRun({ idle: true });
+    return {
+      status: 'skipped',
+      direction: 'none',
+      skipReason: 'disabled',
+      historyId,
+      consecutiveFailures: cfg.consecutiveFailures,
+    };
   }
-
-  /**
-   * 收尾：写该通道 autosync-config（lastRunAt / lastRunStatus / consecutiveFailures /
-   * lastRunHistoryId / 本轮消息与跳过原因）。
-   *
-   * issue #79：**每一轮都必须覆盖上一轮的 lastRunMessage 与 lastRunSkipReason**。
-   * 此前只在 `result.error !== undefined` 时写 lastRunMessage → 真机现场连续 16 次 skipped 期间，
-   * 面板一直挂着几天前「旧地址连接超时」，用户据此去查网络；跳过原因则只进了 info 级日志
-   * （默认日志级别 warn），所以「为什么没同步」在界面与日志里都看不见。
-   * 现在：失败写错误原文；跳过写**结构化原因码**（界面按码取字典，语言在渲染那刻解析）；
-   * 成功清空两者（空串/undefined 不进文件，见 autosync-config.toChannelPayload）。
-   */
-  /**
-   * Phase 1：只读预检 —— 读该通道配置、列远端快照、判断「远端有新 / 本地有改动」。
-   *
-   * 为什么不持锁：这些步骤全是只读，但 plugins 分区的导出会为本机源（link: / file:）插件跑 npm pack
-   * （真机实测 210MB 插件 44.7s/次、每轮重算）。放进 GLOBAL mutation 锁内，60s 一轮的轮询就让锁几乎
-   * 全程被占，用户任何 destructive 操作都撞 423（2026-11-07 真机事故的根因）。
-   * 结论**不具权威性**：调用方取到锁之后必须重跑一次（见 runOnceInternal 的 Phase 2）。
-   */
-  private async detectPhase(
-    channel: SyncTransportType,
-    cfg: AutosyncConfig,
-    nowIso: string,
-    historyId: string,
-    /**
-     * localCheck=false = 本轮只回答「远端有没有新快照」，不跑本地导出（60s 远端轮询专用）。
-     * 本地是否改动由 realtime 监听与兜底 interval 负责；这不是近似判定 —— 需要比对时比的仍是载荷字节。
-     */
-    opts: { localCheck?: boolean; exportCache?: RoundExportCache } = {},
-  ): Promise<AutosyncDetectOutcome> {
-    // 读该通道 sync-config：按通道判定「已配置」——git 看 git.repoUrl、webdav 看 webdav.url。
-    // SEC-03：「未配置」有两种成因 —— 真的没配，或存过的地址被白名单拒掉（读侧丢弃）。
-    // 必须区分：后者如果说成前者的「尚未配置」，用户会一遍遍重填同一个被拒地址。
-    const configIssues: SyncConfigIssue[] = [];
-    const syncCfg = await this.readSyncConfigFn(channel, configIssues);
-    if (!syncIsConfigured(syncCfg)) {
-      const configIssue = describeConfigIssue(configIssues, channel);
-      if (configIssue !== undefined) this.reportConfigIssue(channel, configIssue);
-      const result: AutosyncRunResult = {
-        status: 'skipped', direction: 'none', skipReason: 'unconfigured', historyId,
-        consecutiveFailures: 0,
-        ...(configIssue === undefined ? {} : { configIssue }),
-      };
-      await this.appendHistory(channel, {
-        direction: 'both',
-        status: 'skipped',
-        skipReason: 'unconfigured',
-        createdAt: nowIso,
-        failureCountAtRun: 0,
-        ...(configIssue === undefined ? {} : { configIssue }),
-      });
-      await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-      return { kind: 'skip', result };
-    }
-
-    if (!this.makeSyncEngine) {
-      return {
-        kind: 'skip',
-        result: {
-          status: 'skipped',
-          direction: 'none',
-          skipReason: 'disabled',
-          historyId,
-          consecutiveFailures: 0,
-        },
-      };
-    }
-    const engine = this.makeSyncEngine(syncCfg!);
-
-    // 加密快照检测：远端最新快照为加密 → 自动同步无密码无法解密 → 整体跳过，
-    // 同步历史记录 skipReason='encrypted'（提示需手动输入密码同步）。
-    // 加密快照只通过手动推送/拉取产生与消费；自动同步仅处理普通快照。
-    // list 失败宽容处理：视为无加密快照，继续正常流程（网络问题由后续链路暴露为 failed）。
-    let encryptedRemote = false;
-    // 本轮远端列表：加密快照检查与「远端是否有新快照」共用同一次 list。
-    // 每次 list 都是一次真实网络往返（git = `pull --ff-only`，webdav = PROPFIND/GET），
-    // 缺省 60s 轮询下多 list 一次 = 一天白跑 1440 次往返。
-    let remoteMetas: readonly SyncSnapshotMeta[] | null = null;
-    try {
-      const metas = await engine.listSnapshots();
-      remoteMetas = metas;
-      const latestMeta = metas.length > 0 ? metas[metas.length - 1]! : null;
-      encryptedRemote = latestMeta !== null && latestMeta.manifest.encrypted === true;
-    } catch {
-      encryptedRemote = false;
-    }
-    if (encryptedRemote) {
-      const result: AutosyncRunResult = {
-        status: 'skipped', direction: 'pull', skipReason: 'encrypted', historyId,
-        consecutiveFailures: 0,
-      };
-      await this.appendHistory(channel, {
-        direction: 'pull', status: 'skipped', skipReason: 'encrypted',
-        createdAt: nowIso, failureCountAtRun: 0,
-      });
-      await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-      return { kind: 'skip', result };
-    }
-
-    // G 项（P1）：同一版远端快照已经评估过并写进 pendingMerge 时，远端轮询（不查本地）不再每 5 分钟
-    // 重下载整包再 merge 一遍；只有远端出现了更新快照（latestId !== pending.remoteSnapshotId）才重新拉取。
-    const latestMeta = remoteMetas !== null && remoteMetas.length > 0 ? remoteMetas[remoteMetas.length - 1]! : null;
-    if (opts.localCheck === false && latestMeta !== null && typeof (engine as Partial<SyncEngine>).pendingMergeRemoteId === 'function') {
-      const pending = await engine.pendingMergeRemoteId().catch(() => null);
-      if (pending !== null && pending.remoteSnapshotId === latestMeta.id && pending.sections.length > 0) {
-        const result: AutosyncRunResult = {
-          status: 'skipped', direction: 'pull', skipReason: 'conflict',
-          conflictedSections: pending.sections, historyId, consecutiveFailures: 0,
-        };
-        await this.appendHistory(channel, {
-          direction: 'pull', status: 'skipped', skipReason: 'conflict',
-          conflictedSections: pending.sections, createdAt: nowIso, failureCountAtRun: 0,
-        });
-        await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-        return { kind: 'skip', result };
-      }
-    }
-
-    // 事件驱动触发（§3.1/§3.2/§3.3 看变化不看时间）：
-    // - remoteNew：远端是否出现比本地祖先更新的快照 → 决定是否做下载合并（Phase A）；
-    // - localDirty：本地 portable 配置相对基线是否真的变了 → 决定是否上传（Phase C）。
-    // 定时器只是兜底轮询；真正驱动是这两个「变化」信号。
-    // 列表拿不到（网络失败）时 remoteMetas 为 null → 检测自己再 list 一次，行为与改造前一致
-    const remoteNew = await this.detectRemoteNew(engine, remoteMetas ?? undefined);
-    // 关掉本地检测时 localDirty 恒 false：远端也没变 → 立刻 upToDate，一次导出都不跑。
-    const localDirty = opts.localCheck === false
-      ? false
-      : (opts.exportCache !== undefined && typeof (engine as Partial<SyncEngine>).withRoundExportCache === 'function'
-          ? await engine.withRoundExportCache(() => this.detectLocalChange(engine), opts.exportCache)
-          : await this.detectLocalChange(engine));
-    // SYN-05：首轮（从未跑过）与「远端有新快照」是覆盖风险最高的两个时刻 —— 由
-    // resolveConflictPushPolicy 统一把这两处的 ask 标成 forced。
-    const firstRun = (cfg.lastSuccessAt === undefined || cfg.lastSuccessAt === '')
-      && (cfg.lastRunAt === undefined || cfg.lastRunAt === '');
-
-    // 两端都无变化 → 什么都不做，记为 upToDate（不重复拉取/不空转）。
-    // P0-2：upToDate 空轮不得洗白上一轮真实同步结论（failed 状态、错误信息、连续失败计数）；
-    // 只刷新检查时间 lastRunAt 与检查态 lastCheckStatus（见 writeFinalConfig）。
-    if (!remoteNew && !localDirty) {
-      const result: AutosyncRunResult = {
-        status: 'success', direction: 'none', skipReason: 'upToDate', historyId,
-        consecutiveFailures: cfg.consecutiveFailures,
-      };
-      await this.appendHistory(channel, {
-        direction: 'both', status: 'success', skipReason: 'upToDate',
-        createdAt: nowIso, failureCountAtRun: cfg.consecutiveFailures,
-      });
-      await this.writeFinalConfig(cfg, result, nowIso, historyId, channel);
-      return { kind: 'skip', result };
-    }
-    return { kind: 'work', engine, remoteNew, localDirty, firstRun };
-  }
-
-  /**
-   * P2（2026-11-14 真机事故）：把「本轮被冲突挡下的分区」写进 sync-state.pendingMerge。
-   *
-   * 过去自动同步只在历史里留一句「冲突」，sync-state 里没有可挂入口的持久对象 ——
-   * 首页「待裁决」徽章于是只有颜色没有去处，用户点不动、也不知道该去哪裁决。
-   * 这里由引擎按**本轮实际合并过的远端快照 id** 落 pendingMerge（同远端快照连续冲突保留首次 since），
-   * 界面据 /sync/status 的 pendingMerge 显示待裁决分区，首页那一行据此跳到同步页。
-   *
-   * 尽力而为：写待裁决失败绝不能把「远端有冲突」这一事实变成 failed（那会累加连续失败计数）。
-   */
-  private async recordPendingMerge(engine: SyncEngine, sections: SectionId[]): Promise<void> {
-    if (sections.length === 0) return;
-    if (typeof (engine as Partial<SyncEngine>).recordPendingMerge !== 'function') return;
-    try {
-      await engine.recordPendingMerge(sections);
-    } catch (err) {
-      this.host.log.warn(`自动同步待裁决分区未能落盘：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
   private async writeFinalConfig(
     base: AutosyncConfig,
     result: AutosyncRunResult,
@@ -1973,27 +1177,6 @@ export function describeConfigIssue(
 }
 
 /**
- * 缺省远端新快照检测（§3.2）：engine 实现了 hasNewRemoteSnapshot() → 调用；
- * 否则（测试 mock 未实现）保守返回 true（假设有新生，保持旧行为=每次都尝试拉取）。
- * `listed` 透传给引擎：本轮已 list 过就直接复用，不再多跑一次网络往返。
- */
-async function defaultDetectRemoteNew(engine: SyncEngine, listed?: readonly SyncSnapshotMeta[]): Promise<boolean> {
-  const fn = (engine as unknown as { hasNewRemoteSnapshot?: (listed?: readonly SyncSnapshotMeta[]) => Promise<boolean> }).hasNewRemoteSnapshot;
-  if (typeof fn === 'function') {
-    try {
-      return await fn.call(engine, listed);
-    } catch {
-      return true; // 检测失败保守视为有新生，避免漏拉
-    }
-  }
-  return true;
-}
-
-/**
- * 缺省本地变化检测（§3.1）：engine 实现了 hasLocalChanges() → 调用；
- * 否则（测试 mock 未实现）保守返回 true（假设有本地改动，保持旧行为=每次都尝试上传）。
- */
-/**
  * 缺省 watcher 工厂 = 真实 fs.watch（SyncWatcher）。
  * targets 由 watch-scope 的静态清单派生（纯函数、不读磁盘），profile 只影响 profiles/ 下的路径。
  */
@@ -2007,14 +1190,3 @@ function defaultMakeWatcher(opts: WatcherFactoryOptions): SyncWatcher {
   });
 }
 
-async function defaultDetectLocalChange(engine: SyncEngine): Promise<boolean> {
-  const fn = (engine as unknown as { hasLocalChanges?: () => Promise<boolean> }).hasLocalChanges;
-  if (typeof fn === 'function') {
-    try {
-      return await fn.call(engine);
-    } catch {
-      return true; // 检测失败保守视为有改动，避免漏传
-    }
-  }
-  return true;
-}

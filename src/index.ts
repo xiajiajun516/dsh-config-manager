@@ -130,7 +130,6 @@ import type { GitWorkDirFacts } from './sync/git/git-transport.ts'
 import { rebuildWorkdirChecked } from './sync/workdir/rebuild-guard.ts'
 import { V2GitWorkDir } from './sync/workdir/v2-workdir.ts'
 import { DeviceFlowStore, GitHubAuthClient } from './sync/github-auth.ts'
-import { SyncSessionStore } from './sync/sync-session.ts'
 import type { AutoSyncScheduler } from './sync/autosync-scheduler.ts'
 import { readBackupSchedule } from './sync/backup-schedule-config.ts'
 import { readRollbackEnabledSync } from './sync/ui-prefs.ts'
@@ -633,7 +632,6 @@ function makeRoutes(deps: RoutesDeps<ConfigManagerHostContext, CredentialProvide
     repoUrl, ...(subdir === undefined ? {} : { subdir }), ...(branch === undefined ? {} : { branch }), workDir: v2GitWorkDir, credentials: { getToken: getGitToken }, msg,
   })
 
-  const syncSessions = new SyncSessionStore()
   const {
     profiles,
     profileRuntime,
@@ -702,7 +700,7 @@ function makeRoutes(deps: RoutesDeps<ConfigManagerHostContext, CredentialProvide
       readCachedIndexObj, recoveryOrchestrator, resolveSyncPassword, bootSafetyAudit, cancelDecisionTimeoutMs: CANCEL_DECISION_TIMEOUT_MS,
       roots, runAbortControllers, runCancels, runs, scheduler, selectionCache, selectionOptInSections, selectionView, selectionViewByChannel,
       snapshotEntrySections, snapshotsDir, starPromptRepoUrl: STAR_PROMPT_REPO_URL, syncCredentialsByChannelView, syncDir, syncRootDir,
-      syncScope, syncV2LockScope, v2RemoteCommitTree, syncV2Run, syncWorkDir, syncPasswordConfigured, syncSectionCatalog, syncSessions,
+      syncScope, syncV2LockScope, v2RemoteCommitTree, syncV2Run, syncWorkDir, syncPasswordConfigured, syncSectionCatalog,
       tmpDir, tryAppendHistory, withMutationGate, writeItemCache,
     })
   }

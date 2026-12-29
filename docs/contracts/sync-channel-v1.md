@@ -7,7 +7,7 @@
 > 但传输形态不同。改本文件描述的行为必须同时改 `src/sync/` 并重跑 `npm test`。
 >
 > 实现锚点：`src/sync/layout.ts`（散文件布局）、`src/sync/snapshot-json.ts`（JSON 载荷）、
-> `src/sync/blob-store.ts`（内容寻址外置）、`src/sync/session-tombstones.ts`（删除墓碑）、
+> `src/sync/blob-store.ts`（内容寻址外置）、已移除的 v1 `session-tombstones`（删除墓碑）、
 > `src/sync/git/git-transport.ts` / `src/sync/webdav/webdav-transport.ts` / `src/sync/s3/s3-transport.ts` / `src/sync/gist/gist-transport.ts`。
 
 ## 1. 各通道的落地形态
@@ -356,7 +356,7 @@ v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPa
 
 > **性质**：本节描述**同步引擎在下行/合并时**的判定与基线纪律，供第三方实现者对齐；
 > 实现锚点 = `src/sync/merge.ts`（纯函数合并）、`src/sync/text-merge.ts`（行级/JSON 合并）、
-> `src/sync/sync-engine.ts`（`merge` / `previewMerge` / `applyMergeResolutions`）、
+> 已移除的 v1 `sync-engine`（`merge` / `previewMerge` / `applyMergeResolutions`）、
 > `src/routes/sync.ts`（`/sync/merge-preview`、`/sync/apply-merge`）。
 
 ### 7.1 三方输入与分区决策
@@ -427,7 +427,7 @@ v2 通道把一个对象**直接放在对象根下**，远端键就是 `ObjectPa
   实际扣下 = 点名分区 ∪ 磁盘上 `pendingMerge.sections`（自动同步本轮没判出新冲突时也必须传空数组，否则上一轮
   留下的待裁决会在别的分区有改动时被推上去）。`force` 只让**冲突类**让路（点名 + 磁盘待裁决），**不解除未落地**（§7.3.1）。
   **未落地（`unlandedSections`）是独立来源、恒扣**：`skipSections` 传不传、是不是 `force` 都不影响 —— 三个来源的并集只由
-  `push-skip.ts` 的 `resolveHeldSections()` 算、只由 `resolvePushTargets()` 减（唯一过滤点）。同一集合也用于 `previewPush()`（预览 = 实际）。
+  已移除的 v1 `push-skip` 的 `resolveHeldSections()` 算、只由 `resolvePushTargets()` 减（唯一过滤点）。同一集合也用于 `previewPush()`（预览 = 实际）。
   推送成功后 `pendingMerge` 只剔除**真正推上去**的分区（不在候选里的分区记录保留）。
   `skipped:'all-conflicted'`/`'all-unlanded'` 都是**成功但什么都没做**，界面不得显示成「已推送」；两档的分派规则见 §7.3.1。
   预览与 push 同口径：`previewPush()` 全被扣下时返回 `{ ok:true, skipped, sections:[] }`（`skipped` 与实推同档、`message` 同一句）
@@ -456,10 +456,10 @@ applied —— 若没有任何地方单独记住「这一块没真的落地」�
 
 - **定义**：`SyncState.unlandedSections?: SectionId[]`（可选字段，**不升 `schemaVersion`**；缺字段 / 形状不符一律当空集）。
   内容 = 上一轮 **applied 但仍有未生效项**的分区。判据只认 `ImportIneffectiveItem.sectionId`（真分区 id，
-  `unlanded.ts` 的 `ineffectiveSectionsOf`）：`adapter` 是展示串（插件项取到 `'plugin'`，不是 `'plugins'`），**绝不**用它派生分区；
+  已移除的 v1 `unlanded` 的 `ineffectiveSectionsOf`）：`adapter` 是展示串（插件项取到 `'plugin'`，不是 `'plugins'`），**绝不**用它派生分区；
   用户主动 `skipped` 的项**不算**未生效 —— 用户的决定不是缺陷。
 - **第二个来源：关闭「失败时整体回滚」后的写入失败**（自动同步设置项，per channel，缺省**开** = 本节描述之外的既有行为逐字不变）。
-  关闭后，本轮「写了又失败」的项由引擎合成未生效项（`partial-apply.ts` 的 `failedAsIneffective()`：只收能映射到真分区的项，
+  关闭后，本轮「写了又失败」的项由引擎合成未生效项（已移除的 v1 `partial-apply` 的 `failedAsIneffective()`：只收能映射到真分区的项，
   映射不到的按 `hasUnattributedIneffective` 走保守侧），失败分区因此整块进 unlanded；**同轮干净落地的分区照常写盘；如有可推改动则照常上行**，
   但本轮 apply **不推进基线**（`settled.landed === null` 直接返回，`recordBaseline` 不被调用，与 §7.3「重新导出失败不推进基线」同一条出口），
   上行侧仍按 §7.3 只记**真正推上去**的分区 hash、被扣分区保持原 hash。报告侧：部分落地时 `ok:false` 但 `applied` 非空、
@@ -468,7 +468,7 @@ applied —— 若没有任何地方单独记住「这一块没真的落地」�
   盘上不留 `[]`）。集合 =（上一轮 ∪ 本轮未生效）− 本轮**干净落地**的分区；「干净落地」= 本轮 applied **且** 本轮没有它的未生效项
   （只按「应用了」清除是不够的：重新合并常带旧值，未生效项还在，清了下一轮立刻推不完整状态）。本轮没碰过的分区原样保留；
   缺 `sectionId` 的未生效项属「不可归属」，按保守侧处理：本轮 applied 的分区全记未落地（下一轮干净落地即自动解除）。
-- **唯一过滤点**：`push-skip.ts` 的 `resolvePushTargets()`。`held = 点名 ∪ pendingMerge.sections ∪ unlanded`，
+- **唯一过滤点**：已移除的 v1 `push-skip` 的 `resolvePushTargets()`。`held = 点名 ∪ pendingMerge.sections ∪ unlanded`，
   `targets =（portable ∪ 放行的可选项）− held`；push 与 `previewPush()` 共用它 ⇒ **同一份 `opts` 下预览必等于实际**。
 - **恒扣**：`skipSections` 传不传都扣（与冲突类不同），`force:true` 也**不解除**（强推同样不许用已知不完整的本机状态覆盖远端）。
 - **不参与的三件事**（审计 AUD-S3-1；这三个消费方只吃 `heldConflicted`）：

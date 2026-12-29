@@ -21,7 +21,6 @@ import { WebDavTransport, WebDavTransportError } from './webdav-transport.ts';
 import type { WebDavRequestFn, WebDavResponse, WebDavTransportOptions } from './webdav-transport.ts';
 import { computeSnapshotMeta, DEFAULT_SYNC_TIMEOUT_MS, sectionsEqual, SyncTransportError } from '../transport.ts';
 import type { SyncSnapshot, SyncSnapshotMeta } from '../transport.ts';
-import { encryptSectionsPayload } from '../snapshot-crypto.ts';
 import type { SectionData, SectionId } from '../../schema/types.ts';
 
 const TEST_PASSWORD = 'super-secret-password-9876';
@@ -235,7 +234,7 @@ test('upload 快照级跳过：加密快照（sections 为空对象，无法明�
   for (const [id, data] of Object.entries(base.sections)) {
     plain[id as SectionId] = data as SectionData;
   }
-  const enc = await encryptSectionsPayload(plain, 'pw-12345678');
+  const enc = { encrypted: { info: { alg: 'aes-256-gcm' as const, kdf: 'scrypt' as const, salt: 'AA==', iv: 'AA==', tag: 'AA==', params: { N: 16384, r: 8, p: 1 } }, data: 'AA==' } };
   const encSnap = sampleSnapshot({ sections: enc });
   const remoteMeta = computeSnapshotMeta(encSnap);
   assert.deepEqual(remoteMeta.sections, {}, '加密快照 meta.sections 应为空对象（密文无法明文比较）');

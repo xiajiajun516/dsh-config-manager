@@ -16,12 +16,14 @@
   - 移除 `src/index.ts`、`src/host/autosync-wiring.ts`、`src/host/route-env-builder.ts`、`src/routes/context.ts`、`src/routes/model-tools-deps.ts` 中的 `makeSyncEngine` / `new SyncEngine(...)` 注入，收口为单一 v2 运行时；`src/sync/autosync-scheduler.ts` 中 `makeSyncEngine` 暂改为可选并在缺省时安全返回 `skipped/disabled`（待 Batch 4 连同 v1 引擎整体删除）。
   - 清理 `src/core/model-tools.ts` 中 `makeSyncEngine` / `SyncEngine` 依赖（`syncPush` / `syncPull` / `syncPreview` / `syncApply` 显式返回 `sync-v1-removed` 结构化错误），并同步清理 `src/core/{model-tool-plans,cache-cleaner,import-defaults,mcp-connector-store}.ts` 与 `src/utils/workdir-lock.ts` 中对 `SyncEngine` / `sync-engine.ts` 的引用注释。
   - 审计确认：`src/sync/` 与 `src/client/` 之外已零代码引用 `SyncEngine` / `makeSyncEngine` / `sync-engine`。
-- **Batch 3 已完成（环境阻塞项待 lockfile 对齐后补跑）**：
-  - 经用户确认盘点清单后，删除 12 个纯 v1 前端源码文件：`SyncPushDialogs.tsx`、`PushPreviewCard.tsx`、`PushReportSections.tsx`、`remote-count.ts`、`SyncProbeRow.tsx`、`probe-view.ts`、`SyncMergeTask.tsx`、`SyncConfirmView.tsx`、`apply-skipped.ts`、`sync-entry.ts`（保留 v2 `runV2SyncAndClassify` / `summarizeSyncV2Run` / `describeSyncV2Run`）、`merge-view.ts`、`preview-failure.ts`，并删除 10 个纯 v1 单元测试文件。
-  - 从 `src/client/common/infra/routes.ts` 移除 9 个已下线 `SYNC_API` 常量（`push`、`snapshotsList`、`download`、`snapshotDelete`、`sync`、`applyItems`、`cancel`、`mergePreview`、`probe`）。
-  - 清理跨模块引用：`ConfigManagerSection.tsx` 移除 `SyncMergeTask` 挂载，`api.ts` 移除 `'remote-snapshot'` 联合项，`market-api.ts` 与 `HomePanel.tsx` 清理旧注释。
-  - 从 `sync-api.ts` 移除 9 个已下线 v1 方法并改为纯客户端结构类型，彻底清除 `src/client/` 对 `src/sync/sync-engine.ts` 的全部 type-only 引用（`sync-api.ts`、`sync-view.ts`、`sync-view.test.ts`、`use-sync-panel-controller.ts` 零引用）。
-  - 更新 `SyncPanel.tsx`、`SyncDialogsHost.tsx`、`SyncChannelCard.tsx`、`use-sync-panel-controller.ts` 全面直走 v2；同步更新 `css-layout-only-guard.test.ts`、`compat-label.test.ts`、`plan-text-redaction.test.ts`、`SyncSettingsView.test.ts`、`sync-sy01-sy06-sy07-sy09.test.ts`、`sync-entry.test.ts`。
+- **Batch 3 已提交（`122deb9b`）**：
+  - 删除 11 个纯 v1 前端源码文件与 10 个纯 v1 单元测试，`sync-entry.ts` 仅保留 v2 执行与归类逻辑；`routes.ts` 移除 9 个已下线常量；清理 `ConfigManagerSection.tsx` / `api.ts` / `market-api.ts` / `HomePanel.tsx` 与 `docs/ui/sync-and-merge.md`；`src/client/` 零 `sync-engine` import。
+- **Batch 4 已完成**：
+  - 解耦 `src/sync/autosync-scheduler.ts`（2,021 → 1,193 行，-828 行）：移除 `makeSyncEngine` / `detectRemoteNew` / `detectLocalChange` / `detectPhase` / `recordPendingMerge` / `executeSyncedPhases` / `RoundExportCache`；非 v2 通道显式返回 `skipped/disabled`，完整保留 v2 `runV2Round`、watcher、退避、锁与历史去重。
+  - 移除死接线 `sync-session.ts`（`src/index.ts`、`src/host/route-env-builder.ts`、`src/routes/context.ts`）。
+  - 经可达性审计后删除 30 个零生产引用纯 v1 源码文件（含 `sync-engine.ts`、`sync-session.ts`、`sync-report-types.ts`、`round-export-cache.ts`、`snapshot-crypto.ts`、`snapshot-zip.ts`、`unlanded.ts` 等）、17 个同名测试、23 个纯 v1 专项测试及 `tests/sync-merge/`。
+  - 从 `tests/file-size-ratchet.test.ts` 清理已删文件登记项。
+  - 保留仍被活跃模块/脚本依赖的文件：`baseline/staleness.ts`（前端控制器）、`git/repo-adapter.ts`（保留仓库选择器路由）、`sync-history.ts`（保留 `/sync/history`）、`gist/s3/webdav` transport（`autosync-wiring.ts` 与 `scripts/oss-live-check.mjs`）。
 - **环境显性阻塞（不影响源码改动）**：
   - `npm ci` 失败，原因系 `main` 基线中 `package-lock.json` 与 `package.json` 不同步（缺少 `@deepseek-ai/dsh-session-data@0.4.0-alpha.1` 与 `@deepseek-ai/dsh-session-projection@0.4.0-alpha.1`），因此未修改 `package-lock.json`，全仓 `npm run typecheck` 待 lock 文件对齐后补跑。
 
@@ -33,6 +35,7 @@
 | Batch 2 单测回归 | `node --test src/core/model-tool-plans.test.ts src/core/cache-cleaner.test.ts src/core/import-defaults.test.ts src/sync/v2/core/fsm.test.ts src/sync/v2/coordinator/sync-group.test.ts` | PASS（47/47） |
 | 目录布局校验 | `node scripts/check-layout.mjs --fail` | PASS（无问题） |
 | Batch 3 客户端单测与守卫 | `node --test src/client/sync/sync-entry.test.ts src/client/sync/sync-view.test.ts src/client/sync/sync-view-v2.test.ts src/client/common/infra/compat-label.test.ts src/client/common/plan-text-redaction.test.ts src/client/css-layout-only-guard.test.ts src/client/sync/SyncSettingsView.test.ts src/client/sync/sync-sy01-sy06-sy07-sy09.test.ts` | PASS |
+| Batch 4 校验与回归 | `node scripts/check-layout.mjs --fail`、`node scripts/check-plans.mjs`、`node --test tests/file-size-ratchet.test.ts`、`node --test src/sync/v2/coordinator/{host-autosync,v2-autosync-round,remote-probe,sync-group}.test.ts src/sync/v2/core/fsm.test.ts src/sync/v2/engine/{snapshot-objects,local-readers}.test.ts` | PASS（52/52 + 3/3） |
 | `npm ci` / `npm run typecheck` / `npm run build` | `npm ci` | BLOCKED（`main` 基线 `package-lock.json` 缺 2 个 `@deepseek-ai/dsh-session-*` 条目） |
 
 ## 3 变更记录
@@ -41,6 +44,6 @@
 
 ## 4 遗留 / 下一步
 
-- 按 `task.md` 从 **Batch 4**（删除纯 v1 引擎源码与测试）继续执行。
-- Batch 3 遗留说明：`src/client/sync/sync-api.test.ts` 中仍有用例调用已下线的 `api.push` / `api.snapshotsList` / `api.sync` / `api.applyItems` / `api.cancel`（`node --test` 依赖环境，待环境可用或 Batch 4 一并清理）；`src/client/sync/use-sync-progress.test.ts` 因 worktree 无 `node_modules/react` 暂无法执行。
+- 按 `task.md` 从 **Batch 5**（目录扁平化与去 `v2` / `v1-compat` 命名，纯搬迁提交）继续执行。
+- Batch 4 遗留测试清理已完成：全仓 `src/`、`tests/`、`scripts/` 对 30 个已删 v1 `src/sync/*.ts` 文件的 import 已归零（仅 `src/core/model-tools.test.ts` 与 `src/adapters/plugins.test.ts` 因 worktree 缺 `node_modules/js-yaml` 待依赖安装后补跑；`src/core/engine-locale.test.ts` 中 1 条依赖 `js-yaml` 的用例同理）。
 - Batch 2 遗留说明：`src/core/messages.ts` 中的 `sync.missing*` 旧文案键与 `src/core/analyzer.ts` / `src/core/import-planning.ts` 中的 3 条历史注释暂未改动，待 Batch 4 删除 `sync-engine.ts` 时一并清理。

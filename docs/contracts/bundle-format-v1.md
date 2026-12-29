@@ -42,7 +42,7 @@
 | 配置市场条目 | `items/<id>/manifest.json`（**`MarketItemManifest`**）+ `config.zip`（**其内部才是本规格的 bundle**） | `src/market/types.ts:99-120` |
 | 插件自身运行数据 | `$DSH_HOME/dsh-config-manager/` 下的快照/历史/缓存，不入 bundle | `src/adapters/self.ts:10-11` |
 
-> sync 通道在导入前会把散文件目录**重新组装成标准 bundle ZIP**（`buildManifest` + checksums + 平铺分区，`src/sync/sync-engine.ts`），所以「读 bundle」这一件事只需要实现一次。
+> sync 通道在导入前会把散文件目录**重新组装成标准 bundle ZIP**（`buildManifest` + checksums + 平铺分区，已移除的 v1 `sync-engine`），所以「读 bundle」这一件事只需要实现一次。
 
 ### 0.2 本规格的取证方法（可复现）
 
@@ -357,7 +357,7 @@ crc32(空) = 0
 | `security.encryption` | `EncryptionInfo \| null` | 必需（可为 `null`） | 加密参数元数据，见 §4 | 必须是对象或 `null` | `src/schema/manifest.ts` |
 | `foreign` | `ManifestForeignOrigin?` | 可选 | **外部来源迁移的溯源块**（仅由外部来源转换层写入；普通备份没有这个键）。含 `agent` / `locations` / `sourceVersion` / `projects` / `plugins[]` / `skipped[]` / `credentialRefs[]` —— **只放标识与计数，绝不放值**（凭据只有引用名；`skipped` 只有 `{code,count}`） | **绝不 error**：缺失=合法；非对象或内部字段类型不对=仅 **warning**，因此不阻止解析、不拒绝包 | `src/schema/types.ts`（ManifestForeignOrigin）、`src/schema/manifest.ts`（validateForeignOrigin）、`src/foreign/bundle.ts`（source→agent 映射） |
 | `customDataSkipped` | `{path: string, bytes: number, reason: string}[]?` | 可选 | **导出侧被预算剔除的 `customData` 条目清单**（只在非空时写）。`reason` 是机器码：`too-long` / `single-too-large` / `total-too-large` / `too-many-entries` / `ratio-too-high`。供导入侧在报告里点名「哪些文件没进包、为什么」，**不参与写盘决策** | **绝不 error**：缺失=合法（旧包）；非数组 / 行不是对象 / 字段类型不对=仅 **warning**（`path` 恒为 `'customDataSkipped'`，坏字段名以机器码进文案），不阻止解析、不拒绝包 | `src/schema/types.ts:79-83`、`src/schema/manifest.ts:118-152`（`validateExtrasSkipped`）、`src/core/exporter.ts:474-475`、`:545` |
-| `fileSectionRedactions` | `{section: SectionId, path: string, action: 'redacted' \| 'excluded', reason?: string}[]?` | 可选 | **文件类分区里被处理的凭据逐条清单**（只在非空时写，**只有路径与原因码，永不含值**）。`action='redacted'` = 文本级脱敏后仍在包内（值已换成占位符）；`action='excluded'` = 整文件未进包，`reason` 是机器码 `oauth-token-file` / `credentials-file` / `unsupported-file-type` / `file-too-large`。供接收端解释「这个文件为什么空了/没了」；**不参与任何写盘决策**。**`includeSecrets=true`（加密导出）时文件类分区一律原样入包、不做排除也不做脱敏，因此不产生该清单**——用户已用密码表态「要带走秘密」，此时 `oauth.json` / `credentials*.{json,yaml,yml}` 与其它文本一样逐字在包内 | **绝不 error**：缺失=合法（旧包、加密快照）；形状不对仅 **warning**，不阻止解析、不拒绝包。加密快照**不写**该字段（manifest 是明文，列文件名等于泄露「哪些文件带凭据」） | `src/schema/types.ts:141-151`、`src/core/exporter.ts:745-746`、`src/sync/sync-engine.ts:1063-1065` |
+| `fileSectionRedactions` | `{section: SectionId, path: string, action: 'redacted' \| 'excluded', reason?: string}[]?` | 可选 | **文件类分区里被处理的凭据逐条清单**（只在非空时写，**只有路径与原因码，永不含值**）。`action='redacted'` = 文本级脱敏后仍在包内（值已换成占位符）；`action='excluded'` = 整文件未进包，`reason` 是机器码 `oauth-token-file` / `credentials-file` / `unsupported-file-type` / `file-too-large`。供接收端解释「这个文件为什么空了/没了」；**不参与任何写盘决策**。**`includeSecrets=true`（加密导出）时文件类分区一律原样入包、不做排除也不做脱敏，因此不产生该清单**——用户已用密码表态「要带走秘密」，此时 `oauth.json` / `credentials*.{json,yaml,yml}` 与其它文本一样逐字在包内 | **绝不 error**：缺失=合法（旧包、加密快照）；形状不对仅 **warning**，不阻止解析、不拒绝包。加密快照**不写**该字段（manifest 是明文，列文件名等于泄露「哪些文件带凭据」） | `src/schema/types.ts:141-151`、`src/core/exporter.ts:745-746`、已移除的 v1 `sync-engine`:1063-1065` |
 | `areas` | `ManifestArea[]?` | 可选 | **包内 `plugin-data` 区域的身份与位置清单**（只在支持 `areaManifestOf` 的分区返回非空列表时写；为空不写，旧包字节不变）。每条包含 `{ section, pkg, areaId, root, relPath, identity }` —— **只放身份标识与导出期物理位置，绝不放内容与策略字段**。当前两阶段上线期「只写不读」，为后续跨机重命名/迁移对照预留 | **绝不 error**：缺失=合法（旧包、无 `plugin-data` 区域）；`validateManifest` 对 `areas` 仅做宽容读取、不阻止解析或拒绝包 | `src/schema/types.ts:123-180`、`src/core/exporter.ts:504-530`、`src/adapters/plugin-data.ts:1162-1181` |
 | `customDataRules` | `{id: string, name: string, dataDirsVersion: 1 \| 2, dataDirs: unknown[]}[]?` | 可选 | **本次导出实际有文件落包的 customData 规则声明**（只在非空时写；按规则选择导出时只含选中且有文件落包的规则）。每条只含规则 id/名称/协议版本与 `dataDirs` 声明，不含文件内容。导入端用它把 customData 文件按规则归组，并在目标机缺少该规则时生成可勾选的“创建规则”项；已有同 id 规则不被覆盖。带 customData 却没有该字段的旧单规则包不做兼容 | **绝不 error**：缺失=合法（不涉及 customData 的包不产出；带 customData 的旧包按无规则声明处理）；形状不对只 **warning**，不阻止解析、不拒绝包 | `src/schema/types.ts`（`ManifestCustomDataRule`）、`src/schema/manifest.ts`（`validateCustomDataRules`）、`src/core/exporter.ts`（`customDataRulesForBundle`） |
 
@@ -1033,7 +1033,7 @@ if (!isFileSection(adapter.id)) {
 | 类型 | `number`（计数） | `boolean` |
 | 语义 | 导出时**被剥离（结构化分区）/ 被命中（文件类分区）**的敏感字段**数量** | bundle 是否**真的携带**了凭据明文 |
 | 置真条件 | 任一结构化分区命中 `scanAndRedact` **或**任一文件类分区命中 `scanFileSectionText`（后者只告警、不剥离） | `includeSecrets === true` **且** `.credentials.yaml` 读取成功且非空（`src/core/exporter.ts`：`containsSecrets = includeSecrets && plaintext !== ''`） |
-| 用户可见面 | 「{n} 个敏感字段已脱敏」提示（`src/ui/report.ts`） | manifest 徽章 / 市场与同步通道的硬拒绝闸门（`src/market/security.ts`、`src/sync/sync-engine.ts`） |
+| 用户可见面 | 「{n} 个敏感字段已脱敏」提示（`src/ui/report.ts`） | manifest 徽章 / 市场与同步通道的硬拒绝闸门（`src/market/security.ts`、已移除的 v1 `sync-engine`） |
 | 典型组合 | 高 `redactedHits` + `containsSecrets=false` = **结构化分区扫描工作正常**（剥离了秘密）。**但 G-09 后该组合不再保证「包内无秘密」**：文件类分区的命中**只告警不剥离**，明文仍在包里，而 `containsSecrets` 不反映它们 | `containsSecrets=true` + `encrypted=false` = 危险组合（市场/同步通道拒收） |
 
 **一句话**：`containsSecrets` 回答「**包里有没有真秘密**」，`redactedHits` 回答「**导出时命中了几个敏感位置**」。二者可以同时为 `false`/`0`（没有敏感字段，也没有秘密），也可以一个是高计数、另一个是 `false`。**任何把两者互相推导的实现都是错的**——尤其是「`redactedHits > 0` 就说明包里干净」：G-09 之后文件类分区的命中**并未被剥离**。

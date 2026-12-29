@@ -35,7 +35,6 @@ import type { SyncTransportType } from '../sync/sync-config.ts'
 import type { SyncPasswordViews, SyncScopeCredentialPort } from '../sync/sync-scope-boot.ts'
 import type { SyncScope } from '../sync/sync-scope.ts'
 import type { SyncSelection } from '../sync/sync-selection.ts'
-import type { SyncSessionStore } from '../sync/sync-session.ts'
 import type { createSyncV2RunHost } from '../sync/v2/engine/assemble.ts'
 import { makeHostRestoreVersion, makeLocalObjectIndex, makeScanScope, makeSectionScanLocal, makeSyncV2Engine } from '../sync/v2/engine/assemble.ts'
 import type { configureSyncV2QueueLocks } from '../sync/v2/engine/queue-registry.ts'
@@ -151,7 +150,6 @@ export interface RouteEnvBuilderDeps<TCredentials extends SyncScopeCredentialPor
   }
   syncPasswordConfigured: SyncPasswordViews['syncPasswordConfigured']
   syncSectionCatalog: SectionCatalogEntry[]
-  syncSessions: SyncSessionStore
   tmpDir: string
   tryAppendHistory: (raw: {
     kind: MigrationKind
@@ -185,7 +183,7 @@ export function buildRouteEnv<TCredentials extends SyncScopeCredentialPort>(deps
     selectionView, selectionViewByChannel, snapshotEntrySections, snapshotsDir, starPromptRepoUrl,
     syncCredentialsByChannelView, syncDir, syncRootDir, syncScope, syncV2LockScope,
     v2RemoteCommitTree, syncV2Run, syncWorkDir, syncPasswordConfigured, syncSectionCatalog,
-    syncSessions, tmpDir, tryAppendHistory, withMutationGate, writeItemCache,
+    tmpDir, tryAppendHistory, withMutationGate, writeItemCache,
   } = deps
 
   const localObjectIndex = makeLocalObjectIndex({ host, adapters })
@@ -291,7 +289,6 @@ export function buildRouteEnv<TCredentials extends SyncScopeCredentialPort>(deps
       if (!plan.ok) return plan
       return await runSelfUpdate(plan, { runner: runDshPlugin, profileDir: host.profileDir, profile })
     },
-    syncSessions,
     tmpDir,
     tryAppendHistory,
     withMutationGate,
