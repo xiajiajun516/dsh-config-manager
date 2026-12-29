@@ -21,7 +21,7 @@ import { readManifestV2, writeManifestV2 } from '../model/manifest.ts';
 import { baselineOriginFor, createBaselineStore, originBaselinePath } from './baseline-store.ts';
 import { createSyncV2ConflictStore } from '../state/conflict-store.ts';
 import { projectSectionDigest } from './landed-baseline.ts';
-import { applyEolRepair, EolRepairError, planEolRepair } from './eol-conflict-repair.ts';
+import { applyEolRepair, EolRepairError, planEolRepair } from '../../../../scripts/lib/eol-conflict-repair.ts';
 import { resetWorkdirLockChainsForTest } from '../../../utils/workdir-lock.ts';
 
 const enc = (text: string): Uint8Array => new TextEncoder().encode(text);

@@ -11,7 +11,7 @@
  */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { applyEolRepair, planEolRepair } from '../src/sync/v2/engine/eol-conflict-repair.ts';
+import { applyEolRepair, planEolRepair } from './lib/eol-conflict-repair.ts';
 
 function usage() {
   return [

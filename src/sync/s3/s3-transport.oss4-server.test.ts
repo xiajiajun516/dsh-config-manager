@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 
 import { S3Transport } from './s3-transport.ts';
 import type { S3RequestFn } from './s3-transport.ts';
-import { makeOssVerifyServer } from './oss4-verify.ts';
+import { makeOssVerifyServer } from '../../../scripts/lib/oss4-verify.ts';
 import type { SyncSnapshot } from '../transport.ts';
 
 const ACCESS_KEY_ID = 'LTAI5tExampleAccessKeyId';

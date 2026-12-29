@@ -69,7 +69,8 @@ const LEGACY_FLAT = new Map([
   // 2026-12-18 回到某一版后端闭环：version-selection.ts + restore-batch.test.ts（77 → 79）。
   // 79 → 81（2026-12-21）：issue #220 新增 `local-errors.ts` 与 `issue-220-skills-virtual.test.ts`。
   // 81 → 83（2026-12-24）：issue #179 新增 `absolute-area-authority.ts` 与其单测。
-  ['sync/v2/engine', 83],
+  // 83 → 82（2026-12-29）：Batch C1 将脚本专用 `eol-conflict-repair.ts` 移至 `scripts/lib/`。
+  ['sync/v2/engine', 82],
   // 44 → 46（2026-12-22）：阶段 1 新增 `git-shared-branch.test.ts` 与 `git-shared-branch-recovery.test.ts`。
   ['sync/v2/providers', 46],
 ])

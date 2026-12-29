@@ -7,7 +7,7 @@
  * 下载 → 删除），用两种模式回答「到底通不通」：
  *
  *   1. 本地模式（默认，无需任何密钥 / 无需联网、不碰你的桶）
- *      起一个本地 HTTP 服务端，用**独立实现**的验签器（src/sync/s3/oss4-verify.ts，照官方
+ *      起一个本地 HTTP 服务端，用**独立实现**的验签器（scripts/lib/oss4-verify.ts，照官方
  *      Go SDK 重写）逐请求重建规范请求并校验签名；验不过就按 OSS 真实错误回 403
  *      SignatureDoesNotMatch，并打印它算出的 CanonicalRequest / StringToSign。
  *      这一模式走**真实网络栈与真实出站实现**（node:http + 本仓库 requestOnce），
@@ -40,7 +40,7 @@ import process from 'node:process';
 
 import { requestOnce } from '../src/utils/proxy.ts';
 import { S3Transport } from '../src/sync/s3/s3-transport.ts';
-import { makeOssVerifyServer, verifyOssV4 } from '../src/sync/s3/oss4-verify.ts';
+import { makeOssVerifyServer, verifyOssV4 } from './lib/oss4-verify.ts';
 
 const HELP = `阿里云 OSS4 签名自测（issue #109）
 
