@@ -26,11 +26,17 @@
  * 安全片段）。路由层还会再按同一形状门兜一层。
  */
 
-import { stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isENOENT } from '../../utils/guards.ts'
 
-import type { SyncV2SnapshotObjects } from '../view-types.ts'
+import type { SectionId } from '../../schema/types.ts'
+import { SECTION_FILE_PREFIXES, SECTION_JSON_PATHS } from '../../schema/section-registry.ts'
+import { resolveHomeBase } from '../model/home-base.ts'
+import { asContentHash, joinObjectPath } from '../model/manifest-build.ts'
+import { readSnapshotFacts } from './local-snapshot-reader.ts'
+import type { SyncV2SnapshotObject, SyncV2SnapshotObjects } from '../view-types.ts'
 import { SYNC_V2_LOCAL_SNAPSHOTS_DIR } from './local-readers.ts'
 
 /** 本读取器可能给出的全部失败机器码（每个都是「说不出」的一种，绝不与「没有」混同）。 */
@@ -74,6 +80,15 @@ function fail(code: SnapshotObjectsFailureCode, detail?: string): SnapshotObject
   return detail === undefined ? { kind: 'error', code } : { kind: 'error', code, detail }
 }
 
+/** 底层不可读原因 → 安全摘要：只保留 errno 机器码（`EACCES` 等），其余一律固定 `unreadable`。 */
+function unreadableSummary(detail: string | null | undefined): string {
+  if (typeof detail === 'string') {
+    const matched = /^([A-Z][A-Z0-9_]{2,31})(?::|\s|$)/.exec(detail)
+    if (matched !== null && matched[1] !== undefined) return matched[1]
+  }
+  return 'unreadable'
+}
+
 /**
  * 是不是一个可以安全拼进路径的快照目录名。
  *
@@ -99,6 +114,20 @@ async function pathExists(absolutePath: string): Promise<boolean> {
   }
 }
 
+/** manifest 里记过「脱敏 / 排除」的条目 → 分区内相对路径集合（两类分开记，界面说法不同）。 */
+function redactionSets(facts: Awaited<ReturnType<typeof readSnapshotFacts>>): {
+  redacted: Set<string>
+  excluded: Set<string>
+} {
+  const redacted = new Set<string>()
+  const excluded = new Set<string>()
+  for (const fact of facts.sectionFacts) {
+    for (const relativePath of fact.redactedPaths) redacted.add(`${fact.section}\u0000${relativePath}`)
+    for (const relativePath of fact.excludedPaths) excluded.add(`${fact.section}\u0000${relativePath}`)
+  }
+  return { redacted, excluded }
+}
+
 /**
  * 读一份快照的对象清单。
  *
@@ -117,5 +146,97 @@ export async function listSnapshotObjects(options: SnapshotObjectsOptions): Prom
   if (!(await pathExists(syncDir))) return fail('sync-root-missing')
   if (!(await pathExists(snapshotDir))) return fail('snapshot-not-found', snapshotId)
 
-  return fail('snapshot-manifest-foreign', 'v1-snapshots-removed')
+  const facts = await readSnapshotFacts(snapshotDir)
+  switch (facts.status) {
+    case 'ok':
+      break
+    case 'missing':
+      // stat 通过后目录又消失：这是竞态，不是「没有这份快照」的稳定结论，但结论仍是「现在没有」。
+      return fail('snapshot-not-found', snapshotId)
+    case 'locked':
+      return fail('snapshot-encrypted-locked', snapshotId)
+    case 'foreign':
+      return fail('snapshot-manifest-foreign', 'manifest-foreign')
+    case 'corrupt':
+      return fail('snapshot-manifest-corrupt', 'manifest-invalid')
+    case 'unreadable':
+      return fail('snapshot-unreadable', unreadableSummary(facts.detail))
+  }
+
+  const { redacted, excluded } = redactionSets(facts)
+  const nonObjectSections: SectionId[] = []
+  const objects: SyncV2SnapshotObject[] = []
+  const skipped = { redacted: 0, excluded: 0, other: 0 }
+
+  for (const fact of facts.sectionFacts) {
+    if (SECTION_FILE_PREFIXES[fact.section] !== undefined) continue
+    // 明文 JSON 分区（如 settings → config/settings.json）：若快照目录内存在该文件，
+    // 直接按对象形态列出（path + sha256 + size），供「回到某一版」逐项勾选并通过适配器恢复；
+    // 磁盘缺失该文件或无 JSON 路径声明的分区仍归入 nonObjectSections，绝不编造假对象。
+    const jsonRelPath = SECTION_JSON_PATHS[fact.section]
+    if (jsonRelPath === undefined) {
+      nonObjectSections.push(fact.section)
+      continue
+    }
+    let bytes: Uint8Array
+    try {
+      bytes = new Uint8Array(await readFile(join(snapshotDir, ...jsonRelPath.split('/'))))
+    } catch (error) {
+      if (isENOENT(error)) {
+        nonObjectSections.push(fact.section)
+        continue
+      }
+      return fail('snapshot-unreadable', `${fact.section}/${jsonRelPath}`)
+    }
+    const hash = asContentHash(createHash('sha256').update(bytes).digest('hex'))
+    if (hash === null) {
+      return fail('snapshot-hashes-incomplete', `${fact.section}/${jsonRelPath}`)
+    }
+    objects.push({ path: jsonRelPath, hash, size: bytes.byteLength })
+  }
+
+  for (const file of facts.files) {
+    const key = `${file.section}\u0000${file.relativePath}`
+    if (redacted.has(key)) {
+      skipped.redacted += 1
+      continue
+    }
+    if (excluded.has(key)) {
+      skipped.excluded += 1
+      continue
+    }
+    const base = resolveHomeBase(file.section)
+    if (typeof base !== 'string') {
+      // 文件类分区但基准未知（`null`）/ 不是文件类分区（`undefined`）：拼不出对象路径。
+      skipped.other += 1
+      continue
+    }
+    let objectPath: string
+    try {
+      objectPath = joinObjectPath(base, file.relativePath)
+    } catch {
+      // 非安全相对路径：它本来就不可能是一个对象路径。
+      skipped.other += 1
+      continue
+    }
+    const hash = asContentHash(file.contentHash)
+    if (hash === null) {
+      // 有文件却给不出摘要 ⇒ 表达不了 `path → hash`。不编一个假 hash，也不静默少一行。
+      return fail('snapshot-hashes-incomplete', `${file.section}/${file.relativePath}`)
+    }
+    objects.push({ path: objectPath, hash, size: file.sizeBytes })
+  }
+
+  objects.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
+  nonObjectSections.sort()
+  return {
+    kind: 'ok',
+    data: {
+      snapshotId,
+      createdAt: facts.createdAt,
+      objects,
+      nonObjectSections,
+      skipped,
+    },
+  }
 }

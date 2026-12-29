@@ -71,7 +71,8 @@ const LEGACY_FLAT = new Map([
   // 81 → 83（2026-12-24）：issue #179 新增 `absolute-area-authority.ts` 与其单测。
   // 83 → 82（2026-12-29）：Batch C1 将脚本专用 `eol-conflict-repair.ts` 移至 `scripts/lib/`。
   // 82 → 80（2026-12-29）：Batch 5 扁平化 `sync/v2/engine` → `sync/engine`（含 Batch 1 清理后实测 80）。
-  ['sync/engine', 80],
+  // 80 → 81（2026-12-29）：方案 A 迁入本地快照读源 `local-snapshot-reader.ts`。
+  ['sync/engine', 81],
   // `sync/providers` 扁平化后实测 40（≤ MAX_FLAT 40），登记行已删除。
 ])
 

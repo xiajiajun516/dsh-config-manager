@@ -288,10 +288,9 @@ test('NSW-12 真机修复接线：fresh clean 抑制页面失败；成功 push/p
   assert.match(CARD, /refreshNonce === undefined \? \{\} : \{ refreshNonce \}/)
   assert.match(PANEL, /refreshNonce=\{namespaceTick\}/)
   assert.match(PANEL, /saveTick, namespaceTick/)
-  // controller：成功 v2 推送/拉取（tone !== 'error'）、v1 推送 report.ok、迁移 onApplied 递增 tick；失败不递增
+  // controller：成功 v2 推送/拉取（tone !== 'error'）、迁移 onApplied 递增 tick；失败不递增（v1 推送已移除）
   assert.match(CTRL, /const \[namespaceTick, setNamespaceTick\] = useState\(0\)/)
   assert.match(CTRL, /if \(v2Notice\.tone !== 'error'\) setNamespaceTick\(\(n\) => n \+ 1\)/)
-  assert.match(CTRL, /if \(report\.ok\) \{[\s\S]*?pageTop\.reload\(\)[\s\S]*?setNamespaceTick\(\(n\) => n \+ 1\)/)
   assert.match(CTRL, /if \(notice\.tone !== 'error'\) setNamespaceTick\(\(n\) => n \+ 1\)/)
   // 迁移 onApplied 的递增点随 v1→v2 自动迁移移除（原 async () => { await loadStatus(); pageTop.reload(); setNamespaceTick(...) }）
   assert.doesNotMatch(CTRL, /useSyncMigration\(/)
@@ -336,6 +335,5 @@ test('NSW-13 移除 v1→v2 自动迁移：界面无残留引用/无自动迁移
   assert.match(read('src/ui/sync-overview.ts'), /isFreshCleanOverview/)
   assert.match(CTRL, /if \(v2Notice\.tone !== 'error'\) setNamespaceTick/)
   assert.match(CTRL, /if \(notice\.tone !== 'error'\) setNamespaceTick/)
-  assert.match(CTRL, /if \(report\.ok\) \{[\s\S]*?setNamespaceTick\(\(n\) => n \+ 1\)/)
   assert.match(PANEL, /refreshNonce=\{namespaceTick\}/)
 })
