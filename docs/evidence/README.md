@@ -1,10 +1,11 @@
 # docs/evidence/ — AGENTS.md 的经验 / 证据库
 
-> 定位：只放核心判据与事故的实测证据（真机成因、量化数据、复现锚点） ｜ 真源：对应测试与源码 ｜ 最后核对：2026-12-27
+> 定位：只放核心判据与事故的实测证据（真机成因、量化数据、复现锚点） ｜ 真源：对应测试与源码 ｜ 最后核对：2026-12-29
 
 | 域文件 | 收录内容 | 对应 `AGENTS.md` / 域规则 |
 | --- | --- | --- |
 | `git-and-release.md` | git 同步 origin / 删文件前 git status / 禁用 checkout -- / LF↔CRLF / CI 矩阵与 TEMP 口径 | 通用 |
+| `pr-flow.md` | PR 流程周期复盘：合入 / CI 卡点、macOS runner 容量、门禁覆盖的量化证据与复现命令 | 通用 |
 | `profiles-and-instances.md` | profile 语义 / desktop 独占 / 复制档案 relink / 隔离实例 bundles / `!!js` | Profile / 插件数据 |
 | `foreign-import.md` | 外部来源迁移取证与本机实测形态 | 会话 / 导入导出 / 外部来源 |
 | `sessions-import-export.md` | 会话日志字节改写 / 可见性 / 子代理父子 / 排序 / 前缀映射 / 体检落点 | 会话 / 导入导出 |

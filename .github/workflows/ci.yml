@@ -9,22 +9,22 @@
 # 部分 @deepseek-ai/* 只声明在 peerDependencies 且未发布到公共 registry，
 # 不带 `--legacy-peer-deps` 的普通 `npm ci` 会因无法解析 peer 而红灯。
 #
-# 单 job × 平台矩阵跑完整阶梯（install → typecheck → typecheck:tests → test → build → bundle guard → pack）。
+# 单 job × 平台矩阵（ubuntu + windows）跑完整阶梯（install → typecheck → typecheck:tests → test → build → bundle guard → pack）。
 # 阶梯本体在共享 composite action `.github/actions/verify/action.yml`（与 publish.yml 同一份，tech-debt #17）：
-# composite action 的 run 步骤必须显式声明 shell，故这些步骤三平台统一 shell: bash（与 pack 步骤原有的选择一致）。
-# 实测全量测试约 90 秒（ubuntu），三平台并行；拆成多个 job 只会重复 checkout/setup-node，
+# composite action 的 run 步骤必须显式声明 shell，故这些步骤统一 shell: bash（与 pack 步骤原有的选择一致）。
+# 实测全量测试约 90 秒（ubuntu），双平台并行；拆成多个 job 只会重复 checkout/setup-node，
 # 并增加「哪个 job 才是 required」的出错面。耗时由 concurrency + timeout 控制。
-# 平台矩阵的理由见 jobs.verify 的 matrix 注释（32 处 process.platform 分支此前只有 ubuntu 覆盖）。
+# macOS 观察项已拆到 `.github/workflows/ci-macos.yml`（仅 schedule + workflow_dispatch，2026-12-29）：
+# 它不再是 PR / 主干门禁的一部分，也不再能把绿灯的 run 标成 failure（见 docs/evidence/pr-flow.md）。
+# 平台矩阵的理由见 jobs.verify 的 matrix 注释（Windows 侧有非测试 process.platform 分支此前零 CI 覆盖）。
 # 全量测试不按目录裁剪（裁剪会漏检）。任何失败一律保持真实红灯，不做「允许失败」、不加自动重试
 # 已知间歇清单（负载/平台时序相关，**不是缺陷**；红灯先 `gh run rerun <id> --failed` 复核，再判定）：
 #   · `src/utils/env-lock.test.ts`「holder pid 已死：立即回收锁，不等 staleMs」
 #     —— 本机 `npm test` 偶发，重跑即消失。
 #   · `src/client/run-store.test.ts`（负载相关；多数运行全绿）。
-#   · `src/sync/autosync-scheduler.test.ts:1749`「realtime：本地改动 → 立刻触发一轮…」
-#     —— 2026-12-13 观测：PR #182 首次运行 ubuntu 红，`gh run rerun --failed` 后同一 commit 转绿；
-#        另两平台全程绿 ⇒ 监听器时序竞争，重跑即消失。
+#   · 曾登记的 `src/sync/autosync-scheduler.test.ts` 已随 sync v1 下线删除（2026-12-29）。
 #
-# actions 与 publish.yml 固定到同一批 SHA（供应链口径一致）；升级时两处必须同时改。
+# actions 与 publish.yml / ci-macos.yml 固定到同一批 SHA（供应链口径一致）；升级时三处必须同时改。
 
 name: CI
 
@@ -50,10 +50,10 @@ jobs:
   verify:
     name: Typecheck / Test / Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # 平台矩阵（2026-09，承接「CI 只有 ubuntu」的评审结论）：全仓有 32 处非测试 process.platform 分支
+    # 平台矩阵（2026-09 加入 Windows；2026-12-29 移出 macOS）：全仓有 32 处非测试 process.platform 分支
     # （env-lock / atomic-write / process-control / plugin-cli / recursive-walk / 档案启动器…）。
-    # 此前只跑 ubuntu → Windows 侧只有作者本机跑得到（他人 PR 无从验证），macOS 侧（env-lock 的
-    # darwin 分支等）则**零真实执行**。三个平台跑同一套命令，结论才是「这个改动跨平台成立」。
+    # Windows 侧此前只有作者本机跑得到（他人 PR 无从验证）；macOS 由独立的 ci-macos.yml 观察，
+    # 不再进入 PR / 主干门禁（runner 容量不足时会让 15 分钟内本就全绿的 run 变红，见 docs/evidence/pr-flow.md）。
     #
     # fail-fast: false —— 一个平台红了要能同时看到其余平台的结论，而不是把它们取消掉。
     strategy:
@@ -62,12 +62,6 @@ jobs:
         include:
           - os: ubuntu-latest
           - os: windows-latest
-          # macOS 观察期：作者只有 Windows，无法在合入前本地验证；先只**收集结论**。
-          # 连续 1~2 次绿灯后删掉这一行 `experimental: true` 即变成硬门禁 —— 不做长期「允许失败」。
-          - os: macos-latest
-            experimental: true
-    # 仅 macOS 观察期条目允许失败（其余两个平台恒为硬门禁）；见上面注释的退出条件。
-    continue-on-error: ${{ matrix.experimental == true }}
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -93,6 +87,6 @@ jobs:
       # AGENTS 预算 → 文档体例 → 文档路径 → 计划三件套 → 项目 skill → 文档版本 → prose 防复述 →
       # agent 上下文盘点 → CSS 守卫 → 布局守卫 → pack）在共享 composite action 里，
       # 与 publish.yml 是同一份（tech-debt #17）：新增检查只改 .github/actions/verify/action.yml。
-      # Checkout / Setup Node.js 留在本文件：三平台 matrix 与 cache: npm 是调用方语义。
+      # Checkout / Setup Node.js 留在本文件：双平台 matrix 与 cache: npm 是调用方语义。
       - name: Install / verify（共享 composite action）
         uses: ./.github/actions/verify

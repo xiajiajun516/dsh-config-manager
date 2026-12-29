@@ -7,13 +7,14 @@
  * `.github/actions/verify/action.yml`，两条流水线各写一行 `uses: ./.github/actions/verify`。
  *
  * 本文件把「只此一份」钉死：
- *  1. 两个 workflow 都必须经这个共享 action 校验，且都在 checkout 之后（本地 action 需要工作区）；
+ *  1. 三个 workflow（ci.yml / ci-macos.yml / publish.yml）都必须经这个共享 action 校验，且都在 checkout 之后（本地 action 需要工作区）；
  *  2. 阶梯命令**不得**回流到任一 workflow 的 run 步骤（回流 = #17 复发，失败消息点名命令与位置）；
  *  3. action 必须是 composite，19 条 run 与下面的 `LADDER` **逐字相等**，每步都有 `shell: bash`，
  *     且不夹带 if / env / working-directory（带上就说明调用方语义混进了共享层）；
  *  4. publish.yml 仍保留它的 4 件发版专属事，且顺序仍是「Update npm → 阶梯 → Tag guard →
  *     Release notes guard → Publish」（Update npm 要早于 install，三个 guard 要早于 publish）；
- *  5. ci.yml 仍是三平台矩阵 + `cache: npm`（矩阵与缓存是调用方语义，不进共享 action）。
+ *  5. ci.yml 只跑 ubuntu + windows 硬门禁；macOS 观察项在独立的 ci-macos.yml（仅 schedule /
+ *     workflow_dispatch，不再进入 PR / push 门禁）—— 它同样必须经共享 action 校验。
  *  6. ci.yml 有 PR 专属的源分支命名门禁（只跑 pull_request，传 `github.head_ref`），
  *     publish.yml 没有（发版没有 PR 源分支语义；门禁不进共享阶梯）。
  *
@@ -48,11 +49,13 @@ interface WorkflowStep {
 
 interface WorkflowJob {
   name?: string;
+  'runs-on'?: string | string[];
   steps?: WorkflowStep[];
   strategy?: { matrix?: { include?: Array<{ os?: string; experimental?: boolean }> } };
 }
 
 interface WorkflowFile {
+  on?: Record<string, unknown>;
   jobs?: Record<string, WorkflowJob>;
 }
 
@@ -130,12 +133,16 @@ function loadYaml<T>(file: string): T {
   return yaml.load(readFileSync(file, 'utf8')) as T;
 }
 
-function workflowPath(file: 'ci.yml' | 'publish.yml'): string {
+type WorkflowFileName = 'ci.yml' | 'ci-macos.yml' | 'publish.yml';
+
+const VERIFY_WORKFLOWS: readonly WorkflowFileName[] = ['ci.yml', 'ci-macos.yml', 'publish.yml'];
+
+function workflowPath(file: WorkflowFileName): string {
   return path.join(WORKFLOWS_DIR, file);
 }
 
-/** 取出唯一的 job（两个 workflow 都是单 job × 平台矩阵），附带 job 键名用于报错定位。 */
-function soloJob(file: 'ci.yml' | 'publish.yml'): { jobKey: string; job: WorkflowJob; steps: WorkflowStep[] } {
+/** 取出唯一的 job（三个 workflow 都是单 job），附带 job 键名用于报错定位。 */
+function soloJob(file: WorkflowFileName): { jobKey: string; job: WorkflowJob; steps: WorkflowStep[] } {
   const wf = loadYaml<WorkflowFile>(workflowPath(file));
   const entries = Object.entries(wf.jobs ?? {});
   assert.equal(entries.length, 1, `${file} 应只有一个 job（矩阵在同一 job 内跑），实际 ${entries.length} 个`);
@@ -152,8 +159,8 @@ function indexOfStep(steps: WorkflowStep[], namePart: string): number {
   return steps.findIndex((s) => (s.name ?? '').includes(namePart));
 }
 
-test('C-1 两个 workflow 都经共享 action 校验，且都在 checkout 之后', () => {
-  for (const file of ['ci.yml', 'publish.yml'] as const) {
+test('C-1 三个 workflow 都经共享 action 校验，且都在 checkout 之后', () => {
+  for (const file of VERIFY_WORKFLOWS) {
     const { jobKey, steps } = soloJob(file);
     const checkoutAt = indexOfStep(steps, 'Checkout');
     const verifyAt = steps.findIndex((s) => s.uses === SHARED_ACTION);
@@ -168,7 +175,7 @@ test('C-1 两个 workflow 都经共享 action 校验，且都在 checkout 之后
 
 test('C-2 阶梯命令不得回流到任一 workflow（#17 复发探测）', () => {
   const leaks: string[] = [];
-  for (const file of ['ci.yml', 'publish.yml'] as const) {
+  for (const file of VERIFY_WORKFLOWS) {
     const { jobKey, steps } = soloJob(file);
     for (const step of steps) {
       if (typeof step.run !== 'string') continue;
@@ -249,23 +256,36 @@ test('C-4 publish.yml 仍保留 4 件发版专属事，且顺序不变', () => {
   assert.ok(at.notesGuard < at.publish, 'publish.yml 的 Publish to npm 必须在两道 guard 之后');
 });
 
-test('C-5 ci.yml 仍是三平台矩阵 + cache: npm', () => {
+test('C-5 ci.yml 只跑 ubuntu+windows 硬门禁 + cache: npm；macOS 在独立观察 workflow', () => {
   const { jobKey, job, steps } = soloJob('ci.yml');
   const include = job.strategy?.matrix?.include ?? [];
   const osList = include.map((row) => row.os);
   assert.deepEqual(
     osList,
-    ['ubuntu-latest', 'windows-latest', 'macos-latest'],
-    `ci.yml#${jobKey} 的平台矩阵变了（32 处 process.platform 分支只有三平台都跑才覆盖得住）`,
+    ['ubuntu-latest', 'windows-latest'],
+    `ci.yml#${jobKey} 的平台矩阵变了：PR / 主干门禁只允许 ubuntu + windows（macOS 观察项在 ci-macos.yml）`,
   );
-  const macos = include.find((row) => row.os === 'macos-latest');
-  assert.equal(macos?.experimental, true, 'macOS 观察期条目仍应标记 experimental: true（转硬门禁请同改本断言）');
+  assert.equal(
+    include.some((row) => row.experimental === true),
+    false,
+    'ci.yml 不得再保留 experimental 条目（macOS 观察项已拆到 ci-macos.yml，不做「允许失败」）',
+  );
 
   const setupAt = indexOfStep(steps, 'Setup Node.js');
   assert.ok(setupAt >= 0, `ci.yml#${jobKey} 缺少 Setup Node.js`);
   const setupStep = steps[setupAt];
   assert.ok(setupStep, `ci.yml#${jobKey} 的 Setup Node.js 步骤取不到`);
   assert.equal(setupStep.with?.cache, 'npm', 'ci.yml 的 setup-node 必须保留 cache: npm（调用方语义，不进 action）');
+
+  const macos = soloJob('ci-macos.yml');
+  assert.equal(macos.job['runs-on'], 'macos-latest', 'ci-macos.yml 必须只跑 macos-latest（单平台观察通道）');
+  assert.equal(macos.job.strategy, undefined, 'ci-macos.yml 不需要平台矩阵');
+  const triggers = Object.keys(loadYaml<WorkflowFile>(workflowPath('ci-macos.yml')).on ?? {}).sort();
+  assert.deepEqual(
+    triggers,
+    ['schedule', 'workflow_dispatch'],
+    'ci-macos.yml 只允许 schedule / workflow_dispatch 触发，不得进入 pull_request 或 push 门禁',
+  );
 });
 
 test('C-6 ci.yml 有 PR 专属分支命名门禁，publish.yml 没有', () => {

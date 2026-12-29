@@ -101,7 +101,7 @@ CI 流水线：`typecheck → 全量测试 → build → npm pack → npm publis
 
 ## 🔒 CI 门禁（PR / 主干）
 
-`.github/workflows/ci.yml` 与发布流水线**分离**，对 `pull_request`（目标 `main`）、`push`（`main`）与 `workflow_dispatch` 触发：
+`.github/workflows/ci.yml` 与发布流水线**分离**，对 `pull_request`（目标 `main`）、`push`（`main`）与 `workflow_dispatch` 触发；macOS 观察项在独立的 `.github/workflows/ci-macos.yml`（仅 `schedule` / `workflow_dispatch`，不参与 PR / 主干门禁）：
 
 ```text
 install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（全量套件，不按目录裁剪）→ build（tsc + tsdown）→ bundle 自包含护栏 → npm pack（打包与 files 白名单校验）
@@ -112,16 +112,15 @@ install → typecheck（src）→ typecheck:tests（tests/**）→ npm test（�
 - **`tests/**` 是独立一条类型检查**：根 tsconfig 只 include `src/**`，历史上 228 个测试文件长期在类型检查之外并积压 43 条错误（2026-09 修完并接进 CI）；`tsconfig.tests.json` 未进版本库时该 step 会 TS5083 报错，提交时必须带上它
 - **安装契约与发布一致**：Node 24 + `npm ci --legacy-peer-deps`（部分 DSH 核心包只声明在 peerDependencies，普通 `npm ci` 必红）
 - **并发**：`concurrency.group: ci-${{ github.ref }}` + `cancel-in-progress`，同一分支的新提交自动取消旧运行
-- **PR 要求**：合并进 `main` 前需 ci.yml 全绿；**发布仍是打 tag → `publish.yml`**（见上一节），两条流水线互不触发
+- **PR 要求**：合并进 `main` 前需 ubuntu + windows 两个必需 checks 全绿（macOS 不计入）；**发布仍是打 tag → `publish.yml`**（见上一节），三条流水线互不触发
 - **已知间歇性失败（非必然红灯）**：`src/utils/env-lock.test.ts` 与 `src/client/run-store.test.ts` 存在**负载相关的间歇性**失败（多数运行 0 fail 全绿，单独跑必过）。若 CI 首次红灯，可先 `gh run rerun <id> --failed` 确认是否为该间歇，**而非直接认定为缺陷**——但也不要因为「可能是间歇」而放松警觉。
-- **平台矩阵（2026-09）**：`verify` job 用 `strategy.matrix`（`include`：`ubuntu-latest` / `windows-latest` / `macos-latest`，`fail-fast: false`）
+- **平台矩阵（2026-09 起，2026-12-29 调整）**：`ci.yml` 的 `verify` job 用 `strategy.matrix`（`include`：`ubuntu-latest` / `windows-latest`，`fail-fast: false`）
   —— 全仓有 32 处非测试 `process.platform` 分支（env-lock / atomic-write / process-control / plugin-cli / recursive-walk / 档案启动器…），
-  此前只有 ubuntu 被 CI 覆盖：Windows 侧只有作者本机能跑、macOS 侧（env-lock 的 darwin 分支等）零真实执行。
-  - **macOS 是观察期**：矩阵里带 `experimental: true` + job 级 `continue-on-error: ${{ matrix.experimental == true }}`，
-    因为作者只有 Windows、无法在合入前本地验证。**连续 1~2 次绿灯后删掉 `experimental` 那一行**即变硬门禁 —— 不做长期「允许失败」。
-  - PR 提交流程不等待 macOS（见 `docs/contributing/pr-workflow.md` §4）；只等 ubuntu / windows 等必需 checks。
+  此前只有 ubuntu 被 CI 覆盖：Windows 侧只有作者本机能跑。
+  - **macOS 是独立观察通道**：`.github/workflows/ci-macos.yml` 只跑 `macos-latest`（仍是同一份共享 verify action），仅 `schedule`（每日 02:17 UTC）+ `workflow_dispatch` 触发。**不再进入 PR / push 门禁**：
+    2026-12-27～29 周期内 73 次 run 有 12 次（16.4%）是「ubuntu + windows 已全绿、只有 macOS job 等 runner 15 分钟后被 cancelled」导致的 red（`docs/evidence/pr-flow.md`；容量原因见 `docs/evidence/git-and-release.md`）。观察结果只在独立 workflow 里看，不再阻塞合入或改写 PR / 主干的 check 结论。
   - **pack 步骤显式 `shell: bash`**：`mkdir -p dist && npm pack` 里的 `-p` 是 POSIX 语义，Windows 默认 PowerShell 的 `mkdir` 不认识它；
-    `windows-latest` 自带 Git Bash，三个平台用同一条命令才能保证「跑的是同一套步骤」。
+    `windows-latest` 自带 Git Bash，各平台用同一条命令才能保证「跑的是同一套步骤」。
   - **`publish.yml` 保持单平台**：发版只做一次，平台覆盖由 PR/主干门禁负责（避免发布流水线三倍耗时）。
 
 ## 🧪 测试矩阵
@@ -277,7 +276,7 @@ CI `.github/workflows/publish.yml`：tag `v*` push → 【共享校验 composite
 步骤：①bump 三处版本；②`CHANGELOG.md` 顶部加当前版本双语亮点段（漏写 CI fail-fast，release 由 `.github/scripts/extract-release-notes.py` 抽取）；③push main；④`git tag -a vX.Y.Z && push`。
 **门禁顺序**（2026-09 修正）：亮点段抽取 + 非空校验是**独立 step，排在 `npm publish` 之前**且不带 `if:` —— 两条触发路径都会执行。此前它嵌在「Create GitHub Release（tag-only）」步骤里，于是 CHANGELOG 漏写时流水线会红但包**已经发到 npm**（同版本号不可重发），而 `workflow_dispatch` 路径更是整段跳过该门禁、照常发布。
 注意：手动 `workflow_dispatch` 不建 Release（该步骤仍为 tag-only），但**发布与亮点段门禁照常执行**（无 tag 时版本号取 `package.json.version`）；npm 用 OIDC 无长令牌；版本 `0.1.x`；commit 惯例 `chore: bump to X.Y.Z`；不配 `.github/release.yml`（无 PR+label，GitHub 默认 conventional 分组更好）。
-CI 门禁：`.github/workflows/ci.yml` 对 `pull_request`→main 与 `push`→main 跑 typecheck（src）/ typecheck:tests / test / build / 护栏 / pack（阶梯定义只有一份：`.github/actions/verify/action.yml`，由 `tests/ci-workflow-contract.test.ts` 钉住两处不得再各写一套；最小权限、零发布副作用）；**发版仍只走 tag → `publish.yml`**，两条流水线互不重叠。
+CI 门禁：`.github/workflows/ci.yml` 对 `pull_request`→main 与 `push`→main 在 ubuntu + windows 跑 typecheck（src）/ typecheck:tests / test / build / 护栏 / pack；阶梯定义只有一份 `.github/actions/verify/action.yml`，由 `tests/ci-workflow-contract.test.ts` 钉住 ci.yml / ci-macos.yml / publish.yml 三处不得再各写一套（最小权限、零发布副作用）；macOS 观察项在独立的 `.github/workflows/ci-macos.yml`（仅 schedule / workflow_dispatch）；**发版仍只走 tag → `publish.yml`**，三条流水线互不重叠。
 
 #### 状态管理
 

@@ -1,0 +1,47 @@
+# macOS 观察通道 / macOS observation lane
+#
+# 为什么单独一条（2026-12-29，证据见 docs/evidence/pr-flow.md）：
+#  - macOS 从来不是 required gate（docs/contributing/pr-workflow.md §4），但过去挂在 ci.yml 的
+#    pull_request / push 矩阵里。macOS arm64 托管 runner 容量不足时 job 一直没被接管，15 分钟后
+#    变成 cancelled，整个 run 记为 failure —— 2026-12-27～29 周期内 73 次 run 有 12 次（16.4%）
+#    是「ubuntu + windows 全绿、只有 macOS job 没开跑」的红灯，PR 与 main 的绿灯信号都被污染。
+#  - 拆成独立 workflow 后：PR / push main 只由 ci.yml（ubuntu + windows）判定；macOS 结果只在这里
+#    按 schedule / 手动收集，不再阻塞合入、也不再改写 PR 或主干的 check 结论。
+#
+# 阶梯本体仍是共享 composite action `.github/actions/verify/action.yml`（与 ci.yml / publish.yml
+# 同一份，tech-debt #17）；actions SHA 与 ci.yml / publish.yml 保持同一批，升级时三处同时改。
+# 本 workflow 不触发 pr 专属的分支命名门禁（没有 PR 源分支语义）。
+name: CI (macOS observation)
+
+on:
+  schedule:
+    # 每日 02:17 UTC（北京时间 10:17）；macOS runner 容量不足时让它自己红，不阻塞任何人。
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck / Test / Build (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      # 与 ci.yml 相同的共享阶梯（install → test → 并发静态门禁 → build → bundle 护栏 → pack）。
+      - name: Install / verify（共享 composite action）
+        uses: ./.github/actions/verify
