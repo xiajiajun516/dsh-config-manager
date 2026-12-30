@@ -8,7 +8,7 @@
 # GH006 拒绝。这里用自建 GitHub App（dsh-config-manager-chart-bot）的安装令牌提交与推送，
 # 该 App 在 ruleset 的 bypass 列表里；GITHUB_TOKEN 只用于读贡献者数据。
 #
-# 权限：GITHUB_TOKEN 只需 contents: read 读贡献者数据；推送走 App 令牌（contents: write），不碰 registry、不申请 OIDC。
+# 权限：GITHUB_TOKEN 保留 contents: write 用于读贡献者数据（与改动前一致）；推送走 App 令牌（contents: write），不碰 registry、不申请 OIDC。
 # actions 与 ci.yml / publish.yml / star-history.yml 固定到同一批 SHA。
 name: Contributors wall
 
@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: contributors

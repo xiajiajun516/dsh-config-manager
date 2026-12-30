@@ -56,7 +56,7 @@
   - 根因：经典分支保护开启后，`star-history.yml` 用 `GITHUB_TOKEN`（`github-actions[bot]`）直推 `main` 被 `GH006: 2 of 2 required status checks are expected` 拒绝（run `52732558640`）；`contributors.yml` 同模式，只是保护开启前已跑过。
   - `main` 保护迁到 repository ruleset（id `30900984`，含 required status checks、deletion、non_fast_forward），classic protection 已删除（两套规则叠加，classic 的必需检查不认 ruleset 的 bypass）。
   - bypass 列表：仓库管理员角色（保留管理员直推通道）+ 自建 GitHub App `dsh-config-manager-chart-bot`（App ID `6467598`，已安装到本仓库）。GitHub 个人仓库的实测限制：内置 GitHub Actions app 不能作 bypass actor（API 422 `must be part of the ruleset source or owner organization`），Deploy key 在 github.com 不支持（API 把 `actor_id` 归一为 `null`，文档注明仅 GHES 可用）。
-  - `star-history.yml` / `contributors.yml` 改用 `actions/create-github-app-token@v3.5.0`（SHA 固定）签发安装令牌做 checkout 与 push（secrets：`CHART_BOT_CLIENT_ID` / `CHART_BOT_APP_PRIVATE_KEY`）；`GITHUB_TOKEN` 降为 `contents: read` 仅用于读 API 数据。App 令牌推送不是 `GITHUB_TOKEN` 事件，会触发 `main` 的 `ci.yml` push 验证（预期行为）。
+  - `star-history.yml` / `contributors.yml` 改用 `actions/create-github-app-token@v3.5.0`（SHA 固定）签发安装令牌做 checkout 与 push（secrets：`CHART_BOT_CLIENT_ID` / `CHART_BOT_APP_PRIVATE_KEY`）；`GITHUB_TOKEN` 保留 `contents: write` 用于读 API 数据（stargazers 列表接口自 2026-07 起只对管理员/协作者开放，实测 `contents: read` 会被 403 拒），推送不再用它。App 令牌推送不是 `GITHUB_TOKEN` 事件，会触发 `main` 的 `ci.yml` push 验证（预期行为）。
 - **候补（未做）**：macOS runner 长期容量不足时把 `ci-macos.yml` 的 `runs-on` 换成 `macos-26-intel` 并观察；需要缩短绿灯后等待时再评估是否逐 PR 手动合入并避免连续推送取消 main 验证。
 
 ## 5. 验证锚点

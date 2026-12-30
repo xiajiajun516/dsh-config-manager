@@ -10,7 +10,8 @@
 # GH006 拒绝。这里用自建 GitHub App（dsh-config-manager-chart-bot）的安装令牌提交与推送，
 # 该 App 在 ruleset 的 bypass 列表里；GITHUB_TOKEN 只用于读星标数据。
 #
-# 权限：GITHUB_TOKEN 只需 contents: read 读星标数据；推送走 App 令牌（contents: write），不碰 registry、不申请 OIDC。
+# 权限：GITHUB_TOKEN 需 contents: write —— stargazers 列表接口自 2026-07 起只对管理员/协作者开放，
+# contents: read 的 GITHUB_TOKEN 读它会被 403 拒；推送仍走 App 令牌（contents: write），不碰 registry、不申请 OIDC。
 # actions 与 ci.yml / publish.yml 固定到同一批 SHA（供应链口径一致；升级时三处必须同时改）。
 name: Star history chart
 
@@ -20,7 +21,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: star-history
