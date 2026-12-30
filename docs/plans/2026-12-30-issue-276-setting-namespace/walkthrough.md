@@ -19,7 +19,7 @@
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 基线 | `node --test tests/conformance/data-dirs-v3.test.ts src/core/patch-chain.test.ts` | PASS（9/9，分支基线 `origin/main@bd3c3568`） |
+| 基线 | `node --test tests/conformance/data-dirs-v3.test.ts src/core/patch-chain.test.ts` | PASS（9/9，分支 `fix/issue-276-setting-namespace` 基线 `origin/main@bd3c3568`） |
 | 新增单测 | `node --test src/core/patch-chain.test.ts` | PASS（9/9，含新增 3 例） |
 | 相关集成 | `node --test src/adapters/plugin-data.test.ts src/adapters/plugin-data-improvements.test.ts src/adapters/plugin-data-packages.test.ts src/adapters/plugin-data-resolve.test.ts tests/conformance/data-dirs-v3.test.ts tests/conformance/data-dirs-mvp.test.ts tests/conformance/data-dirs-dsh-home.test.ts tests/conformance/dsh-data-dirs-upstream.test.ts tests/conformance/plugin-data-vectors.test.ts` | PASS（126/126） |
 | 体量棘轮 | `node --test tests/file-size-ratchet.test.ts` | PASS（4/4；首轮全量测试暴露 `src/core/types.ts` 超 3 行，已压缩注释回原行数） |
