@@ -10,8 +10,8 @@
 | 技能（按需加载） | 8 | 37253 | 10933 |
 | 根目录长文（按需打开） | 2 | 68803 | 19410 |
 | 根指令里提到过（按需打开） | 1 | 8743 | 2490 |
-| 无人点名（只有主动搜索才会打开） | 73 | 1860706 | 536315 |
-| **合计** | 85 | — | 569832 |
+| 无人点名（只有主动搜索才会打开） | 73 | 1862278 | 536762 |
+| **合计** | 85 | — | 570279 |
 
 根指令 `AGENTS.md`：2419 B ≈ 684 token（占无条件上下文 100%）。
 
@@ -31,7 +31,7 @@
 | `DEVELOPERS.md` | 根目录长文（按需打开） | 54564 | 15496 | 431 | 12 | 77 |
 | `DESIGN.md` | 根目录长文（按需打开） | 14239 | 3914 | 234 | 8 | 19 |
 | `docs/index.md` | 根指令里提到过（按需打开） | 8743 | 2490 | 104 | 6 | 0 |
-| `docs/contracts/bundle-format-v1.md` | 无人点名（只有主动搜索才会打开） | 178579 | 50951 | 1422 | 13 | 34 |
+| `docs/contracts/bundle-format-v1.md` | 无人点名（只有主动搜索才会打开） | 178585 | 50953 | 1422 | 13 | 34 |
 | `docs/evidence/recovery-console.md` | 无人点名（只有主动搜索才会打开） | 163550 | 47587 | 1055 | 42 | 190 |
 | `docs/evidence/sync-channel.md` | 无人点名（只有主动搜索才会打开） | 163397 | 47154 | 1180 | 46 | 207 |
 | `docs/known-issues/known-gaps.md` | 无人点名（只有主动搜索才会打开） | 84908 | 24877 | 433 | 6 | 5 |
@@ -72,12 +72,12 @@
 | `docs/evidence/git-and-release.md` | 无人点名（只有主动搜索才会打开） | 12032 | 3416 | 66 | 9 | 22 |
 | `docs/ui/sync-and-merge.md` | 无人点名（只有主动搜索才会打开） | 11064 | 3276 | 104 | 2 | 11 |
 | `docs/architecture/agent-tools.md` | 无人点名（只有主动搜索才会打开） | 9994 | 2925 | 73 | 6 | 7 |
+| `docs/evidence/pr-flow.md` | 无人点名（只有主动搜索才会打开） | 9164 | 2627 | 67 | 5 | 15 |
 | `docs/architecture/foreign-import.md` | 无人点名（只有主动搜索才会打开） | 8720 | 2509 | 118 | 10 | 7 |
 | `docs/contracts/plugin-data-reserved-root.md` | 无人点名（只有主动搜索才会打开） | 8261 | 2458 | 82 | 7 | 21 |
 | `docs/contracts/custom-data.md` | 无人点名（只有主动搜索才会打开） | 7906 | 2324 | 51 | 5 | 29 |
 | `docs/contributing/pr-workflow.md` | 无人点名（只有主动搜索才会打开） | 7746 | 2270 | 95 | 7 | 45 |
 | `docs/architecture/architecture-guardrails.md` | 无人点名（只有主动搜索才会打开） | 7735 | 2237 | 100 | 8 | 2 |
-| `docs/evidence/pr-flow.md` | 无人点名（只有主动搜索才会打开） | 7598 | 2182 | 62 | 5 | 14 |
 | `docs/evidence/foreign-import.md` | 无人点名（只有主动搜索才会打开） | 7566 | 2151 | 85 | 7 | 10 |
 | `docs/architecture/sync-rules.md` | 无人点名（只有主动搜索才会打开） | 7339 | 2160 | 37 | 2 | 20 |
 | `docs/architecture/sessions-import-export-rules.md` | 无人点名（只有主动搜索才会打开） | 7229 | 2160 | 32 | 1 | 22 |

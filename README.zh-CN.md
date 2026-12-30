@@ -16,14 +16,14 @@
 - ☁️ **Git / WebDAV / S3 / Gist** 跨机配置同步
 - ⏰ **定时全量备份**，支持 GFS 保留策略（密钥永不包含）
 - 🛒 **内置配置市场**，浏览并一键安装社区分享配置
-- 🧳 **从 30 个 AI Agent 导入**（Claude Code / Cursor / Codex / Hermes / Antigravity 等）配置与历史会话
+- 🧳 **从 30 个 AI Agent 导入**（Claude Code / Cursor / Codex / Hermes / Antigravity 等）配置，其中 29 个含历史会话
 - ↩️ **按回合对话回退**，支持逐文件差异预览与自动救援点
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+**简体中文** · [English](README.md)
 
 ---
 
-## 这是什么？🤔
+## 🤔 这是什么？
 
 DSH 是你的 AI 助手工作台，存着模型配置、插件、技能与工作区。**DSH Config Manager 就是它的「搬家工具」**：
 
@@ -41,7 +41,7 @@ DSH 是你的 AI 助手工作台，存着模型配置、插件、技能与工作
 
 | 图标 | 功能 | 一句话说明 |
 |:---:|---|---|
-| 🚀 | **一键导出** | 默认勾选推荐分区，打包为带 SHA-256 校验的便携 ZIP（支持逐分区/逐条目调整） |
+| 🚀 | **一键导出** | 默认勾选推荐分区，打包为带 SHA-256 校验的便携 ZIP（支持逐分区 / 逐条目调整） |
 | 👀 | **先预览再导入** | 迁移前咨询结论 + Dry-Run 预览 + 逐项冲突决策——**绝不偷偷改盘** |
 | 🗺️ | **路径自动映射** | 跨系统自动检测失效绝对路径，支持批量前缀替换 |
 | 🔒 | **密钥安全** | 默认不含密钥值；可选 scrypt + AES-256-GCM 加密随包迁移凭据 |
@@ -50,9 +50,9 @@ DSH 是你的 AI 助手工作台，存着模型配置、插件、技能与工作
 | 🔄 | **远程同步** | Git / WebDAV / S3 兼容 / GitHub Gist——同步 2.0 共用 `objects/` 命名空间、冲突工作台与后台版本恢复 |
 | ⏰ | **定时全量备份** | 支持 6h / 12h / 24h / 7d 或每周固定时刻，搭配 GFS 分层保留策略 |
 | 🛒 | **配置市场** | 官方与社区配置，恒展示供应链警示与逐项内容选择 |
-| 🗂️ | **档案 Profiles** | 直接管理 `$DSH_HOME/profiles/<name>`，并支持启动/停止独立实例 |
+| 🗂️ | **档案 Profiles** | 直接管理 `$DSH_HOME/profiles/<name>`，并支持启动 / 停止独立实例 |
 | 🧳 | **从其它 Agent 导入** | 读取 30 个 AI 编程工具的配置（其中 29 个含历史会话）并翻译导入 |
-| 💾 | **空间占用与删除** | 「环境 → 空间」列出全部插件占用；可重建缓存一键勾选，除运行中环境锁外均可逐项删除 |
+| 💾 | **空间占用与删除** | **环境 → 空间**列出全部插件占用；可重建缓存一键勾选，除运行中环境锁外均可逐项删除 |
 | 🤖 | **Agent 工具与离线 CLI** | 会话内 5 个模型工具 + 脱离 DSH 运行时独立工作的 `dsh-config-manager` 救援 CLI 与网页控制台 |
 
 ---
@@ -88,7 +88,7 @@ DSH 是你的 AI 助手工作台，存着模型配置、插件、技能与工作
 dsh plugin --profile web add dsh-config-manager@latest
 ```
 
-重启 DSH 后，设置页就会出现「备份与迁移」入口。
+重启 DSH 后，设置页就会出现 **备份与迁移**入口。
 
 ---
 
@@ -111,10 +111,10 @@ dsh plugin --profile web add dsh-config-manager@latest
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/import-preview-zh-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="assets/import-preview-zh-light.svg" />
-  <img alt="导入预览（Dry Run）：18 项设置将更新、6 个插件已安装、2 个待装插件、3 个待补录密钥、1 个待映射路径、2 处冲突" src="assets/import-preview-zh-dark.svg" width="760" />
+  <img alt="导入预览（Dry-Run）：18 项设置将更新、6 个插件已安装、2 个待装插件、3 个待补录密钥、1 个待映射路径、2 处冲突" src="assets/import-preview-zh-dark.svg" width="760" />
 </picture>
 
-- **只读导出**：生成带清单与 SHA-256 校验的 `dsh-config-<日期>-<随机>.zip`，支持自定义文件名与备注、逐单元勾选，以及可选 **scrypt + AES-256-GCM** 加密（「导出密钥」会自动联动加密）。
+- **只读导出**：生成带清单与 SHA-256 校验的 `dsh-config-<日期>-<随机>.zip`，支持自定义文件名与备注、逐单元勾选，以及可选 **scrypt + AES-256-GCM** 加密（**导出密钥**会自动联动加密）。
 - **自定义数据（`customData`）**：按 [`dsh.dataDirs`](https://github.com/xiajiajun516/dsh-data-dirs) 协议在 `$DSH_HOME/dsh-config-manager/custom-data.json` 声明多条独立规则；规则随自身配置导出，跨机导入时提示确认创建且不覆盖已有规则。
 - **安全导入**：零写入 Dry-Run + 迁移前咨询 → 冲突逐项裁决（**保留当前 / 使用备份**，支持批量）→ 批量路径前缀映射（`C:\Users\alice\` → `/Users/bob/`）→ 执行前自动备份快照 → 失败自动回滚。
 - **密钥处理**：默认备份仅记录键名；加密备份导入时须输入导出密码（仅存内存，绝不落盘）解锁恢复凭据。
@@ -123,7 +123,7 @@ dsh plugin --profile web add dsh-config-manager@latest
 
 - 共识别 **30 个来源**（Claude Code、Hermes、Cursor、Codex、Antigravity、Gemini、OpenCode、Continue、Cline、Zed、Copilot 及另一份 DSH 等），其中 **29 个**可一并迁移**历史会话与所属工作区**。
 - 翻译为标准 bundle v1 ZIP 后走同一套预览 / 冲突 / 快照导入流程，绝不读取密钥值。
-- 入口：首页工具栏「从其它 agent 导入」、⌘K 或 `dcm import --from <来源> [--dry-run] [--out <路径>]`。
+- 入口：首页工具栏 **从其它 agent 导入**、⌘K 或 `dcm import --from <来源> [--dry-run] [--out <路径>]`。
 
 ### 🔄 远程同步（四条通道）
 
@@ -135,14 +135,14 @@ dsh plugin --profile web add dsh-config-manager@latest
 | **GitHub Gist** | gist id / API 根 / 文件名前缀 | 通道独立凭据槽位（Gist token） |
 
 - **同步 2.0 统一命名空间**：Git 与 WebDAV/S3 同步 2.0 默认落在默认分支 / 旧版命名空间的 `objects/` 下（Git 支持自定义分支）。各通道卡展示**数据位置**，检测到旧位置数据时提供一次性逐通道迁移预览。
-- **冲突工作台与版本恢复**：未裁决冲突进入三侧证据工作台（本机为准 / 远端为准 / 两边都删）；支持最近同步操作逐条撤销与后台「从某一版恢复对象」。
-- **凭据边界**：Git / WebDAV / S3 同步 2.0 通道不搬运凭据（请用加密备份导出/导入）；Gist 旧版通道可选携带密文 `~/.dsh/.credentials.yaml`。自动同步恒不含凭据。
+- **冲突工作台与版本恢复**：未裁决冲突进入三侧证据工作台（本机为准 / 远端为准 / 两边都删）；支持最近同步操作逐条撤销与后台 **从某一版恢复对象**。
+- **凭据边界**：Git / WebDAV / S3 同步 2.0 通道不搬运凭据（请用加密备份导出 / 导入）；Gist 旧版通道可选携带密文 `~/.dsh/.credentials.yaml`。自动同步恒不含凭据。
 
 ### 🛒 配置市场、档案、对话回退与空间
 
-- **配置市场**：从产物库底栏「逛市场 / 发布到市场」或 ⌘K 进入；展示供应链警示、匿名 GitHub Star 数、影响预览与 GitHub 登录一键发布（自动提收录 PR）。
-- **档案（`环境 → 档案`）**：直接读写 `$DSH_HOME/profiles/<name>`（列表、官方模板新建、重命名、物理删除），并支持**启动/停止独立 Web 实例**（含心跳防重）。
-- **对话回退（`↺`）**：每回合自动留点（支持 `.dsh-rollback-ignore`）；点击消息旁「↺ 回退」或在聊天输入 `/rollback`，预览逐文件差异后新开分支继续并归档原对话。台账位于**环境 → 健康 → 工作区 + 会话回滚**。
+- **配置市场**：从产物库底栏 **逛市场 / 发布到市场**或 ⌘K 进入；展示供应链警示、匿名 GitHub Star 数、影响预览与 GitHub 登录一键发布（自动提收录 PR）。
+- **档案（`环境 → 档案`）**：直接读写 `$DSH_HOME/profiles/<name>`（列表、官方模板新建、重命名、物理删除），并支持**启动 / 停止独立 Web 实例**（含心跳防重）。
+- **对话回退（`↺`）**：每回合自动留点（支持 `.dsh-rollback-ignore`）；点击消息旁 **↺ 回退**或在聊天输入 `/rollback`，预览逐文件差异后新开分支继续并归档原对话。台账位于**环境 → 健康 → 工作区 + 会话回滚**。
 - **快照恢复与空间**：在**产物库 → 本机快照**（或离线 CLI）一键还原导入前状态。**环境 → 空间**统一列出全部插件占用，支持可重建缓存一键勾选与逐项确认删除。
 
 ### 🚨 CLI —— DSH 挂了时的第一救急手段
@@ -161,7 +161,7 @@ npm install -g dsh-config-manager@latest --omit=peer
 | `dsh-config-manager verify [<文件\|路径>] [--json]` | 校验备份 ZIP 完整性（`OK`/`CORRUPT`/`MISSING`） |
 | `dsh-config-manager backup [--sections ...] [--dry-run]` | 离线文件级备份（`skills,agentPresets,agentInstructions,self,pluginFiles`）并自检 |
 | `dsh-config-manager import --from <来源> [--dry-run]` | 将其它 AI Agent 配置与会话转为 bundle ZIP |
-| `dsh-config-manager sessions list \| doctor \| repair [--fix]` | 离线体检或归位/去重会话目录 |
+| `dsh-config-manager sessions list \| doctor \| repair [--fix]` | 离线体检或归位 / 去重会话目录 |
 | `dsh-config-manager recover-stale-lock` | 回收强杀 DSH 进程遗留的环境锁 |
 | `dsh-config-manager reinstall [--dry-run] [--yes]` | 跨平台重装 `@deepseek-ai/dsh` 启动器（清理前留 `.reinstall-backup`） |
 
@@ -179,6 +179,8 @@ npm install -g dsh-config-manager@latest --omit=peer
 - **防不可信 ZIP**——防御 Zip Slip、路径穿越、压缩炸弹与校验和不匹配。
 - **加密备份**——显式开启 scrypt + AES-256-GCM 加密，每次随机 salt 与 IV，密码仅存内存。
 
+完整报告与披露策略见 [SECURITY.md](SECURITY.md)。
+
 ---
 
 ## 🤝 兼容性
@@ -194,7 +196,7 @@ npm install -g dsh-config-manager@latest --omit=peer
 
 ## ❓ 常见问题
 
-- **备份会包含 API Key 吗？** 默认不会；仅显式开启「加密备份」时以 scrypt + AES-256-GCM 密文携带。
+- **备份会包含 API Key 吗？** 默认不会；仅显式开启 **加密备份**时以 scrypt + AES-256-GCM 密文携带。
 - **导入会偷偷覆盖现有配置吗？** 不会；导入前自动创建安全快照，同名冲突由你逐项或批量决策。
 - **支持跨系统迁移（Windows ↔ macOS/Linux）吗？** 支持，自动重定基 DSH 主目录路径并提供批量前缀映射。
 - **为什么 `dsh web` 启动后插件日志变少了？** 默认日志级别为 `warn`，启动前设 `DSH_CONFIG_MANAGER_LOG_LEVEL=info` 即可恢复详细日志。
@@ -203,9 +205,9 @@ npm install -g dsh-config-manager@latest --omit=peer
 
 ## 📋 已知限制
 
-1. 安装/更新插件或 MCP 需重启 DSH 生效；纯浏览器本地状态（如面板宽度）不随配置迁移。
+1. 安装 / 更新插件或 MCP 需重启 DSH 生效；纯浏览器本地状态（如面板宽度）不随配置迁移。
 2. 同步通道中 `sessions` 与 `mcp` 需显式勾选；Copilot 仅迁移配置不含历史会话。
-3. 本地 `link:`/`file:` 插件通过 `npm pack` 打包随行（单插件超 100 MB 或缺 `npm` 时跳过/回退）。
+3. 本地 `link:`/`file:` 插件通过 `npm pack` 打包随行（单插件超 100 MB 或缺 `npm` 时跳过 / 回退）。
 4. 对话回退留点默认单点上限 20,000 文件 / 512 MiB，且对话运行中不改写工作区文件。
 5. 加密备份密码丢失无法找回（设计使然）。
 
@@ -249,4 +251,4 @@ npm install -g dsh-config-manager@latest --omit=peer
   </picture>
 </a>
 
-> 开发者指南见[文档总索引](docs/index.md)与 [DEVELOPERS.md](DEVELOPERS.md)。
+> 开发者指南见 [文档总索引](docs/index.md) 与 [DEVELOPERS.md](DEVELOPERS.md)。

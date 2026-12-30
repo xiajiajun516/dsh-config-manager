@@ -15,15 +15,15 @@ Backup, restore, export, import, migrate and sync your complete DeepSeek Harness
 - 📦 **Export / Import** portable ZIP bundles with dry-run preview & conflict resolution
 - ☁️ **Git / WebDAV / S3 / Gist** cross-machine configuration sync
 - ⏰ **Scheduled backups** with GFS retention (secrets never included)
-- 🛒 **Configuration marketplace** to browse & one-click install shared configs
-- 🧳 **Import from 30 AI agents** (Claude Code, Cursor, Codex, Hermes, Antigravity …) including chat history
+- 🛒 **Config Marketplace** to browse & one-click install shared configs
+- 🧳 **Import from 30 AI agents** (Claude Code, Cursor, Codex, Hermes, Antigravity …), with chat history for 29
 - ↩️ **Per-turn Rewind** with file diff preview & automatic rescue points
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md)
 
 ---
 
-## What is this? 🤔
+## 🤔 What is this?
 
 DSH is your AI assistant workbench — it holds your model configs, plugins, skills, and workspaces. **DSH Config Manager is its "moving service"**:
 
@@ -33,7 +33,7 @@ DSH is your AI assistant workbench — it holds your model configs, plugins, ski
   <img alt="Migration flow: Machine A one-click export to dsh-config.zip, then one-click import to Machine B" src="assets/migration-flow-en-dark.svg" width="820" />
 </picture>
 
-> ⚠️ **Security first**: no secrets (API Key / Token / Password) are exported by default. See [Security](#security).
+> ⚠️ **Security first**: no secrets (API key / token / password) are exported by default. See [Security](#security).
 
 ---
 
@@ -41,7 +41,7 @@ DSH is your AI assistant workbench — it holds your model configs, plugins, ski
 
 | Icon | Feature | In one line |
 |:---:|---|---|
-| 🚀 | **One-click Export** | Pre-ticked recommended sections packaged into a checksummed ZIP (adjustable per section/item) |
+| 🚀 | **One-click Export** | Pre-ticked recommended sections packaged into a portable ZIP with SHA-256 checksums (adjustable per section/item) |
 | 👀 | **Preview before import** | Migration consult verdict + dry-run plan + per-item conflict decisions — **never writes silently** |
 | 🗺️ | **Path auto-mapping** | Detects dead absolute paths across OSes and supports batch prefix replacement |
 | 🔒 | **Secret safety** | Secrets excluded by default; optional scrypt + AES-256-GCM encryption for credential migration |
@@ -51,7 +51,7 @@ DSH is your AI assistant workbench — it holds your model configs, plugins, ski
 | ⏰ | **Scheduled backups** | 6h / 12h / 24h / 7d or custom weekly schedule with GFS retention tiers |
 | 🛒 | **Config Marketplace** | Official & community configs with supply-chain warnings and per-item content selection |
 | 🗂️ | **Profiles (DSH profiles)** | Manage `$DSH_HOME/profiles/<name>` directly and launch/stop independent instances |
-| 🧳 | **Import from other agents** | Translate config & chat history from 30 AI agents into a standard bundle |
+| 🧳 | **Import from other agents** | Translate config from 30 AI agents (chat history for 29) into a standard bundle |
 | 💾 | **Space (Usage & deletion)** | **Environment → Space** lists all plugin storage; one-click cache selection and explicit per-item deletion |
 | 🤖 | **Agent tools & Offline CLI** | 5 model tools for DSH sessions + standalone `dsh-config-manager` rescue CLI & web console |
 
@@ -59,9 +59,9 @@ DSH is your AI assistant workbench — it holds your model configs, plugins, ski
 
 ## 📸 Screenshots
 
-| Home | Library |
+| Home | Artifact library |
 |:---:|:---:|
-| ![Home](assets/screenshot-overview-en.png) | ![Library](assets/screenshot-backups-en.png) |
+| ![Home](assets/screenshot-overview-en.png) | ![Artifact library](assets/screenshot-backups-en.png) |
 
 | Sync (four channel cards) | Environment · Health |
 |:---:|:---:|
@@ -114,7 +114,7 @@ After restarting DSH, **Backup & Migration** appears in Settings.
   <img alt="Import Preview (dry run): 18 settings updated, 6 plugins installed, 2 plugins to install, 3 secrets to re-enter, 1 path to map, 2 conflicts" src="assets/import-preview-en-dark.svg" width="760" />
 </picture>
 
-- **Read-only Export**: Builds a SHA-256 checksummed ZIP (`dsh-config-<date>-<id>.zip`) with optional custom filename/note, per-unit content picker, and optional **scrypt + AES-256-GCM** encryption (`Export secrets` auto-enables encryption).
+- **Read-only Export**: Builds a SHA-256 checksummed ZIP with manifest (`dsh-config-<date>-<id>.zip`), optional custom filename/note, per-unit content picker, and optional **scrypt + AES-256-GCM** encryption (**Export secrets** auto-enables encryption).
 - **Custom data (`customData`)**: Declare extra directories/files using [`dsh.dataDirs`](https://github.com/xiajiajun516/dsh-data-dirs) in `$DSH_HOME/dsh-config-manager/custom-data.json`; rules travel with the self section and prompt before creation on import.
 - **Safe Import**: Zero-write dry run + migration consult → per-item conflict resolution (**Keep current / Use backup**, with bulk buttons) → batch path prefix mapping (`C:\Users\alice\` → `/Users/bob/`) → pre-import safety snapshot → automatic rollback on failure.
 - **Secrets**: Default backups store key names only. Encrypted backups require the export-time password (memory-only, never written to disk) to restore credentials.
@@ -138,12 +138,12 @@ After restarting DSH, **Backup & Migration** appears in Settings.
 - **Conflict workbench & version restore**: Unresolved conflicts open a three-way evidence workbench (Local wins / Remote wins / Delete both). Recent sync operations are undoable, and **Restore from a version** runs in the background.
 - **Credential boundary**: Git / WebDAV / S3 Sync v2 never carry credentials (use encrypted export/import instead); Gist v1 can optionally carry encrypted `~/.dsh/.credentials.yaml`. Auto-sync never carries credentials.
 
-### 🛒 Marketplace, Profiles, Rewind & Space
+### 🛒 Config Marketplace, Profiles, Rewind & Space
 
-- **Configuration Marketplace**: Open from Library footer (**Browse market / Publish to market**) or ⌘K. Shows supply-chain warnings, anonymous GitHub star counts, impact preview, and GitHub device-flow publishing with auto-PRs.
+- **Config Marketplace**: Open from the Artifact library footer (**Browse market / Publish to market**) or ⌘K. Shows supply-chain warnings, anonymous GitHub star counts, impact preview, and GitHub device-flow publishing with auto-PRs.
 - **Profiles (`Environment → Profiles`)**: Directly manage `$DSH_HOME/profiles/<name>` (list, create from templates, rename, delete, and **launch/stop** independent web instances with heartbeat deduplication).
 - **Rewind (`↺`)**: Automatic per-turn rollback points (supports `.dsh-rollback-ignore`); click **↺ rewind** on any user message or run `/rollback` in chat to branch the conversation and optionally revert files after a per-file diff preview. Ledger lives at **Environment → Health → Workspace + session rollback**.
-- **Snapshot restore & Space**: Restore pre-import snapshots from **Library → Local snapshots** (or offline CLI). **Environment → Space** lists all plugin storage (rollback points, exports, sync working copies, caches) with one-click cache selection and explicit per-item deletion.
+- **Snapshot restore & Space**: Restore pre-import snapshots from **Artifact library → Local snapshots** (or offline CLI). **Environment → Space** lists all plugin storage (rollback points, exports, sync working copies, caches) with one-click cache selection and explicit per-item deletion.
 
 ### 🚨 CLI — offline rescue when DSH is broken
 
@@ -178,6 +178,8 @@ npm install -g dsh-config-manager@latest --omit=peer
 - **Zero secrets in default backups** — enforced invariant at export; logs and UI errors are redacted.
 - **Untrusted ZIP defense** — protects against Zip Slip, path traversal, zip bombs, and checksum mismatches.
 - **Encrypted backups** — opt-in scrypt + AES-256-GCM with random salt & IV per export; password stays in memory only.
+
+Full reporting and disclosure policy: [SECURITY.md](SECURITY.md).
 
 ---
 
