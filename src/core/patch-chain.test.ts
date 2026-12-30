@@ -10,7 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { patchChainIndex, providedByOtherLayers, readPatchChainIndex } from './patch-chain.ts';
+import { patchChainIndex, patchChainNamespacesOfPackage, providedByOtherLayers, readPatchChainIndex } from './patch-chain.ts';
 import type { PatchChainRead } from './patch-chain.ts';
 
 const BUNDLE = 'bundles:demo-bundle/cordis.patch.yml';
@@ -69,6 +69,51 @@ test('#144 readPatchChainIndex：读链抛错 → 退化为两层并登记失败
   assert.equal(read.index, null);
   assert.equal(read.failures.length, 1);
   assert.match(read.failures[0]?.reason ?? '', /manifest unreadable/);
+});
+
+test('#276 命名空间：生效链上 name 归属本包的条目 id 即设置命名空间（insert.id 可 ≠ 包名）', () => {
+  const index = patchChainIndex({
+    sources: [
+      { file: BUNDLE, doc: [{ insert: [{ id: 'memory-palace', name: 'dsh-memory-palace' }] }] },
+      { file: PROFILE, doc: [{ insert: [{ id: 'pm-dsh-imagegen', name: 'dsh-imagegen' }] }] },
+      { file: HOME, doc: [{ id: 'memory-palace', disabled: true }, { id: 'nameless-row' }] },
+    ],
+    failures: [],
+  });
+  assert.deepEqual(patchChainNamespacesOfPackage(index, 'dsh-memory-palace'), ['memory-palace'], 'bundle insert.id 与包名不同也能命中');
+  assert.deepEqual(patchChainNamespacesOfPackage(index, 'dsh-imagegen'), ['pm-dsh-imagegen'], '非 bundle 激活行（profile 层 insert）也覆盖');
+  assert.deepEqual(patchChainNamespacesOfPackage(index, 'dsh-not-installed'), [], '链上没有这个包 → 空');
+  assert.deepEqual(patchChainNamespacesOfPackage(index, 'nameless-row'), [], '只有 id 没有 name 的条目不能按包名认领');
+});
+
+test('#276 命名空间：scoped 包、子路径导出与前缀不误配', () => {
+  const index = patchChainIndex({
+    sources: [{
+      file: BUNDLE,
+      doc: [{
+        insert: [
+          { id: 'ssh', name: '@linxin666/dsh-ssh' },
+          { id: 'ssh-helper', name: '@linxin666/dsh-ssh/helper' },
+          { id: 'foo', name: 'dsh-foo' },
+          { id: 'foobar', name: 'dsh-foobar' },
+        ],
+      }],
+    }],
+    failures: [],
+  });
+  assert.deepEqual(patchChainNamespacesOfPackage(index, '@linxin666/dsh-ssh'), ['ssh', 'ssh-helper'], 'scoped 包与子路径导出同属本包，按链顺序');
+  assert.deepEqual(patchChainNamespacesOfPackage(index, 'dsh-foo'), ['foo'], 'dsh-foo 不得误配 dsh-foobar');
+});
+
+test('#276 命名空间：同包多条目全部返回（供上层做歧义判定）', () => {
+  const index = patchChainIndex({
+    sources: [
+      { file: BUNDLE, doc: [{ insert: [{ id: 'palace-a', name: 'dsh-memory-palace' }] }] },
+      { file: PROFILE, doc: [{ insert: [{ id: 'palace-b', name: 'dsh-memory-palace' }] }] },
+    ],
+    failures: [],
+  });
+  assert.deepEqual(patchChainNamespacesOfPackage(index, 'dsh-memory-palace'), ['palace-a', 'palace-b']);
 });
 
 test('#144 readPatchChainIndex：读不出来的层随结果上报（判据缺口必须可见）', async () => {

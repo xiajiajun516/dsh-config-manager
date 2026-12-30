@@ -90,6 +90,28 @@ export function patchChainIndex(read: PatchChainRead): Map<string, PatchChainEnt
   return index;
 }
 
+/**
+ * 归属某个 npm 包的设置命名空间候选（issue #276）。
+ *
+ * DSH 的 SettingsForms 以 **profile 插件条目 id** 作为设置命名空间（`entry.options.id`），
+ * 它不等于 npm 包名：条目 id 由生效 patch 链的 insert 行给出，行里的 `name` 才是包/模块名。
+ * 这里按链序返回 `name === packageName` 或 `name` 以 `packageName + '/'` 开头（子路径导出）
+ * 的条目 id，让消费端只在本包自己的命名空间里读设置，并支持同包多条目时由上层判定歧义。
+ */
+export function patchChainNamespacesOfPackage(
+  index: ReadonlyMap<string, PatchChainEntry>,
+  packageName: string,
+): string[] {
+  const ids: string[] = [];
+  if (packageName === '') return ids;
+  const prefix = packageName + '/';
+  for (const entry of index.values()) {
+    const name = entry.name;
+    if (name === packageName || (name !== undefined && name.startsWith(prefix))) ids.push(entry.id);
+  }
+  return ids;
+}
+
 /** 链上「**本文件之外**的层」提供的 id（写这一层时的判据）。 */
 export function providedByOtherLayers(
   index: Map<string, PatchChainEntry>,

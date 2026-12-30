@@ -23,7 +23,7 @@
 | Aspect | `dsh-config-manager` Behavior |
 |---|---|
 | Pinned upstream lock | [`dsh-data-dirs.upstream.json`](./dsh-data-dirs.upstream.json) (`v1.2.0`, `supportedProtocolVersions: [1, 2, 3]`) |
-| Protocol v3 capabilities | `resolve.fromSetting` reads strictly within the current plugin namespace via `ctx.readPluginSetting` / `ctx.settings.describe(pkg, { redactSecrets: true })`; `consistency: "sqlite-wal"` captures online SQLite snapshots via built-in `node:sqlite` and skips `-wal`/`-shm` sidecars |
+| Protocol v3 capabilities | `resolve.fromSetting` reads strictly within the plugin's own settings namespace: a DSH settings namespace is a profile plugin entry id (not guaranteed to equal the npm package name). Candidates are entry ids whose `name` in the effective patch chain (bundle → profile → home) belongs to this package, falling back to the package name when no mapping is found; conflicting values across multiple entries report `resolve.ambiguous-namespace` and fall back to the declared `path`; `consistency: "sqlite-wal"` captures online SQLite snapshots via built-in `node:sqlite` and skips `-wal`/`-shm` sidecars |
 | Section routing | `config` → `pluginData`; `assets` and `cache + backup: "take"` → `pluginAssets`; user rules → `customData` |
 | Bundle encoding | `osHome` relative; `dshHome` encoded as `@$/<rel>` (unit key `@$<rel>`); `absolute` encoded as `//<abs>`; metadata in `manifest.areas[]` (see [`bundle-format-v1.md`](./bundle-format-v1.md)) |
 | Default inclusion | Excluded from automatic/scheduled backups by default; users opt in via the backup/export picker |
