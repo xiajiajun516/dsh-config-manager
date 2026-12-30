@@ -13,7 +13,7 @@
 
 | Gate | 内容 | 当前状态 |
 |---|---|---|
-| G1 上游提案 | 在 `xiajiajun516/dsh-data-dirs` 开 issue/PR：协议 v4 + `resolve.dirname` 语义、Schema、conformance 向量、中英文规范同步 | 未开始（待用户确认是否由本 Bot 发起） |
+| G1 上游提案 | 在 `xiajiajun516/dsh-data-dirs` 开 issue/PR：协议 v4 + `resolve.dirname` 语义、Schema、conformance 向量、中英文规范同步 | 已提交 [dsh-data-dirs#19](https://github.com/xiajiajun516/dsh-data-dirs/issues/19)（Draft，等维护者讨论/排期；与同批 v4 候选 #14、#15 统一编排） |
 | G2 上游发布 | 上游合并并打 tag（如 `v1.3.0`，含 `supportedProtocolVersions: [1,2,3,4]`） | 阻塞 |
 | G3 DCM 同步 PR | 本仓按「人工 Sync PR」流程覆盖 vendored schema / conformance / `upstream.json`，更新协议版本门禁 | 阻塞于 G2 |
 | G4 运行时实现 | 本仓解析 `resolve.dirname` 并在 `applyPosition` 套用父目录变换 | 阻塞于 G3 |
