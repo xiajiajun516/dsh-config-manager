@@ -6,7 +6,11 @@
 # 生成器的图脚日期取「最近一颗星所在的 UTC 日」而不是运行时刻，所以没有新星时输出逐字节不变，
 # 定时运行不会制造空提交（脚本里也有同样的判据，这里再兜一次）。
 #
-# 权限：只申请 contents: write 用于提交图片，不碰 registry、不申请 OIDC。
+# 推送身份：main 有必需检查门禁（ruleset，见 docs/evidence/pr-flow.md），GITHUB_TOKEN 直推会被
+# GH006 拒绝。这里用自建 GitHub App（dsh-config-manager-chart-bot）的安装令牌提交与推送，
+# 该 App 在 ruleset 的 bypass 列表里；GITHUB_TOKEN 只用于读星标数据。
+#
+# 权限：GITHUB_TOKEN 只需 contents: read 读星标数据；推送走 App 令牌（contents: write），不碰 registry、不申请 OIDC。
 # actions 与 ci.yml / publish.yml 固定到同一批 SHA（供应链口径一致；升级时三处必须同时改）。
 name: Star history chart
 
@@ -16,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: star-history
@@ -27,8 +31,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Mint chart bot token
+        id: chart-bot
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.CHART_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.CHART_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.chart-bot.outputs.token }}
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -46,8 +60,8 @@ jobs:
             echo "no new stars — nothing to commit"
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "dsh-config-manager-chart-bot[bot]"
+          git config user.email "375643858+dsh-config-manager-chart-bot[bot]@users.noreply.github.com"
           git add assets/star-history-dark.svg assets/star-history-light.svg
           git commit -m "chore(docs): refresh star history chart"
           git push

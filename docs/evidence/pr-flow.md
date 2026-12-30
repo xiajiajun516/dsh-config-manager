@@ -52,6 +52,11 @@
   - `main` 分支保护：required status checks = `Typecheck / Test / Build (ubuntu-latest)` + `Typecheck / Test / Build (windows-latest)`，`strict=false`；不要求 review（`required_pull_request_reviews=null`），`enforce_admins=false` —— **保留直接推送 `main` 的通道**。代价如实写：管理员仍可绕过必需检查，因此对账号本人这是**软门禁**，之前 6 个早于绿灯的合入只能降低概率、不能硬拦；要硬拦需 `enforce_admins=true`（会同时堵住直推）。
   - `delete_branch_on_merge=true`：合并后自动删分支。
   - `allow_auto_merge=false`（按用户决定保持关闭）：绿灯后仍需人工点合入，2.7–46.7 分钟的等待不会自动消失。
+- **2026-12-30 修订（star-history 报错的根因修复，仓库设置 + workflow）**：
+  - 根因：经典分支保护开启后，`star-history.yml` 用 `GITHUB_TOKEN`（`github-actions[bot]`）直推 `main` 被 `GH006: 2 of 2 required status checks are expected` 拒绝（run `52732558640`）；`contributors.yml` 同模式，只是保护开启前已跑过。
+  - `main` 保护迁到 repository ruleset（id `30900984`，含 required status checks、deletion、non_fast_forward），classic protection 已删除（两套规则叠加，classic 的必需检查不认 ruleset 的 bypass）。
+  - bypass 列表：仓库管理员角色（保留管理员直推通道）+ 自建 GitHub App `dsh-config-manager-chart-bot`（App ID `6467598`，已安装到本仓库）。GitHub 个人仓库的实测限制：内置 GitHub Actions app 不能作 bypass actor（API 422 `must be part of the ruleset source or owner organization`），Deploy key 在 github.com 不支持（API 把 `actor_id` 归一为 `null`，文档注明仅 GHES 可用）。
+  - `star-history.yml` / `contributors.yml` 改用 `actions/create-github-app-token@v3.5.0`（SHA 固定）签发安装令牌做 checkout 与 push（secrets：`CHART_BOT_CLIENT_ID` / `CHART_BOT_APP_PRIVATE_KEY`）；`GITHUB_TOKEN` 降为 `contents: read` 仅用于读 API 数据。App 令牌推送不是 `GITHUB_TOKEN` 事件，会触发 `main` 的 `ci.yml` push 验证（预期行为）。
 - **候补（未做）**：macOS runner 长期容量不足时把 `ci-macos.yml` 的 `runs-on` 换成 `macos-26-intel` 并观察；需要缩短绿灯后等待时再评估是否逐 PR 手动合入并避免连续推送取消 main 验证。
 
 ## 5. 验证锚点
