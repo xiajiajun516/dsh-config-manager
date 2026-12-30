@@ -2,20 +2,20 @@
 
 ## 受支持版本 / Supported Versions
 
-DSH Config Manager 保持滚动发布（滚动发布，建议始终使用最新版本）。
+DSH Config Manager 保持滚动发布，建议始终使用最新版本。
 我们只对**最新发布版本**提供安全修复；历史版本请升级后再反馈。
 
 DSH Config Manager follows rolling releases. Security fixes are provided for
 the **latest published version** only — please upgrade before reporting.
 
 | 版本 / Version | 支持状态 / Support |
-| --- | --- |
-| 最新版 / Latest (>= 0.1.x) | ✅ 受支持 / Supported |
+|---|---|
+| 最新版 / Latest | ✅ 受支持 / Supported |
 | 历史版本 / Older | ❌ 不受支持 / Not supported |
 
 ## 安全设计不变量 / Security Invariants
 
-本插件在安全上有一组硬约束，改动时不得破坏（详见 `DEVELOPERS.md`）：
+本插件在安全上有一组硬约束，改动时不得破坏（详见 [DEVELOPERS.md](DEVELOPERS.md)）：
 
 - **Secret 默认不导出**：凭据值（token / password / 密钥）默认不写入导出文件、同步文件或日志
 - **凭据不可回读**：DSH 凭据槽位永不回读值，只做文件级读取
@@ -31,7 +31,7 @@ passwords never touch disk or logs. The one exception is the **sync channel**
 password: once encryption is enabled it is stored in a dedicated DSH credential
 slot for reuse (cleared when you uncheck encryption or press "Delete saved
 password") — never written to sync files, responses, logs or backups, and never
-sent back to the browser (see `DEVELOPERS.md`).
+sent back to the browser (see [DEVELOPERS.md](DEVELOPERS.md)).
 
 ## 漏洞报告 / Reporting a Vulnerability
 
@@ -63,6 +63,6 @@ the GitHub profile) with subject prefix `[SECURITY]`.
 ## 处理时限 / Disclosure Timeline
 
 | 阶段 / Stage | 时限 / Timeline |
-| --- | --- |
+|---|---|
 | 初步确认 / Initial triage | 3 个工作日 / 3 business days |
 | 修复发布 / Fix release | 按严重程度而定，通常 ≤ 14 天 / varies, typically ≤ 14 days |

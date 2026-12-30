@@ -9,7 +9,7 @@
  * 检查两类事实（其余历史性版本引用**故意不查**，避免假红）：
  *   1. 三处版本必须一致：package.json.version、src/index.ts 的 PLUGIN_VERSION、
  *      package-lock.json 的根 version 与 packages[""].version。
- *   2. 活文档里**声明当前适用版本**的句子（含「适用插件版本」）必须等于当前版本；
+ *   2. 活文档里**声明当前适用版本**的句子（含「适用插件版本」「适用版本」「Applicable plugin version」）必须等于当前版本；
  *      含「最新/当前」字样的 dsh-config-manager@X.Y.Z 同样必须等于当前版本。
  *
  * 不查：CHANGELOG、docs/known-issues/known-gaps.md（历史台账）、docs/evidence/、
@@ -80,7 +80,7 @@ for (const rel of targets) {
   const ls = lines(rel)
   for (let i = 0; i < ls.length; i += 1) {
     const line = ls[i]
-    const claimsApplicable = line.includes('适用插件版本')
+    const claimsApplicable = line.includes('适用插件版本') || /适用版本[：:]/.test(line) || line.includes('Applicable plugin version')
     const claimsCurrent = line.includes('dsh-config-manager@') && (line.includes('最新') || line.includes('当前'))
     if (!claimsApplicable && !claimsCurrent) continue
     checked += 1
