@@ -235,6 +235,255 @@ test('V3-02 consistency: "sqlite-wal" 对活跃 WAL 数据库做在线一致快�
   });
 });
 
+/** 安装一个带 dataDirs 声明的夹具包，并写好 profile 清单（只需依赖键供声明扫描读取）。 */
+async function installDeclaredFixture(
+  profileDir: string,
+  pkgName: string,
+  dataDirs: readonly unknown[],
+  dependencies: Record<string, string> = { [pkgName]: '^1.0.0' },
+): Promise<void> {
+  const pkgDir = path.join(profileDir, 'node_modules', pkgName);
+  await fs.mkdir(pkgDir, { recursive: true });
+  await fs.writeFile(path.join(profileDir, 'package.json'), JSON.stringify({ dependencies }), 'utf8');
+  await fs.writeFile(
+    path.join(pkgDir, 'package.json'),
+    JSON.stringify({ name: pkgName, dsh: { dataDirsVersion: 3, dataDirs } }),
+    'utf8',
+  );
+}
+
+/** 给内存 patch 门面注入生效链（bundle → profile → home 的已解析文档）。 */
+function setPatchChain(ctx: HostContext, sources: readonly { file: string; doc: unknown }[]): void {
+  (ctx.patchFile as unknown as { chain: unknown }).chain = { sources, failures: [] };
+}
+
+test('V3-04 resolve.fromSetting 按生效 patch 链的条目 id 读取设置（包名 ≠ 命名空间）', async () => {
+  await withTmp(async (tmp) => {
+    const dshHome = path.join(tmp, 'dsh');
+    const osHome = path.join(tmp, 'home');
+    const customDir = path.join(osHome, 'custom-memory');
+    const defaultDir = path.join(dshHome, 'memory-fallback');
+    await fs.mkdir(customDir, { recursive: true });
+    await fs.mkdir(defaultDir, { recursive: true });
+    await fs.writeFile(path.join(customDir, 'custom.md'), 'CUSTOM', 'utf8');
+    await fs.writeFile(path.join(defaultDir, 'default.md'), 'DEFAULT', 'utf8');
+
+    const profileDir = path.join(dshHome, 'profiles', 'default');
+    const pkgName = 'dsh-memory-palace';
+    await installDeclaredFixture(profileDir, pkgName, [{
+      path: 'memory-fallback',
+      root: 'dshHome',
+      id: 'user-memory',
+      role: 'config',
+      resolve: { fromSetting: 'userMemoryPath' },
+    }]);
+
+    const queried: string[] = [];
+    const ctx = makeHostCtx(dshHome, osHome, {
+      profile: 'default',
+      settings: {
+        describe: async (ns: string) => {
+          queried.push(ns);
+          if (ns === 'memory-palace') {
+            return { value: { userMemoryPath: customDir }, secrets: [], revision: 1 };
+          }
+          throw new Error(`settings namespace "${ns}" is not registered`);
+        },
+        replace: async () => undefined,
+      },
+    });
+    setPatchChain(ctx, [{
+      file: 'bundles:dsh-memory-palace/cordis.patch.yml',
+      doc: [{ insert: [{ id: 'memory-palace', name: 'dsh-memory-palace' }] }],
+    }]);
+
+    const adapter = new PluginDataAdapter('pluginData', { sources: [], declaredTtlMs: 0 });
+    const out = await adapter.export(ctx, { includeSecrets: false });
+    assert.ok(out.data.files.some((f) => f.relativePath === 'custom-memory/custom.md'), '应读取命名空间 memory-palace 下的设置并跟随自定义路径');
+    assert.ok(!out.data.files.some((f) => f.relativePath === '@$/memory-fallback/default.md'), '不应回退到声明默认位置');
+    assert.ok(queried.length > 0 && queried.every((ns) => ns === 'memory-palace'), '只查链上归属本包的条目 id，不查 npm 包名');
+    assert.ok(!out.diagnostics?.some((d) => d.code === 'resolve.key-absent'));
+  });
+});
+
+test('V3-05 非 bundle 激活行与链读取失败都按正确命名空间/包名回退', async () => {
+  await withTmp(async (tmp) => {
+    const dshHome = path.join(tmp, 'dsh');
+    const osHome = path.join(tmp, 'home');
+    const customDir = path.join(osHome, 'plain-data');
+    const defaultDir = path.join(dshHome, 'plain-fallback');
+    await fs.mkdir(customDir, { recursive: true });
+    await fs.mkdir(defaultDir, { recursive: true });
+    await fs.writeFile(path.join(customDir, 'custom.txt'), 'CUSTOM', 'utf8');
+    await fs.writeFile(path.join(defaultDir, 'default.txt'), 'DEFAULT', 'utf8');
+
+    const profileDir = path.join(dshHome, 'profiles', 'default');
+    const pkgName = 'dsh-plain-plugin';
+    await installDeclaredFixture(profileDir, pkgName, [{
+      path: 'plain-fallback',
+      root: 'dshHome',
+      id: 'plain',
+      role: 'config',
+      resolve: { fromSetting: 'dataDir' },
+    }]);
+    const adapter = new PluginDataAdapter('pluginData', { sources: [], declaredTtlMs: 0 });
+
+    // 非 bundle 插件由 profile 层激活行 { id: pm-<slug>, name: <pkg> } 激活
+    const activatedCtx = makeHostCtx(dshHome, osHome, {
+      profile: 'default',
+      settings: {
+        describe: async (ns: string) => {
+          if (ns === 'pm-dsh-plain-plugin') return { value: { dataDir: customDir }, secrets: [], revision: 1 };
+          throw new Error(`settings namespace "${ns}" is not registered`);
+        },
+        replace: async () => undefined,
+      },
+    });
+    setPatchChain(activatedCtx, [{
+      file: 'profiles/default/cordis.patch.yml',
+      doc: [{ insert: [{ id: 'pm-dsh-plain-plugin', name: pkgName }] }],
+    }]);
+    const outActivated = await adapter.export(activatedCtx, { includeSecrets: false });
+    assert.ok(outActivated.data.files.some((f) => f.relativePath === 'plain-data/custom.txt'), 'profile 层激活行的条目 id 也应被识别');
+    assert.ok(!outActivated.data.files.some((f) => f.relativePath === '@$/plain-fallback/default.txt'));
+
+    // 链读取抛错 → fail-open 回退到包名（旧行为），不阻断收集
+    const brokenCtx = makeHostCtx(dshHome, osHome, {
+      profile: 'default',
+      settings: {
+        describe: async (ns: string) => {
+          if (ns === pkgName) return { value: { dataDir: customDir }, secrets: [], revision: 1 };
+          throw new Error(`settings namespace "${ns}" is not registered`);
+        },
+        replace: async () => undefined,
+      },
+    });
+    brokenCtx.patchFile.readPatchChain = async () => { throw new Error('chain unavailable'); };
+    const outBroken = await adapter.export(brokenCtx, { includeSecrets: false });
+    assert.ok(outBroken.data.files.some((f) => f.relativePath === 'plain-data/custom.txt'), '链不可用时回退包名，旧宿主行为不变');
+    assert.ok(!outBroken.diagnostics?.some((d) => d.code === 'resolve.unreadable'));
+  });
+});
+
+test('V3-06 跨插件隔离：链上 name 不属于本包的命名空间永不查询', async () => {
+  await withTmp(async (tmp) => {
+    const dshHome = path.join(tmp, 'dsh');
+    const osHome = path.join(tmp, 'home');
+    const defaultDir = path.join(dshHome, 'isolated-fallback');
+    const otherDir = path.join(osHome, 'other-plugin-data');
+    await fs.mkdir(defaultDir, { recursive: true });
+    await fs.mkdir(otherDir, { recursive: true });
+    await fs.writeFile(path.join(defaultDir, 'default.md'), 'DEFAULT', 'utf8');
+    await fs.writeFile(path.join(otherDir, 'secret.md'), 'OTHER', 'utf8');
+
+    const profileDir = path.join(dshHome, 'profiles', 'default');
+    await installDeclaredFixture(profileDir, 'dsh-memory-palace', [{
+      path: 'isolated-fallback',
+      root: 'dshHome',
+      id: 'user-memory',
+      role: 'config',
+      resolve: { fromSetting: 'userMemoryPath' },
+    }]);
+
+    const queried: string[] = [];
+    const ctx = makeHostCtx(dshHome, osHome, {
+      profile: 'default',
+      settings: {
+        describe: async (ns: string) => {
+          queried.push(ns);
+          // memory-palace 这个命名空间实际属于另一个插件（链上 name 是 other-plugin）
+          if (ns === 'memory-palace') return { value: { userMemoryPath: otherDir }, secrets: [], revision: 1 };
+          throw new Error(`settings namespace "${ns}" is not registered`);
+        },
+        replace: async () => undefined,
+      },
+    });
+    setPatchChain(ctx, [{
+      file: 'bundles:other-plugin/cordis.patch.yml',
+      doc: [{ insert: [{ id: 'memory-palace', name: 'other-plugin' }] }],
+    }]);
+    const adapter = new PluginDataAdapter('pluginData', { sources: [], declaredTtlMs: 0 });
+    const out = await adapter.export(ctx, { includeSecrets: false });
+    assert.ok(!queried.includes('memory-palace'), '别的插件的命名空间不得被本包查询');
+    assert.ok(out.data.files.some((f) => f.relativePath === '@$/isolated-fallback/default.md'), '回退到本包声明的默认位置');
+    assert.ok(!out.data.files.some((f) => f.relativePath.endsWith('secret.md')));
+  });
+});
+
+test('V3-07 同包多命名空间：值一致或仅一个有效时采用，冲突时报 ambiguous-namespace 并回退', async () => {
+  await withTmp(async (tmp) => {
+    const dshHome = path.join(tmp, 'dsh');
+    const osHome = path.join(tmp, 'home');
+    const dirA = path.join(osHome, 'palace-a');
+    const dirB = path.join(osHome, 'palace-b');
+    const defaultDir = path.join(dshHome, 'palace-fallback');
+    await fs.mkdir(dirA, { recursive: true });
+    await fs.mkdir(dirB, { recursive: true });
+    await fs.mkdir(defaultDir, { recursive: true });
+    await fs.writeFile(path.join(dirA, 'a.md'), 'A', 'utf8');
+    await fs.writeFile(path.join(dirB, 'b.md'), 'B', 'utf8');
+    await fs.writeFile(path.join(defaultDir, 'default.md'), 'DEFAULT', 'utf8');
+
+    const profileDir = path.join(dshHome, 'profiles', 'default');
+    const pkgName = 'dsh-memory-palace';
+    await installDeclaredFixture(profileDir, pkgName, [{
+      path: 'palace-fallback',
+      root: 'dshHome',
+      id: 'user-memory',
+      role: 'config',
+      resolve: { fromSetting: 'userMemoryPath' },
+    }]);
+    const adapter = new PluginDataAdapter('pluginData', { sources: [], declaredTtlMs: 0 });
+    const chain = (): { sources: { file: string; doc: unknown }[]; failures: never[] } => ({
+      sources: [{
+        file: 'bundles:dsh-memory-palace/cordis.patch.yml',
+        doc: [{ insert: [
+          { id: 'palace-a', name: pkgName },
+          { id: 'palace-b', name: pkgName },
+        ] }],
+      }],
+      failures: [],
+    });
+
+    // 冲突：两个条目都有效但值不同 → 显式歧义诊断 + 回退声明 path
+    const conflictCtx = makeHostCtx(dshHome, osHome, {
+      profile: 'default',
+      settings: {
+        describe: async (ns: string) => {
+          if (ns === 'palace-a') return { value: { userMemoryPath: dirA }, secrets: [], revision: 1 };
+          if (ns === 'palace-b') return { value: { userMemoryPath: dirB }, secrets: [], revision: 1 };
+          throw new Error('not registered');
+        },
+        replace: async () => undefined,
+      },
+    });
+    setPatchChain(conflictCtx, chain().sources);
+    const outConflict = await adapter.export(conflictCtx, { includeSecrets: false });
+    assert.ok(outConflict.diagnostics?.some((d) => d.code === 'resolve.ambiguous-namespace'), '冲突必须产出 resolve.ambiguous-namespace 诊断');
+    assert.ok(outConflict.data.files.some((f) => f.relativePath === '@$/palace-fallback/default.md'), '冲突时回退声明默认位置');
+    assert.ok(!outConflict.data.files.some((f) => f.relativePath.endsWith('a.md') || f.relativePath.endsWith('b.md')));
+
+    // 一致 / 仅一个有效：都指向 dirA → 采用；palace-b 缺键时也采用 palace-a 的值
+    for (const label of ['same-value', 'one-valid'] as const) {
+      const okCtx = makeHostCtx(dshHome, osHome, {
+        profile: 'default',
+        settings: {
+          describe: async (ns: string) => {
+            if (ns === 'palace-a') return { value: { userMemoryPath: dirA }, secrets: [], revision: 1 };
+            if (ns === 'palace-b') return { value: label === 'same-value' ? { userMemoryPath: dirA } : {}, secrets: [], revision: 1 };
+            throw new Error('not registered');
+          },
+          replace: async () => undefined,
+        },
+      });
+      setPatchChain(okCtx, chain().sources);
+      const out = await adapter.export(okCtx, { includeSecrets: false });
+      assert.ok(out.data.files.some((f) => f.relativePath === 'palace-a/a.md'), `${label}：采用唯一一致的有效值`);
+      assert.ok(!out.diagnostics?.some((d) => d.code === 'resolve.ambiguous-namespace'), `${label}：不应报歧义`);
+    }
+  });
+});
+
 test('V3-03 v3 声明保留 protocolVersion，resolve 相对值按 dshHome 归类（#277）', async () => {
   // 版本映射：v1 省略（旧语义），v2 = 2，v3 = 3
   const v3Manifest = {

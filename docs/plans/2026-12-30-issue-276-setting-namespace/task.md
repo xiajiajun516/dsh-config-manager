@@ -1,0 +1,22 @@
+# 任务清单 — issue #276 阶段 A：`resolve.fromSetting` 按真实设置命名空间读取
+
+- [x] T1 建计划目录与阶段 B 排期文档：`docs/plans/2026-12-30-issue-276-setting-namespace/{implementation_plan,task,walkthrough,phase-b-schedule}.md`；`node scripts/check-plans.mjs` 0 error，`node scripts/check-doc-paths.mjs` 通过
+  - 接口：Consumes 无；Produces 计划三件套与 `phase-b-schedule.md`
+  - 阻塞：无
+  - 步骤：基线检查 → 写文档 → 复验
+- [x] T2 实现 `patchChainNamespacesOfPackage` 纯函数及单测：`src/core/patch-chain.ts`、`src/core/patch-chain.test.ts`；`node --test src/core/patch-chain.test.ts` 通过
+  - 接口：Consumes `patchChainIndex()` 的 `PatchChainEntry { id, name }`；Produces `patchChainNamespacesOfPackage(index, packageName): string[]`
+  - 阻塞：T1
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 提交
+- [x] T3 接入 `resolve.fromSetting` 命名空间解析与多候选聚合：`src/adapters/plugin-data/resolve-reader.ts`、`src/adapters/plugin-data/types.ts`、`src/adapters/messages.ts`、`src/core/types.ts`；类型检查通过
+  - 接口：Consumes `ctx.patchFile.readPatchChain?: () => Promise<PatchChainRead>`、`ctx.settings.describeAll/describe`、`ctx.readPluginSetting(namespace, key)`；Produces 按实际命名空间读取的 `readPluginSettingValue`、`ambiguous-namespace` 失败原因与中英文消息
+  - 阻塞：T2
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 提交
+- [x] T4 端到端测试覆盖命名空间错位、激活行、回退、隔离与歧义：`tests/conformance/data-dirs-v3.test.ts`；`node --test tests/conformance/data-dirs-v3.test.ts` 通过
+  - 接口：Consumes `PluginDataAdapter`、`DshFileSystemFacade`、`makeContext`/`MemPatch.chain`；Produces V3-04 起的回归用例
+  - 阻塞：T3
+  - 步骤：写失败测试 → 跑失败 → 最小实现 → 跑通过 → 提交
+- [x] T5 同步契约文档、CHANGELOG、walkthrough；跑 `npm run check:all` 0 违规并记录证据
+  - 接口：Consumes 无；Produces 更新后的 `docs/contracts/plugin-data-declaration.md`、`docs/contracts/plugin-data-declaration.en.md`、`CHANGELOG.md`、`walkthrough.md`（状态 done）
+  - 阻塞：T1, T2, T3, T4
+  - 步骤：基线检查 → 修改 → 复验

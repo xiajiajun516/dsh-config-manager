@@ -30,7 +30,8 @@ export type ResolveReadFailureReason =
   | 'key-absent'
   | 'empty'
   | 'unsafe-path'
-  | 'invalid-value';
+  | 'invalid-value'
+  | 'ambiguous-namespace';
 
 export type ResolveReadResult =
   | { readonly ok: true; readonly value: string }
@@ -46,6 +47,7 @@ export const RESOLVE_FAILURE_REASON_KEYS: Readonly<Record<ResolveReadFailureReas
   empty: 'adapter.pluginDataResolveFail.empty',
   'unsafe-path': 'adapter.pluginDataResolveFail.unsafePath',
   'invalid-value': 'adapter.pluginDataResolveFail.invalidValue',
+  'ambiguous-namespace': 'adapter.pluginDataResolveFail.ambiguousNamespace',
 };
 
 /* ------------------------------------------------ P1-3 包内区域清单的导入侧校验 */
@@ -168,4 +170,3 @@ export interface PluginDataAdapterOptions {
    */
   readonly stableIdentity?: boolean;
 }
-

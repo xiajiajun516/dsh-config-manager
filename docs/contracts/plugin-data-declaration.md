@@ -23,7 +23,7 @@
 | 维度 | `dsh-config-manager` 实现口径 |
 |---|---|
 | 上游锁定版本 | 见 [`dsh-data-dirs.upstream.json`](./dsh-data-dirs.upstream.json)（当前 `v1.2.0`，`supportedProtocolVersions: [1, 2, 3]`） |
-| 协议 v3 能力 | `resolve.fromSetting` 经 `ctx.readPluginSetting` / `ctx.settings.describe(pkg, { redactSecrets: true })` 严格限定在当前插件命名空间；`consistency: "sqlite-wal"` 导出期通过 Node 内置 `node:sqlite` 做在线一致快照并跳过 `-wal`/`-shm` 碎片 |
+| 协议 v3 能力 | `resolve.fromSetting` 严格限定在当前插件自己的设置命名空间内：DSH 的设置命名空间是 profile 插件条目 id（不保证等于 npm 包名），本仓按生效 patch 链（bundle → profile → home）中 `name` 归属该包的条目 id 解析候选，解析不到时回退包名；多个条目取值冲突时报 `resolve.ambiguous-namespace` 并回退声明 `path`；`consistency: "sqlite-wal"` 导出期通过 Node 内置 `node:sqlite` 做在线一致快照并跳过 `-wal`/`-shm` 碎片 |
 | 分区映射 | `config` → `pluginData`；`assets` 及 `cache + backup: "take"` → `pluginAssets`；`customData` 独立归属用户规则 |
 | 包内编码 | `osHome` 相对路径；`dshHome` 记 `@$/<rel>`（单元键 `@$<rel>`）；`absolute` 记 `//<abs>`；`manifest.areas[]` 记录归属元数据（见 [`bundle-format-v1.md`](./bundle-format-v1.md)） |
 | 默认触发边界 | 默认不进入自动/定时备份，需用户在导出或定时备份分区树中显式勾选 |

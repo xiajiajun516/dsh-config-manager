@@ -7,6 +7,7 @@ import {
   type PluginDataArea, type PluginDataSource,
 } from '../../core/plugin-data-registry.ts';
 import type { DataDirHint, HostContext, ReportDiagnostic } from '../../core/types.ts';
+import { patchChainIndex, patchChainNamespacesOfPackage, type PatchChainEntry } from '../../core/patch-chain.ts';
 import { isENOENT } from '../../utils/guards.ts';
 import { parseJsonSafe } from '../../utils/json.ts';
 import { engineMsg } from '../messages.ts';
@@ -41,8 +42,34 @@ export async function applyPosition(
     const cache = new Map<string, ResolveReadResult>();
     const homeAbs = osHomeDirOf(ctx);
     const out: PluginDataSource[] = [];
+    // issue #276：DSH 的设置命名空间 = profile 插件条目 id（不保证等于包名）；每轮至多读一次生效链，
+    // 按包名缓存候选命名空间，只认链上 name 归属本包的条目 id，读不到映射时回退包名（旧宿主行为）。
+    const settingNamespaces = new Map<string, Promise<readonly string[]>>();
+    const readChain = ctx.patchFile?.readPatchChain;
+    let chainIndexPromise: Promise<Map<string, PatchChainEntry> | null> | undefined;
+    const settingNamespacesFor = (packageName: string): Promise<readonly string[]> => {
+      const memo = settingNamespaces.get(packageName);
+      if (memo !== undefined) return memo;
+      const pending = (async (): Promise<readonly string[]> => {
+        if (typeof readChain !== 'function') return [packageName];
+        chainIndexPromise ??= (async () => {
+          try {
+            return patchChainIndex(await readChain.call(ctx.patchFile));
+          } catch {
+            return null;
+          }
+        })();
+        const index = await chainIndexPromise;
+        if (index === null) return [packageName];
+        const ids = patchChainNamespacesOfPackage(index, packageName);
+        return ids.length > 0 ? ids : [packageName];
+      })();
+      settingNamespaces.set(packageName, pending);
+      return pending;
+    };
     for (const source of sources) {
-      const pkgName = declaredPackageOf(source) ?? source.id;
+      const declaredPkg = declaredPackageOf(source);
+      const pkgName = declaredPkg ?? source.id;
       const resolvedByIndex = new Map<number, { area: PluginDataArea; movedByOwn: boolean }>();
       for (let i = 0; i < source.areas.length; i += 1) {
         const area = source.areas[i]!;
@@ -73,7 +100,10 @@ export async function applyPosition(
           const resolveFromLabel = isFromSetting ? 'settings.yaml' : resolve.from;
           const resolveKeyLabel = isFromSetting ? resolve.fromSetting : resolve.key;
           const fromResolve = isFromSetting
-            ? await readPluginSettingValue(deps, ctx, pkgName, resolve.fromSetting, cache)
+            ? await readPluginSettingValue(
+                deps, ctx, pkgName, resolve.fromSetting, cache,
+                declaredPkg !== null ? await settingNamespacesFor(pkgName) : [pkgName],
+              )
             : await readResolveValue(deps, ctx, resolve.from, resolve.key, cache);
           if (fromResolve.ok) {
             value = fromResolve.value;
@@ -310,29 +340,67 @@ export async function applyPosition(
     return { sources: out, resolveWarnings, resolveWarningsOverflow, positionDiagnostics, forbiddenDropped };
   }
 
-  /** 读 Move 3 `resolve.fromSetting`（宿主代理读取当前插件命名空间设置键，不暴露 settings.yaml 原文）。 */
+  /**
+   * 读 Move 3 `resolve.fromSetting`。
+   *
+   * DSH 的设置命名空间是 profile 插件条目 id（`entry.options.id`），不保证等于 npm 包名
+   * （issue #276）：`namespaces` 由调用方按生效 patch 链的 `name → id` 解析得到；缺省只有包名
+   * （旧宿主 / 读不到链时的兼容回退）。多个候选一致或只有一个有效时采用；取值冲突时返回
+   * `ambiguous-namespace`，绝不静默挑一个。
+   */
 export async function readPluginSettingValue(
     deps: PluginDataResolveDeps,
     ctx: HostContext,
     packageName: string,
     settingKey: string,
     cache: Map<string, ResolveReadResult>,
+    namespaces?: readonly string[],
   ): Promise<ResolveReadResult> {
-    const memo = `setting:${packageName}\u0000${settingKey}`;
-    const hit = cache.get(memo);
-    if (hit !== undefined) return hit;
-    const fail = (reason: ResolveReadFailureReason): ResolveReadResult => {
-      const res: ResolveReadResult = { ok: false, reason };
+    if (packageName === '' || packageName === 'unknown-package' || !isValidFromSettingKey(settingKey)) {
+      return { ok: false, reason: 'unreadable' };
+    }
+    const candidates = [...new Set(
+      namespaces !== undefined && namespaces.length > 0 ? namespaces : [packageName],
+    )];
+    const readOne = async (namespace: string): Promise<ResolveReadResult> => {
+      const memo = `setting:${namespace}\u0000${settingKey}`;
+      const hit = cache.get(memo);
+      if (hit !== undefined) return hit;
+      const res = await readSettingInNamespace(deps, ctx, namespace, settingKey);
       cache.set(memo, res);
       return res;
     };
-    if (packageName === '' || packageName === 'unknown-package' || !isValidFromSettingKey(settingKey)) {
-      return fail('unreadable');
+    const outcomes: ResolveReadResult[] = [];
+    for (const namespace of candidates) outcomes.push(await readOne(namespace));
+    const values = new Set<string>();
+    let firstFailure: ResolveReadResult | null = null;
+    let firstMeaningfulFailure: ResolveReadResult | null = null;
+    for (const outcome of outcomes) {
+      if (outcome.ok) {
+        values.add(outcome.value);
+        continue;
+      }
+      firstFailure ??= outcome;
+      // 全部候选都失败时，优先报告 non-key-absent（如 invalid-value）而不是被一个缺键掩盖
+      if (outcome.reason !== 'key-absent') firstMeaningfulFailure ??= outcome;
     }
+    if (values.size === 1) return { ok: true, value: [...values][0]! };
+    if (values.size > 1) return { ok: false, reason: 'ambiguous-namespace' };
+    return firstMeaningfulFailure ?? firstFailure ?? { ok: false, reason: 'key-absent' };
+  }
+
+  /** 在单个设置命名空间里读取并校验 `settingKey`（不缓存；供多候选聚合复用）。 */
+async function readSettingInNamespace(
+    deps: PluginDataResolveDeps,
+    ctx: HostContext,
+    namespace: string,
+    settingKey: string,
+  ): Promise<ResolveReadResult> {
     let raw: unknown;
     try {
       if (typeof ctx.readPluginSetting === 'function') {
-        raw = await ctx.readPluginSetting(packageName, settingKey);
+        // 端口收到的是已解析的设置命名空间（profile 条目 id），不再是 npm 包名
+        raw = await ctx.readPluginSetting(namespace, settingKey);
       } else if (ctx.settings !== undefined) {
         let nsValue: unknown;
         if (typeof ctx.settings.describeAll === 'function') {
@@ -347,17 +415,17 @@ export async function readPluginSettingValue(
             ? (scope.settingsAllPromise ??= loadAll())
             : loadAll();
           const allMap = await allPromise;
-          nsValue = allMap?.get(packageName);
+          nsValue = allMap?.get(namespace);
         } else if (typeof ctx.settings.describe === 'function') {
-          const info = await ctx.settings.describe(packageName, { redactSecrets: true });
+          const info = await ctx.settings.describe(namespace, { redactSecrets: true });
           nsValue = info?.value;
         } else {
-          return fail('unreadable');
+          return { ok: false, reason: 'unreadable' };
         }
         let cur: unknown = nsValue;
         for (const seg of settingKey.split('.')) {
           if (seg === '__proto__' || seg === 'constructor' || seg === 'prototype') {
-            return fail('unsafe-path');
+            return { ok: false, reason: 'unsafe-path' };
           }
           if (typeof cur !== 'object' || cur === null || Array.isArray(cur) || !Object.prototype.hasOwnProperty.call(cur, seg)) {
             cur = undefined;
@@ -367,19 +435,17 @@ export async function readPluginSettingValue(
         }
         raw = cur;
       } else {
-        return fail('unreadable');
+        return { ok: false, reason: 'unreadable' };
       }
     } catch {
-      return fail('unreadable');
+      return { ok: false, reason: 'unreadable' };
     }
-    if (raw === undefined) return fail('key-absent');
-    if (typeof raw !== 'string') return fail('invalid-value');
+    if (raw === undefined) return { ok: false, reason: 'key-absent' };
+    if (typeof raw !== 'string') return { ok: false, reason: 'invalid-value' };
     const trimmed = raw.trim();
-    if (trimmed === '') return fail('empty');
-    if (trimmed.length > 4096 || /[\u0000-\u001f]/.test(trimmed)) return fail('invalid-value');
-    const okRes: ResolveReadResult = { ok: true, value: trimmed };
-    cache.set(memo, okRes);
-    return okRes;
+    if (trimmed === '') return { ok: false, reason: 'empty' };
+    if (trimmed.length > 4096 || /[\u0000-\u001f]/.test(trimmed)) return { ok: false, reason: 'invalid-value' };
+    return { ok: true, value: trimmed };
   }
 
   /** 读 `resolve` 指向的配置键（P1-11）：返回成功值或七类失败原因之一（不抛）。 */
@@ -483,4 +549,3 @@ export function envPositionOf(
     }
     return null;
   }
-

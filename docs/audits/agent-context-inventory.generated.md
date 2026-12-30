@@ -10,8 +10,8 @@
 | 技能（按需加载） | 8 | 37253 | 10933 |
 | 根目录长文（按需打开） | 2 | 68803 | 19410 |
 | 根指令里提到过（按需打开） | 1 | 8743 | 2490 |
-| 无人点名（只有主动搜索才会打开） | 73 | 1862278 | 536762 |
-| **合计** | 85 | — | 570279 |
+| 无人点名（只有主动搜索才会打开） | 73 | 1862848 | 536921 |
+| **合计** | 85 | — | 570438 |
 
 根指令 `AGENTS.md`：2419 B ≈ 684 token（占无条件上下文 100%）。
 
@@ -85,9 +85,9 @@
 | `docs/contributing/doc-quality.md` | 无人点名（只有主动搜索才会打开） | 6786 | 2001 | 95 | 5 | 12 |
 | `docs/overview.md` | 无人点名（只有主动搜索才会打开） | 6430 | 1794 | 56 | 5 | 10 |
 | `docs/agents/issue-tracker.md` | 无人点名（只有主动搜索才会打开） | 6385 | 1811 | 97 | 16 | 25 |
-| `docs/contracts/plugin-data-declaration.en.md` | 无人点名（只有主动搜索才会打开） | 4904 | 1229 | 41 | 2 | 0 |
+| `docs/contracts/plugin-data-declaration.en.md` | 无人点名（只有主动搜索才会打开） | 5228 | 1309 | 41 | 2 | 0 |
+| `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 5078 | 1460 | 41 | 2 | 0 |
 | `docs/architecture/profiles-and-packaging-rules.md` | 无人点名（只有主动搜索才会打开） | 4859 | 1391 | 36 | 3 | 20 |
-| `docs/contracts/plugin-data-declaration.md` | 无人点名（只有主动搜索才会打开） | 4832 | 1381 | 41 | 2 | 0 |
 | `docs/agents/triage-labels.md` | 无人点名（只有主动搜索才会打开） | 4545 | 1316 | 80 | 8 | 11 |
 | `docs/audits/ablation-preregistration.md` | 无人点名（只有主动搜索才会打开） | 4128 | 1234 | 56 | 7 | 6 |
 | `docs/contributing/external-review.md` | 无人点名（只有主动搜索才会打开） | 4053 | 1173 | 37 | 4 | 5 |
