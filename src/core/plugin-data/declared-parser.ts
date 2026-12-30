@@ -615,7 +615,7 @@ export function parseDeclaredAreas(
       packages: [packageName],
       evidence: 'documented',
       areas,
-      ...(version === 2 ? { protocolVersion: 2 as const } : {}),
+      ...(version >= 2 ? { protocolVersion: version } : {}),
     };
   return { source, areas, dropped, warnings: warningSink.list, warningsOverflow: warningSink.overflow, areasTruncated };
 }

@@ -234,3 +234,65 @@ test('V3-02 consistency: "sqlite-wal" 对活跃 WAL 数据库做在线一致快�
     }
   });
 });
+
+test('V3-03 v3 声明保留 protocolVersion，resolve 相对值按 dshHome 归类（#277）', async () => {
+  // 版本映射：v1 省略（旧语义），v2 = 2，v3 = 3
+  const v3Manifest = {
+    name: 'dsh-test-v3',
+    dsh: {
+      dataDirsVersion: 3,
+      dataDirs: [
+        {
+          path: 'soul-md/memory',
+          root: 'dshHome',
+          id: 'memory',
+          role: 'assets',
+          resolve: { fromSetting: 'memoryDir' },
+        },
+      ],
+    },
+  };
+  const v3 = parseDeclaredAreas('dsh-test-v3', v3Manifest);
+  assert.equal(v3.source?.protocolVersion, 3);
+  const v2 = parseDeclaredAreas('dsh-test-v2', {
+    dsh: { dataDirsVersion: 2, dataDirs: [{ path: 'x', root: 'dshHome' }] },
+  });
+  assert.equal(v2.source?.protocolVersion, 2);
+  const v1 = parseDeclaredAreas('dsh-test-v1', { dsh: { dataDirs: [{ path: 'x' }] } });
+  assert.equal(v1.source?.protocolVersion, undefined);
+
+  // 端到端：v3 + root dshHome + 设置里的相对路径，必须解析到 $DSH_HOME 下并归到 dshHome 身份
+  await withTmp(async (tmp) => {
+    const dshHome = path.join(tmp, 'elsewhere', 'dsh-home');
+    const osHome = path.join(tmp, 'home');
+    const memoryDir = path.join(dshHome, 'memory');
+    await fs.mkdir(memoryDir, { recursive: true });
+    await fs.mkdir(osHome, { recursive: true });
+    await fs.writeFile(path.join(memoryDir, 'mem.json'), 'MEM', 'utf8');
+
+    const profileDir = path.join(dshHome, 'profiles', 'default');
+    const pkgDir = path.join(profileDir, 'node_modules', 'dsh-test-v3');
+    await fs.mkdir(pkgDir, { recursive: true });
+    await fs.writeFile(
+      path.join(profileDir, 'package.json'),
+      JSON.stringify({ dependencies: { 'dsh-test-v3': '^1.0.0' } }),
+      'utf8',
+    );
+    await fs.writeFile(path.join(pkgDir, 'package.json'), JSON.stringify(v3Manifest), 'utf8');
+
+    const adapter = new PluginDataAdapter('pluginAssets', { sources: [], declaredTtlMs: 0 });
+    const ctx = makeHostCtx(dshHome, osHome, {
+      profile: 'default',
+      settings: {
+        describe: async () => ({ value: { memoryDir: 'memory' }, secrets: [], revision: 1 }),
+        replace: async () => undefined,
+      },
+    });
+    const out = await adapter.export(ctx, { includeSecrets: false });
+    assert.ok(
+      out.data.files.some((f) => f.relativePath === '@$/memory/mem.json'),
+      'resolve 相对值应归到 dshHome（@$/memory），不能落到 osHome',
+    );
+    assert.ok(!out.data.files.some((f) => f.relativePath === 'memory/mem.json'));
+  });
+});

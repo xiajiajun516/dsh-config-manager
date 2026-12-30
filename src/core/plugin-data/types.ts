@@ -184,8 +184,9 @@ export interface PluginDataSource {
   /**
    * 来源的协议版本（仅自述声明来源会带）。
    *
-   * 省略 = v1 语义：env/resolve 解析结果永远按 OS 主目录归类；2 = v2 语义：按物理包含归
-   * `dshHome` / `osHome` / `absolute`。只影响 `resolveAreaPosition` 的调用口径，不进包。
+   * 省略 = v1 语义：env/resolve 解析结果永远按 OS 主目录归类；2/3（v2 及以上）= 按物理包含归
+   * `dshHome` / `osHome` / `absolute`。由 `dataDirsVersion` 无损透传；只影响
+   * `resolveAreaPosition` 的调用口径，不进包。
    */
   readonly protocolVersion?: 1 | 2 | 3;
 }
