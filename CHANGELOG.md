@@ -37,6 +37,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 - **修复依赖锁文件缺少两个会话相关条目导致的全新环境安装失败**（`#270`）。
   **Fixed clean-install failures caused by two missing session package entries in the dependency lockfile** (`#270`).
+- **修复 v3 协议声明的插件数据目录在导出、备份与恢复时路径归类错误**：按设置或环境变量解析出的相对路径与位于 `$DSH_HOME` 内的绝对路径现在会正确归到 `$DSH_HOME`，不再落到用户主目录或被跳过。（issue #277）
+  **Fixed v3 plugin data-directory declarations resolving to the wrong root during export, backup, and restore**: relative paths from settings or environment variables and absolute paths inside `$DSH_HOME` are now classified under `$DSH_HOME` instead of falling back to the user's home directory or being skipped. (issue #277)
 
 ## [0.20.0] - 2026-12-29
 
