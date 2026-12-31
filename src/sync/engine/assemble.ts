@@ -46,7 +46,7 @@ import { createSyncV2ConflictStore } from '../state/conflict-store.ts'
 import { createSyncV2ConflictResolver } from '../state/conflict-resolution.ts'
 import type { ConflictRemoteObservation, ConflictRemoteSnapshot } from '../state/conflict-resolution.ts'
 import { createSyncV2Ledger } from '../state/ledger.ts'
-import { createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts'
+import { createHostConflictRemoteObserver, createHostRemoteReader, createLazyHostDiffSource } from './host-diff.ts'
 import type { HostCredentialPort } from './host-diff.ts'
 import { readHostRemoteV2ObjectBytes } from '../timeline/remote-timeline.ts'
 import { getSyncV2Queue } from './queue-registry.ts'
@@ -308,8 +308,19 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
     ...(options.restoreVersion === undefined ? {} : { restoreVersion: options.restoreVersion }),
     ...(options.withMutationGate === undefined ? {} : { withMutationGate: options.withMutationGate }),
   })
+  // Issue #281：冲突裁决前置校验直读包装栈真实对象字节（与 executor.resolveRemoteInfo 同口径）。
+  // 接线优先级：显式注入 options.observeConflictRemote > credentials 直读 > hostDiff 旧回退。
+  const conflictRemoteObserver = options.credentials !== undefined
+    ? createHostConflictRemoteObserver({
+        syncDir,
+        credentials: options.credentials,
+        gitWorkdir: options.gitWorkdir ?? join(syncDir, 'v2', 'work'),
+        ...(options.providerFactory === undefined ? {} : { providerFactory: options.providerFactory }),
+      })
+    : undefined
   const observeConflictRemote: ((path: ObjectPath) => Promise<ConflictRemoteObservation>) | undefined =
     options.observeConflictRemote
+    ?? conflictRemoteObserver?.observeRemote
     ?? (hostDiff === undefined
       ? undefined
       : async (path: ObjectPath): Promise<ConflictRemoteObservation> => {
@@ -327,23 +338,26 @@ export function makeSyncV2Engine(syncDir: string, options: SyncV2AssembleOptions
             : { kind: 'found', hash: entry.hash }
         })
   const observeConflictRemoteSnapshot: ((paths: readonly ObjectPath[]) => Promise<ConflictRemoteSnapshot>) | undefined =
-    hostDiff === undefined
+    options.observeConflictRemote !== undefined
       ? undefined
-      : async (paths) => {
-          const observation = await hostDiff.observe(null)
-          const remote = observation.remote
-          if (remote.status === 'missing') {
-            return { kind: 'ok' as const, hashes: new Map(paths.map((path) => [path, null] as const)) }
-          }
-          if (remote.status !== 'ok') {
-            return { kind: 'undetermined' as const, reason: remote.reason ?? 'remote-observe-failed' }
-          }
-          const hashes = new Map<ObjectPath, string | null>()
-          for (const path of paths) {
-            hashes.set(path, remote.manifest.objects[path]?.hash ?? null)
-          }
-          return { kind: 'ok' as const, hashes }
-        }
+      : (conflictRemoteObserver?.observeRemoteSnapshot
+        ?? (hostDiff === undefined
+          ? undefined
+          : async (paths) => {
+              const observation = await hostDiff.observe(null)
+              const remote = observation.remote
+              if (remote.status === 'missing') {
+                return { kind: 'ok' as const, hashes: new Map(paths.map((path) => [path, null] as const)) }
+              }
+              if (remote.status !== 'ok') {
+                return { kind: 'undetermined' as const, reason: remote.reason ?? 'remote-observe-failed' }
+              }
+              const hashes = new Map<ObjectPath, string | null>()
+              for (const path of paths) {
+                hashes.set(path, remote.manifest.objects[path]?.hash ?? null)
+              }
+              return { kind: 'ok' as const, hashes }
+            }))
   const conflictResolver = createSyncV2ConflictResolver({
     conflictStore,
     ...(options.localObjectIndex === undefined ? {} : { localObjectIndex: options.localObjectIndex }),

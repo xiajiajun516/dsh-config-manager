@@ -104,7 +104,21 @@ export const deriveRemoteMutationSet = (input: {
         if (tombstoneKnown(observed, baseline, path)) tombstonesChanged = true;
         break;
       }
-      case 'pulled':
+      case 'pulled': {
+        // 正常场景 observed 已等于 remoteHash（零远端变更）；仅当远端 manifest 与真实对象已漂移时
+        // 记入 putMutation，让可写轮（bidirectional）顺手自愈 manifest，避免收敛后仍见幽灵差异。
+        if (
+          record.localHash !== null
+          && record.remoteHash !== null
+          && record.localHash === record.remoteHash
+          && observed !== null
+          && observed.objects[path]?.hash !== record.remoteHash
+        ) {
+          putMutation(path, record.remoteHash);
+        }
+        if (observed?.tombstones[path] !== undefined) tombstonesChanged = true;
+        break;
+      }
       case 'removed-local':
         // 只动本机：远端对象与清单都不动。
         break;

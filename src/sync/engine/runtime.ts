@@ -352,6 +352,7 @@ interface RoundGroupState {
   localManifestChanged: boolean;
   mutation?: RoundMutationSet;
   manifestRequired: boolean;
+  canWriteRemote: boolean;
   sectionDigests: Partial<Record<SectionId, SectionDigest>>;
   deviceId: string;
   deviceName?: string;
@@ -1317,13 +1318,13 @@ const groups = makeSyncV2Groups({
                 sectionDigests: {},
                 deviceId: (await localReaders.currentDeviceId()) ?? baseline?.deviceId ?? 'local-device',
                 ...(currentDeviceName === undefined ? {} : { deviceName: currentDeviceName }),
-                casAttempts: 1,
-                pendingRemoteMutation: false,
+                casAttempts: 1, pendingRemoteMutation: false, canWriteRemote: false,
                 encrypted: roundGroupEncrypted.get(task.groupId) === true,
               }
               pendingByGroup.set(task.groupId, groupState)
             }
             if (pendingRemoteMutation) groupState.pendingRemoteMutation = true
+            if (!decryptOnly && (result.direction !== 'pull' || pendingRemoteMutation)) groupState.canWriteRemote = true
             // 每 group 的 pending 结果只在内存累积；提交顺序/摘要/变更集在 runPending 之后统一计算。
             groupState.landed.push(...landed)
             groupState.taskIds.push(task.id)
@@ -1517,9 +1518,9 @@ const groups = makeSyncV2Groups({
         }
 
         // 无变化轮（manifestRequired=false）：零远端写、零 manifest 写、零 flush、零 baseline 写。
-        const willCommitRemote = [...pendingByGroup.values()].some(
-          (entry) => entry.manifestRequired && provider.capabilities.has('write'),
-        )
+        const shouldCommitRemoteManifest = (entry: RoundGroupState): boolean =>
+          entry.manifestRequired && entry.canWriteRemote && provider.capabilities.has('write')
+        const willCommitRemote = [...pendingByGroup.values()].some(shouldCommitRemoteManifest)
         if (willCommitRemote && report.stopped !== 'aborted') {
           // 进入远端清单 CAS 与批量提交推送（Git 的 add / commit / push）：把在途任务切到 committing，
           // 让前端从「2074/2074 100%」切到远端提交态，不再误导用户以为推送已完成却卡死。
@@ -1542,9 +1543,7 @@ const groups = makeSyncV2Groups({
         }
         let casAttempts = 1
         for (const entry of pendingByGroup.values()) {
-          if (entry.manifestRequired && provider.capabilities.has('write')) {
-            casAttempts = Math.max(casAttempts, await commitRemoteManifest(entry))
-          }
+          if (shouldCommitRemoteManifest(entry)) casAttempts = Math.max(casAttempts, await commitRemoteManifest(entry))
         }
         if (hasBatch) {
           // batch 的 manifest 仍只写进本地 batch，真正远端可见在 flushBatch：CAS 后统一复检。
@@ -1570,7 +1569,7 @@ const groups = makeSyncV2Groups({
         // M1：明确暴露本轮是否有真实收敛变化（不能只看任务 PASS）。远端清单提交/本地
         // 收敛或基线推进任一发生才算有变化；无变化轮任务仍成功，但 changed=false。
         const roundChanged = [...pendingByGroup.values()].some(
-          (entry) => entry.manifestRequired || entry.localManifestChanged,
+          (entry) => shouldCommitRemoteManifest(entry) || entry.localManifestChanged,
         )
         // 清单处理完成（含无变化轮）才把本轮 PASS 的任务落 done（BUG-08 的提交闭环）。
         // T5：逐个幂等 settle + 隔离异常，一个落定失败不阻断其它任务。
