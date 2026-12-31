@@ -25,7 +25,7 @@ import { SectionCard } from '../common/layout/index.ts'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { Skeleton } from '../common/feedback/Skeleton.tsx'
 import { CopyButton } from '../common/primitives/CopyButton.tsx'
-import { ABOUT_CLI, ABOUT_LINKS, ABOUT_META, ABOUT_SUPPORT, aboutStatusRows, aboutUpdateView, buildFeedbackSnippet } from './about-view.ts'
+import { ABOUT_CLI, ABOUT_DISCORD, ABOUT_LINKS, ABOUT_META, ABOUT_SUPPORT, aboutStatusRows, aboutUpdateView, buildFeedbackSnippet } from './about-view.ts'
 import type { AboutStatusRows, AboutUpdateView } from './about-view.ts'
 import wechatTipQr from './assets/wechat-tip-qr.png'
 import { ReleaseNotesDialog } from './ReleaseNotesDialog.tsx'
@@ -281,6 +281,7 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
           <Button href={ABOUT_LINKS.repoUrl}>{t('about.repo')}</Button>
           <Button href={ABOUT_LINKS.docsUrl}>{t('about.docs')}</Button>
           <Button href={ABOUT_LINKS.issuesUrl}>{t('about.issues')}</Button>
+          <Button href={ABOUT_DISCORD.inviteUrl}>{t('about.discord')}</Button>
           <Button onClick={() => setReleaseNotesOpen(true)}>{t('about.releaseNotes')}</Button>
         </div>
         <div className={css.authorRow}>

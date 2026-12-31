@@ -181,6 +181,11 @@ export const ABOUT_META: AboutMeta = {
 /** 由 ABOUT_META.repoUrl 派生的外链常量（单一来源，恒与元数据一致） */
 export const ABOUT_LINKS: AboutLinks = deriveAboutLinks(ABOUT_META.repoUrl);
 
+/** Discord 交流群入口（与 README 保持一致） */
+export const ABOUT_DISCORD = {
+  inviteUrl: 'https://discord.gg/bQRM3YVTKw',
+} as const;
+
 /** 支持作者入口（GitHub Sponsors 链接由作者名派生，与元数据单一来源） */
 export interface AboutSupport {
   /** GitHub Sponsors 主页 */

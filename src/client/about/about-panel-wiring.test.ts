@@ -58,6 +58,11 @@ test('A6：检查更新必须报出上次检查时间与是否来自缓存', () 
   assert.ok(locales.includes("'about.update.sourceCached'"), '「来自缓存」文案必须进字典')
 })
 
+test('Discord 交流群：关于页保留外链按钮', () => {
+  assert.match(panel, /<Button\s+href=\{ABOUT_DISCORD\.inviteUrl\}>\{t\('about\.discord'\)\}<\/Button>/, '相关链接卡必须保留 Discord 外链按钮')
+  assert.ok(locales.includes("'about.discord'"), '群组按钮文案必须进字典')
+})
+
 test('支持作者：关于页支持卡提供 GitHub Sponsors 按钮与内嵌微信赞赏码', () => {
   assert.match(
     panel,

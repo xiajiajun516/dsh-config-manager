@@ -10,7 +10,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { ABOUT_LINKS, ABOUT_META, ABOUT_SUPPORT, aboutStatusRows, aboutUpdateView, aboutUpgradeCommand, buildFeedbackSnippet, deriveAboutLinks } from './about-view.ts'
+import { ABOUT_DISCORD, ABOUT_LINKS, ABOUT_META, ABOUT_SUPPORT, aboutStatusRows, aboutUpdateView, aboutUpgradeCommand, buildFeedbackSnippet, deriveAboutLinks } from './about-view.ts'
 import { zh } from '../locales.ts'
 import type { TranslateNS } from '../client-types.ts'
 
@@ -191,4 +191,8 @@ test('about-view: available 视图在 desktop 档案下 command 为 null（界�
   )
   assert.equal(view.kind, 'available')
   assert.equal(view.kind === 'available' ? view.command : 'x', null)
+})
+
+test('about-view: ABOUT_DISCORD 邀请链接正确', () => {
+  assert.equal(ABOUT_DISCORD.inviteUrl, 'https://discord.gg/bQRM3YVTKw')
 })
