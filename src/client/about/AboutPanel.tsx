@@ -6,6 +6,7 @@
  *   卡片末尾是「复制环境信息」—— 版本 / DSH / 平台（+ 诊断位）经纯函数拼成可粘贴的 Markdown，
  *   提 issue 时不必手抄版本号（prompt：反馈摩擦越小，用户越愿意提）；
  * - 相关链接卡：Star 主按钮（外链）+ 仓库 / 文档 / Issues 链接行 + 作者行；
+ * - 支持作者卡：GitHub Sponsors 外链按钮 + 内嵌微信赞赏码（图片随客户端打包，离线可用）；
  * - 公开元数据（名称 / 仓库 / 作者 / 链接）全部来自 ./about-view.ts 的 ABOUT_META / ABOUT_LINKS
  *   （静态常量，单一来源，node 单测覆盖）；
  * - 状态行格式化委托 ./about-view.ts 的 aboutStatusRows 纯函数（组件不实现可测试业务逻辑）；
@@ -24,8 +25,9 @@ import { SectionCard } from '../common/layout/index.ts'
 import { ErrorBanner } from '../common/feedback/ErrorBanner.tsx'
 import { Skeleton } from '../common/feedback/Skeleton.tsx'
 import { CopyButton } from '../common/primitives/CopyButton.tsx'
-import { ABOUT_CLI, ABOUT_DISCORD, ABOUT_LINKS, ABOUT_META, aboutStatusRows, aboutUpdateView, buildFeedbackSnippet } from './about-view.ts'
+import { ABOUT_CLI, ABOUT_DISCORD, ABOUT_LINKS, ABOUT_META, ABOUT_SUPPORT, aboutStatusRows, aboutUpdateView, buildFeedbackSnippet } from './about-view.ts'
 import type { AboutStatusRows, AboutUpdateView } from './about-view.ts'
+import wechatTipQr from './assets/wechat-tip-qr.png'
 import { ReleaseNotesDialog } from './ReleaseNotesDialog.tsx'
 import { PluginUpdateDialog } from './PluginUpdateDialog.tsx'
 import { redact } from '../../security/redaction.ts'
@@ -293,6 +295,23 @@ export function AboutPanel({ api, t, onOpenMaintenance }: AboutPanelProps) {
             {ABOUT_META.author}
           </a>
         </div>
+      </SectionCard>
+
+      {/* 支持作者（2026-12）：GitHub Sponsors 外链按钮 + 微信赞赏码（二维码随客户端打包，离线可用）。
+          不设 primary：本页唯一 primary 属更新卡（见上）。 */}
+      <SectionCard title={t('about.support.title')}>
+        <div className={css.hint}>{t('about.support.hint')}</div>
+        <div className={css.actionRow}>
+          <Button href={ABOUT_SUPPORT.githubSponsorsUrl}>{t('about.support.githubSponsors')}</Button>
+        </div>
+        <img
+          className={css.supportQr}
+          src={wechatTipQr}
+          width={220}
+          height={220}
+          alt={t('about.support.wechatAlt')}
+        />
+        <div className={css.hint}>{t('about.support.wechatScan')}</div>
       </SectionCard>
 
       {/* P1-⑩：CLI 救援工具引导卡（GUI 里唯一能发现 CLI 的地方；独立安装、DSH 挂了也能用） */}

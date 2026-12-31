@@ -62,3 +62,24 @@ test('Discord 交流群：关于页保留外链按钮', () => {
   assert.match(panel, /<Button\s+href=\{ABOUT_DISCORD\.inviteUrl\}>\{t\('about\.discord'\)\}<\/Button>/, '相关链接卡必须保留 Discord 外链按钮')
   assert.ok(locales.includes("'about.discord'"), '群组按钮文案必须进字典')
 })
+
+test('支持作者：关于页支持卡提供 GitHub Sponsors 按钮与内嵌微信赞赏码', () => {
+  assert.match(
+    panel,
+    /import\s+wechatTipQr\s+from\s+'\.\/assets\/wechat-tip-qr\.png'/,
+    '微信赞赏码必须作为打包资源引入（离线可用，不依赖外链）',
+  )
+  assert.match(panel, /ABOUT_SUPPORT\.githubSponsorsUrl/, 'GitHub Sponsors 按钮必须用 about-view 的派生常量')
+  assert.match(panel, /t\('about\.support\.githubSponsors'\)/, 'GitHub Sponsors 文案必须走字典')
+  assert.match(panel, /<img[^>]*src=\{wechatTipQr\}/s, '必须渲染内嵌微信赞赏码 <img>')
+  assert.match(panel, /alt=\{t\('about\.support\.wechatAlt'\)\}/, '图片 alt 必须走字典（无障碍 + i18n）')
+  for (const key of [
+    'about.support.title',
+    'about.support.hint',
+    'about.support.githubSponsors',
+    'about.support.wechatAlt',
+    'about.support.wechatScan',
+  ]) {
+    assert.ok(locales.includes(`'${key}'`), `支持作者文案键必须进字典：${key}`)
+  }
+})

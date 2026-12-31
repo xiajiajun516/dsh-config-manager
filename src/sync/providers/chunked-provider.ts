@@ -390,7 +390,18 @@ export function wrapChunkedProvider(
     const merged = new Uint8Array(pointer.totalSize);
     let offset = 0;
     for (const chunk of pointer.chunks) {
-      const chunkBytes = await inner.read({ key: chunk.key });
+      let chunkBytes: Uint8Array;
+      try {
+        chunkBytes = await inner.read({ key: chunk.key });
+      } catch (err) {
+        if (isSyncTransportError(err) && err.kind === 'notfound') {
+          throw new SyncTransportError(
+            `missing chunk for ${ref.key} (${chunk.key})`,
+            { kind: 'protocol', retryable: false, code: 'chunk-corrupt' },
+          );
+        }
+        throw err;
+      }
       if (chunkBytes.byteLength !== chunk.size || hashBytes(chunkBytes) !== chunk.hash) {
         throw new SyncTransportError(
           `chunk integrity mismatch for ${ref.key} (${chunk.key})`,

@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🆕 新增 · Added
+
+- **新增「支持作者」入口**：可以通过 GitHub Sponsors 或微信赞赏码自愿支持作者；README、「关于」页与仓库 Sponsor 按钮都能到达。
+  **Added a "Support the author" entry**: support the project voluntarily via GitHub Sponsors or the WeChat 赞赏码; reachable from the READMEs, the About tab and the repository's Sponsor button.
+
 ### 🗑️ 移除 · Removed
 
 - **彻底移除旧版同步（v1）引擎、路由与界面**：统一收口为单一对象级同步架构并扁平化同步模块目录，同步保留本机历史快照的恢复与撤销读取能力。
@@ -39,6 +44,8 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
   **Fixed clean-install failures caused by two missing session package entries in the dependency lockfile** (`#270`).
 - **修复 v3 协议声明的插件数据目录在导出、备份与恢复时路径归类错误**：按设置或环境变量解析出的相对路径与位于 `$DSH_HOME` 内的绝对路径现在会正确归到 `$DSH_HOME`，不再落到用户主目录或被跳过。（issue #277）
   **Fixed v3 plugin data-directory declarations resolving to the wrong root during export, backup, and restore**: relative paths from settings or environment variables and absolute paths inside `$DSH_HOME` are now classified under `$DSH_HOME` instead of falling back to the user's home directory or being skipped. (issue #277)
+- **修复同步 2.0 冲突裁决在远端清单与实际对象内容不一致时恒报「状态已变化，需要重新确认」、三种裁决都无法提交的问题**（`#281`）：裁决校验现在直接核对远端实际对象内容，双向同步采用远端后也会顺手修正过期清单；若远端对象为未解锁密文或分块损坏，会明确提示无法判定而不是误报状态变化。
+  **Fixed Sync 2.0 conflict resolution getting stuck on "state changed, please reconfirm" for all three actions when the remote manifest drifted from the actual object bytes** (issue #281): resolution checks now verify the actual remote object bytes directly and bidirectional sync repairs the drifted manifest in the same round after choosing the remote version; unreadable encrypted objects or missing chunks report an undetermined error instead of a false conflict-changed failure.
 - **修复插件的设置命名空间与 npm 包名不一致时，按设置自定义的数据目录在导出、备份与恢复中读不到设置、回退默认位置的问题**（`#276`）：现在会按插件在 DSH 中的实际设置条目读取，改过自定义目录的记忆类插件数据能正确跟随；存在多个设置条目且取值不一致时会给出明确诊断并回退声明的默认位置。
   **Fixed plugins whose settings namespace differs from their npm package name not following a user-customized data directory during export, backup, and restore** (issue #276): settings are now read from the plugin's actual DSH settings entry, so memory-class plugins with a custom path are backed up from that path; when multiple settings entries hold conflicting values, a clear diagnostic is reported and the declared default location is used.
 

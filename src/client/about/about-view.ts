@@ -186,6 +186,17 @@ export const ABOUT_DISCORD = {
   inviteUrl: 'https://discord.gg/bQRM3YVTKw',
 } as const;
 
+/** 支持作者入口（GitHub Sponsors 链接由作者名派生，与元数据单一来源） */
+export interface AboutSupport {
+  /** GitHub Sponsors 主页 */
+  githubSponsorsUrl: string;
+}
+
+/** 由 ABOUT_META.author 派生的支持链接（单一来源） */
+export const ABOUT_SUPPORT: AboutSupport = {
+  githubSponsorsUrl: `https://github.com/sponsors/${ABOUT_META.author}`,
+};
+
 /* ---------------------------------------------------------------- P1-⑩ CLI 救援工具卡 */
 
 /** CLI 引导卡的展示数据（P1-⑩：GUI 里发现不了 CLI → About 面板给安装/常用命令/文档入口）。

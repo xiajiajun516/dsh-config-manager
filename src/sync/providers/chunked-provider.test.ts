@@ -111,6 +111,16 @@ test('Phase 4：任一 chunk 被篡改或缺失 ⇒ fail-closed 抛 chunk-corrup
     () => chunked.read({ key: 'attachments/vid.bin' }),
     (err: unknown) => err instanceof SyncTransportError && err.code === 'chunk-corrupt',
   );
+
+  // 缺失分块：不得透出 notfound（避免上层把缺块对象误判为远端已删除），须归类为 protocol / chunk-corrupt。
+  inner.store.delete(targetChunkKey);
+  await assert.rejects(
+    () => chunked.read({ key: 'attachments/vid.bin' }),
+    (err: unknown) =>
+      err instanceof SyncTransportError
+      && err.kind === 'protocol'
+      && err.code === 'chunk-corrupt',
+  );
 });
 
 test('Phase 4 + Phase 2 组合：先分块再加密，单对象突破限制且远端零明文', async () => {
