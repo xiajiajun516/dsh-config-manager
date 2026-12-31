@@ -28,6 +28,11 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+### 🆕 新增 · Added
+
+- **新增「支持作者」入口**：可以通过 GitHub Sponsors 或微信赞赏码自愿支持作者；README、「关于」页与仓库 Sponsor 按钮都能到达。
+  **Added a "Support the author" entry**: support the project voluntarily via GitHub Sponsors or the WeChat 赞赏码; reachable from the READMEs, the About tab and the repository's Sponsor button.
+
 ### 🗑️ 移除 · Removed
 
 - **彻底移除旧版同步（v1）引擎、路由与界面**：统一收口为单一对象级同步架构并扁平化同步模块目录，同步保留本机历史快照的恢复与撤销读取能力。

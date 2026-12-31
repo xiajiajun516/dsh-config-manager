@@ -250,6 +250,17 @@ Join our Discord community to ask questions, share configs, and discuss updates:
 
 **Product principles**: never break existing config. Every import follows `Analyze → Preview → Backup → Apply → Validate → Rollback`; every secret follows `never export by default / never log / never expose`.
 
+<a id="support"></a>
+
+## ☕ Support the author
+
+If this project helps you, you can support its maintenance:
+
+- **GitHub Sponsors** — [sponsor the author](https://github.com/sponsors/xiajiajun516) (one-time or monthly).
+- **WeChat tip code (赞赏码)** — scan the code below with WeChat:
+
+<img alt="WeChat tip code (赞赏码)" src="assets/wechat-tip-card.png" width="400" />
+
 ## 🙏 Contributors
 
 Thanks to all contributors for their contributions to this project ❤️

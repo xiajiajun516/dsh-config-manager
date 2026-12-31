@@ -10,7 +10,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { ABOUT_LINKS, ABOUT_META, aboutStatusRows, aboutUpdateView, aboutUpgradeCommand, buildFeedbackSnippet, deriveAboutLinks } from './about-view.ts'
+import { ABOUT_LINKS, ABOUT_META, ABOUT_SUPPORT, aboutStatusRows, aboutUpdateView, aboutUpgradeCommand, buildFeedbackSnippet, deriveAboutLinks } from './about-view.ts'
 import { zh } from '../locales.ts'
 import type { TranslateNS } from '../client-types.ts'
 
@@ -99,6 +99,11 @@ test('about-view: ABOUT_LINKS 各字段与派生规则一致', () => {
   assert.equal(ABOUT_LINKS.docsUrl, `${ABOUT_META.repoUrl}#readme`)
   assert.equal(ABOUT_LINKS.issuesUrl, `${ABOUT_META.repoUrl}/issues/new/choose`)
   assert.equal(ABOUT_LINKS.releasesUrl, `${ABOUT_META.repoUrl}/releases`)
+})
+
+test('about-view: ABOUT_SUPPORT.githubSponsorsUrl 由作者名派生（GitHub Sponsors 主页）', () => {
+  assert.equal(ABOUT_SUPPORT.githubSponsorsUrl, `https://github.com/sponsors/${ABOUT_META.author}`)
+  assert.equal(ABOUT_SUPPORT.githubSponsorsUrl, 'https://github.com/sponsors/xiajiajun516')
 })
 
 /* ---------------------------------------------------------------- 反馈片段（提 issue 时一键复制） */
