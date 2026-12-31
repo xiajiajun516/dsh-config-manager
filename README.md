@@ -221,9 +221,18 @@ Full reporting and disclosure policy: [SECURITY.md](SECURITY.md).
 | 🐛 **Bug report** | [Bug report](https://github.com/xiajiajun516/dsh-config-manager/issues/new?template=bug_report.en.yml) |
 | ✨ **Feature request** | [Feature request](https://github.com/xiajiajun516/dsh-config-manager/issues/new?template=feature_request.en.yml) |
 | 💬 **Questions** | [Discussions](https://github.com/xiajiajun516/dsh-config-manager/discussions) |
+| 🎮 **Community** | [Discord](https://discord.gg/bQRM3YVTKw) |
 | 🔒 **Security issue** | [Private security advisory](https://github.com/xiajiajun516/dsh-config-manager/security/advisories/new) |
 
 > ⚠️ Please strip any API keys, tokens, or passwords from screenshots and logs before posting.
+
+## 👥 Community
+
+Join our Discord community to ask questions, share configs, and discuss updates: [discord.gg/bQRM3YVTKw](https://discord.gg/bQRM3YVTKw)
+
+<a href="https://discord.gg/bQRM3YVTKw">
+  <img alt="Join DSH Config Manager Discord community" src="assets/discord-qr.png" width="200" />
+</a>
 
 ## ⭐ Star History
 
