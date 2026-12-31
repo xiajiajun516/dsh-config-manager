@@ -245,7 +245,9 @@ npm install -g dsh-config-manager@latest --omit=peer
 - **GitHub Sponsors** —— [赞助作者](https://github.com/sponsors/xiajiajun516)（一次性或按月均可）。
 - **微信赞赏码** —— 用微信扫一扫：
 
-<img alt="微信赞赏码" src="assets/wechat-tip-card.png" width="400" />
+<p align="center">
+  <img alt="微信赞赏码" src="assets/wechat-tip-card.png" width="400" />
+</p>
 
 ## ⭐ 星标历史
 

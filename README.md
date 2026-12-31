@@ -245,7 +245,9 @@ If this project helps you, you can support its maintenance:
 - **GitHub Sponsors** — [sponsor the author](https://github.com/sponsors/xiajiajun516) (one-time or monthly).
 - **WeChat tip code (赞赏码)** — scan the code below with WeChat:
 
-<img alt="WeChat tip code (赞赏码)" src="assets/wechat-tip-card.png" width="400" />
+<p align="center">
+  <img alt="WeChat tip code (赞赏码)" src="assets/wechat-tip-card.png" width="400" />
+</p>
 
 ## ⭐ Star History
 
