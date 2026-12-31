@@ -23,7 +23,7 @@ import type { SyncConfig, SyncTransportType } from '../sync-config.ts'
 import { GIST_PROVIDER, cloudSecretRef, readSyncConfig } from '../sync-config.ts'
 import { syncScopeFromDir } from '../sync-scope.ts'
 import type { RemoteObservation } from '../providers/observe.ts'
-import { observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
+import { detectSealedBlob, observeRemote, observerCapabilitiesOf } from '../providers/observe.ts'
 import type { SyncDirection } from '../coordinator/types.ts'
 import type { RemoteChangeProbe } from '../coordinator/types.ts'
 import { createProvider } from '../providers/provider-factory.ts'
@@ -51,6 +51,7 @@ import { CHANNEL_PASSWORD_KEY_ID, createPasswordSnapshotCipher } from '../securi
 import { isSealedBlobError } from '../security/errors.ts'
 import { composeProviderStack } from '../security/provider-stack.ts'
 import type { ProviderStackEncryption } from '../security/provider-stack.ts'
+import type { ConflictRemoteObservation, ConflictRemoteSnapshot } from '../state/conflict-resolution.ts'
 import { SyncV2SourceError } from './sources.ts'
 import { baselineOriginFor, createBaselineStore } from './baseline-store.ts'
 import { createSyncV2DiffSource } from './diff-source.ts'
@@ -780,42 +781,151 @@ function sha256Prefixed(bytes: Uint8Array): ContentHash {
  *
  * 未配置通道或加密通道（远端密文不可直接当作明文对象字节）返回 `false`/`null`，绝不把错版本或密文写回本机。
  */
+type OpenedHostProviderStack =
+  | { readonly kind: 'ok'; readonly provider: SyncProvider; readonly encrypted: boolean }
+  | { readonly kind: 'unconfigured' }
+  | { readonly kind: 'credential-missing' }
+
+async function openHostProviderStackDetailed(
+  options: HostRemoteReaderOptions,
+): Promise<OpenedHostProviderStack> {
+  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
+  const factory = options.providerFactory ?? createProvider
+  const config = await readConfig(options.syncDir)
+  if (config === null) return { kind: 'unconfigured' }
+  const slots = await localEncryptionSlots(config, options.credentials, options.syncDir)
+  const encrypted = slots.encryptPresent || slots.decryptPresent
+  const decryptOnly = !slots.encryptPresent && slots.decryptPresent
+  const spec = await specOf(config, options.credentials, options)
+  // BUG-14：与运行时同一套栈（`chunked → encrypted → inner`）。这里少叠分块层，
+  // >16 MiB 的对象就永远读不回来；层序叠反则密文摘要与明文摘要互换，`hasObject` 恒判 false。
+  let encryption: ProviderStackEncryption | undefined
+  if (encrypted) {
+    encryption = await channelEncryption(options)
+    // 配了加密槽位却取不到密码 ⇒ 如实「读不了」，绝不用明文通道去猜。
+    if (encryption === undefined) return { kind: 'credential-missing' }
+  }
+  const inner = factory(spec)
+  const stack = composeProviderStack(inner, {
+    ...(encryption === undefined ? {} : { encryption }),
+    chunking: true,
+  })
+  const provider = encryption !== undefined && decryptOnly
+    ? withDecryptOnlyPlaintextReadFallback(
+        stack.provider,
+        composeProviderStack(inner, { chunking: true }).provider,
+      )
+    : stack.provider
+  if (typeof provider.connect === 'function') {
+    await provider.connect()
+  }
+  return { kind: 'ok', provider, encrypted }
+}
+
 /**
  * 打开通道的**逻辑栈 provider**（分块 → 加密 → inner；与运行时同一层序），供远端读取复用。
  * 未配置通道 / 加密槽位配了却取不到密码时返回 null（不降级明文）。
  */
 export async function openHostProviderStack(options: HostRemoteReaderOptions): Promise<SyncProvider | null> {
-  const readConfig = options.readConfig ?? ((dir: string) => readSyncConfig(dir))
-  const factory = options.providerFactory ?? createProvider
-    const config = await readConfig(options.syncDir)
-    if (config === null) return null
-    const slots = await localEncryptionSlots(config, options.credentials, options.syncDir)
-    const encrypted = slots.encryptPresent || slots.decryptPresent
-    const decryptOnly = !slots.encryptPresent && slots.decryptPresent
-    const spec = await specOf(config, options.credentials, options)
-    // BUG-14：与运行时同一套栈（`chunked → encrypted → inner`）。这里少叠分块层，
-    // >16 MiB 的对象就永远读不回来；层序叠反则密文摘要与明文摘要互换，`hasObject` 恒判 false。
-    let encryption: ProviderStackEncryption | undefined
-    if (encrypted) {
-      encryption = await channelEncryption(options)
-      // 配了加密槽位却取不到密码 ⇒ 如实「读不了」，绝不用明文通道去猜。
-      if (encryption === undefined) return null
+  const opened = await openHostProviderStackDetailed(options)
+  return opened.kind === 'ok' ? opened.provider : null
+}
+
+const CONFLICT_REMOTE_CONCURRENCY = 8
+
+function safeObserveReason(error: unknown): string {
+  if (isSealedBlobError(error)) return 'sealed-unreadable'
+  if (error instanceof SyncV2SourceError) return error.code
+  if (isSyncTransportError(error)) {
+    if (typeof error.code === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(error.code)) {
+      return error.code
     }
-    const inner = factory(spec)
-    const stack = composeProviderStack(inner, {
-      ...(encryption === undefined ? {} : { encryption }),
-      chunking: true,
-    })
-    const provider = encryption !== undefined && decryptOnly
-      ? withDecryptOnlyPlaintextReadFallback(
-          stack.provider,
-          composeProviderStack(inner, { chunking: true }).provider,
-        )
-      : stack.provider
-    if (typeof provider.connect === 'function') {
-      await provider.connect()
+    return error.kind
+  }
+  return 'remote-observe-failed'
+}
+
+async function readRemoteObjectObservation(
+  provider: SyncProvider,
+  encrypted: boolean,
+  path: ObjectPath,
+): Promise<ConflictRemoteObservation> {
+  if (!provider.capabilities.has('read')) {
+    return { kind: 'undetermined', reason: 'provider-unsupported' }
+  }
+  try {
+    const bytes = await provider.read({ key: path })
+    // 未配加密密码但远端返回密文信封时按 fail-closed 拒判，绝不把密文字节当明文 hash。
+    if (!encrypted && detectSealedBlob(bytes) !== undefined) {
+      return { kind: 'undetermined', reason: 'sealed-unreadable' }
     }
-    return provider
+    return { kind: 'found', hash: sha256Prefixed(bytes) }
+  } catch (error) {
+    if (isSyncTransportError(error) && error.kind === 'notfound') {
+      return { kind: 'absent' }
+    }
+    return { kind: 'undetermined', reason: safeObserveReason(error) }
+  }
+}
+
+/**
+ * Issue #281：冲突裁决前置校验直读包装栈真实对象字节并算明文域 sha256，
+ * 与 executor.resolveRemoteInfo / applyPendingConflict / write-guard 保持同一事实源，
+ * 避免依赖 manifest.json 声明值或触发全量 scanLocal + 全树 listDetailed。
+ */
+export function createHostConflictRemoteObserver(options: HostRemoteReaderOptions): {
+  observeRemote(path: ObjectPath): Promise<ConflictRemoteObservation>
+  observeRemoteSnapshot(paths: readonly ObjectPath[]): Promise<ConflictRemoteSnapshot>
+} {
+  const openStack = async (): Promise<
+    | { readonly kind: 'ok'; readonly provider: SyncProvider; readonly encrypted: boolean }
+    | { readonly kind: 'undetermined'; readonly reason: string }
+  > => {
+    try {
+      const opened = await openHostProviderStackDetailed(options)
+      if (opened.kind === 'unconfigured') return { kind: 'undetermined', reason: 'channel-unconfigured' }
+      if (opened.kind === 'credential-missing') return { kind: 'undetermined', reason: 'credential-missing' }
+      return opened
+    } catch (error) {
+      return { kind: 'undetermined', reason: safeObserveReason(error) }
+    }
+  }
+
+  return {
+    async observeRemote(path: ObjectPath): Promise<ConflictRemoteObservation> {
+      const opened = await openStack()
+      if (opened.kind !== 'ok') return opened
+      return await readRemoteObjectObservation(opened.provider, opened.encrypted, path)
+    },
+    async observeRemoteSnapshot(paths: readonly ObjectPath[]): Promise<ConflictRemoteSnapshot> {
+      const uniquePaths = [...new Set(paths)]
+      if (uniquePaths.length === 0) return { kind: 'ok', hashes: new Map() }
+      const opened = await openStack()
+      if (opened.kind !== 'ok') return opened
+      const hashes = new Map<ObjectPath, string | null>()
+      let cursor = 0
+      let undeterminedReason: string | undefined
+      const workerCount = Math.min(CONFLICT_REMOTE_CONCURRENCY, uniquePaths.length)
+      const worker = async (): Promise<void> => {
+        for (;;) {
+          if (undeterminedReason !== undefined || cursor >= uniquePaths.length) return
+          const path = uniquePaths[cursor]!
+          cursor += 1
+          const obs = await readRemoteObjectObservation(opened.provider, opened.encrypted, path)
+          if (obs.kind === 'undetermined') {
+            if (undeterminedReason === undefined) undeterminedReason = obs.reason ?? 'remote-observe-failed'
+            return
+          }
+          hashes.set(path, obs.kind === 'found' ? obs.hash : null)
+        }
+      }
+      await Promise.all(Array.from({ length: workerCount }, () => worker()))
+      if (undeterminedReason !== undefined) {
+        return { kind: 'undetermined', reason: undeterminedReason }
+      }
+      return { kind: 'ok', hashes }
+    },
+  }
 }
 
 export function createHostRemoteReader(options: HostRemoteReaderOptions): HostRemoteObjectReader {

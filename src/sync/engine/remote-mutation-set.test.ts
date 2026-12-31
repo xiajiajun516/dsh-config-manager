@@ -145,6 +145,16 @@ test('pulled：只动本机，零远端对象变更、manifestRequired=false', (
   assert.equal(set.manifestRequired, false)
 })
 
+test('pulled（远端 manifest 与真实对象已漂移）：发出 put(path,remoteHash) 供可写轮当轮自愈 manifest', () => {
+  const set = derive({
+    landed: [landed({ path: 'settings/x.json', action: 'pulled', localHash: B, remoteHash: B })],
+    observed: manifest({ 'settings/x.json': A }),
+  })
+  assert.deepEqual(set.objectMutations, [{ kind: 'put', path: 'settings/x.json', hash: B }])
+  assert.equal(set.manifestRequired, true)
+  assert.deepEqual(set.reasons, ['remote-object-changed'])
+})
+
 test('removed-local：只删本机，零远端变更、manifestRequired=false', () => {
   const set = derive({
     landed: [landed({ path: 'settings/x.json', action: 'removed-local', localHash: null, remoteHash: null })],
