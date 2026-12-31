@@ -221,9 +221,20 @@ npm install -g dsh-config-manager@latest --omit=peer
 | 🐛 **Bug 报告** | [Bug 报告](https://github.com/xiajiajun516/dsh-config-manager/issues/new?template=bug_report.yml) |
 | ✨ **功能建议** | [功能建议](https://github.com/xiajiajun516/dsh-config-manager/issues/new?template=feature_request.yml) |
 | 💬 **问题咨询** | [Discussions](https://github.com/xiajiajun516/dsh-config-manager/discussions) |
+| 🎮 **交流群** | [Discord](https://discord.gg/bQRM3YVTKw) |
 | 🔒 **安全问题** | [私密安全公告](https://github.com/xiajiajun516/dsh-config-manager/security/advisories/new) |
 
 > ⚠️ 提交前请抹掉截图和日志中的 API Key / Token / 密码。
+
+## 👥 交流群
+
+欢迎加入 Discord 交流群，反馈问题、分享配置与讨论更新：[discord.gg/bQRM3YVTKw](https://discord.gg/bQRM3YVTKw)
+
+<p align="center">
+  <a href="https://discord.gg/bQRM3YVTKw">
+    <img alt="扫码加入 DSH Config Manager Discord 交流群" src="assets/discord-qr.png" width="200" />
+  </a>
+</p>
 
 ## ⭐ 星标历史
 
