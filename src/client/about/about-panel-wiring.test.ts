@@ -57,3 +57,24 @@ test('A6：检查更新必须报出上次检查时间与是否来自缓存', () 
   assert.ok(locales.includes("'about.update.sourceFresh'"), '「刚刚查询」文案必须进字典')
   assert.ok(locales.includes("'about.update.sourceCached'"), '「来自缓存」文案必须进字典')
 })
+
+test('支持作者：关于页支持卡提供 GitHub Sponsors 按钮与内嵌微信赞赏码', () => {
+  assert.match(
+    panel,
+    /import\s+wechatTipQr\s+from\s+'\.\/assets\/wechat-tip-qr\.png'/,
+    '微信赞赏码必须作为打包资源引入（离线可用，不依赖外链）',
+  )
+  assert.match(panel, /ABOUT_SUPPORT\.githubSponsorsUrl/, 'GitHub Sponsors 按钮必须用 about-view 的派生常量')
+  assert.match(panel, /t\('about\.support\.githubSponsors'\)/, 'GitHub Sponsors 文案必须走字典')
+  assert.match(panel, /<img[^>]*src=\{wechatTipQr\}/s, '必须渲染内嵌微信赞赏码 <img>')
+  assert.match(panel, /alt=\{t\('about\.support\.wechatAlt'\)\}/, '图片 alt 必须走字典（无障碍 + i18n）')
+  for (const key of [
+    'about.support.title',
+    'about.support.hint',
+    'about.support.githubSponsors',
+    'about.support.wechatAlt',
+    'about.support.wechatScan',
+  ]) {
+    assert.ok(locales.includes(`'${key}'`), `支持作者文案键必须进字典：${key}`)
+  }
+})

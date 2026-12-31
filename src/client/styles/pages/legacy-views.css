@@ -326,6 +326,15 @@ button.profileRowMain:hover {
   flex-wrap: wrap;
 }
 
+/* 关于页「支持作者」卡：微信赞赏码（220px 展示，码本体约 200px） */
+.supportQr {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+  margin: 8px 0;
+}
+
 /* 作者名外链（AboutPanel）：该组件一直在引用本类，但此前从未定义 ——
    作者名因此落回浏览器默认 <a> 样式（下划线 + 字号/行高与相邻标签不一致）。 */
 .aboutAuthor {

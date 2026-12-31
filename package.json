@@ -28,6 +28,10 @@
     "type": "git",
     "url": "git+https://github.com/xiajiajun516/dsh-config-manager.git"
   },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/xiajiajun516"
+  },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
     "dsh": ">=0.1.0-rc.6 <0.5.0-0"

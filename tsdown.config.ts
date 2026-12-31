@@ -36,6 +36,9 @@ const LOADER_ID = 'dsh-config-manager'
 /** Virtual-module prefix for compiled CSS Modules. */
 const CSS_VIRTUAL_PREFIX = '\0config-manager-css:'
 
+/** Virtual-module prefix for PNG assets inlined as data URLs. */
+const PNG_DATA_URL_PREFIX = '\0config-manager-png:'
+
 /**
  * A CSS Module import becomes a virtual module whose id must NOT end in `.css`
  * (tsdown's css-guard / @tsdown/css filters match `.css` ids and would
@@ -99,6 +102,31 @@ function cssModulesPlugin(): Plugin {
   }
 }
 
+/**
+ * PNG imports → inlined data-URL strings.
+ *
+ * Why: the DSH client loader fetches only the single `client.js` (no sibling
+ * asset files), so an emitted `.png` would never load. Inlining keeps the
+ * single-file self-contained invariant and works offline.
+ */
+function pngDataUrlPlugin(): Plugin {
+  return {
+    name: 'config-manager:png-data-url',
+    resolveId(source, importer) {
+      if (typeof source !== 'string' || !source.endsWith('.png')) return null
+      const base = importer ? dirname(importer) : process.cwd()
+      return { id: `${PNG_DATA_URL_PREFIX}${resolve(base, source)}`, moduleSideEffects: false }
+    },
+    load(id) {
+      if (!id.startsWith(PNG_DATA_URL_PREFIX)) return null
+      const filePath = id.slice(PNG_DATA_URL_PREFIX.length)
+      this.addWatchFile(filePath)
+      const dataUrl = `data:image/png;base64,${readFileSync(filePath).toString('base64')}`
+      return { code: `export default ${JSON.stringify(dataUrl)}`, map: null, moduleSideEffects: false, moduleType: 'js' }
+    },
+  }
+}
+
 export default defineConfig({
   entry: { client: 'src/client/index.ts' },
   outDir: 'lib',
@@ -123,7 +151,7 @@ export default defineConfig({
     // 注意 `/^lucide(\/.*)?$/` 不会误伤 `lucide-react`（后者是 `-react`，非 `/` 分隔）。
     alwaysBundle: [/^lucide-react(\/.*)?$/, /^@radix-ui\//, /^morphicons(\/.*)?$/, /^lucide(\/.*)?$/],
   },
-  plugins: [cssModulesPlugin()],
+  plugins: [cssModulesPlugin(), pngDataUrlPlugin()],
   sourcemap: true,
   clean: false,
   hash: false,

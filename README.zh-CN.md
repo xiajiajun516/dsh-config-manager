@@ -250,6 +250,17 @@ npm install -g dsh-config-manager@latest --omit=peer
 
 **产品原则**：宁可少迁移一个配置，也不要破坏现有配置。任何导入遵循 `分析 → 预览 → 备份 → 修改 → 验证 → 回滚`；任何密钥遵循 `不默认导出 / 不记日志 / 不暴露`。
 
+<a id="support"></a>
+
+## ☕ 支持作者
+
+如果这个项目帮到了你，欢迎支持作者继续维护：
+
+- **GitHub Sponsors** —— [赞助作者](https://github.com/sponsors/xiajiajun516)（一次性或按月均可）。
+- **微信赞赏码** —— 用微信扫一扫：
+
+<img alt="微信赞赏码" src="assets/wechat-tip-card.png" width="400" />
+
 ## 🙏 贡献者
 
 感谢所有贡献者对本项目的贡献 💖
