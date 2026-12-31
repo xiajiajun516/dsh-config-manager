@@ -6,6 +6,7 @@
 
 | issue | 症状 | 状态 | 修复提交 | 更新 |
 |---|---|---|---|---|
+| 281 | sync-v2 冲突裁决在远端 manifest 与对象漂移后恒报 409 plan-changed 死循环 | awaiting-release | 8a987eef | 2026-12-31 |
 
 ## 环境页 backlog（非 GitHub issue，待立项）
 
