@@ -28,10 +28,18 @@ This file records release highlights of dsh-config-manager (bilingual: 中文 + 
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-31
+
+> **单一对象级同步架构收口与体验修复**：彻底移除旧版同步（v1）引擎并收口为单一对象级同步架构，修复同步 2.0 冲突裁决与插件自定义数据目录解析问题，并在「关于」页新增支持作者与 Discord 社区入口。
+>
+> **Theme**: Consolidates onto the single object-level Sync 2.0 architecture (removing legacy Sync v1), fixes Sync 2.0 conflict resolution and plugin custom data-directory resolution, and adds Support the Author and Discord community links to the About tab.
+
 ### 🆕 新增 · Added
 
 - **新增「支持作者」入口**：可以通过 GitHub Sponsors 或微信赞赏码自愿支持作者；README、「关于」页与仓库 Sponsor 按钮都能到达。
   **Added a "Support the author" entry**: support the project voluntarily via GitHub Sponsors or the WeChat 赞赏码; reachable from the READMEs, the About tab and the repository's Sponsor button.
+- **新增 Discord 交流群入口**：可在「关于」页直接打开 Discord 交流群链接，或在 README 扫码加入社区交流与反馈。
+  **Added a Discord community entry**: open the Discord community link directly from the About tab, or scan the QR code in the README to join discussions and share feedback.
 
 ### 🗑️ 移除 · Removed
 

@@ -8,7 +8,7 @@
 > 写作纪律：每一条断言都给出 `file:line` 取证位置；凡未实际读源码或未实际运行验证的结论，一律显式标注 **「未验证」**，不做推测性陈述。
 >
 > - 规格版本：Bundle Format **v1**（对应 `CURRENT_SCHEMA_VERSION = 1`）
-> - 适用插件版本：`dsh-config-manager@0.20.0`（`package.json:3`）；**取证基线**：`0.1.59`（提交 `696cb17`；缺口状态以 `docs/known-issues/known-gaps.md` §0 为准，见 §10）
+> - 适用插件版本：`dsh-config-manager@0.21.0`（`package.json:3`）；**取证基线**：`0.1.59`（提交 `696cb17`；缺口状态以 `docs/known-issues/known-gaps.md` §0 为准，见 §10）
 > - 取证环境：Windows，Node `v24.13.0`
 > - 取证方法：读源码 + **实际构造畸形 bundle 跑通 importer 三段式**（见 §0.2），结论以运行结果为准而非以注释为准
 > - 本版修订（S-1…S-4 + G-10）：补齐独立审计确认缺失的 4 处关键信息（ZIP 读侧强制/容忍边界、文件类条目名归一化规则、已知分区内未知字段的真实命运、`redactedHits` 语义）并显式澄清 `sections.secrets`；**同时修正了旧版 §1.2「含反斜杠的条目名一律拒绝」这一与实测不符的表述**（实测：仅拒绝以 `\` 开头者，中段 `\` 被接受，见 §3.3.2 与 §10 G-11）
