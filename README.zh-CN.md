@@ -230,9 +230,11 @@ npm install -g dsh-config-manager@latest --omit=peer
 
 欢迎加入 Discord 交流群，反馈问题、分享配置与讨论更新：[discord.gg/bQRM3YVTKw](https://discord.gg/bQRM3YVTKw)
 
-<a href="https://discord.gg/bQRM3YVTKw">
-  <img alt="扫码加入 DSH Config Manager Discord 交流群" src="assets/discord-qr.png" width="200" />
-</a>
+<p align="center">
+  <a href="https://discord.gg/bQRM3YVTKw">
+    <img alt="扫码加入 DSH Config Manager Discord 交流群" src="assets/discord-qr.png" width="200" />
+  </a>
+</p>
 
 ## ⭐ 星标历史
 

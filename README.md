@@ -230,9 +230,11 @@ Full reporting and disclosure policy: [SECURITY.md](SECURITY.md).
 
 Join our Discord community to ask questions, share configs, and discuss updates: [discord.gg/bQRM3YVTKw](https://discord.gg/bQRM3YVTKw)
 
-<a href="https://discord.gg/bQRM3YVTKw">
-  <img alt="Join DSH Config Manager Discord community" src="assets/discord-qr.png" width="200" />
-</a>
+<p align="center">
+  <a href="https://discord.gg/bQRM3YVTKw">
+    <img alt="Join DSH Config Manager Discord community" src="assets/discord-qr.png" width="200" />
+  </a>
+</p>
 
 ## ⭐ Star History
 
